@@ -823,7 +823,7 @@ function renderRecordDetail(container: HTMLElement, ctx: ViewContext, record: Pr
       actions,
       tr('重跑（跳过缓存）', 'Run again (skip cache)'),
       fire(async () => {
-        await ctx.plugin.jobService.submitFile(file, { ...ctx.submitOptions(), useCache: false });
+        await ctx.plugin.jobService.submitRerun(file, { ...ctx.submitOptions(), useCache: false });
         ctx.closeDetail();
       }),
     );

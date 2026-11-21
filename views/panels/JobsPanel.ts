@@ -672,7 +672,8 @@ function summarizeError(raw: string): string {
 }
 
 async function rerun(ctx: ViewContext, row: HistoryRow) {
-  if (row.job) {
+  // A failed job runs again in place; a finished one keeps its note (submitRerun makes a copy).
+  if (row.job && row.job.state !== 'success') {
     ctx.plugin.jobs.retry(row.job.id);
     ctx.renderPanels();
     return;
@@ -684,7 +685,7 @@ async function rerun(ctx: ViewContext, row: HistoryRow) {
     );
     return;
   }
-  await ctx.plugin.jobService.submitFile(file, { ...ctx.submitOptions(), useCache: false });
+  await ctx.plugin.jobService.submitRerun(file, { ...ctx.submitOptions(), useCache: false });
   ctx.renderPanels();
 }
 

@@ -6258,6 +6258,20 @@ ${body ? `${body}
       }
     }
   }
+  /**
+   * A copy of a finished note for running it again, beside the original: the old note keeps
+   * what it says. The copy starts out pending; the new run replaces its body.
+   */
+  async copyForRerun(file) {
+    const folder = file.parent && file.parent.path !== "/" ? file.parent.path : "";
+    const path = await this.uniquePath(folder, file.basename);
+    const copy = await this.app.vault.create(path, await this.app.vault.read(file));
+    await this.app.fileManager.processFrontMatter(copy, (fm) => {
+      fm.video_summary_status = "pending";
+      if ("status" in fm) fm.status = "pending";
+    });
+    return copy;
+  }
   async uniquePath(folder, baseName2) {
     let candidate = folder ? `${folder}/${baseName2}.md` : `${baseName2}.md`;
     let counter = 1;
@@ -12800,7 +12814,7 @@ function renderContextStrip(root, ctx) {
       strip,
       status === "success" || status === "interrupted" ? tr("\u91CD\u8DD1", "Run again") : tr("\u5904\u7406", "Process"),
       fire(async () => {
-        await ctx.plugin.jobService.submitFile(activeFile, ctx.submitOptions());
+        await ctx.plugin.jobService.submitRerun(activeFile, ctx.submitOptions());
         ctx.state.tab = "jobs";
         ctx.renderPanels();
       }),
@@ -14211,7 +14225,7 @@ function summarizeError(raw) {
   return tr("\u5904\u7406\u5931\u8D25 \xB7 \u70B9\u51FB\u67E5\u770B\u8BE6\u60C5", "Failed \xB7 click for details");
 }
 async function rerun(ctx, row) {
-  if (row.job) {
+  if (row.job && row.job.state !== "success") {
     ctx.plugin.jobs.retry(row.job.id);
     ctx.renderPanels();
     return;
@@ -14223,7 +14237,7 @@ async function rerun(ctx, row) {
     );
     return;
   }
-  await ctx.plugin.jobService.submitFile(file, { ...ctx.submitOptions(), useCache: false });
+  await ctx.plugin.jobService.submitRerun(file, { ...ctx.submitOptions(), useCache: false });
   ctx.renderPanels();
 }
 function noteFor(ctx, row) {
@@ -14639,7 +14653,10 @@ function renderRow(listEl, ctx, entry, observer) {
         onClick: async () => {
           const file = fileOf(ctx, entry);
           if (!file) return;
-          await ctx.plugin.jobService.submitFile(file, { ...ctx.submitOptions(), useCache: false });
+          await ctx.plugin.jobService.submitRerun(file, {
+            ...ctx.submitOptions(),
+            useCache: false
+          });
           ctx.state.tab = "jobs";
           ctx.renderPanels();
         }
@@ -16109,7 +16126,7 @@ function renderRecordDetail(container, ctx, record) {
       actions,
       tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)"),
       fire(async () => {
-        await ctx.plugin.jobService.submitFile(file, { ...ctx.submitOptions(), useCache: false });
+        await ctx.plugin.jobService.submitRerun(file, { ...ctx.submitOptions(), useCache: false });
         ctx.closeDetail();
       })
     );
@@ -21659,6 +21676,28 @@ var JobService = class {
     const content = await this.plugin.app.vault.read(file);
     const input = this.noteProcessor.buildVideoInput(content);
     return this.submitPreparedFile(file, input, options);
+  }
+  /**
+   * Run a note again. A finished note keeps what it says: the new run writes to a copy beside
+   * it, so the two results can be compared. Notes that never finished run in place.
+   */
+  async submitRerun(file, options) {
+    const status = this.noteProcessor.getProcessingStatus(await this.plugin.app.vault.read(file));
+    const done = this.plugin.settings.successStatusValue ?? "success";
+    if (status !== "success" && status !== done) return this.submitFile(file, options);
+    const copy = await this.noteFactory.copyForRerun(file);
+    const job = await this.submitFile(copy, options);
+    if (!job) {
+      await this.plugin.app.fileManager.trashFile(copy);
+      return null;
+    }
+    new import_obsidian22.Notice(
+      tr(
+        `\u65B0\u7ED3\u679C\u5199\u8FDB\u300C${copy.basename}\u300D\uFF0C\u539F\u7B14\u8BB0\u4FDD\u7559`,
+        `The new result goes to \u201C${copy.basename}\u201D; the original note stays`
+      )
+    );
+    return job;
   }
   /**
    * Queue a caller-supplied, already validated input. Reproducible reprocessing

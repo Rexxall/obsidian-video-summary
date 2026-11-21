@@ -405,7 +405,10 @@ function renderRow(
         onClick: async () => {
           const file = fileOf(ctx, entry);
           if (!file) return;
-          await ctx.plugin.jobService.submitFile(file, { ...ctx.submitOptions(), useCache: false });
+          await ctx.plugin.jobService.submitRerun(file, {
+            ...ctx.submitOptions(),
+            useCache: false,
+          });
           ctx.state.tab = 'jobs';
           ctx.renderPanels();
         },

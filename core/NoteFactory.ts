@@ -133,6 +133,21 @@ export class NoteFactory {
     }
   }
 
+  /**
+   * A copy of a finished note for running it again, beside the original: the old note keeps
+   * what it says. The copy starts out pending; the new run replaces its body.
+   */
+  async copyForRerun(file: TFile): Promise<TFile> {
+    const folder = file.parent && file.parent.path !== '/' ? file.parent.path : '';
+    const path = await this.uniquePath(folder, file.basename);
+    const copy = await this.app.vault.create(path, await this.app.vault.read(file));
+    await this.app.fileManager.processFrontMatter(copy, (fm: Record<string, unknown>) => {
+      fm.video_summary_status = 'pending';
+      if ('status' in fm) fm.status = 'pending';
+    });
+    return copy;
+  }
+
   private async uniquePath(folder: string, baseName: string): Promise<string> {
     let candidate = folder ? `${folder}/${baseName}.md` : `${baseName}.md`;
     let counter = 1;

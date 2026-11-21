@@ -364,7 +364,7 @@ function renderContextStrip(root: HTMLElement, ctx: ViewContext) {
         ? tr('重跑', 'Run again')
         : tr('处理', 'Process'),
       fire(async () => {
-        await ctx.plugin.jobService.submitFile(activeFile, ctx.submitOptions());
+        await ctx.plugin.jobService.submitRerun(activeFile, ctx.submitOptions());
         ctx.state.tab = 'jobs';
         ctx.renderPanels();
       }),

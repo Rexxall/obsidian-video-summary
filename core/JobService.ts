@@ -157,6 +157,29 @@ export class JobService {
   }
 
   /**
+   * Run a note again. A finished note keeps what it says: the new run writes to a copy beside
+   * it, so the two results can be compared. Notes that never finished run in place.
+   */
+  async submitRerun(file: TFile, options: SubmitOptions): Promise<Job | null> {
+    const status = this.noteProcessor.getProcessingStatus(await this.plugin.app.vault.read(file));
+    const done = this.plugin.settings.successStatusValue ?? 'success';
+    if (status !== 'success' && status !== done) return this.submitFile(file, options);
+    const copy = await this.noteFactory.copyForRerun(file);
+    const job = await this.submitFile(copy, options);
+    if (!job) {
+      await this.plugin.app.fileManager.trashFile(copy);
+      return null;
+    }
+    new Notice(
+      tr(
+        `新结果写进「${copy.basename}」，原笔记保留`,
+        `The new result goes to “${copy.basename}”; the original note stays`,
+      ),
+    );
+    return job;
+  }
+
+  /**
    * Queue a caller-supplied, already validated input. Reproducible reprocessing
    * uses this path so the stored transcript can be sent without source fetch.
    */
