@@ -1136,11 +1136,96 @@ async function copyTimestampMarkdown(tab) {
   return text;
 }
 
-async function runQuickAction(tab) {
+/**
+ * The video a right-clicked link points to, when it is not the page's own video: a thumbnail on
+ * a home page, a search result or a sidebar. Its title is read from the link on the page.
+ */
+async function linkedVideoCapture(info, tab) {
+  const link = info?.linkUrl || '';
+  // YouTube and Bilibili links count only when they name a video (not a channel or the feed).
+  const site = /(^|\.)(youtube\.com|youtu\.be|bilibili\.com)$/i;
+  let host = '';
+  try {
+    host = new URL(link).hostname;
+  } catch {
+    return null;
+  }
+  const isVideo = site.test(host)
+    ? !!(youTubeVideoId(link) || bilibiliVideoId(link))
+    : U.isVideoUrl(link);
+  if (!isVideo) return null;
+  const plain = (url) => U.cleanVideoUrl(url || '', { keepTimestamp: false });
+  if (plain(link) === plain(tab?.url)) return null;
+  let title = '';
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      args: [link],
+      func: (href) => {
+        const target = new URL(href, location.href);
+        const same = (a) => {
+          try {
+            const url = new URL(a.href, location.href);
+            return (
+              url.pathname === target.pathname && url.search.includes(target.search.slice(1, 14))
+            );
+          } catch {
+            return false;
+          }
+        };
+        const names = Array.from(document.querySelectorAll('a[href]'))
+          .filter(same)
+          .map(
+            (a) => a.getAttribute('title') || a.getAttribute('aria-label') || a.textContent || '',
+          )
+          .map((text) => text.replace(/\s+/g, ' ').trim())
+          .filter((text) => text.length > 1 && !/^\d{1,2}(:\d{2}){1,2}$/.test(text));
+        return names.sort((a, b) => b.length - a.length)[0] || '';
+      },
+    });
+    title = (results && results[0] && results[0].result) || '';
+  } catch {
+    title = '';
+  }
+  return normalizeCaptureItem({
+    title: title.slice(0, 200),
+    url: link,
+    sourceTabUrl: tab?.url || '',
+    source: 'context-link',
+  });
+}
+
+function safeHost(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
+
+async function runQuickAction(tab, info) {
   const settings = await getSettings();
-  const capture = await getCurrentTabCapture();
+  // A right-clicked thumbnail sends its own video; captions only come from the page's player.
+  const linked = await linkedVideoCapture(info, tab);
+  const capture = linked || (await getCurrentTabCapture());
   if (!capture) throw new Error('No current tab to capture.');
-  if (settings.sendCaptions !== false && CAPTION_OPERATIONS.includes(settings.quickAction)) {
+  // A YouTube or Bilibili page that is not a video (home, a channel, search) has nothing to send.
+  if (!linked && /(^|\.)(youtube\.com|bilibili\.com)$/i.test(safeHost(capture.url))) {
+    if (!youTubeVideoId(capture.url) && !bilibiliVideoId(capture.url)) {
+      throw new Error(
+        t(
+          'errNoVideoHere',
+          [],
+          'This page is not a video. Right-click a video thumbnail and choose Send this video.',
+        ),
+      );
+    }
+  }
+  if (
+    !linked &&
+    settings.sendCaptions !== false &&
+    CAPTION_OPERATIONS.includes(settings.quickAction)
+  ) {
     const captions = await getPageTranscript(tab, settings);
     if (captions.transcript)
       Object.assign(capture, { transcript: captions.transcript }, captions.video);
@@ -1167,7 +1252,8 @@ async function createContextMenus() {
   chrome.contextMenus.create({
     id: 'capture-current',
     title: t('menuCapture', [], 'Quick capture current page'),
-    contexts: ['page', 'video'],
+    // On a link too: a thumbnail on a home page sends the video it links to.
+    contexts: ['page', 'video', 'link'],
   });
   chrome.contextMenus.create({
     id: 'append-current',
@@ -1203,7 +1289,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   (async () => {
     if (!tab?.id) return;
     if (info.menuItemId === 'capture-current') {
-      await runQuickAction(tab);
+      await runQuickAction(tab, info);
     } else if (info.menuItemId === 'append-current') {
       const capture = await getCurrentTabCapture();
       await transferMany([capture], 'append-link');

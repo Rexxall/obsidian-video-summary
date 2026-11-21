@@ -412,6 +412,9 @@
   "errBridgePermission": {
     "message": "后台发送还没授权。打开本扩展的设置，点“保存”后允许即可。"
   },
+  "errNoVideoHere": {
+    "message": "这个页面不是视频。右键视频缩略图，选“发送这个视频”。"
+  },
   "errBridgeCode": {
     "message": "Obsidian 配对码不对，请到 Obsidian 的 Video Summary 设置里重新复制。"
   },

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const dir = new URL('../browser-extension/', import.meta.url);
 
-function loadBackground({ sync = {}, local = {}, fetchImpl, cookies } = {}) {
+function loadBackground({ sync = {}, local = {}, fetchImpl, cookies, executeScript } = {}) {
   const listeners = {};
   const area = (store) => ({
     get: async (keys) =>
@@ -43,7 +43,7 @@ function loadBackground({ sync = {}, local = {}, fetchImpl, cookies } = {}) {
       },
       tabs: { query: async () => [], create: async () => ({}), update: async () => ({}) },
       action: { openPopup: async () => {} },
-      scripting: { executeScript: async () => [] },
+      scripting: { executeScript: executeScript || (async () => []) },
       ...(cookies ? { cookies: { getAll: async () => cookies } } : {}),
     },
   };
@@ -54,7 +54,7 @@ function loadBackground({ sync = {}, local = {}, fetchImpl, cookies } = {}) {
   vm.createContext(context);
   vm.runInContext(readFileSync(new URL('background.js', dir), 'utf8'), context);
   const send = (message) => new Promise((resolve) => listeners.message(message, {}, resolve));
-  return { send, sync, local };
+  return { send, sync, local, context };
 }
 
 test('extension shared bundle detects supported platforms', () => {
@@ -567,4 +567,32 @@ test('when Obsidian does not answer, the capture falls back to the obsidian:// l
   // The test browser has no tab to open the link from: reaching that step is the fallback.
   assert.notEqual(response.results[0].background, true);
   assert.match(response.results[0].error, /active tab/);
+});
+
+test('a right-clicked thumbnail sends the video it links to, not the page', async () => {
+  const { context } = loadBackground({
+    executeScript: async () => [{ result: 'Steve Jobs at 27: How to Think Differently' }],
+  });
+  const home = { id: 1, url: 'https://www.youtube.com/?t=0' };
+  const linked = await context.linkedVideoCapture(
+    { linkUrl: 'https://www.youtube.com/watch?v=abcdefghijk&pp=xyz' },
+    home,
+  );
+  assert.match(linked.url, /watch\?v=abcdefghijk/);
+  assert.equal(linked.title, 'Steve Jobs at 27: How to Think Differently');
+  assert.equal(linked.source, 'context-link');
+  // A link to the page's own video, or to something that is not a video, leaves the page in charge.
+  const watch = { id: 1, url: 'https://www.youtube.com/watch?v=abcdefghijk' };
+  assert.equal(
+    await context.linkedVideoCapture(
+      { linkUrl: 'https://www.youtube.com/watch?v=abcdefghijk&t=5' },
+      watch,
+    ),
+    null,
+  );
+  assert.equal(
+    await context.linkedVideoCapture({ linkUrl: 'https://www.youtube.com/feed/history' }, home),
+    null,
+  );
+  assert.equal(await context.linkedVideoCapture({}, home), null);
 });

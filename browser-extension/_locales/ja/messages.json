@@ -412,6 +412,9 @@
   "errBridgePermission": {
     "message": "バックグラウンド送信がまだ許可されていません。拡張機能の設定を開き、「保存」を押して許可してください。"
   },
+  "errNoVideoHere": {
+    "message": "このページは動画ではありません。動画のサムネイルを右クリックして「この動画を送る」を選んでください。"
+  },
   "errBridgeCode": {
     "message": "Obsidian のペアリングコードが一致しません。Obsidian の Video Summary 設定からもう一度コピーしてください。"
   },
