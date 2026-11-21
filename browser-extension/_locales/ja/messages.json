@@ -415,6 +415,9 @@
   "errNoVideoHere": {
     "message": "このページは動画ではありません。動画のサムネイルを右クリックして「この動画を送る」を選んでください。"
   },
+  "toastReadingCaptions": {
+    "message": "字幕を読み込んでいます…"
+  },
   "errBridgeCode": {
     "message": "Obsidian のペアリングコードが一致しません。Obsidian の Video Summary 設定からもう一度コピーしてください。"
   },

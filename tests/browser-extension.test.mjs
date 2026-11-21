@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const dir = new URL('../browser-extension/', import.meta.url);
 
-function loadBackground({ sync = {}, local = {}, fetchImpl, cookies, executeScript } = {}) {
+function loadBackground({ sync = {}, local = {}, fetchImpl, cookies, executeScript, tabs } = {}) {
   const listeners = {};
   const area = (store) => ({
     get: async (keys) =>
@@ -41,7 +41,7 @@ function loadBackground({ sync = {}, local = {}, fetchImpl, cookies, executeScri
         },
         onClicked: event('menu'),
       },
-      tabs: { query: async () => [], create: async () => ({}), update: async () => ({}) },
+      tabs: tabs || { query: async () => [], create: async () => ({}), update: async () => ({}) },
       action: { openPopup: async () => {} },
       scripting: { executeScript: executeScript || (async () => []) },
       ...(cookies ? { cookies: { getAll: async () => cookies } } : {}),
@@ -595,4 +595,50 @@ test('a right-clicked thumbnail sends the video it links to, not the page', asyn
     null,
   );
   assert.equal(await context.linkedVideoCapture({}, home), null);
+});
+
+test('captions of a right-clicked video are read in a muted background tab that is closed after', async () => {
+  const calls = [];
+  const json3 = JSON.stringify({
+    events: [{ tStartMs: 0, dDurationMs: 2000, segs: [{ utf8: 'stay hungry' }] }],
+  });
+  const { context } = loadBackground({
+    tabs: {
+      create: async (spec) => (
+        calls.push(['create', spec.url, spec.active]),
+        { id: 9, url: spec.url }
+      ),
+      update: async (id, spec) => (calls.push(['update', id, spec.muted]), {}),
+      get: async (id) => ({ id, status: 'complete' }),
+      remove: async (id) => calls.push(['remove', id]),
+      query: async () => [],
+    },
+    executeScript: async ({ target }) => [
+      {
+        result: {
+          ok: true,
+          json3,
+          lang: 'en',
+          kind: 'asr',
+          author: 'Stanford',
+          lengthSeconds: 900,
+          tab: target.tabId,
+        },
+      },
+    ],
+  });
+  const url = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc';
+  const captions = await context.captionsInBackgroundTab(url, {}, Promise.resolve(true));
+  assert.match(captions.transcript, /stay hungry/);
+  assert.equal(captions.video.videoAuthor, 'Stanford');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ['create', url, false],
+    ['update', 9, true],
+    ['remove', 9],
+  ]);
+  // Without access to the site nothing is opened: the link goes on its own.
+  calls.length = 0;
+  const denied = await context.captionsInBackgroundTab(url, {}, Promise.resolve(false));
+  assert.equal(denied.transcript, '');
+  assert.equal(calls.length, 0);
 });

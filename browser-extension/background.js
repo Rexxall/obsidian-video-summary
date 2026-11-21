@@ -1203,9 +1203,64 @@ function safeHost(url) {
   }
 }
 
-async function runQuickAction(tab, info) {
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Asks for access to the site a right-clicked video link is on, so its captions can be read in
+ * a background tab. Called first thing in the click handler: Chrome shows the question only
+ * while the click still counts as the person's action. Already granted: answers true at once.
+ */
+function linkAccess(info) {
+  const link = info?.linkUrl || '';
+  if (!link || !(youTubeVideoId(link) || bilibiliVideoId(link))) return Promise.resolve(false);
+  const origin = /bilibili\.com/i.test(safeHost(link))
+    ? 'https://www.bilibili.com/*'
+    : 'https://www.youtube.com/*';
+  try {
+    return chrome.permissions.request({ origins: [origin] }).catch(() => false);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+/**
+ * Captions of a video that is not open: it is opened in a muted background tab, its player
+ * is read the same way as on a page you are watching, and the tab is closed. Reading another
+ * tab needs access to that site: `access` is the answer to asking for it (see linkAccess).
+ */
+async function captionsInBackgroundTab(url, settings, access) {
+  try {
+    if (!(await access)) return { transcript: '', reason: 'no-access' };
+  } catch {
+    return { transcript: '', reason: 'no-access' };
+  }
+  let opened = null;
+  try {
+    opened = await chrome.tabs.create({ url, active: false });
+    await chrome.tabs.update(opened.id, { muted: true }).catch(() => undefined);
+    for (let i = 0; i < 50; i += 1) {
+      const current = await chrome.tabs.get(opened.id);
+      if (current.status === 'complete') break;
+      await sleep(300);
+    }
+    // The player may still be starting: a page without one yet is asked again.
+    let captions = { transcript: '', reason: 'failed' };
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      captions = await getPageTranscript({ ...opened, url }, settings);
+      if (captions.transcript || !['no-player', 'failed'].includes(captions.reason)) break;
+      await sleep(1500);
+    }
+    return captions;
+  } catch {
+    return { transcript: '', reason: 'failed' };
+  } finally {
+    if (opened?.id) chrome.tabs.remove(opened.id).catch(() => undefined);
+  }
+}
+
+async function runQuickAction(tab, info, access = Promise.resolve(false)) {
   const settings = await getSettings();
-  // A right-clicked thumbnail sends its own video; captions only come from the page's player.
+  // A right-clicked thumbnail sends its own video, its captions read in a background tab.
   const linked = await linkedVideoCapture(info, tab);
   const capture = linked || (await getCurrentTabCapture());
   if (!capture) throw new Error('No current tab to capture.');
@@ -1221,11 +1276,14 @@ async function runQuickAction(tab, info) {
       );
     }
   }
-  if (
-    !linked &&
-    settings.sendCaptions !== false &&
-    CAPTION_OPERATIONS.includes(settings.quickAction)
-  ) {
+  const wantCaptions =
+    settings.sendCaptions !== false && CAPTION_OPERATIONS.includes(settings.quickAction);
+  if (wantCaptions && linked) {
+    await showToast(tab.id, t('toastReadingCaptions', [], 'Reading the captions…'));
+    const captions = await captionsInBackgroundTab(linked.url, settings, access);
+    if (captions.transcript)
+      Object.assign(capture, { transcript: captions.transcript }, captions.video);
+  } else if (wantCaptions) {
     const captions = await getPageTranscript(tab, settings);
     if (captions.transcript)
       Object.assign(capture, { transcript: captions.transcript }, captions.video);
@@ -1286,10 +1344,12 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
+  // Before anything awaits: see linkAccess.
+  const access = info.menuItemId === 'capture-current' ? linkAccess(info) : Promise.resolve(false);
   (async () => {
     if (!tab?.id) return;
     if (info.menuItemId === 'capture-current') {
-      await runQuickAction(tab, info);
+      await runQuickAction(tab, info, access);
     } else if (info.menuItemId === 'append-current') {
       const capture = await getCurrentTabCapture();
       await transferMany([capture], 'append-link');

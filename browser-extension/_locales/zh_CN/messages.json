@@ -415,6 +415,9 @@
   "errNoVideoHere": {
     "message": "这个页面不是视频。右键视频缩略图，选“发送这个视频”。"
   },
+  "toastReadingCaptions": {
+    "message": "正在读取字幕…"
+  },
   "errBridgeCode": {
     "message": "Obsidian 配对码不对，请到 Obsidian 的 Video Summary 设置里重新复制。"
   },

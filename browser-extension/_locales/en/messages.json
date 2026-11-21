@@ -415,6 +415,9 @@
   "errNoVideoHere": {
     "message": "This page is not a video. Right-click a video thumbnail and choose Send this video."
   },
+  "toastReadingCaptions": {
+    "message": "Reading the captions…"
+  },
   "errBridgeCode": {
     "message": "The Obsidian pairing code does not match. Copy it again from Video Summary settings in Obsidian."
   },
