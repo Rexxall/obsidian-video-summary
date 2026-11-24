@@ -14,9 +14,29 @@ export function isArticleLink(url: string | undefined): boolean {
     return false;
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-  if (detectPlatform(parsed.href) !== 'other') return false;
+  // A WeChat article is read as a page; one with a video in it goes to the backend instead.
+  const platform = detectPlatform(parsed.href);
+  if (platform !== 'other' && platform !== 'wechat') return false;
   // Media and documents the backend or a reader handles better than a page parser.
   return !/\.(mp4|m4a|mp3|wav|webm|mov|mkv|flac|ogg|pdf|zip)$/i.test(parsed.pathname);
+}
+
+/**
+ * What kind of video a WeChat article page holds. 'upload': the author uploaded it to the
+ * article, and the page lists its addresses (mpvideo.qpic.cn), which the backend downloads.
+ * 'channels': a 视频号 (Channels) video embedded in the post, which has no address to download.
+ */
+export function wechatVideoKind(html: string): 'upload' | 'channels' | null {
+  // The script also holds empty copies of the list; the first one with an address counts.
+  const block = html
+    .split('mp_video_trans_info:')
+    .slice(1)
+    .map((part) => part.slice(0, Math.max(0, part.indexOf(']'))))
+    .find((part) => /url:\s*'https?:\/\/mpvideo\.qpic\.cn\//.test(part));
+  // A video without sound (aDuration 0) has nothing to transcribe: the text is the article.
+  if (block && !/aDuration:\s*'0'/.test(block)) return 'upload';
+  if (/<mp-common-videosnap\b/.test(html)) return 'channels';
+  return null;
 }
 
 /** Below this the page is a wall, a login or a shell rendered by script: leave it to the backend. */

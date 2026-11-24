@@ -272,6 +272,10 @@ export function platformIcon(platform?: string): string {
       return 'music';
     case 'xiaohongshu':
       return 'book-open';
+    case 'x':
+      return 'message-circle';
+    case 'wechat':
+      return 'newspaper';
     case 'local':
       return 'file-video';
     default:

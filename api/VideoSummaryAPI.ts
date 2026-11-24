@@ -1628,8 +1628,68 @@ export class VideoSummaryAPI {
     // user's browser cookies, so offer what works without them.
     if (lower.includes('[douyin]') && lower.includes('fresh cookies')) {
       return tr(
-        '抖音目前读不到这条视频。可以把文案复制下来，粘贴到侧栏总结；或者截图保存；也可以手动下载视频，再拖进侧栏。',
-        "Douyin can't be read at the moment. Copy the video's text and paste it into the side panel, save a screenshot, or download the video yourself and drop it into the side panel.",
+        '抖音要求登录后才给这条视频。在 Chrome 里登录 douyin.com，然后在浏览器扩展的设置里点“抖音登录 · 同步”，再重试。',
+        'Douyin wants a signed-in viewer for this video. Sign in at douyin.com in Chrome, press Douyin sign-in · Sync in the browser extension settings, then retry.',
+      );
+    }
+
+    if (message.includes('WECHAT_CHANNELS_VIDEO')) {
+      return tr(
+        '这篇公众号里的视频是嵌入的视频号，微信不给下载地址，读不到。可以在微信里打开视频号，复制文案贴到侧栏；或者手动录下来，再拖进侧栏。',
+        'The video in this WeChat article is an embedded Channels (视频号) video, which WeChat gives no download address for. Copy its text from WeChat into the side panel, or record it yourself and drop the file in.',
+      );
+    }
+    if (message.includes('WECHAT_NO_VIDEO')) {
+      return tr(
+        '这篇公众号文章里没有视频。纯文字文章要在设置里填好 AI 模型，插件会直接读正文总结。',
+        'This WeChat article has no video. For text-only articles, set up an AI model in settings and the plugin reads the article itself.',
+      );
+    }
+    if (message.includes('WECHAT_VERIFY')) {
+      return tr(
+        '微信要求先做人机验证才给看这篇文章，后端过不去。过一会儿再试；或者在浏览器打开文章，复制正文贴到侧栏。',
+        'WeChat asked for a verification before showing this article, which the backend cannot pass. Try again later, or open the article in a browser and paste its text into the side panel.',
+      );
+    }
+    if (message.includes('WECHAT_DELETED')) {
+      return tr('这篇公众号文章已被删除或屏蔽。', 'This WeChat article was deleted or blocked.');
+    }
+    if (message.includes('WECHAT_SILENT')) {
+      return tr(
+        '这篇公众号里的视频没有声音，没有可以转写的内容。',
+        'The video in this WeChat article has no sound, so there is nothing to transcribe.',
+      );
+    }
+    if (message.includes('WECHAT_TOO_LONG') || message.includes('WECHAT_TOO_LARGE')) {
+      return tr(
+        '这篇公众号里的视频太长或太大（上限 4 小时、600 MB），没有下载。',
+        'The video in this WeChat article is too long or too large (4 hours, 600 MB at most); it was not downloaded.',
+      );
+    }
+
+    if (lower.includes('[twitter]')) {
+      if (lower.includes('no video could be found')) {
+        return tr('这条 X 帖子里没有视频。', 'This X post has no video.');
+      }
+      if (
+        lower.includes('unavailable') ||
+        lower.includes('suspended') ||
+        lower.includes('deleted')
+      ) {
+        return tr(
+          '这条 X 帖子已删除、设了权限，或者作者账号被封。',
+          'This X post was deleted, is protected, or its account is suspended.',
+        );
+      }
+      return tr(
+        'X 要登录后才给这条视频。在 Chrome 里登录 x.com，然后在浏览器扩展的设置里点“X 登录 · 同步”，再重试。',
+        'X wants a signed-in viewer for this video. Sign in at x.com in Chrome, press X sign-in · Sync in the browser extension settings, then retry.',
+      );
+    }
+    if (message.includes('X URL must point to one post')) {
+      return tr(
+        '这个 X 链接不是一条帖子。打开带视频的那条帖子，复制它的链接（地址里有 /status/）。',
+        'This X link is not a single post. Open the post with the video and copy its link (it has /status/ in it).',
       );
     }
 

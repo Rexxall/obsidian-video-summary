@@ -426,5 +426,20 @@
   },
   "queueEmptyNoKey": {
     "message": "在视频上用右键菜单加入队列。"
+  },
+  "settingX": {
+    "message": "X 登录"
+  },
+  "settingDouyin": {
+    "message": "抖音登录"
+  },
+  "cookieDeniedSite": {
+    "message": "没有允许读取 $1 的 cookie，未同步。"
+  },
+  "syncingSite": {
+    "message": "正在同步 $1 登录…"
+  },
+  "syncedSite": {
+    "message": "已同步 $1 条 $2 cookie 到后端。"
   }
 }

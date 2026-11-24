@@ -148,6 +148,12 @@ export function titleForUrl(url: string): string {
       return `TikTok视频_${videoId}`;
     case 'xiaohongshu':
       return `小红书_${videoId}`;
+    case 'x': {
+      const status = url.match(/\/status\/(\d+)/);
+      return `X_${status ? status[1] : videoId}`;
+    }
+    case 'wechat':
+      return `公众号_${url.split('/s/')[1]?.slice(0, 22) || videoId}`;
     default:
       return `视频_${videoId}`;
   }

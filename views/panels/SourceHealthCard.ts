@@ -72,10 +72,18 @@ function nextStep(
             ),
             action: 'settings',
           }
-        : {
-            text: tr('登录后再重试，或者贴文稿。', 'Log in and retry, or paste a transcript.'),
-            action: 'paste',
-          };
+        : platform === 'x' || platform === 'douyin'
+          ? {
+              text: tr(
+                `在 Chrome 里登录${platform === 'x' ? ' x.com' : '抖音'}，在浏览器扩展设置里点“${platform === 'x' ? 'X' : '抖音'}登录 · 同步”，再重试。`,
+                `Sign in at ${platform === 'x' ? 'x.com' : 'douyin.com'} in Chrome, press ${platform === 'x' ? 'X' : 'Douyin'} sign-in · Sync in the browser extension settings, then retry.`,
+              ),
+              action: 'paste',
+            }
+          : {
+              text: tr('登录后再重试，或者贴文稿。', 'Log in and retry, or paste a transcript.'),
+              action: 'paste',
+            };
     case 'blocked':
       return {
         text: tr(

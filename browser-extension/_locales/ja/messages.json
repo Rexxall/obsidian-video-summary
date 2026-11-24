@@ -426,5 +426,20 @@
   },
   "queueEmptyNoKey": {
     "message": "右クリックメニューで動画をキューに追加できます。"
+  },
+  "settingX": {
+    "message": "X ログイン"
+  },
+  "settingDouyin": {
+    "message": "Douyin ログイン"
+  },
+  "cookieDeniedSite": {
+    "message": "$1 の Cookie が許可されず、同期していません。"
+  },
+  "syncingSite": {
+    "message": "$1 ログインを同期中…"
+  },
+  "syncedSite": {
+    "message": "$2 の Cookie $1 件をバックエンドに同期しました。"
   }
 }

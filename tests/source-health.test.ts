@@ -20,9 +20,31 @@ void test('each cause gets its own next step, and a route that cannot work is no
     friendly('ERROR: [Douyin] 1: Fresh cookies (not necessarily logged in) are needed'),
     { isLink: true },
   );
-  assert.equal(douyin?.problem, 'blocked');
-  assert.equal(douyin?.retryUseless, true);
+  // Fresh cookies from a browser fix it: sync the login, then retry.
+  assert.equal(douyin?.problem, 'login');
+  assert.equal(douyin?.retryUseless, false);
   assert.equal(douyin?.canPaste, true);
+
+  for (const raw of [
+    'WECHAT_CHANNELS_VIDEO: the video in this article is a Channels (视频号) video',
+    'WECHAT_NO_VIDEO: this WeChat article has no uploaded video',
+    'ERROR: [twitter] 1234567890: No video could be found in this tweet',
+  ]) {
+    const nothing = diagnoseSource(friendly(raw), { isLink: true });
+    assert.equal(nothing?.problem, 'blocked', raw);
+    assert.equal(nothing?.retryUseless, true, raw);
+  }
+  assert.equal(
+    diagnoseSource(friendly('ERROR: [twitter] 1234567890: NSFW tweet requires authentication'), {
+      isLink: true,
+    })?.problem,
+    'login',
+  );
+  assert.equal(
+    diagnoseSource(friendly('WECHAT_VERIFY: WeChat asked for a verification'), { isLink: true })
+      ?.problem,
+    'rate-limit',
+  );
 
   const youtube = diagnoseSource(
     friendly("ERROR: [youtube] x: Sign in to confirm you're not a bot."),

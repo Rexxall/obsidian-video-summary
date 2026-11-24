@@ -1,6 +1,6 @@
 import { BackendLostError, mayMeanBackendGone, withBackendWatch } from './BackendHealth';
 import { Notice, TFile, getFrontMatterInfo, parseYaml, requestUrl } from 'obsidian';
-import { MIN_ARTICLE_CHARS, extractArticle, isArticleLink } from './ArticleReader';
+import { MIN_ARTICLE_CHARS, extractArticle, isArticleLink, wechatVideoKind } from './ArticleReader';
 import { bilibiliNoteImages } from './BilibiliImages';
 import { bilibiliRef } from './BilibiliRef';
 import type { NoteImage } from './NoteStyle';
@@ -646,6 +646,11 @@ export class JobService {
             if (reply.status >= 400 || !reply.text) return;
             const doc = new DOMParser().parseFromString(reply.text, 'text/html');
             const { title, text } = extractArticle(doc);
+            // A WeChat article with an uploaded video: the backend transcribes the video.
+            if (detectPlatform(url) === 'wechat' && wechatVideoKind(reply.text) === 'upload') {
+              if (title) draft.title = title;
+              return;
+            }
             if (text.length < MIN_ARTICLE_CHARS) return;
             draft.input = { ...draft.input, transcript: text, article: true };
             if (title) draft.title = title;

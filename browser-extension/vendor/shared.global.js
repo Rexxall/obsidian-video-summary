@@ -26,10 +26,23 @@ const SUPPORTED_PLATFORMS = [
   'xiaohongshu.com',
   'xhslink.com',
   'xhs.cn',
+  'x.com',
+  'twitter.com',
+  't.co',
+  'mp.weixin.qq.com',
 ];
 
 /** Canonical platform identifiers. */
-const PLATFORMS = ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'generic'];
+const PLATFORMS = [
+  'youtube',
+  'bilibili',
+  'douyin',
+  'tiktok',
+  'xiaohongshu',
+  'x',
+  'wechat',
+  'generic',
+];
 
 /** Map a platform id -> the host substrings that belong to it. */
 const PLATFORM_HOSTS = {
@@ -38,19 +51,38 @@ const PLATFORM_HOSTS = {
   douyin: ['douyin.com', 'v.douyin.com', 'iesdouyin.com'],
   tiktok: ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'],
   xiaohongshu: ['xiaohongshu.com', 'xhslink.com', 'xhs.cn'],
+  x: ['x.com', 'twitter.com', 't.co'],
+  wechat: ['mp.weixin.qq.com'],
 };
+
+/**
+ * The link's host is one of `hosts` or under one of them. Matched on the host name, not the
+ * whole text: 'x.com' and 't.co' are inside many other addresses (netflix.com, reddit.com/t.co…).
+ */
+function hostIn(url, hosts) {
+  const text = url.trim();
+  let host = '';
+  try {
+    // Links pasted without a scheme ("youtube.com/watch?v=…") count too.
+    host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`).hostname;
+  } catch {
+    return false;
+  }
+  host = host.toLowerCase();
+  return hosts.some((entry) => host === entry || host.endsWith(`.${entry}`));
+}
 
 /** True if the URL belongs to a known video platform. */
 function isVideoUrl(url) {
   if (!url || typeof url !== 'string') return false;
-  return SUPPORTED_PLATFORMS.some((host) => url.includes(host));
+  return hostIn(url, SUPPORTED_PLATFORMS);
 }
 
 /** Detect a canonical platform id from a URL. Returns 'generic' when unknown. */
 function detectPlatform(url) {
   if (!url || typeof url !== 'string') return 'generic';
   for (const [platform, hosts] of Object.entries(PLATFORM_HOSTS)) {
-    if (hosts.some((host) => url.includes(host))) return platform;
+    if (hostIn(url, hosts)) return platform;
   }
   return 'generic';
 }

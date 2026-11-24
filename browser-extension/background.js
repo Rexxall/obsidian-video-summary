@@ -934,7 +934,12 @@ async function transferOne(rawItem, operation, settings) {
   throw new Error(`Unknown operation: ${operation}`);
 }
 
-const COOKIE_SITES = { bilibili: { domain: 'bilibili.com', login: 'SESSDATA' } };
+const COOKIE_SITES = {
+  bilibili: { domain: 'bilibili.com', login: 'SESSDATA' },
+  // X shows videos only to signed-in viewers, and Douyin often asks for a fresh login.
+  x: { domain: 'x.com', login: 'auth_token' },
+  douyin: { domain: 'douyin.com', login: 'sessionid' },
+};
 
 /** Send this browser's login cookies for one site to the user's own backend, for yt-dlp. */
 async function syncCookies(platform) {

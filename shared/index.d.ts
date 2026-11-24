@@ -2,7 +2,15 @@
 // Source of truth: Extensions/video-summary-shared/. Run `npm run sync` to refresh.
 // Type declarations for @video-summary/shared (consumed by the TypeScript plugin).
 
-export type Platform = 'youtube' | 'bilibili' | 'douyin' | 'tiktok' | 'xiaohongshu' | 'generic';
+export type Platform =
+  | 'youtube'
+  | 'bilibili'
+  | 'douyin'
+  | 'tiktok'
+  | 'xiaohongshu'
+  | 'x'
+  | 'wechat'
+  | 'generic';
 export type Mode = 'summary' | 'transcript-only' | 'info-only';
 export type Language = 'zh' | 'en' | 'ja';
 export type Action = 'process' | 'create-pending-note' | 'append-link';

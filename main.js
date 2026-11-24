@@ -253,6 +253,1100 @@ function separateTables(note) {
 // core/ReadingView.ts
 var import_obsidian = require("obsidian");
 
+// shared/platforms.mjs
+var SUPPORTED_PLATFORMS = [
+  "youtube.com",
+  "youtu.be",
+  "m.youtube.com",
+  "bilibili.com",
+  "b23.tv",
+  "douyin.com",
+  "v.douyin.com",
+  "iesdouyin.com",
+  "tiktok.com",
+  "vm.tiktok.com",
+  "vt.tiktok.com",
+  "xiaohongshu.com",
+  "xhslink.com",
+  "xhs.cn",
+  "x.com",
+  "twitter.com",
+  "t.co",
+  "mp.weixin.qq.com"
+];
+function hostIn(url, hosts) {
+  const text2 = url.trim();
+  let host = "";
+  try {
+    host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text2) ? text2 : `https://${text2}`).hostname;
+  } catch {
+    return false;
+  }
+  host = host.toLowerCase();
+  return hosts.some((entry) => host === entry || host.endsWith(`.${entry}`));
+}
+function isVideoUrl(url) {
+  if (!url || typeof url !== "string") return false;
+  return hostIn(url, SUPPORTED_PLATFORMS);
+}
+
+// shared/status.mjs
+function normalizeStatus(status) {
+  const s = (status || "").trim();
+  if (s === "pending") return "pending";
+  if (s === "running" || s === "\u23F3") return "running";
+  if (s === "success" || s === "\u2705" || s === "\u25B6\uFE0F") return "success";
+  if (s === "error" || s === "\u274C") return "error";
+  if (s === "excluded" || s.includes("\u26D4")) return "excluded";
+  return "other";
+}
+
+// shared/url.mjs
+function canonicalizeVideoUrl(url, opts = {}) {
+  const { keepP = false, keepTimestamp = false } = opts;
+  if (!url || typeof url !== "string") return url;
+  try {
+    const u = new URL(url);
+    const host = u.hostname;
+    const tParam = u.searchParams.get("t") || u.searchParams.get("start");
+    if (host.includes("youtube.com")) {
+      if (u.pathname === "/watch") {
+        const id = u.searchParams.get("v");
+        if (!id) return url;
+        let out = `https://www.youtube.com/watch?v=${id}`;
+        if (keepP && u.searchParams.get("index")) out += `&index=${u.searchParams.get("index")}`;
+        if (keepTimestamp && tParam) out += `&t=${tParam}`;
+        return out;
+      }
+      if (u.pathname.startsWith("/shorts/")) {
+        const id = u.pathname.split("/").filter(Boolean)[1];
+        let out = `https://www.youtube.com/shorts/${id}`;
+        if (keepTimestamp && tParam) out += `?t=${tParam}`;
+        return out;
+      }
+      return url;
+    }
+    if (host.includes("youtu.be")) {
+      const id = u.pathname.replace(/^\/+/, "").split("/")[0];
+      if (!id) return url;
+      let out = `https://www.youtube.com/watch?v=${id}`;
+      if (keepTimestamp && tParam) out += `&t=${tParam}`;
+      return out;
+    }
+    if (host.includes("bilibili.com")) {
+      const bvid = u.searchParams.get("bvid");
+      let pathname = u.pathname.replace(/\/$/, "");
+      if (bvid && !/\/video\/BV/i.test(pathname)) pathname = `/video/${bvid}`;
+      let out = u.origin + pathname;
+      const parts2 = [];
+      if (keepP && u.searchParams.get("p")) parts2.push(`p=${u.searchParams.get("p")}`);
+      if (keepTimestamp && u.searchParams.get("t")) parts2.push(`t=${u.searchParams.get("t")}`);
+      if (parts2.length) out += `?${parts2.join("&")}`;
+      return out;
+    }
+    if (host.includes("douyin.com") || host.includes("tiktok.com")) {
+      return `${u.origin}${u.pathname}${u.search}`;
+    }
+    return url;
+  } catch {
+    return url;
+  }
+}
+
+// shared/payload.mjs
+var MODES = ["summary", "transcript-only", "info-only"];
+var LANGUAGES = ["zh", "en", "ja"];
+var MODE_SET = new Set(MODES);
+var LANG_SET = new Set(LANGUAGES);
+
+// utils/json.ts
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function asRecord(value) {
+  return isRecord(value) ? value : {};
+}
+function asArray(value) {
+  return Array.isArray(value) ? value : [];
+}
+function asText(value) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return void 0;
+}
+function scalarText(value) {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : "";
+}
+
+// utils/VideoUtils.ts
+var TRANSCRIPT_FOLD_START = "<!-- video-summary-transcript:start -->";
+var VIDEO_STATUS_FIELDS = [
+  "video_summary_status",
+  "video_processing_status",
+  "video_status"
+];
+var YAML_BLOCK_MARKERS = /* @__PURE__ */ new Set(["|", "|-", "|+", ">", ">-", ">+"]);
+var EMPTY_OUTPUT_VALUES = /* @__PURE__ */ new Set([
+  "",
+  "null",
+  "undefined",
+  "n/a",
+  "none",
+  "\uFF08\u65E0\uFF09",
+  "\u6682\u65E0",
+  "\u5F85\u751F\u6210"
+]);
+var NON_VIDEO_CONTENT_TYPES = /* @__PURE__ */ new Set([
+  "image",
+  "images",
+  "article",
+  "text",
+  "note",
+  "document",
+  "pdf",
+  "webpage",
+  "supplemental_handoff",
+  "system-design"
+]);
+var VideoUtils = class {
+  /**
+   * 验证是否为有效的视频URL
+   * 平台列表统一来自 constants.ts（单一数据源），避免检测与处理逻辑漂移
+   * （此前这里只有 5 个平台，而 constants 里有 14 个，导致短链/小红书识别不一致）。
+   */
+  static isValidVideoUrl(url) {
+    return isVideoUrl(url);
+  }
+  /**
+   * 从内容中提取视频URL
+   */
+  static extractVideoUrl(content) {
+    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (fmMatch) {
+      const fmText = fmMatch[1];
+      const arrayLinkMatch = fmText.match(/^link:\s*\n((?:\s*-\s*https?:\/\/[^\n]+\n?)+)/m);
+      if (arrayLinkMatch) {
+        const arrayContent = arrayLinkMatch[1];
+        const urlMatches = arrayContent.match(/https?:\/\/[^\s\n]+/g);
+        if (urlMatches) {
+          for (const rawUrl of urlMatches) {
+            const url = this.trimExtractedUrl(rawUrl);
+            if (this.isValidVideoUrl(url)) {
+              return url;
+            }
+          }
+        }
+      }
+      const linkMatch = fmText.match(/^link:\s*(.+)$/m);
+      if (linkMatch) {
+        const link = this.stripYamlQuotes(linkMatch[1].trim());
+        if (this.isValidVideoUrl(link)) {
+          return link;
+        }
+      }
+    }
+    const urlRegex = /https?:\/\/[^\s<>"{}|\\^`[\]]+/g;
+    const urls = content.match(urlRegex);
+    if (urls) {
+      for (const rawUrl of urls) {
+        const url = this.trimExtractedUrl(rawUrl);
+        if (this.isValidVideoUrl(url)) {
+          return url;
+        }
+      }
+    }
+    return null;
+  }
+  /**
+   * 提取正文中的所有视频链接，供旧笔记兜底索引判断是否是多链接聚合页。
+   * 同一视频的时间戳链接会折叠，但 B 站分 P 会保留为不同链接。
+   */
+  static extractVideoUrls(content) {
+    const urlRegex = /https?:\/\/[^\s<>"{}|\\^`[\]]+/g;
+    const urls = content.match(urlRegex) ?? [];
+    const unique = /* @__PURE__ */ new Map();
+    for (const rawUrl of urls) {
+      const url = this.trimExtractedUrl(rawUrl);
+      if (!this.isValidVideoUrl(url)) continue;
+      const canonical = this.cleanVideoUrlKeepP(url);
+      if (!unique.has(canonical)) unique.set(canonical, url);
+    }
+    return Array.from(unique.values());
+  }
+  static trimExtractedUrl(value) {
+    return value.replace(/[),.;:!?，。；：！？）】》]+$/g, "");
+  }
+  /**
+   * 剥掉 YAML 标量外层的成对引号（link: "https://..." / link: 'https://...'）
+   */
+  static stripYamlQuotes(value) {
+    if (value.length >= 2 && (value.startsWith('"') && value.endsWith('"') || value.startsWith("'") && value.endsWith("'"))) {
+      return value.slice(1, -1).trim();
+    }
+    return value;
+  }
+  /**
+   * 从内容中提取处理状态
+   */
+  static getProcessingStatus(content) {
+    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!fmMatch) return "pending";
+    const fmText = fmMatch[1];
+    const hasGeneratedOutput = this.hasMeaningfulYamlField(fmText, "summary") || this.hasMeaningfulYamlField(fmText, "video_transcript") || content.includes(TRANSCRIPT_FOLD_START);
+    return this.resolveProcessingStatus(
+      (field) => this.readYamlScalar(fmText, field),
+      hasGeneratedOutput
+    );
+  }
+  /**
+   * 检查是否为视频笔记
+   * 如果status中有 '⛔️' 标志，则排除
+   */
+  static isVideoNote(content) {
+    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (fmMatch) {
+      const fmText = fmMatch[1];
+      if (this.isExplicitlyNonVideoFromRawFrontmatter(fmText)) return false;
+      if (this.hasExplicitVideoMarkerFromRawFrontmatter(fmText)) return true;
+      const videoUrl2 = this.extractVideoUrl(content);
+      const hasVideoUrl = !!videoUrl2;
+      const hasVideoMetadata = this.hasVideoMetadata(content);
+      return hasVideoUrl || hasVideoMetadata;
+    }
+    const videoUrl = this.extractVideoUrl(content);
+    return !!videoUrl;
+  }
+  /**
+   * 从内容中提取提供的文稿
+   */
+  static extractProvidedTranscript(content) {
+    const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
+    if (fmMatch) {
+      const fmText = fmMatch[1];
+      const transcriptMatch = fmText.match(
+        /^provided_transcript:\s*(?:[|>][+-]?)?[ \t]*\n((?:^[ \t]*(?:\n|$)|^[ \t]+.*(?:\n|$))*)/m
+      );
+      if (transcriptMatch && transcriptMatch[1].trim()) {
+        const rawBlock = transcriptMatch[1];
+        const lines = rawBlock.split(/\r?\n/);
+        let minIndent = null;
+        for (const line of lines) {
+          if (line.trim().length > 0) {
+            const indentMatch = line.match(/^([ \t]+)/);
+            if (indentMatch) {
+              const indent = indentMatch[1].length;
+              if (minIndent === null || indent < minIndent) {
+                minIndent = indent;
+              }
+            }
+          }
+        }
+        const strippedLines = lines.map((line) => {
+          if (line.trim().length === 0) return "";
+          return minIndent !== null ? line.substring(minIndent) : line;
+        });
+        return strippedLines.join("\n").trim();
+      }
+      const singleLineMatch = fmText.match(/^provided_transcript:\s*(.+)$/m);
+      if (singleLineMatch) {
+        const val = singleLineMatch[1].trim();
+        if (val !== "|" && val !== "|-" && val !== "|+" && val !== ">" && val !== ">-" && val !== ">+") {
+          return this.unquoteYamlScalar(val);
+        }
+      }
+    }
+    return null;
+  }
+  /** A single-line YAML value as written: 'a ''b''' and "a \"b\"" lose their quotes. */
+  static unquoteYamlScalar(raw) {
+    const value = raw.trim();
+    if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+      return value.slice(1, -1).replace(/''/g, "'");
+    }
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+      try {
+        const parsed = JSON.parse(value);
+        if (typeof parsed === "string") return parsed;
+      } catch {
+      }
+      return value.slice(1, -1);
+    }
+    return value;
+  }
+  /**
+   * 从内容中提取本地文件名
+   */
+  static extractLocalFileName(content) {
+    const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
+    if (fmMatch) {
+      const fmText = fmMatch[1];
+      const fileNameMatch = fmText.match(/^(local_file|localFileName|localFile):\s*(.+)$/m);
+      if (fileNameMatch) {
+        return this.unquoteYamlScalar(fileNameMatch[2]) || null;
+      }
+    }
+    return null;
+  }
+  /**
+   * 基于 frontmatter 判断是否为视频笔记（无需读取正文）
+   */
+  static isVideoNoteFromFrontmatter(frontmatter) {
+    if (!isRecord(frontmatter)) return false;
+    if (this.isExplicitlyNonVideoFromFrontmatter(frontmatter)) return false;
+    if (this.hasExplicitVideoMarker(frontmatter)) return true;
+    const linkField = frontmatter.link;
+    if (Array.isArray(linkField)) {
+      const videoLinks = /* @__PURE__ */ new Set();
+      for (const l of linkField) {
+        if (typeof l === "string" && this.isValidVideoUrl(l)) {
+          videoLinks.add(this.cleanVideoUrlKeepP(l));
+        }
+      }
+      if (videoLinks.size === 1) return true;
+    } else if (typeof linkField === "string") {
+      if (this.isValidVideoUrl(linkField)) return true;
+    }
+    if (typeof frontmatter.provided_transcript === "string" && frontmatter.provided_transcript.trim())
+      return true;
+    if (this.hasLegacyMediaInputFromFrontmatter(frontmatter)) return true;
+    if (typeof frontmatter.video_transcript === "string" && this.isMeaningfulOutputValue(frontmatter.video_transcript))
+      return true;
+    if (typeof frontmatter.video_title === "string" && frontmatter.video_title.trim() && this.isMeaningfulOutputValue(frontmatter.summary))
+      return true;
+    return false;
+  }
+  /**
+   * 明确声明为非视频的来源优先于链接/正文兜底，避免图片和文章采集笔记混入媒体库。
+   */
+  static isExplicitlyNonVideoFromFrontmatter(frontmatter) {
+    if (!isRecord(frontmatter)) return false;
+    const pluginStatus = this.readPluginStatusFromFrontmatter(frontmatter);
+    if (pluginStatus.present && pluginStatus.normalized === "excluded") return true;
+    if (!pluginStatus.present) {
+      const genericStatus = this.normalizeStatus(scalarText(frontmatter.status).trim());
+      if (genericStatus === "excluded") return true;
+    }
+    const marker = frontmatter.video_summary;
+    if (marker === false || scalarText(marker).trim().toLowerCase() === "false") return true;
+    for (const field of ["source_type", "content_type", "type"]) {
+      const value = scalarText(frontmatter[field]).trim().toLowerCase();
+      if (NON_VIDEO_CONTENT_TYPES.has(value)) return true;
+    }
+    const transcriptStatus = scalarText(frontmatter.video_transcript_status).trim().toLowerCase();
+    return transcriptStatus === "not-applicable" || transcriptStatus === "not_applicable";
+  }
+  /**
+   * 基于 frontmatter 获取处理状态
+   */
+  static getProcessingStatusFromFrontmatter(frontmatter) {
+    if (!isRecord(frontmatter)) return "pending";
+    const hasGeneratedOutput = this.hasGeneratedOutputFromFrontmatter(frontmatter);
+    return this.resolveProcessingStatus((field) => {
+      if (!Object.prototype.hasOwnProperty.call(frontmatter, field)) {
+        return { present: false, value: "" };
+      }
+      return { present: true, value: scalarText(frontmatter[field]).trim() };
+    }, hasGeneratedOutput);
+  }
+  static hasGeneratedOutputFromFrontmatter(frontmatter) {
+    if (!isRecord(frontmatter)) return false;
+    return this.isMeaningfulOutputValue(frontmatter.summary) || this.isMeaningfulOutputValue(frontmatter.video_transcript);
+  }
+  static hasGeneratedOutput(content) {
+    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!fmMatch) return false;
+    const fmText = fmMatch[1];
+    return this.hasMeaningfulYamlField(fmText, "summary") || this.hasMeaningfulYamlField(fmText, "video_transcript") || content.includes(TRANSCRIPT_FOLD_START);
+  }
+  /**
+   * 小红书详情 URL 本身不能区分图文与视频；旧笔记必须有真实媒体证据才进入视频库。
+   */
+  static hasDirectVideoEvidence(content) {
+    return /<video\b/i.test(content) || /(?:https?:\/\/|!?\[\[)[^\s\]<>"']+\.(?:mp4|m4v|mov|webm)(?:[?#][^\s\]<>"']*)?/i.test(content);
+  }
+  static isSupportedLocalMediaPath(value) {
+    return /\.(?:mp4|mkv|mov|avi|flv|webm|mp3|m4a|wav|aac|flac|ogg)$/i.test(value.trim());
+  }
+  static hasLegacyMediaInputFromFrontmatter(frontmatter) {
+    if (!isRecord(frontmatter)) return false;
+    return [
+      frontmatter.local_file,
+      frontmatter.localFileName,
+      frontmatter.localFile,
+      frontmatter.source_file,
+      frontmatter.audio_source,
+      frontmatter.video_file,
+      frontmatter.media_file
+    ].some((value) => typeof value === "string" && this.isSupportedLocalMediaPath(value));
+  }
+  /**
+   * 检查内容是否包含视频元数据
+   */
+  static hasVideoMetadata(content) {
+    if (this.extractVideoUrl(content)) {
+      return true;
+    }
+    if (this.extractProvidedTranscript(content)) {
+      return true;
+    }
+    const localFile = this.extractLocalFileName(content);
+    if (localFile && this.isSupportedLocalMediaPath(localFile)) {
+      return true;
+    }
+    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (fmMatch) {
+      const fmText = fmMatch[1];
+      if (this.hasMeaningfulYamlField(fmText, "video_transcript")) {
+        return true;
+      }
+    }
+    return false;
+  }
+  static resolveProcessingStatus(readField, hasGeneratedOutput) {
+    for (const field of VIDEO_STATUS_FIELDS) {
+      const dedicated = readField(field);
+      if (!dedicated.present) continue;
+      const normalized = this.normalizeStatus(dedicated.value);
+      if (normalized !== "other") return normalized;
+      return hasGeneratedOutput ? "success" : "pending";
+    }
+    const generic = readField("status");
+    if (generic.present) {
+      const normalized = this.normalizeStatus(generic.value);
+      if (normalized === "error" && hasGeneratedOutput) {
+        const processingError = readField("processing_error");
+        if (!processingError.present || !this.isMeaningfulOutputValue(processingError.value)) {
+          return "success";
+        }
+      }
+      if (normalized !== "other") return normalized;
+    }
+    return hasGeneratedOutput ? "success" : "pending";
+  }
+  static readPluginStatusFromFrontmatter(frontmatter) {
+    for (const field of VIDEO_STATUS_FIELDS) {
+      if (!Object.prototype.hasOwnProperty.call(frontmatter, field)) continue;
+      return {
+        present: true,
+        normalized: this.normalizeStatus(scalarText(frontmatter[field]).trim())
+      };
+    }
+    return { present: false, normalized: "other" };
+  }
+  static hasExplicitVideoMarker(frontmatter) {
+    const pluginStatus = this.readPluginStatusFromFrontmatter(frontmatter);
+    if (pluginStatus.present) return true;
+    const markerValues = [
+      frontmatter.video_summary,
+      frontmatter.video_summary_plugin,
+      frontmatter.video_summary_managed
+    ];
+    if (markerValues.some(
+      (value) => value === true || ["true", "yes", "managed", "video"].includes(scalarText(value).trim().toLowerCase())
+    )) {
+      return true;
+    }
+    const source = scalarText(frontmatter.source).trim().toLowerCase();
+    const sourceType = scalarText(frontmatter.source_type).trim().toLowerCase();
+    return ["video-summary", "video_summary", "obsidian-video-summary"].includes(source) || ["video", "audio", "media"].includes(sourceType);
+  }
+  static hasExplicitVideoMarkerFromRawFrontmatter(fmText) {
+    if (VIDEO_STATUS_FIELDS.some((field) => {
+      return this.readYamlScalar(fmText, field).present;
+    })) {
+      return true;
+    }
+    for (const field of ["video_summary", "video_summary_plugin", "video_summary_managed"]) {
+      const marker = this.readYamlScalar(fmText, field);
+      if (marker.present && ["true", "yes", "managed", "video"].includes(marker.value.toLowerCase())) {
+        return true;
+      }
+    }
+    const source = this.readYamlScalar(fmText, "source");
+    const sourceType = this.readYamlScalar(fmText, "source_type");
+    return source.present && ["video-summary", "video_summary", "obsidian-video-summary"].includes(
+      source.value.toLowerCase()
+    ) || sourceType.present && ["video", "audio", "media"].includes(sourceType.value.toLowerCase());
+  }
+  static isExplicitlyNonVideoFromRawFrontmatter(fmText) {
+    const pluginStatus = VIDEO_STATUS_FIELDS.map(
+      (field) => this.readYamlScalar(fmText, field)
+    ).find((value) => value.present);
+    if (pluginStatus && this.normalizeStatus(pluginStatus.value) === "excluded") return true;
+    if (!pluginStatus) {
+      const status = this.readYamlScalar(fmText, "status");
+      if (status.present && this.normalizeStatus(status.value) === "excluded") return true;
+    }
+    const marker = this.readYamlScalar(fmText, "video_summary");
+    if (marker.present && marker.value.toLowerCase() === "false") return true;
+    for (const field of ["source_type", "content_type", "type"]) {
+      const value = this.readYamlScalar(fmText, field);
+      if (value.present && NON_VIDEO_CONTENT_TYPES.has(value.value.toLowerCase())) return true;
+    }
+    const transcriptStatus = this.readYamlScalar(fmText, "video_transcript_status");
+    if (!transcriptStatus.present) return false;
+    const normalized = transcriptStatus.value.toLowerCase();
+    return normalized === "not-applicable" || normalized === "not_applicable";
+  }
+  static readYamlScalar(fmText, field) {
+    const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = fmText.match(new RegExp(`^${escapedField}:\\s*(.*)$`, "m"));
+    if (!match) return { present: false, value: "" };
+    return { present: true, value: this.stripYamlQuotes(match[1].trim()) };
+  }
+  static hasMeaningfulYamlField(fmText, field) {
+    const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = fmText.match(new RegExp(`^${escapedField}:\\s*(.*)$`, "m"));
+    if (!match) return false;
+    const inlineValue = this.stripYamlQuotes(match[1].trim());
+    if (!YAML_BLOCK_MARKERS.has(inlineValue)) {
+      return this.isMeaningfulOutputValue(inlineValue);
+    }
+    const fieldLineEnd = (match.index ?? 0) + match[0].length;
+    const followingLines = fmText.slice(fieldLineEnd).replace(/^\r?\n/, "").split(/\r?\n/);
+    const blockLines = [];
+    for (const line of followingLines) {
+      if (!line.trim() || /^[ \t]+/.test(line)) {
+        blockLines.push(line);
+        continue;
+      }
+      break;
+    }
+    return this.isMeaningfulOutputValue(blockLines.join("\n"));
+  }
+  static isMeaningfulOutputValue(value) {
+    if (typeof value !== "string") return false;
+    const normalized = value.trim();
+    if (EMPTY_OUTPUT_VALUES.has(normalized.toLowerCase())) return false;
+    return !/^<!--[\s\S]*-->$/.test(normalized);
+  }
+  /**
+   * 清理视频URL，去除多余参数
+   */
+  static cleanVideoUrl(url) {
+    return canonicalizeVideoUrl(url);
+  }
+  /**
+   * 清理视频URL，但保留p参数（用于单个链接模式）
+   */
+  static cleanVideoUrlKeepP(url) {
+    return canonicalizeVideoUrl(url, { keepP: true });
+  }
+  /**
+   * 从B站URL中提取视频ID
+   */
+  static extractBilibiliVideoId(url) {
+    const bvMatch = url.match(/BV[a-zA-Z0-9]+/);
+    if (bvMatch) {
+      return bvMatch[0];
+    }
+    const avMatch = url.match(/av(\d+)/);
+    if (avMatch) {
+      return `av${avMatch[1]}`;
+    }
+    return null;
+  }
+  /**
+   * 从URL中提取当前P数
+   */
+  static extractCurrentPFromUrl(url) {
+    const pMatch = url.match(/[?&]p=(\d+)/);
+    if (pMatch) {
+      return parseInt(pMatch[1]);
+    }
+    return null;
+  }
+  /**
+   * 生成分P链接
+   */
+  static generatePartUrl(originalUrl, videoId, partIndex) {
+    if (originalUrl.includes("bilibili.com")) {
+      return `https://www.bilibili.com/video/${videoId}?p=${partIndex}`;
+    }
+    return originalUrl;
+  }
+  /**
+   * 获取状态文本描述
+   */
+  static getStatusText(status) {
+    const normalized = this.normalizeStatus(status);
+    switch (normalized) {
+      case "pending":
+        return "\u5F85\u5904\u7406";
+      case "running":
+        return "\u5904\u7406\u4E2D";
+      case "success":
+        return "\u5DF2\u5904\u7406";
+      case "error":
+        return "\u5904\u7406\u5931\u8D25";
+      case "excluded":
+        return "\u975E\u89C6\u9891\u7B14\u8BB0";
+      default:
+        return "\u5DF2\u5904\u7406";
+    }
+  }
+  /**
+   * 获取状态CSS类名
+   */
+  static getStatusClass(status) {
+    const normalized = this.normalizeStatus(status);
+    switch (normalized) {
+      case "pending":
+        return "pending";
+      case "running":
+        return "running";
+      case "success":
+        return "success";
+      case "error":
+        return "error";
+      case "excluded":
+        return "excluded";
+      default:
+        return "success";
+    }
+  }
+  static normalizeStatus(status) {
+    return normalizeStatus(status);
+  }
+};
+
+// core/ReadingViewRule.ts
+function wantsReadingView(enabled, frontmatter, alreadyOpenedHere) {
+  if (!enabled || alreadyOpenedHere) return false;
+  if (!VideoUtils.isVideoNoteFromFrontmatter(frontmatter)) return false;
+  return VideoUtils.getProcessingStatusFromFrontmatter(frontmatter) === "success";
+}
+var VIEW_MODE_KEY = "obsidianUIMode";
+function markReadingView(frontmatter) {
+  if (frontmatter[VIEW_MODE_KEY] === void 0 || frontmatter[VIEW_MODE_KEY] === "") {
+    frontmatter[VIEW_MODE_KEY] = "preview";
+  }
+}
+
+// core/ReadingView.ts
+function installReadingView(app, enabled, libraryStatus) {
+  const proto = import_obsidian.WorkspaceLeaf.prototype;
+  const original = proto.openFile;
+  proto.openFile = function(file, openState) {
+    try {
+      const showing = this.view?.file?.path === file?.path;
+      const askedMode = openState?.state?.mode;
+      if (file instanceof import_obsidian.TFile && file.extension === "md" && !showing && !askedMode) {
+        const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+        const finished = libraryStatus(file.path) === "success" || wantsReadingView(true, frontmatter, false);
+        if (enabled() && finished) {
+          openState = { ...openState, state: { ...openState?.state, mode: "preview" } };
+        }
+      }
+    } catch {
+    }
+    return original.call(this, file, openState);
+  };
+  return () => {
+    if (proto.openFile !== original) proto.openFile = original;
+  };
+}
+
+// utils/NoteOutput.ts
+function cleanVideoScaffold(body) {
+  const normalized = body.replace(/\r\n/g, "\n");
+  return normalized.replace(
+    /^\s*# [^\n]+\n+## 基本信息\n- \*\*视频链接\*\*: [^\n]*\n- \*\*创建时间\*\*: [^\n]*\n- \*\*处理状态\*\*: 待处理\n+(?:## 视频内容\n<!-- 视频总结将在这里生成 -->\n+)?## 笔记\n<!-- 个人笔记将在这里生成 -->\n+## 文稿\n<!-- 视频文稿将在这里生成 -->\s*/,
+    ""
+  );
+}
+function cleanCaptureScaffold(body) {
+  return body.replace(/\r\n/g, "\n").replace(
+    /^\s*# [^\n]+\n+> \[!info\] Video Summary Inbox\n> [^\n]*\n+(?:\[打开原视频\]\([^\n]*\)|本地文件：`[^\n]*`)[ \t]*\n*/,
+    ""
+  );
+}
+function transcriptFoldTitle(note) {
+  const text2 = (note || "").replace(/```[\s\S]*?```/g, "").replace(/<[^>]+>|\[![\w-]+\][+-]?|\]\([^)]*\)|https?:\/\/\S+|<!--[\s\S]*?-->/g, "");
+  const kana = (text2.match(/[\u3040-\u30ff]/g) || []).length;
+  const han = (text2.match(/[\u4e00-\u9fff]/g) || []).length;
+  const latin = (text2.match(/[A-Za-z]/g) || []).length;
+  if (latin && latin > (han + kana) * 4) return "Transcript";
+  if (kana && kana * 10 >= han) return "\u6587\u5B57\u8D77\u3053\u3057";
+  return "\u539F\u59CB\u6587\u7A3F";
+}
+function renderTranscriptFold(transcript, title = "\u539F\u59CB\u6587\u7A3F") {
+  if (!transcript.trim()) return "";
+  const lines = transcript.trim().replace(/\r\n/g, "\n").replace(/([^\n])(?=\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?\])/g, "$1\n");
+  return `> [!quote]- ${title}
+` + lines.split("\n").map((line) => "> " + line).join("\n");
+}
+function readTranscriptFold(content) {
+  const match = content.match(
+    /<!-- video-summary-transcript:start -->\s*\n> \[!quote\]-[^\n]*\n([\s\S]*?)\n<!-- video-summary-transcript:end -->/
+  );
+  if (!match) return null;
+  const text2 = match[1].split("\n").map((line) => line.replace(/^> ?/, "")).join("\n").trim();
+  return text2 || null;
+}
+function writeCleanVideoBody(body, result, updateSummary = true) {
+  const replace = (text2, kind, value) => {
+    const start = `<!-- video-summary-${kind}:start -->`;
+    const end = `<!-- video-summary-${kind}:end -->`;
+    const regex = new RegExp(`${start}[\\s\\S]*?${end}`, "g");
+    const block = value.trim() ? `${start}
+${value.trim()}
+${end}` : "";
+    if (regex.test(text2)) return text2.replace(regex, () => block);
+    return block ? `${text2.trimEnd()}
+
+${block}`.trimStart() : text2;
+  };
+  let next = cleanCaptureScaffold(cleanVideoScaffold(body));
+  next = replace(next, "evidence", "");
+  next = replace(next, "attention", "");
+  if (updateSummary && (result.note || result.summary)) {
+    next = replace(next, "generated", result.note || result.summary || "");
+  }
+  if (result.video_transcript?.trim()) {
+    next = replace(
+      next,
+      "transcript",
+      renderTranscriptFold(
+        result.video_transcript,
+        // With only a new transcript, the note already in the body tells the language.
+        transcriptFoldTitle(result.note || result.summary || next)
+      )
+    );
+  }
+  return next.trim() + "\n";
+}
+function relinkVideoJobs(store, oldPath, file) {
+  if (oldPath === file.path) return;
+  for (const job of store.getAll()) {
+    if (job.notePath === oldPath)
+      store.update(job.id, { notePath: file.path, title: file.basename });
+  }
+}
+
+// utils/desktop.ts
+function desktopRequire(id) {
+  const nodeRequire = window.require;
+  return nodeRequire?.(id);
+}
+function openPathInSystem(path) {
+  const electron = desktopRequire("electron");
+  const openPath = electron?.shell?.openPath;
+  if (!openPath) return false;
+  void openPath(path);
+  return true;
+}
+function dockerSearchPath() {
+  const env = desktopRequire("process").env ?? {};
+  const home = env.HOME || env.USERPROFILE || "";
+  const separator = env.USERPROFILE && !env.HOME ? ";" : ":";
+  const extra = env.HOME ? [
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+    `${home}/.orbstack/bin`,
+    `${home}/.docker/bin`,
+    "/Applications/OrbStack.app/Contents/MacOS/xbin",
+    "/Applications/Docker.app/Contents/Resources/bin"
+  ] : ["C:\\Program Files\\Docker\\Docker\\resources\\bin"];
+  return [env.PATH || "", ...extra].filter(Boolean).join(separator);
+}
+function runProgram(file, args, options = {}) {
+  const childProcess = desktopRequire("child_process");
+  if (!childProcess?.execFile) {
+    return Promise.resolve({ code: null, stdout: "", stderr: "", notFound: true });
+  }
+  const env = desktopRequire("process").env ?? {};
+  return new Promise((resolve) => {
+    try {
+      const child = childProcess.execFile(
+        file,
+        args,
+        {
+          cwd: options.cwd,
+          timeout: options.timeoutMs ?? 1e4,
+          env: { ...env, PATH: dockerSearchPath() }
+        },
+        (error, stdout, stderr) => {
+          if (!error) {
+            resolve({ code: 0, stdout: String(stdout), stderr: String(stderr) });
+            return;
+          }
+          resolve({
+            code: typeof error.code === "number" ? error.code : null,
+            stdout: String(stdout || ""),
+            stderr: String(stderr || error.message || ""),
+            notFound: error.code === "ENOENT"
+          });
+        }
+      );
+      if (options.input !== void 0 && child.stdin) {
+        child.stdin.on("error", () => void 0);
+        child.stdin.end(options.input);
+      }
+    } catch (error) {
+      resolve({ code: null, stdout: "", stderr: String(error), notFound: true });
+    }
+  });
+}
+function dockerEngineApp() {
+  const fs = desktopRequire("fs");
+  if (!fs) return null;
+  const candidates = [
+    { name: "OrbStack", path: "/Applications/OrbStack.app" },
+    { name: "Docker Desktop", path: "/Applications/Docker.app" },
+    { name: "Docker Desktop", path: "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe" }
+  ];
+  return candidates.find((candidate) => fs.existsSync(candidate.path)) ?? null;
+}
+async function openDockerEngine() {
+  const app = dockerEngineApp();
+  if (!app) return false;
+  if (app.path.endsWith(".app")) {
+    return (await runProgram("/usr/bin/open", ["-g", app.path], { timeoutMs: 8e3 })).code === 0;
+  }
+  const electron = desktopRequire("electron");
+  if (!electron?.shell?.openPath) return false;
+  return await electron.shell.openPath(app.path) === "";
+}
+function pathExists(path) {
+  const fs = desktopRequire("fs");
+  try {
+    return !!fs?.existsSync(path);
+  } catch {
+    return false;
+  }
+}
+function joinPath(...parts2) {
+  const path = desktopRequire("path");
+  return path ? path.join(...parts2) : parts2.join("/");
+}
+async function pickFolderInSystem(title) {
+  const electron = desktopRequire("electron");
+  let dialog = electron?.remote?.dialog;
+  if (!dialog) {
+    try {
+      dialog = desktopRequire("@electron/remote")?.dialog;
+    } catch {
+      dialog = void 0;
+    }
+  }
+  if (!dialog) return null;
+  const result = await dialog.showOpenDialog({ title, properties: ["openDirectory"] });
+  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+}
+function readTextOutsideVault(path) {
+  const fs = desktopRequire("fs");
+  try {
+    return fs ? fs.readFileSync(path, "utf8") : null;
+  } catch {
+    return null;
+  }
+}
+function writeTextOutsideVault(dir, name, text2, mode = 420) {
+  const fs = desktopRequire("fs");
+  if (!fs) throw new Error("No file access on this device");
+  fs.mkdirSync(dir, { recursive: true });
+  const target2 = joinPath(dir, name);
+  fs.writeFileSync(target2, text2, { mode });
+  fs.chmodSync(target2, mode);
+}
+function makeFolderOutsideVault(path) {
+  const fs = desktopRequire("fs");
+  fs?.mkdirSync(path, { recursive: true });
+}
+function homeFolder() {
+  const os = desktopRequire("os");
+  return os?.homedir?.() ?? "";
+}
+async function openFileInSystem(path) {
+  const electron = desktopRequire("electron");
+  if (!electron?.shell?.openPath) return false;
+  return await electron.shell.openPath(path) === "";
+}
+function portIsFree(port) {
+  const net = desktopRequire("net");
+  if (!net?.createServer) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.once("listening", () => server.close(() => resolve(true)));
+    server.listen(port, "0.0.0.0");
+  });
+}
+
+// core/ExtensionBridge.ts
+var CODE_PREFIX = "vsb1";
+var MAX_BODY_BYTES = 8 * 1024 * 1024;
+function bridgePairingCode(port, token) {
+  return `${CODE_PREFIX}.${port}.${token}`;
+}
+function newBridgeToken() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+function decideBridgeRequest(request, expectedToken, version) {
+  const origin = request.origin || "";
+  if (origin && !/^(chrome|moz|safari-web)-extension:\/\//.test(origin)) {
+    return { status: 403, body: { ok: false, error: "forbidden origin" } };
+  }
+  if (!expectedToken || request.token !== expectedToken) {
+    return { status: 401, body: { ok: false, error: "pairing code does not match" } };
+  }
+  if (request.path === "/video-summary/ping") {
+    if (request.method !== "GET") return { status: 405, body: { ok: false } };
+    return { status: 200, body: { ok: true, name: "video-summary", version } };
+  }
+  if (request.path !== "/video-summary/capture") {
+    return { status: 404, body: { ok: false, error: "not found" } };
+  }
+  if (request.method !== "POST") return { status: 405, body: { ok: false } };
+  if ((request.body || "").length > MAX_BODY_BYTES) {
+    return { status: 413, body: { ok: false, error: "too large" } };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(request.body || "{}");
+  } catch {
+    return { status: 400, body: { ok: false, error: "invalid JSON" } };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { status: 400, body: { ok: false, error: "invalid body" } };
+  }
+  const params = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (typeof value === "string" || typeof value === "number") params[key] = String(value);
+  }
+  if (!(params.url || "").trim()) {
+    return { status: 400, body: { ok: false, error: "missing url" } };
+  }
+  return { status: 202, body: { ok: true }, params };
+}
+var ExtensionBridge = class {
+  constructor(options) {
+    this.options = options;
+    this.server = null;
+    this.state = "off";
+  }
+  start(port, token) {
+    this.stop();
+    const http = desktopRequire("http");
+    if (!http?.createServer) {
+      this.setState("unavailable");
+      return;
+    }
+    const server = http.createServer((req, res) => this.handle(req, res, token));
+    server.on("error", (error) => {
+      this.setState(error.code === "EADDRINUSE" ? "port-in-use" : "unavailable");
+      this.server = null;
+    });
+    server.listen(port, "127.0.0.1", () => this.setState("listening"));
+    this.server = server;
+  }
+  stop() {
+    this.server?.close();
+    this.server = null;
+    this.setState("off");
+  }
+  setState(state) {
+    this.state = state;
+    this.options.onStateChange?.(state);
+  }
+  handle(req, res, token) {
+    const header = (name) => {
+      const value = req.headers[name];
+      return Array.isArray(value) ? value[0] : value;
+    };
+    const chunks = [];
+    let size = 0;
+    const reply = (status, body) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reply(413, { ok: false, error: "too large" });
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("error", () => reply(400, { ok: false }));
+    req.on("end", () => {
+      const decision2 = decideBridgeRequest(
+        {
+          method: req.method || "GET",
+          path: (req.url || "").split("?")[0],
+          origin: header("origin"),
+          token: header("x-video-summary-token"),
+          body: decodeBody(chunks)
+        },
+        token,
+        this.options.version
+      );
+      reply(decision2.status, decision2.body);
+      if (decision2.status === 202) this.options.onCapture(decision2.params);
+    });
+  }
+};
+function decodeBody(chunks) {
+  const all = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return new TextDecoder().decode(all);
+}
+
+// main.ts
+var import_obsidian30 = require("obsidian");
+
+// utils/i18n.ts
+var chinese = true;
+function setInterfaceLanguage(code) {
+  chinese = /^zh\b/i.test(code ?? "");
+}
+function isChinese() {
+  return chinese;
+}
+function tr(zh2, en2) {
+  return chinese ? zh2 : en2;
+}
+
+// core/DemoNote.ts
+var DEMO_TRANSCRIPT = "\u4E3B\u6301\u4EBA\uFF1A\u6B22\u8FCE\u6536\u542C\u672C\u671F\u8282\u76EE\u3002\u4ECA\u5929\u6211\u4EEC\u804A\u4E00\u804A\u201C\u5982\u4F55\u8BFB\u4E00\u7BC7\u8BBA\u6587\u201D\u3002\u5F88\u591A\u540C\u5B66\u62FF\u5230\u8BBA\u6587\u5C31\u4ECE\u7B2C\u4E00\u9875\u8BFB\u5230\u6700\u540E\u4E00\u9875\uFF0C\u7ED3\u679C\u4E00\u4E0B\u5348\u8FC7\u53BB\u4E86\uFF0C\u4EC0\u4E48\u4E5F\u6CA1\u8BB0\u4F4F\u3002\n\n\u5609\u5BBE\uFF1A\u5BF9\uFF0C\u6211\u63A8\u8350\u4E09\u904D\u8BFB\u6CD5\u3002\u7B2C\u4E00\u904D\u53EA\u82B1\u4E94\u5230\u5341\u5206\u949F\uFF0C\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u548C\u7ED3\u8BBA\uFF0C\u518D\u626B\u4E00\u773C\u56FE\u8868\u3002\u8BFB\u5B8C\u8981\u80FD\u56DE\u7B54\u4E94\u4E2A\u95EE\u9898\uFF1A\u8FD9\u7BC7\u5C5E\u4E8E\u4EC0\u4E48\u7C7B\u578B\uFF0C\u548C\u54EA\u4E9B\u5DF2\u6709\u5DE5\u4F5C\u76F8\u5173\uFF0C\u7ED3\u8BBA\u770B\u8D77\u6765\u5BF9\u4E0D\u5BF9\uFF0C\u4E3B\u8981\u8D21\u732E\u662F\u4EC0\u4E48\uFF0C\u5199\u5F97\u6E05\u4E0D\u6E05\u695A\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E8C\u904D\u5462\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E8C\u904D\u5927\u7EA6\u4E00\u5C0F\u65F6\uFF0C\u8BA4\u771F\u770B\u56FE\u548C\u8868\uFF0C\u6CE8\u610F\u5750\u6807\u8F74\u548C\u8BEF\u5DEE\u7EBF\uFF0C\u628A\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E\u6807\u51FA\u6765\u3002\u8FD9\u4E00\u904D\u4E0D\u7528\u7BA1\u8BC1\u660E\u7EC6\u8282\u3002\u8BFB\u5B8C\u4E4B\u540E\uFF0C\u4F60\u5E94\u8BE5\u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E09\u904D\u662F\u4E0D\u662F\u5C31\u662F\u9010\u5B57\u9010\u53E5\u4E86\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E09\u904D\u662F\u201C\u865A\u62DF\u590D\u73B0\u201D\uFF1A\u5047\u8BBE\u4F60\u662F\u4F5C\u8005\uFF0C\u81EA\u5DF1\u4ECE\u5934\u628A\u5DE5\u4F5C\u91CD\u505A\u4E00\u904D\uFF0C\u518D\u548C\u539F\u6587\u5BF9\u6BD4\u3002\u8FD9\u6837\u6700\u5BB9\u6613\u53D1\u73B0\u9690\u85CF\u7684\u5047\u8BBE\u548C\u7F3A\u9677\u3002\u4E00\u822C\u8981\u56DB\u5230\u4E94\u4E2A\u5C0F\u65F6\uFF0C\u53EA\u6709\u5BA1\u7A3F\u6216\u8005\u8981\u5728\u8FD9\u7BC7\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6\u624D\u9700\u8981\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u6700\u540E\u7ED9\u5927\u5BB6\u4E00\u4E2A\u5EFA\u8BAE\uFF1F\n\n\u5609\u5BBE\uFF1A\u8BFB\u5B8C\u6BCF\u7BC7\u8BBA\u6587\uFF0C\u90FD\u7528\u4E09\u53E5\u8BDD\u5199\u4E0B\u5B83\u89E3\u51B3\u4E86\u4EC0\u4E48\u95EE\u9898\u3001\u600E\u4E48\u89E3\u51B3\u3001\u8FD8\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3\u3002\u79EF\u7D2F\u4E0B\u6765\u5C31\u662F\u4F60\u81EA\u5DF1\u7684\u6587\u732E\u7EFC\u8FF0\u3002";
+var DEMO_SUMMARY = "\u5609\u5BBE\u63D0\u51FA\u8BBA\u6587\u4E09\u904D\u8BFB\u6CD5\uFF1A\u7B2C\u4E00\u904D 5\u201310 \u5206\u949F\u53EA\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\u5E76\u626B\u56FE\u8868\uFF0C\u7528\u4E94\u4E2A\u95EE\u9898\u5B8C\u6210\u7B5B\u9009\uFF1B\u7B2C\u4E8C\u904D\u7EA6 1 \u5C0F\u65F6\u7CBE\u8BFB\u56FE\u8868\u3001\u6838\u67E5\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\u3001\u6807\u8BB0\u5F85\u67E5\u6587\u732E\uFF0C\u76EE\u6807\u662F\u80FD\u590D\u8FF0\u4E3B\u8981\u8BBA\u8BC1\uFF1B\u7B2C\u4E09\u904D 4\u20135 \u5C0F\u65F6\u505A\u865A\u62DF\u590D\u73B0\uFF0C\u4EC5\u5728\u5BA1\u7A3F\u6216\u9700\u5728\u6B64\u57FA\u7840\u4E0A\u7814\u7A76\u65F6\u4F7F\u7528\uFF1B\u6700\u540E\u7528\u4E09\u53E5\u8BDD\u6C89\u6DC0\u4E3A\u6587\u732E\u7EFC\u8FF0\u3002";
+var DEMO_BODY = "<!-- video-summary-generated:start -->\n> [!summary] \u6838\u5FC3\u6458\u8981\n> \u672C\u671F\u64AD\u5BA2\u4EE5\u4E3B\u6301\u4EBA\u4E0E\u5609\u5BBE\u95EE\u7B54\u7684\u5F62\u5F0F\uFF0C\u7ED9\u51FA\u4E00\u5957\u6309\u6295\u5165\u6210\u672C\u5206\u5C42\u7684\u8BBA\u6587\u9605\u8BFB\u65B9\u6CD5 \u2014\u2014 ==\u4E09\u904D\u8BFB\u6CD5==\u3002\u7B2C\u4E00\u904D 5\u201310 \u5206\u949F\u53EA\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\u5E76\u626B\u56FE\u8868\uFF0C\u7528\u4E94\u4E2A\u56FA\u5B9A\u95EE\u9898\u5B8C\u6210\u7B5B\u9009\uFF1B\u7B2C\u4E8C\u904D\u7EA6 1 \u5C0F\u65F6\u7CBE\u8BFB\u56FE\u8868\u3001\u6838\u67E5\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\u3001\u6807\u8BB0\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E\uFF0C\u76EE\u6807\u662F\u80FD\u590D\u8FF0\u4E3B\u8981\u8BBA\u8BC1\uFF1B\u7B2C\u4E09\u904D 4\u20135 \u5C0F\u65F6\u505A [[\u865A\u62DF\u590D\u73B0]]\uFF0C\u4EC5\u5728\u5BA1\u7A3F\u6216\u8981\u5728\u6B64\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6\u4F7F\u7528\u3002\u6536\u5C3E\u7ED9\u51FA\u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\uFF0C\u7528\u4E8E\u957F\u671F\u79EF\u7D2F [[\u6587\u732E\u7EFC\u8FF0]] \u7D20\u6750\u3002\n\n---\n\n## \u4E00\u3001\u4EBA\u7269\u4E0E\u8BED\u5883\n\n### \u5BF9\u8BDD\u53CC\u65B9\u4E0E\u89D2\u8272\u5206\u5DE5\n\n| \u89D2\u8272 | \u5728\u672C\u6B21\u5BF9\u8C08\u4E2D\u7684\u5B9A\u4F4D | \u4E3B\u8981\u8F93\u51FA |\n| :--- | :--- | :--- |\n| **\u4E3B\u6301\u4EBA** | \u63A8\u8FDB\u6D41\u7A0B\u3001\u8FFD\u95EE\u904D\u6B21\u7EC6\u8282\u3001\u6536\u675F\u7ED3\u8BBA | \u63D0\u51FA\u7B2C\u4E8C\u904D\u505A\u6CD5\u3001\u7B2C\u4E09\u904D\u662F\u5426\u9010\u5B57\u9010\u53E5\u3001\u6700\u7EC8\u5EFA\u8BAE\u4E09\u7C7B\u95EE\u9898 |\n| **\u5609\u5BBE** | \u65B9\u6CD5\u7684\u63D0\u51FA\u8005\u4E0E\u89E3\u91CA\u8005 | ==\u4E09\u904D\u8BFB\u6CD5== \u7684\u65F6\u95F4\u9884\u7B97\u3001\u9605\u8BFB\u5BF9\u8C61\u3001\u5B8C\u6210\u6807\u51C6\u4E0E\u9002\u7528\u573A\u666F |\n\n### \u5BF9\u8C08\u4E3B\u9898\n\n- **\u8D77\u70B9\u75DB\u70B9**\uFF1A\u5F88\u591A\u540C\u5B66\u62FF\u5230\u8BBA\u6587\u5C31\u4ECE\u7B2C\u4E00\u9875\u8BFB\u5230\u6700\u540E\u4E00\u9875\uFF0C\u7ED3\u679C\u4E00\u4E0B\u5348\u8FC7\u53BB\u4E86\uFF0C\u4EC0\u4E48\u4E5F\u6CA1\u8BB0\u4F4F\u3002\n- **\u5609\u5BBE\u65B9\u6848**\uFF1A\u6309\u9605\u8BFB\u76EE\u7684\u5206\u5C42\u6295\u5165\u65F6\u95F4\u7684\u4E09\u904D\u8BFB\u6CD5\u3002\n- **\u6700\u7EC8\u843D\u70B9**\uFF1A\u6BCF\u8BFB\u4E00\u7BC7\u8BBA\u6587\uFF0C\u7528\u4E09\u53E5\u8BDD\u6C89\u6DC0\u4E0B\u6765\uFF0C\u79EF\u7D2F\u6210\u81EA\u5DF1\u7684 [[\u6587\u732E\u7EFC\u8FF0]]\u3002\n\n---\n\n## \u4E8C\u3001\u6309\u8BF4\u8BDD\u8005\u5F52\u5C5E\u7684\u89C2\u70B9\n\n### \u5609\u5BBE\uFF1A\u4E09\u904D\u8BFB\u6CD5\u603B\u89C8\n\n| \u904D\u6B21 | \u65F6\u95F4\u9884\u7B97 | \u6838\u5FC3\u52A8\u4F5C | \u5B8C\u6210\u6807\u51C6\uFF08\u8BFB\u5B8C\u5FC5\u987B\u80FD\u505A\u5230\uFF09 | \u9002\u7528\u573A\u666F |\n| :--- | :--- | :--- | :--- | :--- |\n| **\u7B2C\u4E00\u904D** | 5\u201310 \u5206\u949F | \u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u518D\u626B\u4E00\u773C\u56FE\u8868 | \u56DE\u7B54\u4E94\u4E2A\u56FA\u5B9A\u95EE\u9898 | \u6240\u6709\u8BBA\u6587\u7684\u521D\u7B5B |\n| **\u7B2C\u4E8C\u904D** | \u7EA6 1 \u5C0F\u65F6 | \u8BA4\u771F\u770B\u56FE\u548C\u8868\uFF0C\u6CE8\u610F\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\uFF0C\u6807\u8BB0\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E | \u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C | \u5224\u65AD\u662F\u5426\u503C\u5F97\u7EE7\u7EED\u6DF1\u6316 |\n| **\u7B2C\u4E09\u904D** | 4\u20135 \u5C0F\u65F6 | [[\u865A\u62DF\u590D\u73B0]]\uFF1A\u5047\u8BBE\u81EA\u5DF1\u662F\u4F5C\u8005\u91CD\u505A\u4E00\u904D\uFF0C\u518D\u4E0E\u539F\u6587\u5BF9\u6BD4 | \u627E\u51FA\u9690\u85CF\u5047\u8BBE\u4E0E\u7F3A\u9677 | \u5BA1\u7A3F\uFF0C\u6216\u8981\u5728\u8FD9\u7BC7\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76 |\n\n#### \u7B2C\u4E00\u904D\uFF1A\u7528\u5341\u5206\u949F\u5224\u65AD\u4E00\u7BC7\u8BBA\u6587\u503C\u4E0D\u503C\u5F97\u8BFB\n\n> [!example] \u7B2C\u4E00\u904D\u7684\u4E94\u4E2A\u5FC5\u7B54\u95EE\u9898\n> 1. \u8FD9\u7BC7\u5C5E\u4E8E\u4EC0\u4E48**\u7C7B\u578B**\uFF1F\n> 2. \u5B83\u548C\u54EA\u4E9B**\u5DF2\u6709\u5DE5\u4F5C**\u76F8\u5173\uFF1F\n> 3. **\u7ED3\u8BBA**\u770B\u8D77\u6765\u5BF9\u4E0D\u5BF9\uFF1F\n> 4. \u4E3B\u8981**\u8D21\u732E**\u662F\u4EC0\u4E48\uFF1F\n> 5. \u5199\u5F97**\u6E05\u4E0D\u6E05\u695A**\uFF1F\n\n- **\u9605\u8BFB\u8303\u56F4\u4E25\u683C\u9650\u5B9A**\uFF1A\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u5916\u52A0\u626B\u4E00\u773C\u56FE\u8868\u3002\n- **\u76EE\u7684\u4E0D\u662F\u7406\u89E3\uFF0C\u800C\u662F\u5206\u6D41**\uFF1A\u51B3\u5B9A\u8FD9\u7BC7\u8BBA\u6587\u503C\u5F97\u518D\u82B1\u4E00\u5C0F\u65F6\uFF0C\u8FD8\u662F\u5230\u6B64\u4E3A\u6B62\u3002\n- \u5609\u5BBE\u5F3A\u8C03\u8FD9\u4E00\u904D\u53EA\u9700 5\u201310 \u5206\u949F\uFF0C\u65F6\u95F4\u76D2\u672C\u8EAB\u5C31\u662F\u65B9\u6CD5\u7684\u4E00\u90E8\u5206\u3002\n\n#### \u7B2C\u4E8C\u904D\uFF1A\u4E00\u5C0F\u65F6\u6293\u4F4F\u8BBA\u8BC1\u9AA8\u67B6\n\n- \u8BA4\u771F\u770B **\u56FE** \u548C **\u8868**\u3002\n- \u6CE8\u610F **\u5750\u6807\u8F74** \u4E0E ==\u8BEF\u5DEE\u7EBF== \u2014\u2014 \u8FD9\u662F\u5609\u5BBE\u660E\u786E\u70B9\u540D\u7684\u4E24\u4E2A\u6838\u67E5\u4F4D\u7F6E\u3002\n- \u628A **\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E** \u6807\u51FA\u6765\uFF0C\u7559\u5F85\u540E\u7EED\u8FFD\u6EAF\uFF0C\u4E0D\u5728\u8FD9\u4E00\u904D\u89E3\u51B3\u3002\n- \u8FD9\u4E00\u904D **\u4E0D\u7528\u7BA1\u8BC1\u660E\u7EC6\u8282**\u3002\n- **\u5B8C\u6210\u6807\u5FD7**\uFF1A\u8BFB\u5B8C\u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C\u3002\n\n#### \u7B2C\u4E09\u904D\uFF1A\u56DB\u5230\u4E94\u5C0F\u65F6\u7684\u865A\u62DF\u590D\u73B0\n\n> [!info]- \u865A\u62DF\u590D\u73B0\u7684\u64CD\u4F5C\u5B9A\u4E49\u3001\u6536\u76CA\u4E0E\u95E8\u69DB\n> **\u3010\u505A\u6CD5\u3011**\n> - \u5047\u8BBE\u4F60\u662F\u4F5C\u8005\uFF0C\u81EA\u5DF1\u4ECE\u5934\u628A\u8FD9\u9879\u5DE5\u4F5C\u91CD\u505A\u4E00\u904D\u3002\n> - \u505A\u5B8C\u4E4B\u540E\uFF0C\u518D\u548C\u539F\u6587\u9010\u70B9\u5BF9\u6BD4\u3002\n> \n> **\u3010\u6536\u76CA\u3011**\n> - \u6700\u5BB9\u6613\u53D1\u73B0\u539F\u6587\u7684 **\u9690\u85CF\u5047\u8BBE** \u548C **\u7F3A\u9677**\u3002\n> - \u539F\u56E0\u5728\u4E8E\uFF1A\u53EA\u6709\u771F\u6B63\u91CD\u505A\u4E00\u904D\uFF0C\u672A\u8A00\u660E\u7684\u524D\u63D0\u624D\u4F1A\u66B4\u9732\u51FA\u6765\u3002\n> \n> **\u3010\u6210\u672C\u4E0E\u9002\u7528\u95E8\u69DB\u3011**\n> - \u4E00\u822C\u9700\u8981 4\u20135 \u5C0F\u65F6\u3002\n> - \u5609\u5BBE\u660E\u786E\u9650\u5B9A\uFF1A==\u53EA\u6709\u5BA1\u7A3F==\uFF0C\u6216\u8005 ==\u8981\u5728\u8FD9\u7BC7\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76== \u65F6\u624D\u9700\u8981\u505A\u7B2C\u4E09\u904D\u3002\n\n### \u5609\u5BBE\uFF1A\u6536\u5C3E\u5EFA\u8BAE \u2014\u2014 \u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\n\n| \u4E09\u53E5\u8BDD\u7ED3\u6784 | \u5BF9\u5E94\u8981\u56DE\u7B54\u7684\u95EE\u9898 |\n| :--- | :--- |\n| \u7B2C\u4E00\u53E5 | \u5B83 **\u89E3\u51B3\u4E86\u4EC0\u4E48\u95EE\u9898** |\n| \u7B2C\u4E8C\u53E5 | \u5B83 **\u600E\u4E48\u89E3\u51B3** |\n| \u7B2C\u4E09\u53E5 | \u5B83\u8FD8 **\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3** |\n\n- \u5609\u5BBE\u7684\u5224\u65AD\uFF1A\u8FD9\u6837\u4E00\u7BC7\u7BC7\u79EF\u7D2F\u4E0B\u6765\uFF0C==\u5C31\u662F\u4F60\u81EA\u5DF1\u7684\u6587\u732E\u7EFC\u8FF0==\u3002\n- \u8BE5\u65B9\u6CD5\u4E0E\u4E09\u904D\u8BFB\u6CD5\u914D\u5957\uFF1A\u8BFB\u5B8C\u5373\u5199\uFF0C\u907F\u514D\u8BFB\u5B8C\u5373\u5FD8\u3002\n\n### \u4E3B\u6301\u4EBA\uFF1A\u8FFD\u95EE\u4E0E\u6D41\u7A0B\u63A7\u5236\n\n| \u4E3B\u6301\u4EBA\u7684\u63D0\u95EE | \u63D0\u95EE\u610F\u56FE | \u5609\u5BBE\u7684\u56DE\u5E94\u8981\u70B9 |\n| :--- | :--- | :--- |\n| \u300C\u7B2C\u4E8C\u904D\u5462\uFF1F\u300D | \u7D22\u8981\u7B2C\u4E8C\u904D\u7684\u65F6\u95F4\u4E0E\u5177\u4F53\u52A8\u4F5C | \u7EA6 1 \u5C0F\u65F6\uFF0C\u91CD\u5728\u770B\u56FE\u548C\u8868\uFF0C\u4E0D\u7BA1\u8BC1\u660E\u7EC6\u8282 |\n| \u300C\u7B2C\u4E09\u904D\u662F\u4E0D\u662F\u5C31\u662F\u9010\u5B57\u9010\u53E5\u4E86\uFF1F\u300D | \u7528\u5E38\u89C1\u8BEF\u89E3\u53BB\u8BD5\u63A2\u65B9\u6CD5\u8FB9\u754C | \u4E0D\u662F\u9010\u5B57\u9010\u53E5\uFF0C\u800C\u662F\u865A\u62DF\u590D\u73B0 |\n| \u300C\u6700\u540E\u7ED9\u5927\u5BB6\u4E00\u4E2A\u5EFA\u8BAE\uFF1F\u300D | \u628A\u65B9\u6CD5\u6536\u675F\u4E3A\u4E00\u4E2A\u53EF\u6267\u884C\u7684\u6C89\u6DC0\u52A8\u4F5C | \u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\uFF0C\u957F\u671F\u79EF\u7D2F\u6210\u6587\u732E\u7EFC\u8FF0 |\n\n- **\u5F52\u5C5E\u63D0\u9192**\uFF1A\u4EE5\u4E0A\u4E09\u53E5\u5747\u4E3A ==\u4E3B\u6301\u4EBA\u63D0\u95EE==\uFF0C\u4E0D\u662F\u5609\u5BBE\u4E3B\u5F20\uFF1B\u5609\u5BBE\u7684\u4E3B\u5F20\u4EE5\u4E0A\u4E24\u8282\u4E3A\u51C6\u3002\n\n---\n\n## \u4E09\u3001\u5173\u952E\u95EE\u7B54\n\n| \u95EE\u9898 | \u7B54\u6848 | \u5173\u952E\u7EA6\u675F |\n| :--- | :--- | :--- |\n| \u4E00\u7BC7\u8BBA\u6587\u8BE5\u600E\u4E48\u8BFB\uFF1F | \u5206\u4E09\u904D\u8BFB\uFF0C\u6309\u76EE\u7684\u5206\u914D\u65F6\u95F4 | \u4E0D\u662F\u4ECE\u5934\u8BFB\u5230\u5C3E |\n| \u7B2C\u4E00\u904D\u8BFB\u4EC0\u4E48\uFF1F | \u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u518D\u626B\u56FE\u8868 | \u9650\u65F6 5\u201310 \u5206\u949F |\n| \u7B2C\u4E00\u904D\u8BFB\u5B8C\u8981\u8FBE\u6210\u4EC0\u4E48\uFF1F | \u56DE\u7B54\u7C7B\u578B\u3001\u76F8\u5173\u5DE5\u4F5C\u3001\u7ED3\u8BBA\u662F\u5426\u53EF\u4FE1\u3001\u4E3B\u8981\u8D21\u732E\u3001\u5199\u4F5C\u6E05\u6670\u5EA6\u4E94\u4E2A\u95EE\u9898 | \u4E94\u95EE\u7F3A\u4E00\u4E0D\u53EF |\n| \u7B2C\u4E8C\u904D\u8BFB\u591A\u4E45\u3001\u8BFB\u4EC0\u4E48\uFF1F | \u7EA6 1 \u5C0F\u65F6\uFF0C\u8BA4\u771F\u770B\u56FE\u548C\u8868 | \u6CE8\u610F\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\uFF0C\u4E0D\u7BA1\u8BC1\u660E\u7EC6\u8282 |\n| \u7B2C\u4E8C\u904D\u7684\u4EA7\u51FA\u662F\u4EC0\u4E48\uFF1F | \u80FD\u628A\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C | \u4EE5\u590D\u8FF0\u4E3A\u9A8C\u6536\u6807\u51C6 |\n| \u7B2C\u4E09\u904D\u662F\u9010\u5B57\u9010\u53E5\u8BFB\u5417\uFF1F | \u4E0D\u662F\uFF0C\u662F\u865A\u62DF\u590D\u73B0 | \u81EA\u5DF1\u662F\u4F5C\u8005\uFF0C\u91CD\u505A\u4E00\u904D\u518D\u5BF9\u6BD4\u539F\u6587 |\n| \u7B2C\u4E09\u904D\u4EC0\u4E48\u65F6\u5019\u505A\uFF1F | \u5BA1\u7A3F\uFF0C\u6216\u8981\u5728\u6B64\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6 | \u6210\u672C 4\u20135 \u5C0F\u65F6\uFF0C\u4E0D\u4F5C\u4E3A\u9ED8\u8BA4\u52A8\u4F5C |\n| \u8BFB\u5B8C\u600E\u4E48\u6C89\u6DC0\uFF1F | \u4E09\u53E5\u8BDD\uFF1A\u89E3\u51B3\u4EC0\u4E48\u95EE\u9898\u3001\u600E\u4E48\u89E3\u51B3\u3001\u8FD8\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3 | \u957F\u671F\u79EF\u7D2F\u5373\u6587\u732E\u7EFC\u8FF0 |\n<!-- video-summary-generated:end -->\n";
+var DEMO_NOTE_NAME = () => tr("\u89C6\u9891\u603B\u7ED3\u793A\u4F8B\uFF08\u6F14\u793A\uFF0C\u53EF\u5220\u9664\uFF09.md", "Video Summary example (demo, safe to delete).md");
+function demoNoteContent() {
+  return [
+    "---",
+    "video_summary: true",
+    "video_summary_demo: true",
+    "source_type: demo",
+    "video_summary_status: success",
+    "status: success",
+    `video_title: ${tr("\u8BBA\u6587\u4E09\u904D\u8BFB\u6CD5\uFF08\u6F14\u793A\uFF09", "Reading a paper in three passes (demo)")}`,
+    `summary: ${JSON.stringify(DEMO_SUMMARY)}`,
+    "---",
+    tr(
+      "> [!info] \u8FD9\u662F\u89C6\u9891\u603B\u7ED3\u7684\u6F14\u793A\u7B14\u8BB0\uFF0C\u6CA1\u6709\u8FDE\u63A5\u4EFB\u4F55\u540E\u7AEF\uFF0C\u53EF\u4EE5\u76F4\u63A5\u5220\u9664\u3002\n> \u4E0B\u9762\u662F\u63D2\u4EF6\u5904\u7406\u4E00\u6BB5\u8BBF\u8C08\u540E\u5199\u8FDB\u7B14\u8BB0\u7684\u771F\u5B9E\u6837\u5B50\u3002\u60F3\u5904\u7406\u81EA\u5DF1\u7684\u89C6\u9891\uFF0C\u6253\u5F00 \u8BBE\u7F6E \u2192 \u89C6\u9891\u603B\u7ED3 \u2192 \u9996\u6B21\u914D\u7F6E\u3002",
+      "> [!info] This is a Video Summary demo note. No backend was used; delete it whenever you like.\n> Below is exactly what the plugin writes into a note after processing an interview. To process your own videos, open Settings \u2192 Video Summary \u2192 first-run setup."
+    ),
+    "",
+    DEMO_BODY,
+    `<!-- video-summary-transcript:start -->
+${renderTranscriptFold(DEMO_TRANSCRIPT)}
+<!-- video-summary-transcript:end -->`,
+    ""
+  ].join("\n");
+}
+
+// modals/VideoSummaryModal.ts
+var import_obsidian2 = require("obsidian");
+
 // utils/SafeExternalUrl.ts
 function safeExternalHttpUrl(value) {
   if (typeof value !== "string") return void 0;
@@ -339,25 +1433,6 @@ function safeVaultRelativeMediaPath(value) {
     return void 0;
   }
   return candidate;
-}
-
-// utils/json.ts
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function asRecord(value) {
-  return isRecord(value) ? value : {};
-}
-function asArray(value) {
-  return Array.isArray(value) ? value : [];
-}
-function asText(value) {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return void 0;
-}
-function scalarText(value) {
-  return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : "";
 }
 
 // core/ContentRouter.ts
@@ -1884,105 +2959,6 @@ function formatTranscriptQuote(template, source) {
   return body.replace(/\\n/g, "\n");
 }
 
-// utils/i18n.ts
-var chinese = true;
-function setInterfaceLanguage(code) {
-  chinese = /^zh\b/i.test(code ?? "");
-}
-function isChinese() {
-  return chinese;
-}
-function tr(zh2, en2) {
-  return chinese ? zh2 : en2;
-}
-
-// shared/platforms.mjs
-var SUPPORTED_PLATFORMS = [
-  "youtube.com",
-  "youtu.be",
-  "m.youtube.com",
-  "bilibili.com",
-  "b23.tv",
-  "douyin.com",
-  "v.douyin.com",
-  "iesdouyin.com",
-  "tiktok.com",
-  "vm.tiktok.com",
-  "vt.tiktok.com",
-  "xiaohongshu.com",
-  "xhslink.com",
-  "xhs.cn"
-];
-
-// shared/status.mjs
-function normalizeStatus(status) {
-  const s = (status || "").trim();
-  if (s === "pending") return "pending";
-  if (s === "running" || s === "\u23F3") return "running";
-  if (s === "success" || s === "\u2705" || s === "\u25B6\uFE0F") return "success";
-  if (s === "error" || s === "\u274C") return "error";
-  if (s === "excluded" || s.includes("\u26D4")) return "excluded";
-  return "other";
-}
-
-// shared/url.mjs
-function canonicalizeVideoUrl(url, opts = {}) {
-  const { keepP = false, keepTimestamp = false } = opts;
-  if (!url || typeof url !== "string") return url;
-  try {
-    const u = new URL(url);
-    const host = u.hostname;
-    const tParam = u.searchParams.get("t") || u.searchParams.get("start");
-    if (host.includes("youtube.com")) {
-      if (u.pathname === "/watch") {
-        const id = u.searchParams.get("v");
-        if (!id) return url;
-        let out = `https://www.youtube.com/watch?v=${id}`;
-        if (keepP && u.searchParams.get("index")) out += `&index=${u.searchParams.get("index")}`;
-        if (keepTimestamp && tParam) out += `&t=${tParam}`;
-        return out;
-      }
-      if (u.pathname.startsWith("/shorts/")) {
-        const id = u.pathname.split("/").filter(Boolean)[1];
-        let out = `https://www.youtube.com/shorts/${id}`;
-        if (keepTimestamp && tParam) out += `?t=${tParam}`;
-        return out;
-      }
-      return url;
-    }
-    if (host.includes("youtu.be")) {
-      const id = u.pathname.replace(/^\/+/, "").split("/")[0];
-      if (!id) return url;
-      let out = `https://www.youtube.com/watch?v=${id}`;
-      if (keepTimestamp && tParam) out += `&t=${tParam}`;
-      return out;
-    }
-    if (host.includes("bilibili.com")) {
-      const bvid = u.searchParams.get("bvid");
-      let pathname = u.pathname.replace(/\/$/, "");
-      if (bvid && !/\/video\/BV/i.test(pathname)) pathname = `/video/${bvid}`;
-      let out = u.origin + pathname;
-      const parts2 = [];
-      if (keepP && u.searchParams.get("p")) parts2.push(`p=${u.searchParams.get("p")}`);
-      if (keepTimestamp && u.searchParams.get("t")) parts2.push(`t=${u.searchParams.get("t")}`);
-      if (parts2.length) out += `?${parts2.join("&")}`;
-      return out;
-    }
-    if (host.includes("douyin.com") || host.includes("tiktok.com")) {
-      return `${u.origin}${u.pathname}${u.search}`;
-    }
-    return url;
-  } catch {
-    return url;
-  }
-}
-
-// shared/payload.mjs
-var MODES = ["summary", "transcript-only", "info-only"];
-var LANGUAGES = ["zh", "en", "ja"];
-var MODE_SET = new Set(MODES);
-var LANG_SET = new Set(LANGUAGES);
-
 // constants.ts
 var SHORT_LINK_HOSTS = [
   "b23.tv",
@@ -2196,963 +3172,6 @@ var ERROR_MESSAGES = {
 function withDefaultSettings(stored) {
   return Object.assign({}, DEFAULT_SETTINGS, stored);
 }
-
-// utils/VideoUtils.ts
-var TRANSCRIPT_FOLD_START = "<!-- video-summary-transcript:start -->";
-var VIDEO_STATUS_FIELDS = [
-  "video_summary_status",
-  "video_processing_status",
-  "video_status"
-];
-var YAML_BLOCK_MARKERS = /* @__PURE__ */ new Set(["|", "|-", "|+", ">", ">-", ">+"]);
-var EMPTY_OUTPUT_VALUES = /* @__PURE__ */ new Set([
-  "",
-  "null",
-  "undefined",
-  "n/a",
-  "none",
-  "\uFF08\u65E0\uFF09",
-  "\u6682\u65E0",
-  "\u5F85\u751F\u6210"
-]);
-var NON_VIDEO_CONTENT_TYPES = /* @__PURE__ */ new Set([
-  "image",
-  "images",
-  "article",
-  "text",
-  "note",
-  "document",
-  "pdf",
-  "webpage",
-  "supplemental_handoff",
-  "system-design"
-]);
-var VideoUtils = class {
-  /**
-   * 验证是否为有效的视频URL
-   * 平台列表统一来自 constants.ts（单一数据源），避免检测与处理逻辑漂移
-   * （此前这里只有 5 个平台，而 constants 里有 14 个，导致短链/小红书识别不一致）。
-   */
-  static isValidVideoUrl(url) {
-    return SUPPORTED_PLATFORMS.some((platform) => url.includes(platform));
-  }
-  /**
-   * 从内容中提取视频URL
-   */
-  static extractVideoUrl(content) {
-    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    if (fmMatch) {
-      const fmText = fmMatch[1];
-      const arrayLinkMatch = fmText.match(/^link:\s*\n((?:\s*-\s*https?:\/\/[^\n]+\n?)+)/m);
-      if (arrayLinkMatch) {
-        const arrayContent = arrayLinkMatch[1];
-        const urlMatches = arrayContent.match(/https?:\/\/[^\s\n]+/g);
-        if (urlMatches) {
-          for (const rawUrl of urlMatches) {
-            const url = this.trimExtractedUrl(rawUrl);
-            if (this.isValidVideoUrl(url)) {
-              return url;
-            }
-          }
-        }
-      }
-      const linkMatch = fmText.match(/^link:\s*(.+)$/m);
-      if (linkMatch) {
-        const link = this.stripYamlQuotes(linkMatch[1].trim());
-        if (this.isValidVideoUrl(link)) {
-          return link;
-        }
-      }
-    }
-    const urlRegex = /https?:\/\/[^\s<>"{}|\\^`[\]]+/g;
-    const urls = content.match(urlRegex);
-    if (urls) {
-      for (const rawUrl of urls) {
-        const url = this.trimExtractedUrl(rawUrl);
-        if (this.isValidVideoUrl(url)) {
-          return url;
-        }
-      }
-    }
-    return null;
-  }
-  /**
-   * 提取正文中的所有视频链接，供旧笔记兜底索引判断是否是多链接聚合页。
-   * 同一视频的时间戳链接会折叠，但 B 站分 P 会保留为不同链接。
-   */
-  static extractVideoUrls(content) {
-    const urlRegex = /https?:\/\/[^\s<>"{}|\\^`[\]]+/g;
-    const urls = content.match(urlRegex) ?? [];
-    const unique = /* @__PURE__ */ new Map();
-    for (const rawUrl of urls) {
-      const url = this.trimExtractedUrl(rawUrl);
-      if (!this.isValidVideoUrl(url)) continue;
-      const canonical = this.cleanVideoUrlKeepP(url);
-      if (!unique.has(canonical)) unique.set(canonical, url);
-    }
-    return Array.from(unique.values());
-  }
-  static trimExtractedUrl(value) {
-    return value.replace(/[),.;:!?，。；：！？）】》]+$/g, "");
-  }
-  /**
-   * 剥掉 YAML 标量外层的成对引号（link: "https://..." / link: 'https://...'）
-   */
-  static stripYamlQuotes(value) {
-    if (value.length >= 2 && (value.startsWith('"') && value.endsWith('"') || value.startsWith("'") && value.endsWith("'"))) {
-      return value.slice(1, -1).trim();
-    }
-    return value;
-  }
-  /**
-   * 从内容中提取处理状态
-   */
-  static getProcessingStatus(content) {
-    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    if (!fmMatch) return "pending";
-    const fmText = fmMatch[1];
-    const hasGeneratedOutput = this.hasMeaningfulYamlField(fmText, "summary") || this.hasMeaningfulYamlField(fmText, "video_transcript") || content.includes(TRANSCRIPT_FOLD_START);
-    return this.resolveProcessingStatus(
-      (field) => this.readYamlScalar(fmText, field),
-      hasGeneratedOutput
-    );
-  }
-  /**
-   * 检查是否为视频笔记
-   * 如果status中有 '⛔️' 标志，则排除
-   */
-  static isVideoNote(content) {
-    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    if (fmMatch) {
-      const fmText = fmMatch[1];
-      if (this.isExplicitlyNonVideoFromRawFrontmatter(fmText)) return false;
-      if (this.hasExplicitVideoMarkerFromRawFrontmatter(fmText)) return true;
-      const videoUrl2 = this.extractVideoUrl(content);
-      const hasVideoUrl = !!videoUrl2;
-      const hasVideoMetadata = this.hasVideoMetadata(content);
-      return hasVideoUrl || hasVideoMetadata;
-    }
-    const videoUrl = this.extractVideoUrl(content);
-    return !!videoUrl;
-  }
-  /**
-   * 从内容中提取提供的文稿
-   */
-  static extractProvidedTranscript(content) {
-    const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
-    if (fmMatch) {
-      const fmText = fmMatch[1];
-      const transcriptMatch = fmText.match(
-        /^provided_transcript:\s*(?:[|>][+-]?)?[ \t]*\n((?:^[ \t]*(?:\n|$)|^[ \t]+.*(?:\n|$))*)/m
-      );
-      if (transcriptMatch && transcriptMatch[1].trim()) {
-        const rawBlock = transcriptMatch[1];
-        const lines = rawBlock.split(/\r?\n/);
-        let minIndent = null;
-        for (const line of lines) {
-          if (line.trim().length > 0) {
-            const indentMatch = line.match(/^([ \t]+)/);
-            if (indentMatch) {
-              const indent = indentMatch[1].length;
-              if (minIndent === null || indent < minIndent) {
-                minIndent = indent;
-              }
-            }
-          }
-        }
-        const strippedLines = lines.map((line) => {
-          if (line.trim().length === 0) return "";
-          return minIndent !== null ? line.substring(minIndent) : line;
-        });
-        return strippedLines.join("\n").trim();
-      }
-      const singleLineMatch = fmText.match(/^provided_transcript:\s*(.+)$/m);
-      if (singleLineMatch) {
-        const val = singleLineMatch[1].trim();
-        if (val !== "|" && val !== "|-" && val !== "|+" && val !== ">" && val !== ">-" && val !== ">+") {
-          return this.unquoteYamlScalar(val);
-        }
-      }
-    }
-    return null;
-  }
-  /** A single-line YAML value as written: 'a ''b''' and "a \"b\"" lose their quotes. */
-  static unquoteYamlScalar(raw) {
-    const value = raw.trim();
-    if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
-      return value.slice(1, -1).replace(/''/g, "'");
-    }
-    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
-      try {
-        const parsed = JSON.parse(value);
-        if (typeof parsed === "string") return parsed;
-      } catch {
-      }
-      return value.slice(1, -1);
-    }
-    return value;
-  }
-  /**
-   * 从内容中提取本地文件名
-   */
-  static extractLocalFileName(content) {
-    const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
-    if (fmMatch) {
-      const fmText = fmMatch[1];
-      const fileNameMatch = fmText.match(/^(local_file|localFileName|localFile):\s*(.+)$/m);
-      if (fileNameMatch) {
-        return this.unquoteYamlScalar(fileNameMatch[2]) || null;
-      }
-    }
-    return null;
-  }
-  /**
-   * 基于 frontmatter 判断是否为视频笔记（无需读取正文）
-   */
-  static isVideoNoteFromFrontmatter(frontmatter) {
-    if (!isRecord(frontmatter)) return false;
-    if (this.isExplicitlyNonVideoFromFrontmatter(frontmatter)) return false;
-    if (this.hasExplicitVideoMarker(frontmatter)) return true;
-    const linkField = frontmatter.link;
-    if (Array.isArray(linkField)) {
-      const videoLinks = /* @__PURE__ */ new Set();
-      for (const l of linkField) {
-        if (typeof l === "string" && this.isValidVideoUrl(l)) {
-          videoLinks.add(this.cleanVideoUrlKeepP(l));
-        }
-      }
-      if (videoLinks.size === 1) return true;
-    } else if (typeof linkField === "string") {
-      if (this.isValidVideoUrl(linkField)) return true;
-    }
-    if (typeof frontmatter.provided_transcript === "string" && frontmatter.provided_transcript.trim())
-      return true;
-    if (this.hasLegacyMediaInputFromFrontmatter(frontmatter)) return true;
-    if (typeof frontmatter.video_transcript === "string" && this.isMeaningfulOutputValue(frontmatter.video_transcript))
-      return true;
-    if (typeof frontmatter.video_title === "string" && frontmatter.video_title.trim() && this.isMeaningfulOutputValue(frontmatter.summary))
-      return true;
-    return false;
-  }
-  /**
-   * 明确声明为非视频的来源优先于链接/正文兜底，避免图片和文章采集笔记混入媒体库。
-   */
-  static isExplicitlyNonVideoFromFrontmatter(frontmatter) {
-    if (!isRecord(frontmatter)) return false;
-    const pluginStatus = this.readPluginStatusFromFrontmatter(frontmatter);
-    if (pluginStatus.present && pluginStatus.normalized === "excluded") return true;
-    if (!pluginStatus.present) {
-      const genericStatus = this.normalizeStatus(scalarText(frontmatter.status).trim());
-      if (genericStatus === "excluded") return true;
-    }
-    const marker = frontmatter.video_summary;
-    if (marker === false || scalarText(marker).trim().toLowerCase() === "false") return true;
-    for (const field of ["source_type", "content_type", "type"]) {
-      const value = scalarText(frontmatter[field]).trim().toLowerCase();
-      if (NON_VIDEO_CONTENT_TYPES.has(value)) return true;
-    }
-    const transcriptStatus = scalarText(frontmatter.video_transcript_status).trim().toLowerCase();
-    return transcriptStatus === "not-applicable" || transcriptStatus === "not_applicable";
-  }
-  /**
-   * 基于 frontmatter 获取处理状态
-   */
-  static getProcessingStatusFromFrontmatter(frontmatter) {
-    if (!isRecord(frontmatter)) return "pending";
-    const hasGeneratedOutput = this.hasGeneratedOutputFromFrontmatter(frontmatter);
-    return this.resolveProcessingStatus((field) => {
-      if (!Object.prototype.hasOwnProperty.call(frontmatter, field)) {
-        return { present: false, value: "" };
-      }
-      return { present: true, value: scalarText(frontmatter[field]).trim() };
-    }, hasGeneratedOutput);
-  }
-  static hasGeneratedOutputFromFrontmatter(frontmatter) {
-    if (!isRecord(frontmatter)) return false;
-    return this.isMeaningfulOutputValue(frontmatter.summary) || this.isMeaningfulOutputValue(frontmatter.video_transcript);
-  }
-  static hasGeneratedOutput(content) {
-    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    if (!fmMatch) return false;
-    const fmText = fmMatch[1];
-    return this.hasMeaningfulYamlField(fmText, "summary") || this.hasMeaningfulYamlField(fmText, "video_transcript") || content.includes(TRANSCRIPT_FOLD_START);
-  }
-  /**
-   * 小红书详情 URL 本身不能区分图文与视频；旧笔记必须有真实媒体证据才进入视频库。
-   */
-  static hasDirectVideoEvidence(content) {
-    return /<video\b/i.test(content) || /(?:https?:\/\/|!?\[\[)[^\s\]<>"']+\.(?:mp4|m4v|mov|webm)(?:[?#][^\s\]<>"']*)?/i.test(content);
-  }
-  static isSupportedLocalMediaPath(value) {
-    return /\.(?:mp4|mkv|mov|avi|flv|webm|mp3|m4a|wav|aac|flac|ogg)$/i.test(value.trim());
-  }
-  static hasLegacyMediaInputFromFrontmatter(frontmatter) {
-    if (!isRecord(frontmatter)) return false;
-    return [
-      frontmatter.local_file,
-      frontmatter.localFileName,
-      frontmatter.localFile,
-      frontmatter.source_file,
-      frontmatter.audio_source,
-      frontmatter.video_file,
-      frontmatter.media_file
-    ].some((value) => typeof value === "string" && this.isSupportedLocalMediaPath(value));
-  }
-  /**
-   * 检查内容是否包含视频元数据
-   */
-  static hasVideoMetadata(content) {
-    if (this.extractVideoUrl(content)) {
-      return true;
-    }
-    if (this.extractProvidedTranscript(content)) {
-      return true;
-    }
-    const localFile = this.extractLocalFileName(content);
-    if (localFile && this.isSupportedLocalMediaPath(localFile)) {
-      return true;
-    }
-    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    if (fmMatch) {
-      const fmText = fmMatch[1];
-      if (this.hasMeaningfulYamlField(fmText, "video_transcript")) {
-        return true;
-      }
-    }
-    return false;
-  }
-  static resolveProcessingStatus(readField, hasGeneratedOutput) {
-    for (const field of VIDEO_STATUS_FIELDS) {
-      const dedicated = readField(field);
-      if (!dedicated.present) continue;
-      const normalized = this.normalizeStatus(dedicated.value);
-      if (normalized !== "other") return normalized;
-      return hasGeneratedOutput ? "success" : "pending";
-    }
-    const generic = readField("status");
-    if (generic.present) {
-      const normalized = this.normalizeStatus(generic.value);
-      if (normalized === "error" && hasGeneratedOutput) {
-        const processingError = readField("processing_error");
-        if (!processingError.present || !this.isMeaningfulOutputValue(processingError.value)) {
-          return "success";
-        }
-      }
-      if (normalized !== "other") return normalized;
-    }
-    return hasGeneratedOutput ? "success" : "pending";
-  }
-  static readPluginStatusFromFrontmatter(frontmatter) {
-    for (const field of VIDEO_STATUS_FIELDS) {
-      if (!Object.prototype.hasOwnProperty.call(frontmatter, field)) continue;
-      return {
-        present: true,
-        normalized: this.normalizeStatus(scalarText(frontmatter[field]).trim())
-      };
-    }
-    return { present: false, normalized: "other" };
-  }
-  static hasExplicitVideoMarker(frontmatter) {
-    const pluginStatus = this.readPluginStatusFromFrontmatter(frontmatter);
-    if (pluginStatus.present) return true;
-    const markerValues = [
-      frontmatter.video_summary,
-      frontmatter.video_summary_plugin,
-      frontmatter.video_summary_managed
-    ];
-    if (markerValues.some(
-      (value) => value === true || ["true", "yes", "managed", "video"].includes(scalarText(value).trim().toLowerCase())
-    )) {
-      return true;
-    }
-    const source = scalarText(frontmatter.source).trim().toLowerCase();
-    const sourceType = scalarText(frontmatter.source_type).trim().toLowerCase();
-    return ["video-summary", "video_summary", "obsidian-video-summary"].includes(source) || ["video", "audio", "media"].includes(sourceType);
-  }
-  static hasExplicitVideoMarkerFromRawFrontmatter(fmText) {
-    if (VIDEO_STATUS_FIELDS.some((field) => {
-      return this.readYamlScalar(fmText, field).present;
-    })) {
-      return true;
-    }
-    for (const field of ["video_summary", "video_summary_plugin", "video_summary_managed"]) {
-      const marker = this.readYamlScalar(fmText, field);
-      if (marker.present && ["true", "yes", "managed", "video"].includes(marker.value.toLowerCase())) {
-        return true;
-      }
-    }
-    const source = this.readYamlScalar(fmText, "source");
-    const sourceType = this.readYamlScalar(fmText, "source_type");
-    return source.present && ["video-summary", "video_summary", "obsidian-video-summary"].includes(
-      source.value.toLowerCase()
-    ) || sourceType.present && ["video", "audio", "media"].includes(sourceType.value.toLowerCase());
-  }
-  static isExplicitlyNonVideoFromRawFrontmatter(fmText) {
-    const pluginStatus = VIDEO_STATUS_FIELDS.map(
-      (field) => this.readYamlScalar(fmText, field)
-    ).find((value) => value.present);
-    if (pluginStatus && this.normalizeStatus(pluginStatus.value) === "excluded") return true;
-    if (!pluginStatus) {
-      const status = this.readYamlScalar(fmText, "status");
-      if (status.present && this.normalizeStatus(status.value) === "excluded") return true;
-    }
-    const marker = this.readYamlScalar(fmText, "video_summary");
-    if (marker.present && marker.value.toLowerCase() === "false") return true;
-    for (const field of ["source_type", "content_type", "type"]) {
-      const value = this.readYamlScalar(fmText, field);
-      if (value.present && NON_VIDEO_CONTENT_TYPES.has(value.value.toLowerCase())) return true;
-    }
-    const transcriptStatus = this.readYamlScalar(fmText, "video_transcript_status");
-    if (!transcriptStatus.present) return false;
-    const normalized = transcriptStatus.value.toLowerCase();
-    return normalized === "not-applicable" || normalized === "not_applicable";
-  }
-  static readYamlScalar(fmText, field) {
-    const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const match = fmText.match(new RegExp(`^${escapedField}:\\s*(.*)$`, "m"));
-    if (!match) return { present: false, value: "" };
-    return { present: true, value: this.stripYamlQuotes(match[1].trim()) };
-  }
-  static hasMeaningfulYamlField(fmText, field) {
-    const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const match = fmText.match(new RegExp(`^${escapedField}:\\s*(.*)$`, "m"));
-    if (!match) return false;
-    const inlineValue = this.stripYamlQuotes(match[1].trim());
-    if (!YAML_BLOCK_MARKERS.has(inlineValue)) {
-      return this.isMeaningfulOutputValue(inlineValue);
-    }
-    const fieldLineEnd = (match.index ?? 0) + match[0].length;
-    const followingLines = fmText.slice(fieldLineEnd).replace(/^\r?\n/, "").split(/\r?\n/);
-    const blockLines = [];
-    for (const line of followingLines) {
-      if (!line.trim() || /^[ \t]+/.test(line)) {
-        blockLines.push(line);
-        continue;
-      }
-      break;
-    }
-    return this.isMeaningfulOutputValue(blockLines.join("\n"));
-  }
-  static isMeaningfulOutputValue(value) {
-    if (typeof value !== "string") return false;
-    const normalized = value.trim();
-    if (EMPTY_OUTPUT_VALUES.has(normalized.toLowerCase())) return false;
-    return !/^<!--[\s\S]*-->$/.test(normalized);
-  }
-  /**
-   * 清理视频URL，去除多余参数
-   */
-  static cleanVideoUrl(url) {
-    return canonicalizeVideoUrl(url);
-  }
-  /**
-   * 清理视频URL，但保留p参数（用于单个链接模式）
-   */
-  static cleanVideoUrlKeepP(url) {
-    return canonicalizeVideoUrl(url, { keepP: true });
-  }
-  /**
-   * 从B站URL中提取视频ID
-   */
-  static extractBilibiliVideoId(url) {
-    const bvMatch = url.match(/BV[a-zA-Z0-9]+/);
-    if (bvMatch) {
-      return bvMatch[0];
-    }
-    const avMatch = url.match(/av(\d+)/);
-    if (avMatch) {
-      return `av${avMatch[1]}`;
-    }
-    return null;
-  }
-  /**
-   * 从URL中提取当前P数
-   */
-  static extractCurrentPFromUrl(url) {
-    const pMatch = url.match(/[?&]p=(\d+)/);
-    if (pMatch) {
-      return parseInt(pMatch[1]);
-    }
-    return null;
-  }
-  /**
-   * 生成分P链接
-   */
-  static generatePartUrl(originalUrl, videoId, partIndex) {
-    if (originalUrl.includes("bilibili.com")) {
-      return `https://www.bilibili.com/video/${videoId}?p=${partIndex}`;
-    }
-    return originalUrl;
-  }
-  /**
-   * 获取状态文本描述
-   */
-  static getStatusText(status) {
-    const normalized = this.normalizeStatus(status);
-    switch (normalized) {
-      case "pending":
-        return "\u5F85\u5904\u7406";
-      case "running":
-        return "\u5904\u7406\u4E2D";
-      case "success":
-        return "\u5DF2\u5904\u7406";
-      case "error":
-        return "\u5904\u7406\u5931\u8D25";
-      case "excluded":
-        return "\u975E\u89C6\u9891\u7B14\u8BB0";
-      default:
-        return "\u5DF2\u5904\u7406";
-    }
-  }
-  /**
-   * 获取状态CSS类名
-   */
-  static getStatusClass(status) {
-    const normalized = this.normalizeStatus(status);
-    switch (normalized) {
-      case "pending":
-        return "pending";
-      case "running":
-        return "running";
-      case "success":
-        return "success";
-      case "error":
-        return "error";
-      case "excluded":
-        return "excluded";
-      default:
-        return "success";
-    }
-  }
-  static normalizeStatus(status) {
-    return normalizeStatus(status);
-  }
-};
-
-// core/ReadingViewRule.ts
-function wantsReadingView(enabled, frontmatter, alreadyOpenedHere) {
-  if (!enabled || alreadyOpenedHere) return false;
-  if (!VideoUtils.isVideoNoteFromFrontmatter(frontmatter)) return false;
-  return VideoUtils.getProcessingStatusFromFrontmatter(frontmatter) === "success";
-}
-var VIEW_MODE_KEY = "obsidianUIMode";
-function markReadingView(frontmatter) {
-  if (frontmatter[VIEW_MODE_KEY] === void 0 || frontmatter[VIEW_MODE_KEY] === "") {
-    frontmatter[VIEW_MODE_KEY] = "preview";
-  }
-}
-
-// core/ReadingView.ts
-function installReadingView(app, enabled, libraryStatus) {
-  const proto = import_obsidian.WorkspaceLeaf.prototype;
-  const original = proto.openFile;
-  proto.openFile = function(file, openState) {
-    try {
-      const showing = this.view?.file?.path === file?.path;
-      const askedMode = openState?.state?.mode;
-      if (file instanceof import_obsidian.TFile && file.extension === "md" && !showing && !askedMode) {
-        const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-        const finished = libraryStatus(file.path) === "success" || wantsReadingView(true, frontmatter, false);
-        if (enabled() && finished) {
-          openState = { ...openState, state: { ...openState?.state, mode: "preview" } };
-        }
-      }
-    } catch {
-    }
-    return original.call(this, file, openState);
-  };
-  return () => {
-    if (proto.openFile !== original) proto.openFile = original;
-  };
-}
-
-// utils/NoteOutput.ts
-function cleanVideoScaffold(body) {
-  const normalized = body.replace(/\r\n/g, "\n");
-  return normalized.replace(
-    /^\s*# [^\n]+\n+## 基本信息\n- \*\*视频链接\*\*: [^\n]*\n- \*\*创建时间\*\*: [^\n]*\n- \*\*处理状态\*\*: 待处理\n+(?:## 视频内容\n<!-- 视频总结将在这里生成 -->\n+)?## 笔记\n<!-- 个人笔记将在这里生成 -->\n+## 文稿\n<!-- 视频文稿将在这里生成 -->\s*/,
-    ""
-  );
-}
-function cleanCaptureScaffold(body) {
-  return body.replace(/\r\n/g, "\n").replace(
-    /^\s*# [^\n]+\n+> \[!info\] Video Summary Inbox\n> [^\n]*\n+(?:\[打开原视频\]\([^\n]*\)|本地文件：`[^\n]*`)[ \t]*\n*/,
-    ""
-  );
-}
-function transcriptFoldTitle(note) {
-  const text2 = (note || "").replace(/```[\s\S]*?```/g, "").replace(/<[^>]+>|\[![\w-]+\][+-]?|\]\([^)]*\)|https?:\/\/\S+|<!--[\s\S]*?-->/g, "");
-  const kana = (text2.match(/[\u3040-\u30ff]/g) || []).length;
-  const han = (text2.match(/[\u4e00-\u9fff]/g) || []).length;
-  const latin = (text2.match(/[A-Za-z]/g) || []).length;
-  if (latin && latin > (han + kana) * 4) return "Transcript";
-  if (kana && kana * 10 >= han) return "\u6587\u5B57\u8D77\u3053\u3057";
-  return "\u539F\u59CB\u6587\u7A3F";
-}
-function renderTranscriptFold(transcript, title = "\u539F\u59CB\u6587\u7A3F") {
-  if (!transcript.trim()) return "";
-  const lines = transcript.trim().replace(/\r\n/g, "\n").replace(/([^\n])(?=\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?\])/g, "$1\n");
-  return `> [!quote]- ${title}
-` + lines.split("\n").map((line) => "> " + line).join("\n");
-}
-function readTranscriptFold(content) {
-  const match = content.match(
-    /<!-- video-summary-transcript:start -->\s*\n> \[!quote\]-[^\n]*\n([\s\S]*?)\n<!-- video-summary-transcript:end -->/
-  );
-  if (!match) return null;
-  const text2 = match[1].split("\n").map((line) => line.replace(/^> ?/, "")).join("\n").trim();
-  return text2 || null;
-}
-function writeCleanVideoBody(body, result, updateSummary = true) {
-  const replace = (text2, kind, value) => {
-    const start = `<!-- video-summary-${kind}:start -->`;
-    const end = `<!-- video-summary-${kind}:end -->`;
-    const regex = new RegExp(`${start}[\\s\\S]*?${end}`, "g");
-    const block = value.trim() ? `${start}
-${value.trim()}
-${end}` : "";
-    if (regex.test(text2)) return text2.replace(regex, () => block);
-    return block ? `${text2.trimEnd()}
-
-${block}`.trimStart() : text2;
-  };
-  let next = cleanCaptureScaffold(cleanVideoScaffold(body));
-  next = replace(next, "evidence", "");
-  next = replace(next, "attention", "");
-  if (updateSummary && (result.note || result.summary)) {
-    next = replace(next, "generated", result.note || result.summary || "");
-  }
-  if (result.video_transcript?.trim()) {
-    next = replace(
-      next,
-      "transcript",
-      renderTranscriptFold(
-        result.video_transcript,
-        // With only a new transcript, the note already in the body tells the language.
-        transcriptFoldTitle(result.note || result.summary || next)
-      )
-    );
-  }
-  return next.trim() + "\n";
-}
-function relinkVideoJobs(store, oldPath, file) {
-  if (oldPath === file.path) return;
-  for (const job of store.getAll()) {
-    if (job.notePath === oldPath)
-      store.update(job.id, { notePath: file.path, title: file.basename });
-  }
-}
-
-// utils/desktop.ts
-function desktopRequire(id) {
-  const nodeRequire = window.require;
-  return nodeRequire?.(id);
-}
-function openPathInSystem(path) {
-  const electron = desktopRequire("electron");
-  const openPath = electron?.shell?.openPath;
-  if (!openPath) return false;
-  void openPath(path);
-  return true;
-}
-function dockerSearchPath() {
-  const env = desktopRequire("process").env ?? {};
-  const home = env.HOME || env.USERPROFILE || "";
-  const separator = env.USERPROFILE && !env.HOME ? ";" : ":";
-  const extra = env.HOME ? [
-    "/usr/local/bin",
-    "/opt/homebrew/bin",
-    `${home}/.orbstack/bin`,
-    `${home}/.docker/bin`,
-    "/Applications/OrbStack.app/Contents/MacOS/xbin",
-    "/Applications/Docker.app/Contents/Resources/bin"
-  ] : ["C:\\Program Files\\Docker\\Docker\\resources\\bin"];
-  return [env.PATH || "", ...extra].filter(Boolean).join(separator);
-}
-function runProgram(file, args, options = {}) {
-  const childProcess = desktopRequire("child_process");
-  if (!childProcess?.execFile) {
-    return Promise.resolve({ code: null, stdout: "", stderr: "", notFound: true });
-  }
-  const env = desktopRequire("process").env ?? {};
-  return new Promise((resolve) => {
-    try {
-      const child = childProcess.execFile(
-        file,
-        args,
-        {
-          cwd: options.cwd,
-          timeout: options.timeoutMs ?? 1e4,
-          env: { ...env, PATH: dockerSearchPath() }
-        },
-        (error, stdout, stderr) => {
-          if (!error) {
-            resolve({ code: 0, stdout: String(stdout), stderr: String(stderr) });
-            return;
-          }
-          resolve({
-            code: typeof error.code === "number" ? error.code : null,
-            stdout: String(stdout || ""),
-            stderr: String(stderr || error.message || ""),
-            notFound: error.code === "ENOENT"
-          });
-        }
-      );
-      if (options.input !== void 0 && child.stdin) {
-        child.stdin.on("error", () => void 0);
-        child.stdin.end(options.input);
-      }
-    } catch (error) {
-      resolve({ code: null, stdout: "", stderr: String(error), notFound: true });
-    }
-  });
-}
-function dockerEngineApp() {
-  const fs = desktopRequire("fs");
-  if (!fs) return null;
-  const candidates = [
-    { name: "OrbStack", path: "/Applications/OrbStack.app" },
-    { name: "Docker Desktop", path: "/Applications/Docker.app" },
-    { name: "Docker Desktop", path: "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe" }
-  ];
-  return candidates.find((candidate) => fs.existsSync(candidate.path)) ?? null;
-}
-async function openDockerEngine() {
-  const app = dockerEngineApp();
-  if (!app) return false;
-  if (app.path.endsWith(".app")) {
-    return (await runProgram("/usr/bin/open", ["-g", app.path], { timeoutMs: 8e3 })).code === 0;
-  }
-  const electron = desktopRequire("electron");
-  if (!electron?.shell?.openPath) return false;
-  return await electron.shell.openPath(app.path) === "";
-}
-function pathExists(path) {
-  const fs = desktopRequire("fs");
-  try {
-    return !!fs?.existsSync(path);
-  } catch {
-    return false;
-  }
-}
-function joinPath(...parts2) {
-  const path = desktopRequire("path");
-  return path ? path.join(...parts2) : parts2.join("/");
-}
-async function pickFolderInSystem(title) {
-  const electron = desktopRequire("electron");
-  let dialog = electron?.remote?.dialog;
-  if (!dialog) {
-    try {
-      dialog = desktopRequire("@electron/remote")?.dialog;
-    } catch {
-      dialog = void 0;
-    }
-  }
-  if (!dialog) return null;
-  const result = await dialog.showOpenDialog({ title, properties: ["openDirectory"] });
-  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
-}
-function readTextOutsideVault(path) {
-  const fs = desktopRequire("fs");
-  try {
-    return fs ? fs.readFileSync(path, "utf8") : null;
-  } catch {
-    return null;
-  }
-}
-function writeTextOutsideVault(dir, name, text2, mode = 420) {
-  const fs = desktopRequire("fs");
-  if (!fs) throw new Error("No file access on this device");
-  fs.mkdirSync(dir, { recursive: true });
-  const target2 = joinPath(dir, name);
-  fs.writeFileSync(target2, text2, { mode });
-  fs.chmodSync(target2, mode);
-}
-function makeFolderOutsideVault(path) {
-  const fs = desktopRequire("fs");
-  fs?.mkdirSync(path, { recursive: true });
-}
-function homeFolder() {
-  const os = desktopRequire("os");
-  return os?.homedir?.() ?? "";
-}
-async function openFileInSystem(path) {
-  const electron = desktopRequire("electron");
-  if (!electron?.shell?.openPath) return false;
-  return await electron.shell.openPath(path) === "";
-}
-function portIsFree(port) {
-  const net = desktopRequire("net");
-  if (!net?.createServer) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.once("error", () => resolve(false));
-    server.once("listening", () => server.close(() => resolve(true)));
-    server.listen(port, "0.0.0.0");
-  });
-}
-
-// core/ExtensionBridge.ts
-var CODE_PREFIX = "vsb1";
-var MAX_BODY_BYTES = 8 * 1024 * 1024;
-function bridgePairingCode(port, token) {
-  return `${CODE_PREFIX}.${port}.${token}`;
-}
-function newBridgeToken() {
-  const bytes = new Uint8Array(24);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-function decideBridgeRequest(request, expectedToken, version) {
-  const origin = request.origin || "";
-  if (origin && !/^(chrome|moz|safari-web)-extension:\/\//.test(origin)) {
-    return { status: 403, body: { ok: false, error: "forbidden origin" } };
-  }
-  if (!expectedToken || request.token !== expectedToken) {
-    return { status: 401, body: { ok: false, error: "pairing code does not match" } };
-  }
-  if (request.path === "/video-summary/ping") {
-    if (request.method !== "GET") return { status: 405, body: { ok: false } };
-    return { status: 200, body: { ok: true, name: "video-summary", version } };
-  }
-  if (request.path !== "/video-summary/capture") {
-    return { status: 404, body: { ok: false, error: "not found" } };
-  }
-  if (request.method !== "POST") return { status: 405, body: { ok: false } };
-  if ((request.body || "").length > MAX_BODY_BYTES) {
-    return { status: 413, body: { ok: false, error: "too large" } };
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(request.body || "{}");
-  } catch {
-    return { status: 400, body: { ok: false, error: "invalid JSON" } };
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return { status: 400, body: { ok: false, error: "invalid body" } };
-  }
-  const params = {};
-  for (const [key, value] of Object.entries(parsed)) {
-    if (typeof value === "string" || typeof value === "number") params[key] = String(value);
-  }
-  if (!(params.url || "").trim()) {
-    return { status: 400, body: { ok: false, error: "missing url" } };
-  }
-  return { status: 202, body: { ok: true }, params };
-}
-var ExtensionBridge = class {
-  constructor(options) {
-    this.options = options;
-    this.server = null;
-    this.state = "off";
-  }
-  start(port, token) {
-    this.stop();
-    const http = desktopRequire("http");
-    if (!http?.createServer) {
-      this.setState("unavailable");
-      return;
-    }
-    const server = http.createServer((req, res) => this.handle(req, res, token));
-    server.on("error", (error) => {
-      this.setState(error.code === "EADDRINUSE" ? "port-in-use" : "unavailable");
-      this.server = null;
-    });
-    server.listen(port, "127.0.0.1", () => this.setState("listening"));
-    this.server = server;
-  }
-  stop() {
-    this.server?.close();
-    this.server = null;
-    this.setState("off");
-  }
-  setState(state) {
-    this.state = state;
-    this.options.onStateChange?.(state);
-  }
-  handle(req, res, token) {
-    const header = (name) => {
-      const value = req.headers[name];
-      return Array.isArray(value) ? value[0] : value;
-    };
-    const chunks = [];
-    let size = 0;
-    const reply = (status, body) => {
-      res.writeHead(status, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(body));
-    };
-    req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reply(413, { ok: false, error: "too large" });
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("error", () => reply(400, { ok: false }));
-    req.on("end", () => {
-      const decision2 = decideBridgeRequest(
-        {
-          method: req.method || "GET",
-          path: (req.url || "").split("?")[0],
-          origin: header("origin"),
-          token: header("x-video-summary-token"),
-          body: decodeBody(chunks)
-        },
-        token,
-        this.options.version
-      );
-      reply(decision2.status, decision2.body);
-      if (decision2.status === 202) this.options.onCapture(decision2.params);
-    });
-  }
-};
-function decodeBody(chunks) {
-  const all = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    all.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return new TextDecoder().decode(all);
-}
-
-// main.ts
-var import_obsidian30 = require("obsidian");
-
-// core/DemoNote.ts
-var DEMO_TRANSCRIPT = "\u4E3B\u6301\u4EBA\uFF1A\u6B22\u8FCE\u6536\u542C\u672C\u671F\u8282\u76EE\u3002\u4ECA\u5929\u6211\u4EEC\u804A\u4E00\u804A\u201C\u5982\u4F55\u8BFB\u4E00\u7BC7\u8BBA\u6587\u201D\u3002\u5F88\u591A\u540C\u5B66\u62FF\u5230\u8BBA\u6587\u5C31\u4ECE\u7B2C\u4E00\u9875\u8BFB\u5230\u6700\u540E\u4E00\u9875\uFF0C\u7ED3\u679C\u4E00\u4E0B\u5348\u8FC7\u53BB\u4E86\uFF0C\u4EC0\u4E48\u4E5F\u6CA1\u8BB0\u4F4F\u3002\n\n\u5609\u5BBE\uFF1A\u5BF9\uFF0C\u6211\u63A8\u8350\u4E09\u904D\u8BFB\u6CD5\u3002\u7B2C\u4E00\u904D\u53EA\u82B1\u4E94\u5230\u5341\u5206\u949F\uFF0C\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u548C\u7ED3\u8BBA\uFF0C\u518D\u626B\u4E00\u773C\u56FE\u8868\u3002\u8BFB\u5B8C\u8981\u80FD\u56DE\u7B54\u4E94\u4E2A\u95EE\u9898\uFF1A\u8FD9\u7BC7\u5C5E\u4E8E\u4EC0\u4E48\u7C7B\u578B\uFF0C\u548C\u54EA\u4E9B\u5DF2\u6709\u5DE5\u4F5C\u76F8\u5173\uFF0C\u7ED3\u8BBA\u770B\u8D77\u6765\u5BF9\u4E0D\u5BF9\uFF0C\u4E3B\u8981\u8D21\u732E\u662F\u4EC0\u4E48\uFF0C\u5199\u5F97\u6E05\u4E0D\u6E05\u695A\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E8C\u904D\u5462\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E8C\u904D\u5927\u7EA6\u4E00\u5C0F\u65F6\uFF0C\u8BA4\u771F\u770B\u56FE\u548C\u8868\uFF0C\u6CE8\u610F\u5750\u6807\u8F74\u548C\u8BEF\u5DEE\u7EBF\uFF0C\u628A\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E\u6807\u51FA\u6765\u3002\u8FD9\u4E00\u904D\u4E0D\u7528\u7BA1\u8BC1\u660E\u7EC6\u8282\u3002\u8BFB\u5B8C\u4E4B\u540E\uFF0C\u4F60\u5E94\u8BE5\u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E09\u904D\u662F\u4E0D\u662F\u5C31\u662F\u9010\u5B57\u9010\u53E5\u4E86\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E09\u904D\u662F\u201C\u865A\u62DF\u590D\u73B0\u201D\uFF1A\u5047\u8BBE\u4F60\u662F\u4F5C\u8005\uFF0C\u81EA\u5DF1\u4ECE\u5934\u628A\u5DE5\u4F5C\u91CD\u505A\u4E00\u904D\uFF0C\u518D\u548C\u539F\u6587\u5BF9\u6BD4\u3002\u8FD9\u6837\u6700\u5BB9\u6613\u53D1\u73B0\u9690\u85CF\u7684\u5047\u8BBE\u548C\u7F3A\u9677\u3002\u4E00\u822C\u8981\u56DB\u5230\u4E94\u4E2A\u5C0F\u65F6\uFF0C\u53EA\u6709\u5BA1\u7A3F\u6216\u8005\u8981\u5728\u8FD9\u7BC7\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6\u624D\u9700\u8981\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u6700\u540E\u7ED9\u5927\u5BB6\u4E00\u4E2A\u5EFA\u8BAE\uFF1F\n\n\u5609\u5BBE\uFF1A\u8BFB\u5B8C\u6BCF\u7BC7\u8BBA\u6587\uFF0C\u90FD\u7528\u4E09\u53E5\u8BDD\u5199\u4E0B\u5B83\u89E3\u51B3\u4E86\u4EC0\u4E48\u95EE\u9898\u3001\u600E\u4E48\u89E3\u51B3\u3001\u8FD8\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3\u3002\u79EF\u7D2F\u4E0B\u6765\u5C31\u662F\u4F60\u81EA\u5DF1\u7684\u6587\u732E\u7EFC\u8FF0\u3002";
-var DEMO_SUMMARY = "\u5609\u5BBE\u63D0\u51FA\u8BBA\u6587\u4E09\u904D\u8BFB\u6CD5\uFF1A\u7B2C\u4E00\u904D 5\u201310 \u5206\u949F\u53EA\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\u5E76\u626B\u56FE\u8868\uFF0C\u7528\u4E94\u4E2A\u95EE\u9898\u5B8C\u6210\u7B5B\u9009\uFF1B\u7B2C\u4E8C\u904D\u7EA6 1 \u5C0F\u65F6\u7CBE\u8BFB\u56FE\u8868\u3001\u6838\u67E5\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\u3001\u6807\u8BB0\u5F85\u67E5\u6587\u732E\uFF0C\u76EE\u6807\u662F\u80FD\u590D\u8FF0\u4E3B\u8981\u8BBA\u8BC1\uFF1B\u7B2C\u4E09\u904D 4\u20135 \u5C0F\u65F6\u505A\u865A\u62DF\u590D\u73B0\uFF0C\u4EC5\u5728\u5BA1\u7A3F\u6216\u9700\u5728\u6B64\u57FA\u7840\u4E0A\u7814\u7A76\u65F6\u4F7F\u7528\uFF1B\u6700\u540E\u7528\u4E09\u53E5\u8BDD\u6C89\u6DC0\u4E3A\u6587\u732E\u7EFC\u8FF0\u3002";
-var DEMO_BODY = "<!-- video-summary-generated:start -->\n> [!summary] \u6838\u5FC3\u6458\u8981\n> \u672C\u671F\u64AD\u5BA2\u4EE5\u4E3B\u6301\u4EBA\u4E0E\u5609\u5BBE\u95EE\u7B54\u7684\u5F62\u5F0F\uFF0C\u7ED9\u51FA\u4E00\u5957\u6309\u6295\u5165\u6210\u672C\u5206\u5C42\u7684\u8BBA\u6587\u9605\u8BFB\u65B9\u6CD5 \u2014\u2014 ==\u4E09\u904D\u8BFB\u6CD5==\u3002\u7B2C\u4E00\u904D 5\u201310 \u5206\u949F\u53EA\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\u5E76\u626B\u56FE\u8868\uFF0C\u7528\u4E94\u4E2A\u56FA\u5B9A\u95EE\u9898\u5B8C\u6210\u7B5B\u9009\uFF1B\u7B2C\u4E8C\u904D\u7EA6 1 \u5C0F\u65F6\u7CBE\u8BFB\u56FE\u8868\u3001\u6838\u67E5\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\u3001\u6807\u8BB0\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E\uFF0C\u76EE\u6807\u662F\u80FD\u590D\u8FF0\u4E3B\u8981\u8BBA\u8BC1\uFF1B\u7B2C\u4E09\u904D 4\u20135 \u5C0F\u65F6\u505A [[\u865A\u62DF\u590D\u73B0]]\uFF0C\u4EC5\u5728\u5BA1\u7A3F\u6216\u8981\u5728\u6B64\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6\u4F7F\u7528\u3002\u6536\u5C3E\u7ED9\u51FA\u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\uFF0C\u7528\u4E8E\u957F\u671F\u79EF\u7D2F [[\u6587\u732E\u7EFC\u8FF0]] \u7D20\u6750\u3002\n\n---\n\n## \u4E00\u3001\u4EBA\u7269\u4E0E\u8BED\u5883\n\n### \u5BF9\u8BDD\u53CC\u65B9\u4E0E\u89D2\u8272\u5206\u5DE5\n\n| \u89D2\u8272 | \u5728\u672C\u6B21\u5BF9\u8C08\u4E2D\u7684\u5B9A\u4F4D | \u4E3B\u8981\u8F93\u51FA |\n| :--- | :--- | :--- |\n| **\u4E3B\u6301\u4EBA** | \u63A8\u8FDB\u6D41\u7A0B\u3001\u8FFD\u95EE\u904D\u6B21\u7EC6\u8282\u3001\u6536\u675F\u7ED3\u8BBA | \u63D0\u51FA\u7B2C\u4E8C\u904D\u505A\u6CD5\u3001\u7B2C\u4E09\u904D\u662F\u5426\u9010\u5B57\u9010\u53E5\u3001\u6700\u7EC8\u5EFA\u8BAE\u4E09\u7C7B\u95EE\u9898 |\n| **\u5609\u5BBE** | \u65B9\u6CD5\u7684\u63D0\u51FA\u8005\u4E0E\u89E3\u91CA\u8005 | ==\u4E09\u904D\u8BFB\u6CD5== \u7684\u65F6\u95F4\u9884\u7B97\u3001\u9605\u8BFB\u5BF9\u8C61\u3001\u5B8C\u6210\u6807\u51C6\u4E0E\u9002\u7528\u573A\u666F |\n\n### \u5BF9\u8C08\u4E3B\u9898\n\n- **\u8D77\u70B9\u75DB\u70B9**\uFF1A\u5F88\u591A\u540C\u5B66\u62FF\u5230\u8BBA\u6587\u5C31\u4ECE\u7B2C\u4E00\u9875\u8BFB\u5230\u6700\u540E\u4E00\u9875\uFF0C\u7ED3\u679C\u4E00\u4E0B\u5348\u8FC7\u53BB\u4E86\uFF0C\u4EC0\u4E48\u4E5F\u6CA1\u8BB0\u4F4F\u3002\n- **\u5609\u5BBE\u65B9\u6848**\uFF1A\u6309\u9605\u8BFB\u76EE\u7684\u5206\u5C42\u6295\u5165\u65F6\u95F4\u7684\u4E09\u904D\u8BFB\u6CD5\u3002\n- **\u6700\u7EC8\u843D\u70B9**\uFF1A\u6BCF\u8BFB\u4E00\u7BC7\u8BBA\u6587\uFF0C\u7528\u4E09\u53E5\u8BDD\u6C89\u6DC0\u4E0B\u6765\uFF0C\u79EF\u7D2F\u6210\u81EA\u5DF1\u7684 [[\u6587\u732E\u7EFC\u8FF0]]\u3002\n\n---\n\n## \u4E8C\u3001\u6309\u8BF4\u8BDD\u8005\u5F52\u5C5E\u7684\u89C2\u70B9\n\n### \u5609\u5BBE\uFF1A\u4E09\u904D\u8BFB\u6CD5\u603B\u89C8\n\n| \u904D\u6B21 | \u65F6\u95F4\u9884\u7B97 | \u6838\u5FC3\u52A8\u4F5C | \u5B8C\u6210\u6807\u51C6\uFF08\u8BFB\u5B8C\u5FC5\u987B\u80FD\u505A\u5230\uFF09 | \u9002\u7528\u573A\u666F |\n| :--- | :--- | :--- | :--- | :--- |\n| **\u7B2C\u4E00\u904D** | 5\u201310 \u5206\u949F | \u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u518D\u626B\u4E00\u773C\u56FE\u8868 | \u56DE\u7B54\u4E94\u4E2A\u56FA\u5B9A\u95EE\u9898 | \u6240\u6709\u8BBA\u6587\u7684\u521D\u7B5B |\n| **\u7B2C\u4E8C\u904D** | \u7EA6 1 \u5C0F\u65F6 | \u8BA4\u771F\u770B\u56FE\u548C\u8868\uFF0C\u6CE8\u610F\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\uFF0C\u6807\u8BB0\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E | \u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C | \u5224\u65AD\u662F\u5426\u503C\u5F97\u7EE7\u7EED\u6DF1\u6316 |\n| **\u7B2C\u4E09\u904D** | 4\u20135 \u5C0F\u65F6 | [[\u865A\u62DF\u590D\u73B0]]\uFF1A\u5047\u8BBE\u81EA\u5DF1\u662F\u4F5C\u8005\u91CD\u505A\u4E00\u904D\uFF0C\u518D\u4E0E\u539F\u6587\u5BF9\u6BD4 | \u627E\u51FA\u9690\u85CF\u5047\u8BBE\u4E0E\u7F3A\u9677 | \u5BA1\u7A3F\uFF0C\u6216\u8981\u5728\u8FD9\u7BC7\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76 |\n\n#### \u7B2C\u4E00\u904D\uFF1A\u7528\u5341\u5206\u949F\u5224\u65AD\u4E00\u7BC7\u8BBA\u6587\u503C\u4E0D\u503C\u5F97\u8BFB\n\n> [!example] \u7B2C\u4E00\u904D\u7684\u4E94\u4E2A\u5FC5\u7B54\u95EE\u9898\n> 1. \u8FD9\u7BC7\u5C5E\u4E8E\u4EC0\u4E48**\u7C7B\u578B**\uFF1F\n> 2. \u5B83\u548C\u54EA\u4E9B**\u5DF2\u6709\u5DE5\u4F5C**\u76F8\u5173\uFF1F\n> 3. **\u7ED3\u8BBA**\u770B\u8D77\u6765\u5BF9\u4E0D\u5BF9\uFF1F\n> 4. \u4E3B\u8981**\u8D21\u732E**\u662F\u4EC0\u4E48\uFF1F\n> 5. \u5199\u5F97**\u6E05\u4E0D\u6E05\u695A**\uFF1F\n\n- **\u9605\u8BFB\u8303\u56F4\u4E25\u683C\u9650\u5B9A**\uFF1A\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u5916\u52A0\u626B\u4E00\u773C\u56FE\u8868\u3002\n- **\u76EE\u7684\u4E0D\u662F\u7406\u89E3\uFF0C\u800C\u662F\u5206\u6D41**\uFF1A\u51B3\u5B9A\u8FD9\u7BC7\u8BBA\u6587\u503C\u5F97\u518D\u82B1\u4E00\u5C0F\u65F6\uFF0C\u8FD8\u662F\u5230\u6B64\u4E3A\u6B62\u3002\n- \u5609\u5BBE\u5F3A\u8C03\u8FD9\u4E00\u904D\u53EA\u9700 5\u201310 \u5206\u949F\uFF0C\u65F6\u95F4\u76D2\u672C\u8EAB\u5C31\u662F\u65B9\u6CD5\u7684\u4E00\u90E8\u5206\u3002\n\n#### \u7B2C\u4E8C\u904D\uFF1A\u4E00\u5C0F\u65F6\u6293\u4F4F\u8BBA\u8BC1\u9AA8\u67B6\n\n- \u8BA4\u771F\u770B **\u56FE** \u548C **\u8868**\u3002\n- \u6CE8\u610F **\u5750\u6807\u8F74** \u4E0E ==\u8BEF\u5DEE\u7EBF== \u2014\u2014 \u8FD9\u662F\u5609\u5BBE\u660E\u786E\u70B9\u540D\u7684\u4E24\u4E2A\u6838\u67E5\u4F4D\u7F6E\u3002\n- \u628A **\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E** \u6807\u51FA\u6765\uFF0C\u7559\u5F85\u540E\u7EED\u8FFD\u6EAF\uFF0C\u4E0D\u5728\u8FD9\u4E00\u904D\u89E3\u51B3\u3002\n- \u8FD9\u4E00\u904D **\u4E0D\u7528\u7BA1\u8BC1\u660E\u7EC6\u8282**\u3002\n- **\u5B8C\u6210\u6807\u5FD7**\uFF1A\u8BFB\u5B8C\u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C\u3002\n\n#### \u7B2C\u4E09\u904D\uFF1A\u56DB\u5230\u4E94\u5C0F\u65F6\u7684\u865A\u62DF\u590D\u73B0\n\n> [!info]- \u865A\u62DF\u590D\u73B0\u7684\u64CD\u4F5C\u5B9A\u4E49\u3001\u6536\u76CA\u4E0E\u95E8\u69DB\n> **\u3010\u505A\u6CD5\u3011**\n> - \u5047\u8BBE\u4F60\u662F\u4F5C\u8005\uFF0C\u81EA\u5DF1\u4ECE\u5934\u628A\u8FD9\u9879\u5DE5\u4F5C\u91CD\u505A\u4E00\u904D\u3002\n> - \u505A\u5B8C\u4E4B\u540E\uFF0C\u518D\u548C\u539F\u6587\u9010\u70B9\u5BF9\u6BD4\u3002\n> \n> **\u3010\u6536\u76CA\u3011**\n> - \u6700\u5BB9\u6613\u53D1\u73B0\u539F\u6587\u7684 **\u9690\u85CF\u5047\u8BBE** \u548C **\u7F3A\u9677**\u3002\n> - \u539F\u56E0\u5728\u4E8E\uFF1A\u53EA\u6709\u771F\u6B63\u91CD\u505A\u4E00\u904D\uFF0C\u672A\u8A00\u660E\u7684\u524D\u63D0\u624D\u4F1A\u66B4\u9732\u51FA\u6765\u3002\n> \n> **\u3010\u6210\u672C\u4E0E\u9002\u7528\u95E8\u69DB\u3011**\n> - \u4E00\u822C\u9700\u8981 4\u20135 \u5C0F\u65F6\u3002\n> - \u5609\u5BBE\u660E\u786E\u9650\u5B9A\uFF1A==\u53EA\u6709\u5BA1\u7A3F==\uFF0C\u6216\u8005 ==\u8981\u5728\u8FD9\u7BC7\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76== \u65F6\u624D\u9700\u8981\u505A\u7B2C\u4E09\u904D\u3002\n\n### \u5609\u5BBE\uFF1A\u6536\u5C3E\u5EFA\u8BAE \u2014\u2014 \u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\n\n| \u4E09\u53E5\u8BDD\u7ED3\u6784 | \u5BF9\u5E94\u8981\u56DE\u7B54\u7684\u95EE\u9898 |\n| :--- | :--- |\n| \u7B2C\u4E00\u53E5 | \u5B83 **\u89E3\u51B3\u4E86\u4EC0\u4E48\u95EE\u9898** |\n| \u7B2C\u4E8C\u53E5 | \u5B83 **\u600E\u4E48\u89E3\u51B3** |\n| \u7B2C\u4E09\u53E5 | \u5B83\u8FD8 **\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3** |\n\n- \u5609\u5BBE\u7684\u5224\u65AD\uFF1A\u8FD9\u6837\u4E00\u7BC7\u7BC7\u79EF\u7D2F\u4E0B\u6765\uFF0C==\u5C31\u662F\u4F60\u81EA\u5DF1\u7684\u6587\u732E\u7EFC\u8FF0==\u3002\n- \u8BE5\u65B9\u6CD5\u4E0E\u4E09\u904D\u8BFB\u6CD5\u914D\u5957\uFF1A\u8BFB\u5B8C\u5373\u5199\uFF0C\u907F\u514D\u8BFB\u5B8C\u5373\u5FD8\u3002\n\n### \u4E3B\u6301\u4EBA\uFF1A\u8FFD\u95EE\u4E0E\u6D41\u7A0B\u63A7\u5236\n\n| \u4E3B\u6301\u4EBA\u7684\u63D0\u95EE | \u63D0\u95EE\u610F\u56FE | \u5609\u5BBE\u7684\u56DE\u5E94\u8981\u70B9 |\n| :--- | :--- | :--- |\n| \u300C\u7B2C\u4E8C\u904D\u5462\uFF1F\u300D | \u7D22\u8981\u7B2C\u4E8C\u904D\u7684\u65F6\u95F4\u4E0E\u5177\u4F53\u52A8\u4F5C | \u7EA6 1 \u5C0F\u65F6\uFF0C\u91CD\u5728\u770B\u56FE\u548C\u8868\uFF0C\u4E0D\u7BA1\u8BC1\u660E\u7EC6\u8282 |\n| \u300C\u7B2C\u4E09\u904D\u662F\u4E0D\u662F\u5C31\u662F\u9010\u5B57\u9010\u53E5\u4E86\uFF1F\u300D | \u7528\u5E38\u89C1\u8BEF\u89E3\u53BB\u8BD5\u63A2\u65B9\u6CD5\u8FB9\u754C | \u4E0D\u662F\u9010\u5B57\u9010\u53E5\uFF0C\u800C\u662F\u865A\u62DF\u590D\u73B0 |\n| \u300C\u6700\u540E\u7ED9\u5927\u5BB6\u4E00\u4E2A\u5EFA\u8BAE\uFF1F\u300D | \u628A\u65B9\u6CD5\u6536\u675F\u4E3A\u4E00\u4E2A\u53EF\u6267\u884C\u7684\u6C89\u6DC0\u52A8\u4F5C | \u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\uFF0C\u957F\u671F\u79EF\u7D2F\u6210\u6587\u732E\u7EFC\u8FF0 |\n\n- **\u5F52\u5C5E\u63D0\u9192**\uFF1A\u4EE5\u4E0A\u4E09\u53E5\u5747\u4E3A ==\u4E3B\u6301\u4EBA\u63D0\u95EE==\uFF0C\u4E0D\u662F\u5609\u5BBE\u4E3B\u5F20\uFF1B\u5609\u5BBE\u7684\u4E3B\u5F20\u4EE5\u4E0A\u4E24\u8282\u4E3A\u51C6\u3002\n\n---\n\n## \u4E09\u3001\u5173\u952E\u95EE\u7B54\n\n| \u95EE\u9898 | \u7B54\u6848 | \u5173\u952E\u7EA6\u675F |\n| :--- | :--- | :--- |\n| \u4E00\u7BC7\u8BBA\u6587\u8BE5\u600E\u4E48\u8BFB\uFF1F | \u5206\u4E09\u904D\u8BFB\uFF0C\u6309\u76EE\u7684\u5206\u914D\u65F6\u95F4 | \u4E0D\u662F\u4ECE\u5934\u8BFB\u5230\u5C3E |\n| \u7B2C\u4E00\u904D\u8BFB\u4EC0\u4E48\uFF1F | \u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u518D\u626B\u56FE\u8868 | \u9650\u65F6 5\u201310 \u5206\u949F |\n| \u7B2C\u4E00\u904D\u8BFB\u5B8C\u8981\u8FBE\u6210\u4EC0\u4E48\uFF1F | \u56DE\u7B54\u7C7B\u578B\u3001\u76F8\u5173\u5DE5\u4F5C\u3001\u7ED3\u8BBA\u662F\u5426\u53EF\u4FE1\u3001\u4E3B\u8981\u8D21\u732E\u3001\u5199\u4F5C\u6E05\u6670\u5EA6\u4E94\u4E2A\u95EE\u9898 | \u4E94\u95EE\u7F3A\u4E00\u4E0D\u53EF |\n| \u7B2C\u4E8C\u904D\u8BFB\u591A\u4E45\u3001\u8BFB\u4EC0\u4E48\uFF1F | \u7EA6 1 \u5C0F\u65F6\uFF0C\u8BA4\u771F\u770B\u56FE\u548C\u8868 | \u6CE8\u610F\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\uFF0C\u4E0D\u7BA1\u8BC1\u660E\u7EC6\u8282 |\n| \u7B2C\u4E8C\u904D\u7684\u4EA7\u51FA\u662F\u4EC0\u4E48\uFF1F | \u80FD\u628A\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C | \u4EE5\u590D\u8FF0\u4E3A\u9A8C\u6536\u6807\u51C6 |\n| \u7B2C\u4E09\u904D\u662F\u9010\u5B57\u9010\u53E5\u8BFB\u5417\uFF1F | \u4E0D\u662F\uFF0C\u662F\u865A\u62DF\u590D\u73B0 | \u81EA\u5DF1\u662F\u4F5C\u8005\uFF0C\u91CD\u505A\u4E00\u904D\u518D\u5BF9\u6BD4\u539F\u6587 |\n| \u7B2C\u4E09\u904D\u4EC0\u4E48\u65F6\u5019\u505A\uFF1F | \u5BA1\u7A3F\uFF0C\u6216\u8981\u5728\u6B64\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6 | \u6210\u672C 4\u20135 \u5C0F\u65F6\uFF0C\u4E0D\u4F5C\u4E3A\u9ED8\u8BA4\u52A8\u4F5C |\n| \u8BFB\u5B8C\u600E\u4E48\u6C89\u6DC0\uFF1F | \u4E09\u53E5\u8BDD\uFF1A\u89E3\u51B3\u4EC0\u4E48\u95EE\u9898\u3001\u600E\u4E48\u89E3\u51B3\u3001\u8FD8\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3 | \u957F\u671F\u79EF\u7D2F\u5373\u6587\u732E\u7EFC\u8FF0 |\n<!-- video-summary-generated:end -->\n";
-var DEMO_NOTE_NAME = () => tr("\u89C6\u9891\u603B\u7ED3\u793A\u4F8B\uFF08\u6F14\u793A\uFF0C\u53EF\u5220\u9664\uFF09.md", "Video Summary example (demo, safe to delete).md");
-function demoNoteContent() {
-  return [
-    "---",
-    "video_summary: true",
-    "video_summary_demo: true",
-    "source_type: demo",
-    "video_summary_status: success",
-    "status: success",
-    `video_title: ${tr("\u8BBA\u6587\u4E09\u904D\u8BFB\u6CD5\uFF08\u6F14\u793A\uFF09", "Reading a paper in three passes (demo)")}`,
-    `summary: ${JSON.stringify(DEMO_SUMMARY)}`,
-    "---",
-    tr(
-      "> [!info] \u8FD9\u662F\u89C6\u9891\u603B\u7ED3\u7684\u6F14\u793A\u7B14\u8BB0\uFF0C\u6CA1\u6709\u8FDE\u63A5\u4EFB\u4F55\u540E\u7AEF\uFF0C\u53EF\u4EE5\u76F4\u63A5\u5220\u9664\u3002\n> \u4E0B\u9762\u662F\u63D2\u4EF6\u5904\u7406\u4E00\u6BB5\u8BBF\u8C08\u540E\u5199\u8FDB\u7B14\u8BB0\u7684\u771F\u5B9E\u6837\u5B50\u3002\u60F3\u5904\u7406\u81EA\u5DF1\u7684\u89C6\u9891\uFF0C\u6253\u5F00 \u8BBE\u7F6E \u2192 \u89C6\u9891\u603B\u7ED3 \u2192 \u9996\u6B21\u914D\u7F6E\u3002",
-      "> [!info] This is a Video Summary demo note. No backend was used; delete it whenever you like.\n> Below is exactly what the plugin writes into a note after processing an interview. To process your own videos, open Settings \u2192 Video Summary \u2192 first-run setup."
-    ),
-    "",
-    DEMO_BODY,
-    `<!-- video-summary-transcript:start -->
-${renderTranscriptFold(DEMO_TRANSCRIPT)}
-<!-- video-summary-transcript:end -->`,
-    ""
-  ].join("\n");
-}
-
-// modals/VideoSummaryModal.ts
-var import_obsidian2 = require("obsidian");
 
 // utils/RetryUtils.ts
 var RetryUtils = class {
@@ -4354,6 +4373,10 @@ function platformIcon(platform) {
       return "music";
     case "xiaohongshu":
       return "book-open";
+    case "x":
+      return "message-circle";
+    case "wechat":
+      return "newspaper";
     case "local":
       return "file-video";
     default:
@@ -4441,13 +4464,28 @@ function emptyState(parent, icon, title, hint, action, secondary) {
 var import_obsidian5 = require("obsidian");
 
 // core/Platform.ts
+var HOSTS = [
+  ["bilibili", ["bilibili.com", "b23.tv"]],
+  ["youtube", ["youtube.com", "youtu.be"]],
+  ["douyin", ["douyin.com", "iesdouyin.com"]],
+  ["tiktok", ["tiktok.com"]],
+  ["xiaohongshu", ["xiaohongshu.com", "xhslink.com", "xhs.cn"]],
+  // Matched on the host: 'x.com' and 't.co' sit inside many other addresses.
+  ["x", ["x.com", "twitter.com", "t.co"]],
+  ["wechat", ["mp.weixin.qq.com"]]
+];
 function detectPlatform2(url) {
-  const value = url.toLowerCase();
-  if (value.includes("bilibili.com") || value.includes("b23.tv")) return "bilibili";
-  if (value.includes("youtube.com") || value.includes("youtu.be")) return "youtube";
-  if (value.includes("douyin.com")) return "douyin";
-  if (value.includes("tiktok.com")) return "tiktok";
-  if (value.includes("xiaohongshu.com") || value.includes("xhslink")) return "xiaohongshu";
+  const text2 = url.trim();
+  let host = "";
+  try {
+    host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text2) ? text2 : `https://${text2}`).hostname;
+  } catch {
+    return "other";
+  }
+  host = host.toLowerCase();
+  for (const [platform, hosts] of HOSTS) {
+    if (hosts.some((entry) => host === entry || host.endsWith(`.${entry}`))) return platform;
+  }
   return "other";
 }
 
@@ -5034,6 +5072,10 @@ function platformLabel(platform) {
       return "TikTok";
     case "xiaohongshu":
       return tr("\u5C0F\u7EA2\u4E66", "Xiaohongshu");
+    case "x":
+      return "X";
+    case "wechat":
+      return tr("\u516C\u4F17\u53F7", "WeChat");
     default:
       return tr("\u94FE\u63A5", "Link");
   }
@@ -5724,6 +5766,12 @@ function titleForUrl(url) {
       return `TikTok\u89C6\u9891_${videoId}`;
     case "xiaohongshu":
       return `\u5C0F\u7EA2\u4E66_${videoId}`;
+    case "x": {
+      const status = url.match(/\/status\/(\d+)/);
+      return `X_${status ? status[1] : videoId}`;
+    }
+    case "wechat":
+      return `\u516C\u4F17\u53F7_${url.split("/s/")[1]?.slice(0, 22) || videoId}`;
     default:
       return `\u89C6\u9891_${videoId}`;
   }
@@ -11932,8 +11980,62 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     }
     if (lower.includes("[douyin]") && lower.includes("fresh cookies")) {
       return tr(
-        "\u6296\u97F3\u76EE\u524D\u8BFB\u4E0D\u5230\u8FD9\u6761\u89C6\u9891\u3002\u53EF\u4EE5\u628A\u6587\u6848\u590D\u5236\u4E0B\u6765\uFF0C\u7C98\u8D34\u5230\u4FA7\u680F\u603B\u7ED3\uFF1B\u6216\u8005\u622A\u56FE\u4FDD\u5B58\uFF1B\u4E5F\u53EF\u4EE5\u624B\u52A8\u4E0B\u8F7D\u89C6\u9891\uFF0C\u518D\u62D6\u8FDB\u4FA7\u680F\u3002",
-        "Douyin can't be read at the moment. Copy the video's text and paste it into the side panel, save a screenshot, or download the video yourself and drop it into the side panel."
+        "\u6296\u97F3\u8981\u6C42\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728 Chrome \u91CC\u767B\u5F55 douyin.com\uFF0C\u7136\u540E\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8BBE\u7F6E\u91CC\u70B9\u201C\u6296\u97F3\u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002",
+        "Douyin wants a signed-in viewer for this video. Sign in at douyin.com in Chrome, press Douyin sign-in \xB7 Sync in the browser extension settings, then retry."
+      );
+    }
+    if (message.includes("WECHAT_CHANNELS_VIDEO")) {
+      return tr(
+        "\u8FD9\u7BC7\u516C\u4F17\u53F7\u91CC\u7684\u89C6\u9891\u662F\u5D4C\u5165\u7684\u89C6\u9891\u53F7\uFF0C\u5FAE\u4FE1\u4E0D\u7ED9\u4E0B\u8F7D\u5730\u5740\uFF0C\u8BFB\u4E0D\u5230\u3002\u53EF\u4EE5\u5728\u5FAE\u4FE1\u91CC\u6253\u5F00\u89C6\u9891\u53F7\uFF0C\u590D\u5236\u6587\u6848\u8D34\u5230\u4FA7\u680F\uFF1B\u6216\u8005\u624B\u52A8\u5F55\u4E0B\u6765\uFF0C\u518D\u62D6\u8FDB\u4FA7\u680F\u3002",
+        "The video in this WeChat article is an embedded Channels (\u89C6\u9891\u53F7) video, which WeChat gives no download address for. Copy its text from WeChat into the side panel, or record it yourself and drop the file in."
+      );
+    }
+    if (message.includes("WECHAT_NO_VIDEO")) {
+      return tr(
+        "\u8FD9\u7BC7\u516C\u4F17\u53F7\u6587\u7AE0\u91CC\u6CA1\u6709\u89C6\u9891\u3002\u7EAF\u6587\u5B57\u6587\u7AE0\u8981\u5728\u8BBE\u7F6E\u91CC\u586B\u597D AI \u6A21\u578B\uFF0C\u63D2\u4EF6\u4F1A\u76F4\u63A5\u8BFB\u6B63\u6587\u603B\u7ED3\u3002",
+        "This WeChat article has no video. For text-only articles, set up an AI model in settings and the plugin reads the article itself."
+      );
+    }
+    if (message.includes("WECHAT_VERIFY")) {
+      return tr(
+        "\u5FAE\u4FE1\u8981\u6C42\u5148\u505A\u4EBA\u673A\u9A8C\u8BC1\u624D\u7ED9\u770B\u8FD9\u7BC7\u6587\u7AE0\uFF0C\u540E\u7AEF\u8FC7\u4E0D\u53BB\u3002\u8FC7\u4E00\u4F1A\u513F\u518D\u8BD5\uFF1B\u6216\u8005\u5728\u6D4F\u89C8\u5668\u6253\u5F00\u6587\u7AE0\uFF0C\u590D\u5236\u6B63\u6587\u8D34\u5230\u4FA7\u680F\u3002",
+        "WeChat asked for a verification before showing this article, which the backend cannot pass. Try again later, or open the article in a browser and paste its text into the side panel."
+      );
+    }
+    if (message.includes("WECHAT_DELETED")) {
+      return tr("\u8FD9\u7BC7\u516C\u4F17\u53F7\u6587\u7AE0\u5DF2\u88AB\u5220\u9664\u6216\u5C4F\u853D\u3002", "This WeChat article was deleted or blocked.");
+    }
+    if (message.includes("WECHAT_SILENT")) {
+      return tr(
+        "\u8FD9\u7BC7\u516C\u4F17\u53F7\u91CC\u7684\u89C6\u9891\u6CA1\u6709\u58F0\u97F3\uFF0C\u6CA1\u6709\u53EF\u4EE5\u8F6C\u5199\u7684\u5185\u5BB9\u3002",
+        "The video in this WeChat article has no sound, so there is nothing to transcribe."
+      );
+    }
+    if (message.includes("WECHAT_TOO_LONG") || message.includes("WECHAT_TOO_LARGE")) {
+      return tr(
+        "\u8FD9\u7BC7\u516C\u4F17\u53F7\u91CC\u7684\u89C6\u9891\u592A\u957F\u6216\u592A\u5927\uFF08\u4E0A\u9650 4 \u5C0F\u65F6\u3001600 MB\uFF09\uFF0C\u6CA1\u6709\u4E0B\u8F7D\u3002",
+        "The video in this WeChat article is too long or too large (4 hours, 600 MB at most); it was not downloaded."
+      );
+    }
+    if (lower.includes("[twitter]")) {
+      if (lower.includes("no video could be found")) {
+        return tr("\u8FD9\u6761 X \u5E16\u5B50\u91CC\u6CA1\u6709\u89C6\u9891\u3002", "This X post has no video.");
+      }
+      if (lower.includes("unavailable") || lower.includes("suspended") || lower.includes("deleted")) {
+        return tr(
+          "\u8FD9\u6761 X \u5E16\u5B50\u5DF2\u5220\u9664\u3001\u8BBE\u4E86\u6743\u9650\uFF0C\u6216\u8005\u4F5C\u8005\u8D26\u53F7\u88AB\u5C01\u3002",
+          "This X post was deleted, is protected, or its account is suspended."
+        );
+      }
+      return tr(
+        "X \u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728 Chrome \u91CC\u767B\u5F55 x.com\uFF0C\u7136\u540E\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8BBE\u7F6E\u91CC\u70B9\u201CX \u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002",
+        "X wants a signed-in viewer for this video. Sign in at x.com in Chrome, press X sign-in \xB7 Sync in the browser extension settings, then retry."
+      );
+    }
+    if (message.includes("X URL must point to one post")) {
+      return tr(
+        "\u8FD9\u4E2A X \u94FE\u63A5\u4E0D\u662F\u4E00\u6761\u5E16\u5B50\u3002\u6253\u5F00\u5E26\u89C6\u9891\u7684\u90A3\u6761\u5E16\u5B50\uFF0C\u590D\u5236\u5B83\u7684\u94FE\u63A5\uFF08\u5730\u5740\u91CC\u6709 /status/\uFF09\u3002",
+        "This X link is not a single post. Open the post with the video and copy its link (it has /status/ in it)."
       );
     }
     if (lower.includes("[xiaohongshu]") && lower.includes("no video formats found")) {
@@ -13203,9 +13305,9 @@ function shortenPath(path) {
 }
 
 // core/SourceHealth.ts
-var RATE_LIMIT = /\b429\b|too many requests|rate.?limit|请求过于频繁|限流|sign in to confirm|不是机器人|not a bot/;
-var BLOCKED = /抖音目前读不到|小红书目前读不到|can't be read at the moment|\[douyin\].*fresh cookies|\[xiaohongshu\].*no video formats/;
-var LOGIN = /b 站拒绝|bilibili refused|bilibili.*412|cookie|登录状态|login expired|log in|需要验证|扫码|验证码/;
+var RATE_LIMIT = /\b429\b|too many requests|rate.?limit|请求过于频繁|限流|sign in to confirm|不是机器人|not a bot|wechat_verify|人机验证/;
+var BLOCKED = /抖音目前读不到|小红书目前读不到|can't be read at the moment|\[xiaohongshu\].*no video formats|wechat_(?:channels_video|no_video|silent|deleted|too_long|too_large)|视频号|没有视频|没有声音|no video could be found|has no video|已被删除|deleted or blocked/;
+var LOGIN = /b 站拒绝|bilibili refused|bilibili.*412|cookie|登录状态|login expired|log in|需要验证|扫码|验证码|要求登录|要登录后|signed-in viewer|\[twitter\]/;
 var SPEECH = /语音转写|speech.?to.?text|audio\/transcriptions|transcription failed|siliconflow|sensevoice/;
 var NO_SUBTITLES = /无字幕|没有字幕|未找到字幕|字幕不可用|no subtitles?|no captions?|subtitles? not (?:found|available)|transcript (?:not available|unavailable)|没有文稿/;
 var BACKEND = /econnrefused|enotfound|failed to fetch|fetch failed|无法连接|连接失败|cannot reach the backend/;
@@ -15330,6 +15432,12 @@ function nextStep(diagnosis, platform) {
           "Log in to Bilibili in first-run setup, then retry."
         ),
         action: "settings"
+      } : platform === "x" || platform === "douyin" ? {
+        text: tr(
+          `\u5728 Chrome \u91CC\u767B\u5F55${platform === "x" ? " x.com" : "\u6296\u97F3"}\uFF0C\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u8BBE\u7F6E\u91CC\u70B9\u201C${platform === "x" ? "X" : "\u6296\u97F3"}\u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002`,
+          `Sign in at ${platform === "x" ? "x.com" : "douyin.com"} in Chrome, press ${platform === "x" ? "X" : "Douyin"} sign-in \xB7 Sync in the browser extension settings, then retry.`
+        ),
+        action: "paste"
       } : {
         text: tr("\u767B\u5F55\u540E\u518D\u91CD\u8BD5\uFF0C\u6216\u8005\u8D34\u6587\u7A3F\u3002", "Log in and retry, or paste a transcript."),
         action: "paste"
@@ -17820,8 +17928,15 @@ function isArticleLink(url) {
     return false;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-  if (detectPlatform2(parsed.href) !== "other") return false;
+  const platform = detectPlatform2(parsed.href);
+  if (platform !== "other" && platform !== "wechat") return false;
   return !/\.(mp4|m4a|mp3|wav|webm|mov|mkv|flac|ogg|pdf|zip)$/i.test(parsed.pathname);
+}
+function wechatVideoKind(html) {
+  const block = html.split("mp_video_trans_info:").slice(1).map((part) => part.slice(0, Math.max(0, part.indexOf("]")))).find((part) => /url:\s*'https?:\/\/mpvideo\.qpic\.cn\//.test(part));
+  if (block && !/aDuration:\s*'0'/.test(block)) return "upload";
+  if (/<mp-common-videosnap\b/.test(html)) return "channels";
+  return null;
 }
 var MIN_ARTICLE_CHARS = 300;
 var DROP = [
@@ -22130,6 +22245,10 @@ ${buildInsertionContent(result)}`
             if (reply.status >= 400 || !reply.text) return;
             const doc = new DOMParser().parseFromString(reply.text, "text/html");
             const { title, text: text2 } = extractArticle(doc);
+            if (detectPlatform2(url) === "wechat" && wechatVideoKind(reply.text) === "upload") {
+              if (title) draft.title = title;
+              return;
+            }
             if (text2.length < MIN_ARTICLE_CHARS) return;
             draft.input = { ...draft.input, transcript: text2, article: true };
             if (title) draft.title = title;

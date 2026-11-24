@@ -76,7 +76,7 @@ function shellQuote(value) {
 
 function buildMetadataCommandExpression() {
   const prefix = `node -e ${shellQuote(MEDIA_RUNNER_PROGRAM)} metadata `;
-  return `={{ (() => { const token = String($json.video_url_token || ""); const platform = String($json.video_platform || ""); if (!/^[A-Za-z0-9_-]{1,4096}$/.test(token) || !/^(youtube|bilibili|douyin|tiktok|xiaohongshu)$/.test(platform)) { throw new Error("Validated video URL token is missing or invalid"); } return ${JSON.stringify(prefix)} + token + " " + platform; })() }}`;
+  return `={{ (() => { const token = String($json.video_url_token || ""); const platform = String($json.video_platform || ""); if (!/^[A-Za-z0-9_-]{1,4096}$/.test(token) || !/^(youtube|bilibili|douyin|tiktok|xiaohongshu|x|wechat)$/.test(platform)) { throw new Error("Validated video URL token is missing or invalid"); } return ${JSON.stringify(prefix)} + token + " " + platform; })() }}`;
 }
 
 function ensureVideoValidationNode(workflow) {
@@ -166,6 +166,17 @@ export function runValidateVideoUrlNode($input) {
       'xhs.cn',
       'www.xhs.cn',
     ]),
+    x: new Set([
+      'x.com',
+      'www.x.com',
+      'mobile.x.com',
+      'twitter.com',
+      'www.twitter.com',
+      'mobile.twitter.com',
+      'm.twitter.com',
+      't.co',
+    ]),
+    wechat: new Set(['mp.weixin.qq.com']),
   };
   const redirectHosts = new Set([
     'b23.tv',
@@ -176,6 +187,7 @@ export function runValidateVideoUrlNode($input) {
     'www.xhslink.com',
     'xhs.cn',
     'www.xhs.cn',
+    't.co',
   ]);
 
   function canonicalizePlatformUrl(parsed, platform, hostname) {
@@ -233,6 +245,35 @@ export function runValidateVideoUrlNode($input) {
       );
       if (!match) throw new Error('Xiaohongshu URL must use an explore/item id path');
       return `https://www.xiaohongshu.com/explore/${match[1]}`;
+    }
+
+    if (platform === 'x') {
+      const match = parsed.pathname.match(
+        /^\/(?:[A-Za-z0-9_]{1,32}|i(?:\/web)?)\/status(?:es)?\/(\d{5,25})(?:\/|$)/,
+      );
+      if (!match) throw new Error('X URL must point to one post (/status/<id>)');
+      return `https://x.com/i/status/${match[1]}`;
+    }
+
+    if (platform === 'wechat') {
+      const short = parsed.pathname.match(/^\/s\/([A-Za-z0-9_-]{10,64})\/?$/);
+      if (short) return `https://mp.weixin.qq.com/s/${short[1]}`;
+      if (parsed.pathname === '/s' || parsed.pathname === '/s/') {
+        const biz = parsed.searchParams.get('__biz') || '';
+        const mid = parsed.searchParams.get('mid') || '';
+        const idx = parsed.searchParams.get('idx') || '';
+        const sn = parsed.searchParams.get('sn') || '';
+        if (
+          /^[A-Za-z0-9+/=_-]{4,64}$/.test(biz) &&
+          /^\d{1,20}$/.test(mid) &&
+          /^\d{1,3}$/.test(idx) &&
+          /^[A-Fa-f0-9]{8,64}$/.test(sn)
+        ) {
+          const query = new URLSearchParams({ __biz: biz, mid, idx, sn });
+          return `https://mp.weixin.qq.com/s?${query.toString()}`;
+        }
+      }
+      throw new Error('WeChat URL must point to one article (/s/<id>)');
     }
 
     throw new Error('Unsupported video platform');
@@ -328,6 +369,17 @@ async function mediaCommandRunner() {
       'xhs.cn',
       'www.xhs.cn',
     ]),
+    x: new Set([
+      'x.com',
+      'www.x.com',
+      'mobile.x.com',
+      'twitter.com',
+      'www.twitter.com',
+      'mobile.twitter.com',
+      'm.twitter.com',
+      't.co',
+    ]),
+    wechat: new Set(['mp.weixin.qq.com']),
   };
   const shortHosts = new Set([
     'b23.tv',
@@ -338,6 +390,7 @@ async function mediaCommandRunner() {
     'www.xhslink.com',
     'xhs.cn',
     'www.xhs.cn',
+    't.co',
   ]);
   const cookiePaths = {
     youtube: '/home/node/cookies/youtube_cookies.txt',
@@ -345,6 +398,7 @@ async function mediaCommandRunner() {
     douyin: '/home/node/cookies/douyin_cookies.txt',
     tiktok: '/home/node/cookies/tiktok_cookies.txt',
     xiaohongshu: '/home/node/cookies/xiaohongshu_cookies.txt',
+    x: '/home/node/cookies/x_cookies.txt',
   };
 
   function canonicalizePlatformUrl(parsed, platform, hostname) {
@@ -402,6 +456,35 @@ async function mediaCommandRunner() {
       );
       if (!match) throw new Error('Xiaohongshu URL must use an explore/item id path');
       return `https://www.xiaohongshu.com/explore/${match[1]}`;
+    }
+
+    if (platform === 'x') {
+      const match = parsed.pathname.match(
+        /^\/(?:[A-Za-z0-9_]{1,32}|i(?:\/web)?)\/status(?:es)?\/(\d{5,25})(?:\/|$)/,
+      );
+      if (!match) throw new Error('X URL must point to one post (/status/<id>)');
+      return `https://x.com/i/status/${match[1]}`;
+    }
+
+    if (platform === 'wechat') {
+      const short = parsed.pathname.match(/^\/s\/([A-Za-z0-9_-]{10,64})\/?$/);
+      if (short) return `https://mp.weixin.qq.com/s/${short[1]}`;
+      if (parsed.pathname === '/s' || parsed.pathname === '/s/') {
+        const biz = parsed.searchParams.get('__biz') || '';
+        const mid = parsed.searchParams.get('mid') || '';
+        const idx = parsed.searchParams.get('idx') || '';
+        const sn = parsed.searchParams.get('sn') || '';
+        if (
+          /^[A-Za-z0-9+/=_-]{4,64}$/.test(biz) &&
+          /^\d{1,20}$/.test(mid) &&
+          /^\d{1,3}$/.test(idx) &&
+          /^[A-Fa-f0-9]{8,64}$/.test(sn)
+        ) {
+          const query = new URLSearchParams({ __biz: biz, mid, idx, sn });
+          return `https://mp.weixin.qq.com/s?${query.toString()}`;
+        }
+      }
+      throw new Error('WeChat URL must point to one article (/s/<id>)');
     }
 
     throw new Error('Unsupported video platform');
@@ -710,6 +793,223 @@ async function mediaCommandRunner() {
     return '';
   }
 
+  // WeChat articles: yt-dlp has no extractor for them. The page lists the addresses of the
+  // videos uploaded to it (mpvideo.qpic.cn); the audio is cut from the smallest file. Every
+  // address is checked before it is fetched, and again after each redirect: HTTPS on the
+  // default port, an allowed host, and a public IP.
+  const WECHAT_PAGE_HOSTS = new Set(['mp.weixin.qq.com']);
+  const WECHAT_MEDIA_HOST = /^mpvideo\.qpic\.cn$/;
+  const WECHAT_MAX_BYTES = 600 * 1024 * 1024;
+  const WECHAT_MAX_SECONDS = 4 * 60 * 60;
+  const BROWSER_AGENT =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0 Safari/537.36';
+
+  function isPrivateAddress(address) {
+    const value = String(address).toLowerCase();
+    if (value.includes(':')) {
+      if (value.startsWith('::ffff:')) return isPrivateAddress(value.slice(7));
+      return (
+        value === '::' ||
+        value === '::1' ||
+        /^f[cd]/.test(value) ||
+        /^fe[89ab]/.test(value) ||
+        value.startsWith('ff')
+      );
+    }
+    const [a, b] = value.split('.').map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224
+    );
+  }
+
+  async function assertPublicHost(hostname) {
+    const dns = await import('node:dns');
+    const records = await dns.promises.lookup(hostname, { all: true });
+    if (records.length === 0 || records.some((record) => isPrivateAddress(record.address))) {
+      throw new Error(`WeChat address resolves to a private network: ${hostname}`);
+    }
+  }
+
+  async function guardedFetch(target, allowed, timeout) {
+    let current = target;
+    for (let hop = 0; hop < 4; hop += 1) {
+      const parsed = new URL(current);
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
+        throw new Error('WeChat address must be plain HTTPS');
+      }
+      if (!allowed(host)) throw new Error(`WeChat address host is not allowed: ${host}`);
+      await assertPublicHost(host);
+      const response = await fetch(parsed.toString(), {
+        headers: { 'user-agent': BROWSER_AGENT, referer: 'https://mp.weixin.qq.com/' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(timeout),
+      });
+      if (response.status < 300 || response.status >= 400) return response;
+      if (response.body) await response.body.cancel().catch(() => {});
+      const location = response.headers.get('location');
+      if (!location) throw new Error('WeChat redirect did not include a location');
+      current = new URL(location, parsed).toString();
+    }
+    throw new Error('WeChat redirect limit exceeded');
+  }
+
+  function decodeWechat(value) {
+    return String(value || '')
+      .replace(/\\x26/g, '&')
+      .replace(/\\x([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>');
+  }
+
+  async function wechatPage(link) {
+    const response = await guardedFetch(link, (host) => WECHAT_PAGE_HOSTS.has(host), 30000);
+    if (!response.ok) throw new Error(`WeChat article HTTP ${response.status}`);
+    const html = (await response.text()).slice(0, 12 * 1024 * 1024);
+    if (/环境异常|完成验证后即可继续访问|wappoc_appmsgcaptcha/.test(html)) {
+      throw new Error('WECHAT_VERIFY: WeChat asked for a verification before showing the article');
+    }
+    if (/该内容已被发布者删除|此内容因违规无法查看|内容已删除/.test(html)) {
+      throw new Error('WECHAT_DELETED: the article was deleted or blocked');
+    }
+    const meta = (property) => {
+      const match = html.match(
+        new RegExp(`<meta[^>]+property="${property}"[^>]+content="([^"]*)"`, 'i'),
+      );
+      return match ? decodeWechat(match[1]).trim() : '';
+    };
+    // The first uploaded video: its list of qualities, each with a size and an address. The
+    // page's script also has empty copies of the list; the first one with an address counts.
+    const block =
+      html
+        .split('mp_video_trans_info:')
+        .slice(1)
+        .map((part) => part.slice(0, Math.max(0, part.indexOf(']'))))
+        .find((part) => /url:\s*'/.test(part)) || '';
+    const formats = [];
+    for (const entry of block.split('{').slice(1)) {
+      const url = entry.match(/url:\s*'([^']+)'/);
+      if (!url) continue;
+      const number = (name) => {
+        const match = entry.match(new RegExp(`${name}:\\s*'(\\d+)'`));
+        return match ? Number(match[1]) : 0;
+      };
+      formats.push({
+        url: decodeWechat(url[1]).replace(/^http:\/\//, 'https://'),
+        size: number('filesize'),
+        seconds: number('duration'),
+        audioSeconds: number('aDuration'),
+      });
+    }
+    formats.sort((a, b) => (a.size || Infinity) - (b.size || Infinity));
+    return {
+      title: meta('og:title'),
+      author: meta('og:article:author'),
+      cover: meta('og:image').replace(/^http:\/\//, 'https://'),
+      video: formats[0] || null,
+      channels: /<mp-common-videosnap\b/.test(html),
+    };
+  }
+
+  function wechatNoVideo(page) {
+    if (page.channels) {
+      return new Error(
+        'WECHAT_CHANNELS_VIDEO: the video in this article is a Channels (视频号) video, which has no download address',
+      );
+    }
+    return new Error('WECHAT_NO_VIDEO: this WeChat article has no uploaded video');
+  }
+
+  async function wechatMetadata(link) {
+    const page = await wechatPage(link);
+    if (!page.video) throw wechatNoVideo(page);
+    const seconds = page.video.seconds;
+    const clock = seconds
+      ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+      : '';
+    process.stdout.write(
+      [cleanLine(page.title), cleanLine(page.author), clock, cleanLine(page.cover), 'WeChat'].join(
+        '\n',
+      ) + '\n',
+    );
+  }
+
+  async function wechatAudio(link, stem) {
+    const page = await wechatPage(link);
+    if (!page.video) throw wechatNoVideo(page);
+    if (page.video.seconds > WECHAT_MAX_SECONDS) {
+      throw new Error('WECHAT_TOO_LONG: the video is longer than 4 hours');
+    }
+    if (page.video.seconds > 0 && page.video.audioSeconds === 0) {
+      throw new Error('WECHAT_SILENT: the video in this article has no sound');
+    }
+    if (page.video.size > WECHAT_MAX_BYTES) {
+      throw new Error('WECHAT_TOO_LARGE: the video file is larger than 600 MB');
+    }
+    const videoPath = `/home/node/files/${stem}.wechat.mp4`;
+    const audioPath = `/home/node/files/${stem}.mp3`;
+    try {
+      const response = await guardedFetch(
+        page.video.url,
+        (host) => WECHAT_MEDIA_HOST.test(host),
+        20 * 60 * 1000,
+      );
+      if (!response.ok || !response.body) throw new Error(`WeChat video HTTP ${response.status}`);
+      const declared = Number(response.headers.get('content-length') || 0);
+      if (declared > WECHAT_MAX_BYTES) {
+        throw new Error('WECHAT_TOO_LARGE: the video file is larger than 600 MB');
+      }
+      const out = fs.createWriteStream(videoPath);
+      let received = 0;
+      try {
+        for await (const chunk of response.body) {
+          received += chunk.length;
+          if (received > WECHAT_MAX_BYTES) {
+            throw new Error('WECHAT_TOO_LARGE: the video file is larger than 600 MB');
+          }
+          if (!out.write(chunk)) await new Promise((resolve) => out.once('drain', resolve));
+        }
+      } finally {
+        await new Promise((resolve) => out.end(resolve));
+      }
+      // Only the sound is kept; the video file goes as soon as it is cut.
+      run(
+        'ffmpeg',
+        [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-i',
+          videoPath,
+          '-vn',
+          '-t',
+          String(WECHAT_MAX_SECONDS),
+          '-ac',
+          '1',
+          '-b:a',
+          '64k',
+          audioPath,
+        ],
+        { timeout: 20 * 60 * 1000 },
+      );
+    } finally {
+      fs.rmSync(videoPath, { force: true });
+    }
+    process.stdout.write(`${audioPath}\n`);
+  }
+
   if (!['metadata', 'audio', 'subtitles'].includes(action)) {
     throw new Error('Unsupported media action');
   }
@@ -743,6 +1043,15 @@ async function mediaCommandRunner() {
     '20',
     ...platformArgs(validated.platform),
   ];
+
+  if (validated.platform === 'wechat' && action === 'metadata') {
+    await wechatMetadata(link);
+    return;
+  }
+  if (validated.platform === 'wechat' && action === 'audio') {
+    await wechatAudio(link, stem);
+    return;
+  }
 
   if (action === 'metadata') {
     if (validated.platform === 'bilibili') {
@@ -919,6 +1228,17 @@ export function runPrepareDownloadNode($input) {
       'xhs.cn',
       'www.xhs.cn',
     ]),
+    x: new Set([
+      'x.com',
+      'www.x.com',
+      'mobile.x.com',
+      'twitter.com',
+      'www.twitter.com',
+      'mobile.twitter.com',
+      'm.twitter.com',
+      't.co',
+    ]),
+    wechat: new Set(['mp.weixin.qq.com']),
   };
   const redirectHosts = new Set([
     'b23.tv',
@@ -929,6 +1249,7 @@ export function runPrepareDownloadNode($input) {
     'www.xhslink.com',
     'xhs.cn',
     'www.xhs.cn',
+    't.co',
   ]);
 
   function canonicalizePlatformUrl(parsed, platform, hostname) {
@@ -986,6 +1307,35 @@ export function runPrepareDownloadNode($input) {
       );
       if (!match) throw new Error('Xiaohongshu URL must use an explore/item id path');
       return `https://www.xiaohongshu.com/explore/${match[1]}`;
+    }
+
+    if (platform === 'x') {
+      const match = parsed.pathname.match(
+        /^\/(?:[A-Za-z0-9_]{1,32}|i(?:\/web)?)\/status(?:es)?\/(\d{5,25})(?:\/|$)/,
+      );
+      if (!match) throw new Error('X URL must point to one post (/status/<id>)');
+      return `https://x.com/i/status/${match[1]}`;
+    }
+
+    if (platform === 'wechat') {
+      const short = parsed.pathname.match(/^\/s\/([A-Za-z0-9_-]{10,64})\/?$/);
+      if (short) return `https://mp.weixin.qq.com/s/${short[1]}`;
+      if (parsed.pathname === '/s' || parsed.pathname === '/s/') {
+        const biz = parsed.searchParams.get('__biz') || '';
+        const mid = parsed.searchParams.get('mid') || '';
+        const idx = parsed.searchParams.get('idx') || '';
+        const sn = parsed.searchParams.get('sn') || '';
+        if (
+          /^[A-Za-z0-9+/=_-]{4,64}$/.test(biz) &&
+          /^\d{1,20}$/.test(mid) &&
+          /^\d{1,3}$/.test(idx) &&
+          /^[A-Fa-f0-9]{8,64}$/.test(sn)
+        ) {
+          const query = new URLSearchParams({ __biz: biz, mid, idx, sn });
+          return `https://mp.weixin.qq.com/s?${query.toString()}`;
+        }
+      }
+      throw new Error('WeChat URL must point to one article (/s/<id>)');
     }
 
     throw new Error('Unsupported video platform');

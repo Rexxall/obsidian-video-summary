@@ -155,6 +155,8 @@ function platformLabel(platform) {
     douyin: 'Douyin',
     tiktok: 'TikTok',
     xiaohongshu: 'Xiaohongshu',
+    x: 'X',
+    wechat: 'WeChat',
   };
   return labels[platform] || platform || '';
 }
@@ -442,19 +444,35 @@ function backendFromInput(raw) {
   return { n8nWebhookUrl: text };
 }
 
-async function syncBilibiliLogin() {
+const LOGIN_SITES = {
+  bilibili: { origin: 'https://*.bilibili.com/*', name: 'B 站 / Bilibili' },
+  x: { origin: 'https://*.x.com/*', name: 'X' },
+  douyin: { origin: 'https://*.douyin.com/*', name: 'Douyin' },
+};
+
+async function syncLogin(platform) {
+  const site = LOGIN_SITES[platform];
   // Asked only when used, so the extension does not hold cookie access by default.
   const granted = await chrome.permissions.request({
     permissions: ['cookies'],
-    origins: ['https://*.bilibili.com/*'],
+    origins: [site.origin],
   });
   if (!granted) {
-    setStatus(t('cookieDenied'), 'error');
+    setStatus(
+      platform === 'bilibili' ? t('cookieDenied') : t('cookieDeniedSite', site.name),
+      'error',
+    );
     return;
   }
-  setStatus(t('syncingBilibili'));
-  const response = await send('SYNC_COOKIES', { platform: 'bilibili' });
-  setStatus(t('syncedBilibili', response.result.count), 'success');
+  if (platform === 'bilibili') setStatus(t('syncingBilibili'));
+  else setStatus(t('syncingSite', site.name));
+  const response = await send('SYNC_COOKIES', { platform });
+  setStatus(
+    platform === 'bilibili'
+      ? t('syncedBilibili', response.result.count)
+      : t('syncedSite', response.result.count, site.name),
+    'success',
+  );
 }
 
 async function saveSettings() {
@@ -564,9 +582,11 @@ function bindEvents() {
     setStatus(t('historyCleared'), 'success');
   });
   $('btn-save-settings').addEventListener('click', saveSettings);
-  $('btn-sync-bilibili').addEventListener('click', () =>
-    syncBilibiliLogin().catch((error) => setStatus(error.message, 'error')),
-  );
+  for (const platform of Object.keys(LOGIN_SITES)) {
+    $(`btn-sync-${platform}`).addEventListener('click', () =>
+      syncLogin(platform).catch((error) => setStatus(error.message, 'error')),
+    );
+  }
 }
 
 document.addEventListener('DOMContentLoaded', async () => {

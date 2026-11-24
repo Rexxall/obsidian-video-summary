@@ -1,5 +1,8 @@
-import { SUPPORTED_PLATFORMS } from '../constants';
-import { normalizeStatus as sharedNormalizeStatus, canonicalizeVideoUrl } from '../shared';
+import {
+  normalizeStatus as sharedNormalizeStatus,
+  canonicalizeVideoUrl,
+  isVideoUrl,
+} from '../shared';
 
 import { isRecord, scalarText, type JsonRecord } from './json';
 
@@ -45,7 +48,7 @@ export class VideoUtils {
    * （此前这里只有 5 个平台，而 constants 里有 14 个，导致短链/小红书识别不一致）。
    */
   static isValidVideoUrl(url: string): boolean {
-    return SUPPORTED_PLATFORMS.some((platform) => url.includes(platform));
+    return isVideoUrl(url);
   }
 
   /**

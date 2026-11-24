@@ -93,6 +93,7 @@ export const COOKIE_PLATFORMS = {
   douyin: ['douyin.com', 'iesdouyin.com', 'amemv.com'],
   tiktok: ['tiktok.com'],
   xiaohongshu: ['xiaohongshu.com', 'xhslink.com', 'xhscdn.com'],
+  x: ['x.com', 'twitter.com'],
 };
 
 function stableId(name) {
@@ -213,6 +214,7 @@ async function healthProbeProgram() {
         douyin: 'sessionid',
         tiktok: 'sessionid',
         xiaohongshu: 'web_session',
+        x: 'auth_token',
       };
       const lines = text.split('\n').filter((line) => line && !line.startsWith('#'));
       const loggedIn = lines.some((line) => line.split('\t')[5] === loginNames[platform]);
@@ -244,7 +246,7 @@ async function healthProbeProgram() {
       work: writable('/home/node/files'),
     },
     cookies: Object.fromEntries(
-      ['bilibili', 'youtube', 'douyin', 'tiktok', 'xiaohongshu'].map((name) => [
+      ['bilibili', 'youtube', 'douyin', 'tiktok', 'xiaohongshu', 'x'].map((name) => [
         name,
         cookieState(name),
       ]),
@@ -962,7 +964,7 @@ function applyCookieBranch(workflow) {
     parameters: {
       operation: 'write',
       fileName:
-        '={{ "/home/node/cookies/" + ({ bilibili: "bilibili", youtube: "youtube", douyin: "douyin", tiktok: "tiktok", xiaohongshu: "xiaohongshu" })[$json.platform] + "_cookies.txt" }}',
+        '={{ "/home/node/cookies/" + ({ bilibili: "bilibili", youtube: "youtube", douyin: "douyin", tiktok: "tiktok", xiaohongshu: "xiaohongshu", x: "x" })[$json.platform] + "_cookies.txt" }}',
       dataPropertyName: 'data',
       options: {},
     },

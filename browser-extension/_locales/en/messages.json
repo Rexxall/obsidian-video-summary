@@ -426,5 +426,20 @@
   },
   "queueEmptyNoKey": {
     "message": "Queue videos from the right-click menu."
+  },
+  "settingX": {
+    "message": "X sign-in"
+  },
+  "settingDouyin": {
+    "message": "Douyin sign-in"
+  },
+  "cookieDeniedSite": {
+    "message": "$1 cookie access not allowed; nothing synced."
+  },
+  "syncingSite": {
+    "message": "Syncing $1 sign-in…"
+  },
+  "syncedSite": {
+    "message": "$2 cookies synced to your backend: $1."
   }
 }

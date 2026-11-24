@@ -768,6 +768,10 @@ export function platformLabel(platform?: string): string {
       return 'TikTok';
     case 'xiaohongshu':
       return tr('小红书', 'Xiaohongshu');
+    case 'x':
+      return 'X';
+    case 'wechat':
+      return tr('公众号', 'WeChat');
     default:
       return tr('链接', 'Link');
   }
