@@ -269,8 +269,8 @@ export function runValidateVideoUrlNode($input) {
           /^\d{1,3}$/.test(idx) &&
           /^[A-Fa-f0-9]{8,64}$/.test(sn)
         ) {
-          const query = new URLSearchParams({ __biz: biz, mid, idx, sn });
-          return `https://mp.weixin.qq.com/s?${query.toString()}`;
+          // Built by hand: n8n's Code sandbox has no URLSearchParams.
+          return `https://mp.weixin.qq.com/s?__biz=${encodeURIComponent(biz)}&mid=${mid}&idx=${idx}&sn=${sn}`;
         }
       }
       throw new Error('WeChat URL must point to one article (/s/<id>)');
@@ -480,8 +480,8 @@ async function mediaCommandRunner() {
           /^\d{1,3}$/.test(idx) &&
           /^[A-Fa-f0-9]{8,64}$/.test(sn)
         ) {
-          const query = new URLSearchParams({ __biz: biz, mid, idx, sn });
-          return `https://mp.weixin.qq.com/s?${query.toString()}`;
+          // Built by hand: n8n's Code sandbox has no URLSearchParams.
+          return `https://mp.weixin.qq.com/s?__biz=${encodeURIComponent(biz)}&mid=${mid}&idx=${idx}&sn=${sn}`;
         }
       }
       throw new Error('WeChat URL must point to one article (/s/<id>)');
@@ -1331,8 +1331,8 @@ export function runPrepareDownloadNode($input) {
           /^\d{1,3}$/.test(idx) &&
           /^[A-Fa-f0-9]{8,64}$/.test(sn)
         ) {
-          const query = new URLSearchParams({ __biz: biz, mid, idx, sn });
-          return `https://mp.weixin.qq.com/s?${query.toString()}`;
+          // Built by hand: n8n's Code sandbox has no URLSearchParams.
+          return `https://mp.weixin.qq.com/s?__biz=${encodeURIComponent(biz)}&mid=${mid}&idx=${idx}&sn=${sn}`;
         }
       }
       throw new Error('WeChat URL must point to one article (/s/<id>)');
