@@ -1,5 +1,5 @@
 import { Menu, setIcon } from 'obsidian';
-import { isPlaceholderCover } from '../core/CoverPlaceholder';
+import { isPlaceholderCover, smallerCover } from '../core/CoverPlaceholder';
 import { fire } from '../utils/fire';
 
 import { tr } from '../utils/i18n';
@@ -206,14 +206,22 @@ export function thumbnail(parent: HTMLElement, options: ThumbOptions = {}): HTML
         referrerpolicy: 'no-referrer',
       },
     });
+    let src = options.cover;
+    // A YouTube cover too large for this video: try the next size before giving up.
     const drop = () => {
+      const smaller = smallerCover(src);
+      if (smaller) {
+        src = smaller;
+        img.src = smaller;
+        return;
+      }
       img.remove();
       thumb.addClass('is-empty');
     };
     img.addEventListener('error', drop);
     // YouTube 对没有封面的视频返回一张 120×90 的灰色占位图，也当作没有封面
     img.addEventListener('load', () => {
-      if (isPlaceholderCover(options.cover ?? '', img.naturalWidth, img.naturalHeight)) drop();
+      if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
     });
   } else {
     thumb.addClass('is-empty');

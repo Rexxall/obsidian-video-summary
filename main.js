@@ -4140,6 +4140,16 @@ function isPlaceholderCover(url, width, height) {
   }
   return /(^|\.)ytimg\.com$/.test(host) && width === 120 && height === 90;
 }
+var YOUTUBE_SIZES = ["maxresdefault", "sddefault", "hqdefault"];
+function smallerCover(url) {
+  const match = /^(https:\/\/i\d?\.ytimg\.com\/vi(?:_webp)?\/[\w-]+\/)(\w+)(\.(?:jpg|webp))$/.exec(
+    url
+  );
+  if (!match) return null;
+  const at2 = YOUTUBE_SIZES.indexOf(match[2]);
+  if (at2 < 0 || at2 === YOUTUBE_SIZES.length - 1) return null;
+  return `${match[1]}${YOUTUBE_SIZES[at2 + 1]}${match[3]}`;
+}
 
 // utils/fire.ts
 function fire(handler) {
@@ -4286,13 +4296,20 @@ function thumbnail(parent, options = {}) {
         referrerpolicy: "no-referrer"
       }
     });
+    let src = options.cover;
     const drop = () => {
+      const smaller = smallerCover(src);
+      if (smaller) {
+        src = smaller;
+        img.src = smaller;
+        return;
+      }
       img.remove();
       thumb.addClass("is-empty");
     };
     img.addEventListener("error", drop);
     img.addEventListener("load", () => {
-      if (isPlaceholderCover(options.cover ?? "", img.naturalWidth, img.naturalHeight)) drop();
+      if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
     });
   } else {
     thumb.addClass("is-empty");
@@ -15470,13 +15487,20 @@ function renderBanner(container, ctx, options) {
         referrerpolicy: "no-referrer"
       }
     });
+    let src = options.cover;
     const drop = () => {
+      const smaller = smallerCover(src);
+      if (smaller) {
+        src = smaller;
+        img.src = smaller;
+        return;
+      }
       img.remove();
       banner.addClass("is-empty");
     };
     img.addEventListener("error", drop);
     img.addEventListener("load", () => {
-      if (isPlaceholderCover(options.cover ?? "", img.naturalWidth, img.naturalHeight)) drop();
+      if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
     });
   } else {
     banner.addClass("is-empty");

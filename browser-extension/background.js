@@ -306,6 +306,7 @@ async function readPlayerCaptions(videoId) {
         kind: track.kind || '',
         author: details.author || '',
         lengthSeconds: Number(details.lengthSeconds) || 0,
+        covers: ((details.thumbnail && details.thumbnail.thumbnails) || []).map((t) => t.url),
         ms: Date.now() - started,
       }
     : { ok: false, reason: 'empty', ms: Date.now() - started };
@@ -657,7 +658,7 @@ async function getYouTubeTranscript(tab) {
     const video = {
       videoAuthor: result.author || '',
       videoDuration: result.lengthSeconds ? U.durationString(result.lengthSeconds) : '',
-      videoCover: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
+      videoCover: `https://i.ytimg.com/vi/${videoId}/${youTubeCoverSize(result.covers)}.jpg`,
     };
     return transcript
       ? { transcript, video, lang: result.lang, kind: result.kind, ms: result.ms }
@@ -665,6 +666,20 @@ async function getYouTubeTranscript(tab) {
   } catch {
     return { transcript: '', reason: 'failed' };
   }
+}
+
+/**
+ * The largest cover the player lists. Videos uploaded below 720p have no maxresdefault: that
+ * address answers 404. Without a list, maxresdefault, which the plugin steps down from.
+ */
+function youTubeCoverSize(covers) {
+  const list = Array.isArray(covers) ? covers : [];
+  if (list.length === 0) return 'maxresdefault';
+  return (
+    ['maxresdefault', 'sddefault', 'hqdefault'].find((size) =>
+      list.some((url) => typeof url === 'string' && url.includes(`/${size}.`)),
+    ) || 'hqdefault'
+  );
 }
 
 /** Operations that put the video into Obsidian, where the captions can be used. */

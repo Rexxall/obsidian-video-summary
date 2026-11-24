@@ -27,7 +27,7 @@ import { renderReaderPanel } from './ReaderPanel';
 import { fire } from '../../utils/fire';
 import { errorMessage } from '../../utils/errors';
 import { openPathInSystem } from '../../utils/desktop';
-import { isPlaceholderCover } from '../../core/CoverPlaceholder';
+import { isPlaceholderCover, smallerCover } from '../../core/CoverPlaceholder';
 import { tr } from '../../utils/i18n';
 import { renderSourceHealth } from './SourceHealthCard';
 /** 详情层：结果预览 + 写入方式 + 失败日志。写入笔记前能先看到要写什么。 */
@@ -81,14 +81,22 @@ function renderBanner(
         referrerpolicy: 'no-referrer',
       },
     });
+    let src = options.cover;
+    // A YouTube cover too large for this video: try the next size before giving up.
     const drop = () => {
+      const smaller = smallerCover(src);
+      if (smaller) {
+        src = smaller;
+        img.src = smaller;
+        return;
+      }
       img.remove();
       banner.addClass('is-empty');
     };
     img.addEventListener('error', drop);
     // YouTube's grey 120×90 stand-in is not a cover
     img.addEventListener('load', () => {
-      if (isPlaceholderCover(options.cover ?? '', img.naturalWidth, img.naturalHeight)) drop();
+      if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
     });
   } else {
     banner.addClass('is-empty');
