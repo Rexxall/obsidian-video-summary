@@ -16,6 +16,7 @@ import {
   parseFrameChoices,
   parseMoments,
   renderVisualSection,
+  sectionImages,
   upsertVisualSection,
 } from './VisualSection';
 
@@ -318,7 +319,17 @@ export class VisualReader {
       }
       if (!read.length) return 0;
       const section = renderVisualSection(read, sourceUrl, this.deps.model());
-      await this.deps.app.vault.process(file, (note) => upsertVisualSection(note, section));
+      let previous: string[] = [];
+      await this.deps.app.vault.process(file, (note) => {
+        previous = sectionImages(note);
+        return upsertVisualSection(note, section);
+      });
+      // Frames an earlier run saved that this run no longer shows go to the trash, not stay behind.
+      const kept = new Set(read.map((moment) => moment.image?.split('/').pop()));
+      for (const name of previous.filter((item) => !kept.has(item))) {
+        const stale = this.deps.app.vault.getFiles().find((item) => item.name === name);
+        if (stale) await this.deps.app.fileManager.trashFile(stale);
+      }
       return read.length;
     } finally {
       fs.rmSync(hostDir, { recursive: true, force: true });

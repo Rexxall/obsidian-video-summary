@@ -16,6 +16,7 @@ export const MAX_MOMENTS = 12;
 
 const START = '<!-- video-summary-visual:start -->';
 const END = '<!-- video-summary-visual:end -->';
+const TRANSCRIPT_START = '<!-- video-summary-transcript:start -->';
 
 export interface VisualMoment {
   seconds: number;
@@ -187,7 +188,7 @@ export function renderVisualSection(
       lines.push('', `${marks}text`, moment.text, marks);
     }
   }
-  lines.push(END);
+  lines.push('', END);
   return lines.join('\n');
 }
 
@@ -195,10 +196,28 @@ export function renderVisualSection(
 export function upsertVisualSection(note: string, section: string): string {
   const start = note.indexOf(START);
   const end = note.indexOf(END);
-  if (start >= 0 && end > start) {
-    return note.slice(0, start) + section + note.slice(end + END.length);
+  // Drop an earlier run's section first, wherever it sits, then place the new one.
+  const rest =
+    start >= 0 && end > start
+      ? `${note.slice(0, start).replace(/\s*$/, '')}\n\n${note.slice(end + END.length).replace(/^\s*/, '')}`
+      : note;
+  // Before the folded transcript, which ends a video note, so the frames sit next to the summary.
+  const transcript = rest.indexOf(TRANSCRIPT_START);
+  if (transcript >= 0) {
+    const before = rest.slice(0, transcript).replace(/\s*$/, '');
+    return `${before}\n\n${section}\n\n${rest.slice(transcript)}`;
   }
-  return `${note.replace(/\s*$/, '')}\n\n${section}\n`;
+  return `${rest.replace(/\s*$/, '')}\n\n${section}\n`;
+}
+
+/** Frame file names embedded in the note's current section, if it has one. */
+export function sectionImages(note: string): string[] {
+  const start = note.indexOf(START);
+  const end = note.indexOf(END);
+  if (start < 0 || end <= start) return [];
+  return [...note.slice(start, end).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)].map(
+    (match) => match[1],
+  );
 }
 
 /** File-name-safe stem for the saved frames. */
