@@ -43,7 +43,9 @@ import {
 
 import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
-import { wantsVisual } from './VisualSection';
+import { type ReadMoment, wantsVisual, wantsVisualBefore } from './VisualSection';
+import { canReadScreen } from './VisualReader';
+import { screenNotesFor } from './ScreenPlacement';
 export interface SubmitOptions {
   mode: ProcessingMode;
   language: SupportedLanguage;
@@ -510,6 +512,39 @@ export class JobService {
       await this.updateCourseProgressForFile(file, 'processing', 10, job.input.artifactId);
     }
 
+    // Read the screen first when asked, so the note is written from the speech and the screen
+    // together. A failure here only means the note is written from the speech alone.
+    const sourceUrl = job.input.url || job.input.sourceUrl;
+    let screens: ReadMoment[] = [];
+    const requestedType = job.input.contentType || this.plugin.settings.defaultContentType;
+    const screenFirst =
+      !!file &&
+      canReadScreen(sourceUrl) &&
+      wantsVisualBefore(this.plugin.settings.visualReader, requestedType);
+    if (file && sourceUrl && screenFirst) {
+      try {
+        report({ stageLabel: tr('读画面', 'Reading the screen'), progress: 5 });
+        screens = await this.plugin.visualReader.collectQueued(file, sourceUrl, (step) =>
+          report({ stageLabel: tr(`读画面 · ${step}`, `Reading the screen · ${step}`) }),
+        );
+        this.assertNotCancelled(job);
+        if (screens.length) {
+          job.input = { ...job.input, screenNotes: screenNotesFor(screens) };
+          // A cached note was written without the screen.
+          job.useCache = false;
+        }
+      } catch (error) {
+        if (error instanceof JobCancelledError) throw error;
+        new Notice(
+          tr(
+            `读画面没成功，这篇先只用文稿写：${messageOf(error)}`,
+            `Could not read the screen; this note is written from the speech only: ${messageOf(error)}`,
+          ),
+          10000,
+        );
+      }
+    }
+
     try {
       this.assertNotCancelled(job);
       // 处理中每 45 秒问一次后端还在不在；连着两次没应答就立刻失败，不等总超时
@@ -578,10 +613,15 @@ export class JobService {
         );
       }
       await this.dropPending(job.id);
-      const sourceUrl = job.input.url || job.input.sourceUrl;
-      if (
+      if (file && sourceUrl && screens.length) {
+        // Screens the writer left out go next to the part of the note they belong to.
+        void this.plugin.visualReader.place(file, screens, sourceUrl).catch((error) => {
+          console.warn('[Video Summary] placing screens', error);
+        });
+      } else if (
         file &&
         sourceUrl &&
+        !screenFirst &&
         wantsVisual(this.plugin.settings.visualReader, result.content_type)
       ) {
         this.plugin.visualReader.enqueue(file, sourceUrl);

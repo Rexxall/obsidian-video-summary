@@ -21,6 +21,7 @@ export function buildNotePrompt(input) {
       name: 'Simplified Chinese',
       summary: '摘要',
       missing: '视频里没有提到',
+      screen: '（屏幕）',
       example: '身体影响大脑',
       generic: '要点、核心概念、主要内容、总结',
     },
@@ -28,6 +29,7 @@ export function buildNotePrompt(input) {
       name: 'English',
       summary: 'Summary',
       missing: 'Not in the video',
+      screen: '(screen)',
       example: 'Body shapes the brain',
       generic: 'Key points, Main ideas, Summary',
     },
@@ -35,6 +37,7 @@ export function buildNotePrompt(input) {
       name: 'Japanese',
       summary: '要約',
       missing: '動画では触れられていない',
+      screen: '（画面）',
       example: '体が脳を変える',
       generic: '要点、主な内容、まとめ',
     },
@@ -58,6 +61,27 @@ export function buildNotePrompt(input) {
       return /^[^/\\:][^\\:]*\.(jpe?g|png|webp)$/i.test(url) && url.indexOf('..') < 0;
     })
     .slice(0, 6);
+  // What another model read off the screen at a few moments: the frame and its text, copied word
+  // for word from that frame. Only these are known about the picture.
+  const screens = (Array.isArray(metadata.screen_notes) ? metadata.screen_notes : [])
+    .filter(function (screen) {
+      return screen && typeof screen.time === 'string' && typeof screen.text === 'string';
+    })
+    .slice(0, 12)
+    .map(function (screen) {
+      const image =
+        typeof screen.image === 'string' &&
+        /^[^/\\:][^\\:]*\.(jpe?g|png|webp)$/i.test(screen.image) &&
+        screen.image.indexOf('..') < 0
+          ? screen.image
+          : '';
+      return {
+        time: screen.time,
+        title: String(screen.title || '').slice(0, 120),
+        text: screen.text.slice(0, 1500),
+        image: image,
+      };
+    });
   const segments = Array.isArray(input.segments)
     ? input.segments.filter(function (segment) {
         return segment && segment.id && segment.text;
@@ -142,9 +166,34 @@ export function buildNotePrompt(input) {
       String(Math.round(budget * 0.6)) +
       ' English words) of text; diagrams and tables are not counted. Use the room for substance, not padding.',
     '- Keep every concrete story, example, case or number the speaker uses to make a point, each with its time; these are what make the note worth rereading. Cut repetition and filler before cutting them.',
-    "- The workflow does not receive video frames. Describe scenes, slides, code on screen or music only when the speaker describes them, and say that it is the speaker's description.",
+    screens.length
+      ? '- The SCREEN list below is all that is known about the picture. Use it as described there; describe nothing else on screen.'
+      : "- The workflow does not receive video frames. Describe scenes, slides, code on screen or music only when the speaker describes them, and say that it is the speaker's description.",
     '- Write "' + lang.missing + '" only where a fact the reader would expect is not in the video.',
   ];
+  if (screens.length) {
+    lines.push(
+      '',
+      'SCREEN: what the video shows at these times, each text copied word for word from a frame. Where a section covers that time, use the screen text itself: a table, code, list, formula or exact name from the screen replaces your version rebuilt from the speech. Put the frame in that section as ![caption](path), using the path exactly as given, followed by the time like [12:34]. A fact that appears only on the screen gets ' +
+        lang.screen +
+        ' after it. Text cut off with … stays cut off; never complete it. Leave out a screen that adds nothing to the note.',
+    );
+    screens.forEach(function (screen) {
+      lines.push(
+        '- [' +
+          screen.time +
+          '] ' +
+          screen.title +
+          (screen.image ? ' | frame: ' + screen.image : ''),
+        screen.text
+          .split('\n')
+          .map(function (line) {
+            return '    ' + line;
+          })
+          .join('\n'),
+      );
+    });
+  }
   if (images.length) {
     lines.push(
       '',

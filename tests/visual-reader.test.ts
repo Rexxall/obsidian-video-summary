@@ -12,6 +12,7 @@ import {
   sectionImages,
   upsertVisualSection,
   wantsVisual,
+  wantsVisualBefore,
 } from '../core/VisualSection';
 
 void test('clock strings and seconds both read', () => {
@@ -21,6 +22,14 @@ void test('clock strings and seconds both read', () => {
   assert.equal(parseClock(12.5), 12.5);
   assert.equal(parseClock('soon'), null);
   assert.equal(parseClock('1:2:3:4'), null);
+});
+
+void test('the screen is read before writing when the type is known up front', () => {
+  assert.equal(wantsVisualBefore('always', 'auto'), true);
+  assert.equal(wantsVisualBefore('lessons', 'tutorial'), true);
+  // Automatic typing: the type is known only after writing, so the lessons mode reads then.
+  assert.equal(wantsVisualBefore('lessons', 'auto'), false);
+  assert.equal(wantsVisualBefore('off', 'tutorial'), false);
 });
 
 void test('only tutorials and courses are read in the lessons mode', () => {

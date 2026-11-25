@@ -186,6 +186,7 @@ export async function runLiteJob(
             }
           : {}),
         note_images: deps.images?.length ? deps.images : noteImagesFor(sourceUrl, meta.duration),
+        ...(input.screenNotes?.length ? { screen_notes: input.screenNotes } : {}),
       },
       onProgress: ({ stage, live }) => report({ stageLabel: stageText(stage), liveText: live }),
       signal,

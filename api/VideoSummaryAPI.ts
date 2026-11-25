@@ -704,6 +704,7 @@ export class VideoSummaryAPI {
     }
     const images = noteImagesFor(input.url || input.sourceUrl);
     if (images.length) metadata.note_images = images;
+    if (input.screenNotes?.length) metadata.screen_notes = input.screenNotes;
     metadata.processing_depth = input.processingDepth || this.analysisDefaults.processingDepth;
     metadata.content_type = contentType;
     metadata.auto_route = autoRoute;

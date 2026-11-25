@@ -52,7 +52,7 @@ function fileTitle(title) {
 }
 
 // core/NoteStyle.ts
-var NOTE_PROMPT_VERSION = "video-note-prompt-v8";
+var NOTE_PROMPT_VERSION = "video-note-prompt-v9";
 var ITHACA_NOTE_STYLE = [
   'The vault uses the theme "Ithaca \u6574\u672C\u624B\u8D26". Its elements are drawn as paper, stamps and pen on the page; use them where they fit and skip any that do not.',
   "Order: postmark and sticker, photo wall, summary, diagram, body, pinned notes, quotes, barcode.",
@@ -3500,12 +3500,12 @@ var VideoSummaryModal = class extends import_obsidian2.Modal {
       this.recordHistory(file?.basename || "unknown", "error");
     }
   }
-  recordHistory(fileName, result) {
+  recordHistory(fileName2, result) {
     if (!this.plugin.settings.history) {
       this.plugin.settings.history = [];
     }
     this.plugin.settings.history.push({
-      file: fileName,
+      file: fileName2,
       time: (/* @__PURE__ */ new Date()).toLocaleString(),
       result,
       mode: this.mode,
@@ -5784,8 +5784,8 @@ function isAbsoluteLocalPath(value) {
   return /^([a-zA-Z]:\\|\\\\|\/)/.test(trimmed);
 }
 function titleForLocalFile(path) {
-  const fileName = path.split("/").pop() || path.split("\\").pop() || "local_file";
-  return `\u672C\u5730\u6587\u4EF6_${fileName}`;
+  const fileName2 = path.split("/").pop() || path.split("\\").pop() || "local_file";
+  return `\u672C\u5730\u6587\u4EF6_${fileName2}`;
 }
 function titleForTranscript(text2) {
   const now = /* @__PURE__ */ new Date();
@@ -6281,8 +6281,8 @@ var NoteFactory = class {
     const folder = this.resolveFolder(options.outputFolder);
     await this.ensureFolder(folder);
     const baseTitle = entry.result.video_title || (entry.input.url ? titleForUrl(entry.input.url) : "Webhook\u7ED3\u679C");
-    const fileName = `${sanitizeFileName2(baseTitle)}_${entry.timestamp}`;
-    const filePath = await this.uniquePath(folder, fileName);
+    const fileName2 = `${sanitizeFileName2(baseTitle)}_${entry.timestamp}`;
+    const filePath = await this.uniquePath(folder, fileName2);
     const fm = {
       video_summary: true,
       source_type: "video",
@@ -11220,6 +11220,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     }
     const images = noteImagesFor(input.url || input.sourceUrl);
     if (images.length) metadata.note_images = images;
+    if (input.screenNotes?.length) metadata.screen_notes = input.screenNotes;
     metadata.processing_depth = input.processingDepth || this.analysisDefaults.processingDepth;
     metadata.content_type = contentType;
     metadata.auto_route = autoRoute;
@@ -13371,6 +13372,7 @@ function buildNotePrompt(input) {
       name: "Simplified Chinese",
       summary: "\u6458\u8981",
       missing: "\u89C6\u9891\u91CC\u6CA1\u6709\u63D0\u5230",
+      screen: "\uFF08\u5C4F\u5E55\uFF09",
       example: "\u8EAB\u4F53\u5F71\u54CD\u5927\u8111",
       generic: "\u8981\u70B9\u3001\u6838\u5FC3\u6982\u5FF5\u3001\u4E3B\u8981\u5185\u5BB9\u3001\u603B\u7ED3"
     },
@@ -13378,6 +13380,7 @@ function buildNotePrompt(input) {
       name: "English",
       summary: "Summary",
       missing: "Not in the video",
+      screen: "(screen)",
       example: "Body shapes the brain",
       generic: "Key points, Main ideas, Summary"
     },
@@ -13385,6 +13388,7 @@ function buildNotePrompt(input) {
       name: "Japanese",
       summary: "\u8981\u7D04",
       missing: "\u52D5\u753B\u3067\u306F\u89E6\u308C\u3089\u308C\u3066\u3044\u306A\u3044",
+      screen: "\uFF08\u753B\u9762\uFF09",
       example: "\u4F53\u304C\u8133\u3092\u5909\u3048\u308B",
       generic: "\u8981\u70B9\u3001\u4E3B\u306A\u5185\u5BB9\u3001\u307E\u3068\u3081"
     }
@@ -13401,6 +13405,17 @@ function buildNotePrompt(input) {
     if (/^https:\/\//.test(url)) return true;
     return /^[^/\\:][^\\:]*\.(jpe?g|png|webp)$/i.test(url) && url.indexOf("..") < 0;
   }).slice(0, 6);
+  const screens = (Array.isArray(metadata.screen_notes) ? metadata.screen_notes : []).filter(function(screen) {
+    return screen && typeof screen.time === "string" && typeof screen.text === "string";
+  }).slice(0, 12).map(function(screen) {
+    const image = typeof screen.image === "string" && /^[^/\\:][^\\:]*\.(jpe?g|png|webp)$/i.test(screen.image) && screen.image.indexOf("..") < 0 ? screen.image : "";
+    return {
+      time: screen.time,
+      title: String(screen.title || "").slice(0, 120),
+      text: screen.text.slice(0, 1500),
+      image
+    };
+  });
   const segments = Array.isArray(input.segments) ? input.segments.filter(function(segment) {
     return segment && segment.id && segment.text;
   }) : [];
@@ -13456,9 +13471,23 @@ function buildNotePrompt(input) {
     "- Put a space between Chinese or Japanese text and Latin words or numbers. Formulas in $...$; code in fenced blocks with the language named.",
     "- Length: about " + String(budget) + " Chinese or Japanese characters (" + String(Math.round(budget * 0.6)) + " English words) of text; diagrams and tables are not counted. Use the room for substance, not padding.",
     "- Keep every concrete story, example, case or number the speaker uses to make a point, each with its time; these are what make the note worth rereading. Cut repetition and filler before cutting them.",
-    "- The workflow does not receive video frames. Describe scenes, slides, code on screen or music only when the speaker describes them, and say that it is the speaker's description.",
+    screens.length ? "- The SCREEN list below is all that is known about the picture. Use it as described there; describe nothing else on screen." : "- The workflow does not receive video frames. Describe scenes, slides, code on screen or music only when the speaker describes them, and say that it is the speaker's description.",
     '- Write "' + lang.missing + '" only where a fact the reader would expect is not in the video.'
   ];
+  if (screens.length) {
+    lines.push(
+      "",
+      "SCREEN: what the video shows at these times, each text copied word for word from a frame. Where a section covers that time, use the screen text itself: a table, code, list, formula or exact name from the screen replaces your version rebuilt from the speech. Put the frame in that section as ![caption](path), using the path exactly as given, followed by the time like [12:34]. A fact that appears only on the screen gets " + lang.screen + " after it. Text cut off with \u2026 stays cut off; never complete it. Leave out a screen that adds nothing to the note."
+    );
+    screens.forEach(function(screen) {
+      lines.push(
+        "- [" + screen.time + "] " + screen.title + (screen.image ? " | frame: " + screen.image : ""),
+        screen.text.split("\n").map(function(line) {
+          return "    " + line;
+        }).join("\n")
+      );
+    });
+  }
   if (images.length) {
     lines.push(
       "",
@@ -13774,7 +13803,8 @@ async function runLiteJob(deps, input, mode, language, report, signal, meta = {}
             language
           })
         } : {},
-        note_images: deps.images?.length ? deps.images : noteImagesFor(sourceUrl, meta.duration)
+        note_images: deps.images?.length ? deps.images : noteImagesFor(sourceUrl, meta.duration),
+        ...input.screenNotes?.length ? { screen_notes: input.screenNotes } : {}
       },
       onProgress: ({ stage, live }) => report({ stageLabel: stageText(stage), liveText: live }),
       signal
@@ -18019,7 +18049,7 @@ var JobStore = class {
 };
 
 // core/JobService.ts
-var import_obsidian22 = require("obsidian");
+var import_obsidian23 = require("obsidian");
 
 // core/ArticleReader.ts
 function isArticleLink(url) {
@@ -21856,6 +21886,9 @@ function wantsVisual(mode, contentType) {
   if (mode !== "lessons") return false;
   return contentType === "tutorial" || contentType === "course";
 }
+function wantsVisualBefore(mode, requestedType) {
+  return mode === "always" || mode === "lessons" && wantsVisual(mode, requestedType);
+}
 function parseClock2(value) {
   if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
   if (typeof value !== "string") return null;
@@ -21992,18 +22025,486 @@ ${rest.slice(transcript)}`;
 ${section3}
 `;
 }
-function sectionImages(note) {
-  const start = note.indexOf(START);
-  const end = note.indexOf(END);
-  if (start < 0 || end <= start) return [];
-  return [...note.slice(start, end).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)].map(
-    (match) => match[1]
-  );
-}
 function frameStem(basename) {
   const cleaned = basename.replace(/[\\/:*?"<>|#^[\]]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
   return cleaned || "video";
 }
+
+// core/VisualReader.ts
+var import_obsidian22 = require("obsidian");
+
+// core/ScreenPlacement.ts
+var CALLOUT = "> [!screen]";
+var GENERATED_START = "<!-- video-summary-generated:start -->";
+var GENERATED_END = "<!-- video-summary-generated:end -->";
+var TRANSCRIPT_START2 = "<!-- video-summary-transcript:start -->";
+var OLD_START = "<!-- video-summary-visual:start -->";
+var OLD_END = "<!-- video-summary-visual:end -->";
+var CLOCK = /(?<![\d:])(?:(\d):)?(\d{1,2}):(\d{2})(?![\d:])/g;
+function screenNotesFor(moments) {
+  return moments.map((moment) => ({
+    time: formatTimestamp(moment.seconds),
+    title: moment.title,
+    text: [moment.what, moment.text].filter(Boolean).join("\n").slice(0, 1500),
+    image: moment.image ? linkTarget(moment.image) : void 0
+  }));
+}
+var fileName = (path) => path.split("/").pop() || path;
+var linkTarget = (path) => encodeURI(path).replace(/\(/g, "%28").replace(/\)/g, "%29");
+function timesIn(text2) {
+  const times = [];
+  for (const match of text2.matchAll(CLOCK)) {
+    const seconds = parseClock2(match[0]);
+    if (seconds !== null) times.push(seconds);
+  }
+  return times;
+}
+function fence2(text2) {
+  const longest = Math.max(2, ...(text2.match(/`+/g) ?? []).map((run) => run.length));
+  return "`".repeat(longest + 1);
+}
+function screenBlock(moment, sourceUrl) {
+  const clock3 = formatTimestamp(moment.seconds);
+  const link = sourceUrl ? buildTimestampUrl(sourceUrl, moment.seconds) : void 0;
+  const stamp2 = link ? `[${clock3}](${link})` : clock3;
+  const lines = [`${tr("\u5C4F\u5E55", "Screen")} ${stamp2} ${moment.title}`.trimEnd()];
+  if (moment.image) lines.push(`![[${fileName(moment.image)}]]`);
+  if (moment.what) lines.push(moment.what);
+  if (moment.text) {
+    const marks = fence2(moment.text);
+    lines.push("", `${marks}text`, ...moment.text.split("\n"), marks);
+  }
+  return [
+    `${CALLOUT} ${lines[0]}`,
+    ...lines.slice(1).map((line) => line ? `> ${line}` : ">")
+  ].join("\n");
+}
+function stripScreenBlocks(note) {
+  const images = [];
+  const keep = [];
+  let inBlock = false;
+  for (const line of note.split("\n")) {
+    if (line.startsWith(CALLOUT)) {
+      inBlock = true;
+    } else if (inBlock && !line.startsWith(">")) {
+      inBlock = false;
+    }
+    if (inBlock) {
+      for (const match of line.matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) images.push(match[1]);
+      continue;
+    }
+    keep.push(line);
+  }
+  let rest = keep.join("\n").replace(/\n{3,}/g, "\n\n");
+  const start = rest.indexOf(OLD_START);
+  const end = rest.indexOf(OLD_END);
+  if (start >= 0 && end > start) {
+    for (const match of rest.slice(start, end).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) {
+      images.push(match[1]);
+    }
+    rest = `${rest.slice(0, start).replace(/\s*$/, "")}
+
+${rest.slice(end + OLD_END.length).replace(/^\s*/, "")}`;
+  }
+  return { note: rest, images };
+}
+function withoutCode(lines) {
+  let inFence = false;
+  return lines.filter((line) => {
+    if (/^\s*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      return false;
+    }
+    return !inFence;
+  }).join("\n");
+}
+function alreadyShown(note, image) {
+  if (!image) return false;
+  const name = fileName(image);
+  if (note.includes(name)) return true;
+  for (const match of note.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)) {
+    try {
+      if (fileName(decodeURIComponent(match[1])) === name) return true;
+    } catch {
+    }
+  }
+  return false;
+}
+function placeScreenBlocks(note, moments, sourceUrl, model) {
+  const todo = moments.filter((moment) => !alreadyShown(note, moment.image));
+  if (!todo.length) return { note, placed: 0 };
+  let regionStart = note.indexOf(GENERATED_START);
+  let regionEnd = note.indexOf(GENERATED_END);
+  if (regionStart < 0 || regionEnd < regionStart) {
+    const frontmatter = note.match(/^---\n[\s\S]*?\n---\n/);
+    regionStart = frontmatter ? frontmatter[0].length : 0;
+    const transcript = note.indexOf(TRANSCRIPT_START2);
+    regionEnd = transcript >= 0 ? transcript : note.length;
+  } else {
+    regionStart += GENERATED_START.length;
+  }
+  const lines = note.slice(regionStart, regionEnd).split("\n");
+  const sections = [];
+  let open = null;
+  const close = (end) => {
+    if (!open) return;
+    const times = timesIn(withoutCode(lines.slice(open.start, end)));
+    if (times.length) sections.push({ end, times });
+  };
+  let inFence = false;
+  lines.forEach((line, index) => {
+    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
+    if (!inFence && /^## /.test(line)) {
+      close(index);
+      open = { start: index };
+    }
+  });
+  close(lines.length);
+  const duration = parseClock2(note.match(/^video_duration:\s*['"]?([\d:]+)/m)?.[1]);
+  const longest = Math.max(duration ?? 0, ...moments.map((moment) => moment.seconds));
+  for (const section3 of sections) {
+    section3.times = section3.times.filter((time) => time <= longest + 5);
+  }
+  const timed = sections.filter((section3) => section3.times.length);
+  const marks = new Set(timed.flatMap((section3) => section3.times)).size;
+  sections.splice(0, sections.length, ...timed.length >= 2 && marks >= 4 ? timed : []);
+  if (!sections.length) {
+    const section3 = renderVisualSection(todo, sourceUrl, model);
+    return { note: upsertVisualSection(note, section3), placed: todo.length };
+  }
+  const span = (section3) => Math.max(...section3.times) - Math.min(...section3.times);
+  const focused = sections.filter((section3) => span(section3) <= longest * 0.5);
+  const candidates = focused.length ? focused : sections;
+  const sectionFor = (seconds) => {
+    const covering = candidates.findIndex(
+      (section3) => seconds >= Math.min(...section3.times) && seconds <= Math.max(...section3.times)
+    );
+    if (covering >= 0) return sections.indexOf(candidates[covering]);
+    let before = 0;
+    candidates.forEach((section3, index) => {
+      if (Math.min(...section3.times) <= seconds) before = index;
+    });
+    return sections.indexOf(candidates[before]);
+  };
+  const bySection = /* @__PURE__ */ new Map();
+  for (const moment of todo) {
+    const index = sectionFor(moment.seconds);
+    bySection.set(index, [...bySection.get(index) ?? [], moment]);
+  }
+  for (let index = sections.length - 1; index >= 0; index -= 1) {
+    const group = bySection.get(index);
+    if (!group) continue;
+    let at2 = sections[index].end;
+    while (at2 > 0 && lines[at2 - 1].trim() === "") at2 -= 1;
+    const blocks = group.sort((a, b) => a.seconds - b.seconds).map((moment) => screenBlock(moment, sourceUrl));
+    lines.splice(at2, 0, "", ...blocks.flatMap((block, i) => i ? ["", block] : [block]), "");
+  }
+  const region = lines.join("\n").replace(/\n{3,}/g, "\n\n");
+  return {
+    note: note.slice(0, regionStart) + region + note.slice(regionEnd),
+    placed: todo.length
+  };
+}
+
+// core/VisualReader.ts
+var DOWNLOADABLE = /* @__PURE__ */ new Set(["youtube", "bilibili", "douyin", "tiktok", "x"]);
+var COOKIE_FILES = {
+  youtube: "/home/node/cookies/youtube_cookies.txt",
+  bilibili: "/home/node/cookies/bilibili_cookies.txt",
+  douyin: "/home/node/cookies/douyin_cookies.txt",
+  tiktok: "/home/node/cookies/tiktok_cookies.txt",
+  x: "/home/node/cookies/x_cookies.txt"
+};
+var UPLOADS = "/home/node/uploads";
+var VisualError = class extends Error {
+};
+function canReadScreen(url) {
+  return !!url && DOWNLOADABLE.has(detectPlatform2(url));
+}
+var VisualReader = class {
+  constructor(deps) {
+    this.deps = deps;
+    this.queue = Promise.resolve();
+    this.running = /* @__PURE__ */ new Set();
+  }
+  isRunning(file) {
+    return this.running.has(file.path);
+  }
+  /** Queues the note; a note already queued is not queued twice. */
+  enqueue(file, sourceUrl) {
+    if (this.running.has(file.path)) {
+      new import_obsidian22.Notice(tr("\u8FD9\u7BC7\u5DF2\u7ECF\u5728\u8BFB\u753B\u9762\u4E86\u3002", "This note is already being read."));
+      return;
+    }
+    this.running.add(file.path);
+    this.queue = this.queue.then(() => this.read(file, sourceUrl)).catch(() => void 0).finally(() => this.running.delete(file.path));
+  }
+  async read(file, sourceUrl) {
+    const notice = new import_obsidian22.Notice(
+      tr(`\u6B63\u5728\u8BFB\u753B\u9762\uFF1A${file.basename}`, `Reading the screen: ${file.basename}`),
+      0
+    );
+    try {
+      const moments = await this.collect(
+        file,
+        sourceUrl,
+        (step2) => notice.setMessage(
+          tr(
+            `\u8BFB\u753B\u9762\uFF08${step2}\uFF09\uFF1A${file.basename}`,
+            `Reading the screen (${step2}): ${file.basename}`
+          )
+        )
+      );
+      const count2 = moments.length ? await this.place(file, moments, sourceUrl) : 0;
+      notice.hide();
+      new import_obsidian22.Notice(
+        count2 ? tr(
+          `\u753B\u9762\u5DF2\u653E\u8FDB\u300C${file.basename}\u300D\u5BF9\u5E94\u7684\u6BB5\u843D\uFF0C\u5171 ${count2} \u5904\u3002`,
+          `Placed ${count2} screens in "${file.basename}", next to the parts they belong to.`
+        ) : moments.length ? tr(
+          `\u300C${file.basename}\u300D\u7684\u6B63\u6587\u5DF2\u7ECF\u5305\u542B\u8FD9\u4E9B\u753B\u9762\uFF0C\u7B14\u8BB0\u6CA1\u6539\u3002`,
+          `"${file.basename}" already shows these screens; the note is unchanged.`
+        ) : tr(
+          `\u300C${file.basename}\u300D\u7684\u753B\u9762\u4E0A\u6CA1\u6709\u8BB2\u8BDD\u4E4B\u5916\u7684\u5185\u5BB9\uFF0C\u7B14\u8BB0\u6CA1\u6539\u3002`,
+          `Nothing on screen in "${file.basename}" adds to the speech; the note is unchanged.`
+        ),
+        8e3
+      );
+    } catch (error) {
+      notice.hide();
+      const message = error instanceof Error ? error.message : String(error);
+      new import_obsidian22.Notice(tr(`\u8BFB\u753B\u9762\u6CA1\u6210\u529F\uFF1A${message}`, `Could not read the screen: ${message}`), 12e3);
+      console.warn("[Video Summary] visual reader", error);
+    }
+  }
+  /** Runs collect in the same one-at-a-time queue as the command. */
+  collectQueued(file, sourceUrl, step2) {
+    const run = this.queue.then(() => this.collect(file, sourceUrl, step2));
+    this.queue = run.then(
+      () => void 0,
+      () => void 0
+    );
+    return run;
+  }
+  /**
+   * Puts the moments into the note next to the parts they belong to, replacing what an earlier
+   * run put there; frames no longer shown go to the trash. Returns how many were placed.
+   */
+  async place(file, moments, sourceUrl) {
+    let previous = [];
+    let placed = 0;
+    await this.deps.app.vault.process(file, (note) => {
+      const stripped = stripScreenBlocks(note);
+      previous = stripped.images;
+      const result = placeScreenBlocks(stripped.note, moments, sourceUrl, this.deps.model());
+      placed = result.placed;
+      return result.note;
+    });
+    const kept = new Set(moments.map((moment) => moment.image?.split("/").pop()));
+    for (const name of previous.filter((item) => !kept.has(item))) {
+      const stale = this.deps.app.vault.getFiles().find((item) => item.name === name);
+      if (stale) await this.deps.app.fileManager.trashFile(stale);
+    }
+    return placed;
+  }
+  /**
+   * Downloads the picture, finds the moments worth keeping and reads their frames; the frames
+   * are saved next to the note. The note itself is not changed.
+   */
+  async collect(file, sourceUrl, step2) {
+    const platform = detectPlatform2(sourceUrl);
+    if (!DOWNLOADABLE.has(platform)) {
+      throw new VisualError(
+        tr("\u8FD9\u4E2A\u5E73\u53F0\u7684\u89C6\u9891\u6682\u65F6\u8BFB\u4E0D\u4E86\u753B\u9762\u3002", "This platform's videos can't be read yet.")
+      );
+    }
+    const fs = desktopRequire("fs");
+    const path = desktopRequire("path");
+    if (!fs || !path) throw new VisualError(tr("\u53EA\u80FD\u5728\u7535\u8111\u4E0A\u7528\u3002", "Desktop only."));
+    const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
+    if (!container?.running) {
+      throw new VisualError(
+        tr(
+          "\u8BFB\u753B\u9762\u8981\u7528\u8FD9\u53F0\u7535\u8111\u4E0A\u7684\u540E\u7AEF\uFF0C\u6CA1\u627E\u5230\u5728\u8FD0\u884C\u7684\u540E\u7AEF\u3002",
+          "Reading the screen needs the backend on this computer, and none is running."
+        )
+      );
+    }
+    const mounts = await runProgram("docker", [
+      "inspect",
+      "--format",
+      `{{range .Mounts}}{{if eq .Destination "${UPLOADS}"}}{{.Source}}{{end}}{{end}}`,
+      container.id
+    ]);
+    const uploads = mounts.stdout.trim();
+    if (mounts.code !== 0 || !uploads) {
+      throw new VisualError(
+        tr("\u540E\u7AEF\u6CA1\u6709\u6302\u8F7D uploads \u6587\u4EF6\u5939\u3002", "The backend has no uploads folder mounted.")
+      );
+    }
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const hostDir = path.join(uploads, "vs-visual", id);
+    const inside = `${UPLOADS}/vs-visual/${id}`;
+    fs.mkdirSync(hostDir, { recursive: true });
+    const exec = (args, timeoutMs) => runProgram("docker", ["exec", container.id, ...args], { timeoutMs });
+    const agy = async (prompt) => {
+      const result = await runProgram(
+        "agy",
+        ["-p", prompt, "--model", this.deps.model(), "--sandbox", "--print-timeout", "1200s"],
+        { cwd: hostDir, timeoutMs: 21 * 6e4 }
+      );
+      if (result.notFound)
+        throw new VisualError(
+          tr(
+            "\u6CA1\u627E\u5230 agy \u547D\u4EE4\uFF0C\u8BF7\u5148\u88C5\u597D Antigravity \u5E76\u767B\u5F55\u3002",
+            "The agy command was not found. Install Antigravity and sign in first."
+          )
+        );
+      if (result.code !== 0)
+        throw new VisualError(`agy: ${(result.stderr || result.stdout).trim().slice(-300)}`);
+      return result.stdout;
+    };
+    try {
+      step2(tr("\u4E0B\u8F7D 720p", "downloading 720p"));
+      const cookie = COOKIE_FILES[platform];
+      const hasCookie = cookie && (await exec(["test", "-s", cookie], 1e4)).code === 0;
+      const download = await exec(
+        [
+          "yt-dlp",
+          "--ignore-config",
+          "--js-runtimes",
+          "node",
+          "--no-playlist",
+          "--quiet",
+          "--no-progress",
+          "--socket-timeout",
+          "20",
+          ...hasCookie ? ["--cookies", cookie] : [],
+          ...platform === "bilibili" ? [
+            "--referer",
+            "https://www.bilibili.com/",
+            "--user-agent",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125 Safari/537.36"
+          ] : [],
+          "-f",
+          "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b",
+          "-S",
+          "res:720,vcodec:h264",
+          "--merge-output-format",
+          "mp4",
+          "--max-filesize",
+          "1G",
+          "-o",
+          `${inside}/video.mp4`,
+          sourceUrl
+        ],
+        30 * 6e4
+      );
+      const video = "video.mp4";
+      if (download.code !== 0 || !fs.readdirSync(hostDir).includes(video)) {
+        const detail = download.stderr.trim().split(/\r?\n/).pop()?.slice(-200) ?? "";
+        throw new VisualError(
+          tr(`\u89C6\u9891\u6CA1\u4E0B\u8F7D\u4E0B\u6765\uFF1A${detail}`, `The video did not download: ${detail}`)
+        );
+      }
+      step2(tr("\u770B\u89C6\u9891", "watching"));
+      const reply = await agy(momentsPrompt(video, this.deps.language()));
+      const moments = parseMoments(reply);
+      if (!moments) {
+        throw new VisualError(
+          tr(
+            `agy \u7684\u56DE\u590D\u770B\u4E0D\u61C2\uFF1A${reply.trim().slice(0, 160)}`,
+            `agy's reply could not be read: ${reply.trim().slice(0, 160)}`
+          )
+        );
+      }
+      if (!moments.length) return [];
+      step2(tr("\u622A\u56FE", "taking frames"));
+      const candidates = [];
+      for (const [index, moment] of moments.entries()) {
+        const taken = [];
+        for (const [k, offset] of CANDIDATE_OFFSETS.entries()) {
+          const seconds = Math.max(0, moment.seconds + offset);
+          if (taken.some((shot2) => shot2.seconds === seconds)) continue;
+          const name = candidateName(index, k);
+          const shot = await exec(
+            [
+              "ffmpeg",
+              "-loglevel",
+              "error",
+              "-y",
+              "-ss",
+              String(seconds),
+              "-i",
+              `${inside}/${video}`,
+              "-frames:v",
+              "1",
+              "-vf",
+              "scale='min(1280,iw)':-2",
+              "-q:v",
+              "3",
+              `${inside}/${name}`
+            ],
+            6e4
+          );
+          if (shot.code === 0 && fs.readdirSync(hostDir).includes(name))
+            taken.push({ seconds, name });
+        }
+        candidates.push(taken);
+      }
+      fs.rmSync(path.join(hostDir, video), { recursive: false, force: true });
+      if (!candidates.some((taken) => taken.length)) {
+        throw new VisualError(tr("\u622A\u56FE\u6CA1\u622A\u4E0B\u6765\u3002", "No frames could be taken."));
+      }
+      step2(tr("\u6311\u56FE\u5E76\u9010\u5B57\u8BFB", "reading the frames"));
+      const choices = parseFrameChoices(
+        await agy(
+          framesPrompt(
+            moments.map((moment, index) => ({
+              title: moment.title,
+              what: moment.what,
+              files: candidates[index].map((shot) => shot.name)
+            })),
+            this.deps.language()
+          )
+        )
+      );
+      const stem = frameStem(file.basename);
+      const read = [];
+      for (const [index, moment] of moments.entries()) {
+        const choice = choices.get(index + 1);
+        const shot = choice && candidates[index].find((item) => item.name === choice.file);
+        if (!choice || !shot) continue;
+        const clock3 = formatTimestamp(shot.seconds).replace(/:/g, "");
+        const imageName = `${stem}-\u753B\u9762-${clock3}.jpg`;
+        const data = fs.readFileSync(path.join(hostDir, shot.name)).slice().buffer;
+        const existing = this.deps.app.vault.getFiles().find((item) => item.name === imageName);
+        let image;
+        if (existing instanceof import_obsidian22.TFile) {
+          await this.deps.app.vault.modifyBinary(existing, data);
+          image = existing.path;
+        } else {
+          image = await this.deps.app.fileManager.getAvailablePathForAttachment(
+            imageName,
+            file.path
+          );
+          await this.deps.app.vault.createBinary(image, data);
+        }
+        read.push({
+          ...moment,
+          seconds: shot.seconds,
+          title: choice.title || moment.title,
+          what: choice.what || moment.what,
+          image,
+          text: choice.text
+        });
+      }
+      return read;
+    } finally {
+      fs.rmSync(hostDir, { recursive: true, force: true });
+    }
+  }
+};
 
 // core/JobService.ts
 var JobCancelledError = class extends Error {
@@ -22055,7 +22556,7 @@ var JobService = class {
         successStatusValue: this.plugin.settings.successStatusValue ?? "success"
       });
       if (!file) {
-        new import_obsidian22.Notice(tr(`\u521B\u5EFA\u7B14\u8BB0\u5931\u8D25: ${draft.title}`, `Could not create the note: ${draft.title}`));
+        new import_obsidian23.Notice(tr(`\u521B\u5EFA\u7B14\u8BB0\u5931\u8D25: ${draft.title}`, `Could not create the note: ${draft.title}`));
         continue;
       }
       this.store.enqueue({
@@ -22093,7 +22594,7 @@ var JobService = class {
       await this.plugin.app.fileManager.trashFile(copy);
       return null;
     }
-    new import_obsidian22.Notice(
+    new import_obsidian23.Notice(
       tr(
         `\u65B0\u7ED3\u679C\u5199\u8FDB\u300C${copy.basename}\u300D\uFF0C\u539F\u7B14\u8BB0\u4FDD\u7559`,
         `The new result goes to \u201C${copy.basename}\u201D; the original note stays`
@@ -22107,7 +22608,7 @@ var JobService = class {
    */
   async submitPreparedFile(file, input, options) {
     if (!input.url && !input.transcript && !input.localFile && !input.localFiles?.length) {
-      new import_obsidian22.Notice(
+      new import_obsidian23.Notice(
         tr("\u7B14\u8BB0\u91CC\u6CA1\u6709\u94FE\u63A5\u3001\u6587\u7A3F\u6216\u672C\u5730\u6587\u4EF6", "The note has no link, transcript or local file")
       );
       return null;
@@ -22149,7 +22650,7 @@ var JobService = class {
     if (!job.result) return false;
     const file = this.fileFor(job);
     if (!file) {
-      new import_obsidian22.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
+      new import_obsidian23.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
       return false;
     }
     try {
@@ -22176,7 +22677,7 @@ var JobService = class {
       });
       return true;
     } catch (error) {
-      new import_obsidian22.Notice(tr(`\u5199\u5165\u5931\u8D25: ${messageOf3(error)}`, `Could not write: ${messageOf3(error)}`));
+      new import_obsidian23.Notice(tr(`\u5199\u5165\u5931\u8D25: ${messageOf3(error)}`, `Could not write: ${messageOf3(error)}`));
       return false;
     }
   }
@@ -22207,7 +22708,7 @@ var JobService = class {
   async applyToActiveNote(result, mode) {
     const activeFile = this.plugin.app.workspace.getActiveFile();
     if (!activeFile) {
-      new import_obsidian22.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first"));
+      new import_obsidian23.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first"));
       return;
     }
     try {
@@ -22229,16 +22730,16 @@ var JobService = class {
       const saved = await this.persistArtifact(context, result);
       await this.applyResult(activeFile, result, mode, context);
       await this.updateCourseProgressForFile(activeFile, "complete", 100, saved.artifact_id);
-      new import_obsidian22.Notice(tr("\u5DF2\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Applied to the current note"));
+      new import_obsidian23.Notice(tr("\u5DF2\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Applied to the current note"));
     } catch (error) {
-      new import_obsidian22.Notice(tr(`\u5E94\u7528\u5931\u8D25: ${messageOf3(error)}`, `Could not apply: ${messageOf3(error)}`));
+      new import_obsidian23.Notice(tr(`\u5E94\u7528\u5931\u8D25: ${messageOf3(error)}`, `Could not apply: ${messageOf3(error)}`));
     }
   }
   /** 把结果插到当前打开的笔记末尾 */
   async insertIntoActiveNote(result) {
     const activeFile = this.plugin.app.workspace.getActiveFile();
     if (!activeFile) {
-      new import_obsidian22.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first"));
+      new import_obsidian23.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first"));
       return;
     }
     await this.plugin.app.vault.process(
@@ -22247,7 +22748,7 @@ var JobService = class {
 
 ${buildInsertionContent(result)}`
     );
-    new import_obsidian22.Notice(tr("\u5DF2\u63D2\u5165\u5F53\u524D\u7B14\u8BB0", "Inserted into the current note"));
+    new import_obsidian23.Notice(tr("\u5DF2\u63D2\u5165\u5F53\u524D\u7B14\u8BB0", "Inserted into the current note"));
   }
   /** 用结果新建一篇笔记 */
   async createNoteFromResult(job) {
@@ -22265,7 +22766,7 @@ ${buildInsertionContent(result)}`
         successStatusValue: this.plugin.settings.successStatusValue ?? "success"
       }
     );
-    if (file) new import_obsidian22.Notice(tr(`\u5DF2\u521B\u5EFA\u7B14\u8BB0: ${file.basename}`, `Created note: ${file.basename}`));
+    if (file) new import_obsidian23.Notice(tr(`\u5DF2\u521B\u5EFA\u7B14\u8BB0: ${file.basename}`, `Created note: ${file.basename}`));
   }
   async createNoteFromJson(jsonText, language) {
     let parsed;
@@ -22276,7 +22777,7 @@ ${buildInsertionContent(result)}`
       result = this.plugin.api.normalizeWebhookPayload(parsed);
       input = extractVideoInputFromPayload(parsed);
     } catch (error) {
-      new import_obsidian22.Notice(
+      new import_obsidian23.Notice(
         tr(`JSON \u89E3\u6790\u5931\u8D25: ${messageOf3(error)}`, `Could not parse the JSON: ${messageOf3(error)}`)
       );
       return null;
@@ -22322,7 +22823,7 @@ ${buildInsertionContent(result)}`
             file,
             this.plugin.settings.successStatusValue ?? "success"
           );
-          new import_obsidian22.Notice(
+          new import_obsidian23.Notice(
             tr(
               `${existingFile ? "\u5DF2\u66F4\u65B0" : "\u5DF2\u6839\u636E JSON \u521B\u5EFA"}\u7B14\u8BB0: ${file.basename}`,
               `${existingFile ? "Updated" : "Created from JSON"}: ${file.basename}`
@@ -22335,7 +22836,7 @@ ${buildInsertionContent(result)}`
           } catch (statusError) {
             console.error("[Video Summary] JSON \u5931\u8D25\u72B6\u6001\u5199\u56DE\u5931\u8D25", statusError);
           }
-          new import_obsidian22.Notice(
+          new import_obsidian23.Notice(
             tr(
               `JSON \u7B14\u8BB0\u5199\u5165\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u4E3A\u9519\u8BEF\u72B6\u6001: ${messageOf3(error)}`,
               `Could not write the JSON note; kept as an error: ${messageOf3(error)}`
@@ -22347,7 +22848,7 @@ ${buildInsertionContent(result)}`
       }
       return null;
     } catch (error) {
-      new import_obsidian22.Notice(
+      new import_obsidian23.Notice(
         tr(
           `JSON \u5DE5\u4EF6\u6216\u7B14\u8BB0\u521B\u5EFA\u5931\u8D25: ${messageOf3(error)}`,
           `Could not create the JSON artifact or note: ${messageOf3(error)}`
@@ -22360,7 +22861,7 @@ ${buildInsertionContent(result)}`
   async fileForArtifactId(artifactId) {
     const known = this.plugin.noteLinks.pathFor(artifactId);
     const knownFile = known ? this.plugin.app.vault.getAbstractFileByPath(known) : null;
-    if (knownFile instanceof import_obsidian22.TFile) return knownFile;
+    if (knownFile instanceof import_obsidian23.TFile) return knownFile;
     for (const file of this.plugin.app.vault.getMarkdownFiles()) {
       const cached = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
       let current = stringValue(cached?.video_artifact_id);
@@ -22393,6 +22894,34 @@ ${buildInsertionContent(result)}`
     if (file) {
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.updateCourseProgressForFile(file, "processing", 10, job.input.artifactId);
+    }
+    const sourceUrl = job.input.url || job.input.sourceUrl;
+    let screens = [];
+    const requestedType = job.input.contentType || this.plugin.settings.defaultContentType;
+    const screenFirst = !!file && canReadScreen(sourceUrl) && wantsVisualBefore(this.plugin.settings.visualReader, requestedType);
+    if (file && sourceUrl && screenFirst) {
+      try {
+        report({ stageLabel: tr("\u8BFB\u753B\u9762", "Reading the screen"), progress: 5 });
+        screens = await this.plugin.visualReader.collectQueued(
+          file,
+          sourceUrl,
+          (step2) => report({ stageLabel: tr(`\u8BFB\u753B\u9762 \xB7 ${step2}`, `Reading the screen \xB7 ${step2}`) })
+        );
+        this.assertNotCancelled(job);
+        if (screens.length) {
+          job.input = { ...job.input, screenNotes: screenNotesFor(screens) };
+          job.useCache = false;
+        }
+      } catch (error) {
+        if (error instanceof JobCancelledError) throw error;
+        new import_obsidian23.Notice(
+          tr(
+            `\u8BFB\u753B\u9762\u6CA1\u6210\u529F\uFF0C\u8FD9\u7BC7\u5148\u53EA\u7528\u6587\u7A3F\u5199\uFF1A${messageOf3(error)}`,
+            `Could not read the screen; this note is written from the speech only: ${messageOf3(error)}`
+          ),
+          1e4
+        );
+      }
     }
     try {
       this.assertNotCancelled(job);
@@ -22451,8 +22980,11 @@ ${buildInsertionContent(result)}`
         );
       }
       await this.dropPending(job.id);
-      const sourceUrl = job.input.url || job.input.sourceUrl;
-      if (file && sourceUrl && wantsVisual(this.plugin.settings.visualReader, result.content_type)) {
+      if (file && sourceUrl && screens.length) {
+        void this.plugin.visualReader.place(file, screens, sourceUrl).catch((error) => {
+          console.warn("[Video Summary] placing screens", error);
+        });
+      } else if (file && sourceUrl && !screenFirst && wantsVisual(this.plugin.settings.visualReader, result.content_type)) {
         this.plugin.visualReader.enqueue(file, sourceUrl);
       }
       this.plugin.addToHistory(file?.basename || noteName, "success", job.mode, {
@@ -22502,13 +23034,13 @@ ${buildInsertionContent(result)}`
       (draft) => isArticleLink(draft.input.url) && !draft.input.transcript?.trim() && !draft.input.localFile && !draft.input.localFiles?.length
     );
     if (pages.length === 0) return;
-    const notice = new import_obsidian22.Notice(tr("\u6B63\u5728\u8BFB\u53D6\u7F51\u9875\u6B63\u6587\u2026", "Reading the page\u2026"), 0);
+    const notice = new import_obsidian23.Notice(tr("\u6B63\u5728\u8BFB\u53D6\u7F51\u9875\u6B63\u6587\u2026", "Reading the page\u2026"), 0);
     try {
       await Promise.all(
         pages.map(async (draft) => {
           const url = draft.input.url;
           try {
-            const reply = await (0, import_obsidian22.requestUrl)({ url, method: "GET", throw: false });
+            const reply = await (0, import_obsidian23.requestUrl)({ url, method: "GET", throw: false });
             if (reply.status >= 400 || !reply.text) return;
             const doc = new DOMParser().parseFromString(reply.text, "text/html");
             const { title, text: text2 } = extractArticle(doc);
@@ -22547,7 +23079,7 @@ ${buildInsertionContent(result)}`
       return;
     }
     this.plugin.jobs.setHeld(true);
-    new import_obsidian22.Notice(
+    new import_obsidian23.Notice(
       tr(
         "\u8FD9\u6761\u8981\u5B8C\u6574\u6863\uFF1A\u53EA\u6709\u94FE\u63A5\u6216\u672C\u5730\u6587\u4EF6\u65F6\uFF0C\u7531\u540E\u7AEF\u4E0B\u8F7D\u5E76\u8F6C\u5199\u3002\u88C5\u597D\u540E\u7AEF\u540E\u5B83\u4F1A\u81EA\u52A8\u5F00\u59CB\u3002\n\u4E0D\u88C5\u540E\u7AEF\uFF1A\u5728 YouTube \u6216 B \u7AD9\u7684\u89C6\u9891\u9875\u7528\u6D4F\u89C8\u5668\u6269\u5C55\u53D1\u9001\uFF0C\u6216\u8D34\u6587\u7A3F\u3002",
         "This one needs the full tier: with only a link or a local file, the backend downloads and transcribes it. It starts by itself once a backend is installed.\nWithout a backend: send from the YouTube or Bilibili page with the browser extension, or paste a transcript."
@@ -22561,8 +23093,8 @@ ${buildInsertionContent(result)}`
     let fm = file ? this.plugin.app.metadataCache.getFileCache(file)?.frontmatter : void 0;
     if (file && !fm) {
       try {
-        const info = (0, import_obsidian22.getFrontMatterInfo)(await this.plugin.app.vault.read(file));
-        fm = info.exists ? (0, import_obsidian22.parseYaml)(info.frontmatter) : void 0;
+        const info = (0, import_obsidian23.getFrontMatterInfo)(await this.plugin.app.vault.read(file));
+        fm = info.exists ? (0, import_obsidian23.parseYaml)(info.frontmatter) : void 0;
       } catch {
         fm = void 0;
       }
@@ -22573,7 +23105,7 @@ ${buildInsertionContent(result)}`
     let author = text2(fm?.video_author);
     if (isPlaceholderTitle(title, url) || !author) {
       const info = await youTubeOEmbed(url, async (endpoint) => {
-        const response = await (0, import_obsidian22.requestUrl)({ url: endpoint, throw: false });
+        const response = await (0, import_obsidian23.requestUrl)({ url: endpoint, throw: false });
         return response.status === 200 ? response.json : null;
       });
       if (info.title && isPlaceholderTitle(title, url)) title = info.title;
@@ -22815,7 +23347,7 @@ ${buildInsertionContent(result)}`
   attentionContextFor(job) {
     if (!job.notePath) return void 0;
     const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
-    if (!(file instanceof import_obsidian22.TFile)) return void 0;
+    if (!(file instanceof import_obsidian23.TFile)) return void 0;
     const frontmatter = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
     const terms = uniqueStrings4(
       [
@@ -22886,7 +23418,7 @@ ${buildInsertionContent(result)}`
     const ids = new Set(previous?.course_ids || []);
     if (!job.notePath) return [...ids].sort();
     const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
-    if (!(file instanceof import_obsidian22.TFile)) return [...ids].sort();
+    if (!(file instanceof import_obsidian23.TFile)) return [...ids].sort();
     const frontmatter = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
     const values = [frontmatter?.video_course_id, frontmatter?.video_course_ids].flat();
     const currentFileIds = /* @__PURE__ */ new Set();
@@ -22906,7 +23438,7 @@ ${buildInsertionContent(result)}`
   fileFor(job) {
     if (!job.notePath) return null;
     const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
-    return file instanceof import_obsidian22.TFile ? file : null;
+    return file instanceof import_obsidian23.TFile ? file : null;
   }
 };
 function basenameOf(path) {
@@ -22968,7 +23500,7 @@ function withAnalysisOptions(input, options) {
 }
 
 // core/BackendControl.ts
-var import_obsidian23 = require("obsidian");
+var import_obsidian24 = require("obsidian");
 var FRESH_MS = 6e4;
 var INTERVAL_MS = 5 * 6e4;
 var BackendControl = class {
@@ -23025,7 +23557,7 @@ var BackendControl = class {
   }
   /** Start backend only makes sense for a backend on this computer. */
   canStart() {
-    return import_obsidian23.Platform.isDesktopApp && isLocalEndpoint(this.endpoint());
+    return import_obsidian24.Platform.isDesktopApp && isLocalEndpoint(this.endpoint());
   }
   /** The address or the token changed: forget what was known and look again. */
   endpointChanged() {
@@ -23046,7 +23578,7 @@ var BackendControl = class {
     const snapshot = this.monitor.snapshot();
     if (snapshot.status === "starting") {
       this.notice?.hide();
-      this.notice = new import_obsidian23.Notice(
+      this.notice = new import_obsidian24.Notice(
         tr(
           `\u4EFB\u52A1\u5728\u7B49\u540E\u7AEF\uFF1A${snapshot.step || "\u6B63\u5728\u542F\u52A8"}\u3002\u540E\u7AEF\u5E94\u7B54\u540E\u81EA\u52A8\u5F00\u59CB\u3002`,
           `The job is waiting: ${snapshot.step || "the backend is starting"}. It starts by itself once the backend answers.`
@@ -23153,12 +23685,12 @@ var BackendControl = class {
           await this.rememberBackendDir(picked);
           result = await this.launchOnce(picked);
         } else if (picked) {
-          new import_obsidian23.Notice(tr("\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\u6CA1\u6709 compose.yaml", "That folder has no compose.yaml"), 6e3);
+          new import_obsidian24.Notice(tr("\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\u6CA1\u6709 compose.yaml", "That folder has no compose.yaml"), 6e3);
         }
       }
       if (result.backendDir) await this.rememberBackendDir(result.backendDir);
       if (result.ok) {
-        new import_obsidian23.Notice(
+        new import_obsidian24.Notice(
           waiting > 0 ? tr(
             `\u540E\u7AEF\u5DF2\u542F\u52A8\uFF0C${waiting} \u4E2A\u7B49\u5F85\u7684\u4EFB\u52A1\u5F00\u59CB\u5904\u7406`,
             `Backend started; ${waiting} waiting ${waiting === 1 ? "job is" : "jobs are"} now running`
@@ -23172,7 +23704,7 @@ var BackendControl = class {
         this.monitor.snapshot().diagnosis,
         this.endpoint()
       );
-      new import_obsidian23.Notice(this.lastStartFailure, 12e3);
+      new import_obsidian24.Notice(this.lastStartFailure, 12e3);
       return false;
     } finally {
       this.monitor.endStart();
@@ -23203,7 +23735,7 @@ var BackendControl = class {
       ) : faultNextStep(diagnosis, endpoint, false)
     });
     if (fromPage) {
-      const keys = captureShortcut(import_obsidian23.Platform.isMacOS);
+      const keys = captureShortcut(import_obsidian24.Platform.isMacOS);
       box.createDiv({
         cls: "vs-backend-notice-step",
         text: tr(
@@ -23226,279 +23758,7 @@ var BackendControl = class {
         })
       );
     }
-    this.notice = new import_obsidian23.Notice(fragment, startable ? 2e4 : 1e4);
-  }
-};
-
-// core/VisualReader.ts
-var import_obsidian24 = require("obsidian");
-var DOWNLOADABLE = /* @__PURE__ */ new Set(["youtube", "bilibili", "douyin", "tiktok", "x"]);
-var COOKIE_FILES = {
-  youtube: "/home/node/cookies/youtube_cookies.txt",
-  bilibili: "/home/node/cookies/bilibili_cookies.txt",
-  douyin: "/home/node/cookies/douyin_cookies.txt",
-  tiktok: "/home/node/cookies/tiktok_cookies.txt",
-  x: "/home/node/cookies/x_cookies.txt"
-};
-var UPLOADS = "/home/node/uploads";
-var VisualError = class extends Error {
-};
-var VisualReader = class {
-  constructor(deps) {
-    this.deps = deps;
-    this.queue = Promise.resolve();
-    this.running = /* @__PURE__ */ new Set();
-  }
-  isRunning(file) {
-    return this.running.has(file.path);
-  }
-  /** Queues the note; a note already queued is not queued twice. */
-  enqueue(file, sourceUrl) {
-    if (this.running.has(file.path)) {
-      new import_obsidian24.Notice(tr("\u8FD9\u7BC7\u5DF2\u7ECF\u5728\u8BFB\u753B\u9762\u4E86\u3002", "This note is already being read."));
-      return;
-    }
-    this.running.add(file.path);
-    this.queue = this.queue.then(() => this.read(file, sourceUrl)).catch(() => void 0).finally(() => this.running.delete(file.path));
-  }
-  async read(file, sourceUrl) {
-    const notice = new import_obsidian24.Notice(
-      tr(`\u6B63\u5728\u8BFB\u753B\u9762\uFF1A${file.basename}`, `Reading the screen: ${file.basename}`),
-      0
-    );
-    try {
-      const count2 = await this.readInto(
-        file,
-        sourceUrl,
-        (step2) => notice.setMessage(
-          tr(
-            `\u8BFB\u753B\u9762\uFF08${step2}\uFF09\uFF1A${file.basename}`,
-            `Reading the screen (${step2}): ${file.basename}`
-          )
-        )
-      );
-      notice.hide();
-      new import_obsidian24.Notice(
-        count2 ? tr(
-          `\u753B\u9762\u8981\u70B9\u5DF2\u52A0\u8FDB\u300C${file.basename}\u300D\uFF0C\u5171 ${count2} \u5904\u3002`,
-          `Added ${count2} on-screen points to "${file.basename}".`
-        ) : tr(
-          `\u300C${file.basename}\u300D\u7684\u753B\u9762\u4E0A\u6CA1\u6709\u8BB2\u8BDD\u4E4B\u5916\u7684\u5185\u5BB9\uFF0C\u7B14\u8BB0\u6CA1\u6539\u3002`,
-          `Nothing on screen in "${file.basename}" adds to the speech; the note is unchanged.`
-        ),
-        8e3
-      );
-    } catch (error) {
-      notice.hide();
-      const message = error instanceof Error ? error.message : String(error);
-      new import_obsidian24.Notice(tr(`\u8BFB\u753B\u9762\u6CA1\u6210\u529F\uFF1A${message}`, `Could not read the screen: ${message}`), 12e3);
-      console.warn("[Video Summary] visual reader", error);
-    }
-  }
-  async readInto(file, sourceUrl, step2) {
-    const platform = detectPlatform2(sourceUrl);
-    if (!DOWNLOADABLE.has(platform)) {
-      throw new VisualError(
-        tr("\u8FD9\u4E2A\u5E73\u53F0\u7684\u89C6\u9891\u6682\u65F6\u8BFB\u4E0D\u4E86\u753B\u9762\u3002", "This platform's videos can't be read yet.")
-      );
-    }
-    const fs = desktopRequire("fs");
-    const path = desktopRequire("path");
-    if (!fs || !path) throw new VisualError(tr("\u53EA\u80FD\u5728\u7535\u8111\u4E0A\u7528\u3002", "Desktop only."));
-    const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
-    if (!container?.running) {
-      throw new VisualError(
-        tr(
-          "\u8BFB\u753B\u9762\u8981\u7528\u8FD9\u53F0\u7535\u8111\u4E0A\u7684\u540E\u7AEF\uFF0C\u6CA1\u627E\u5230\u5728\u8FD0\u884C\u7684\u540E\u7AEF\u3002",
-          "Reading the screen needs the backend on this computer, and none is running."
-        )
-      );
-    }
-    const mounts = await runProgram("docker", [
-      "inspect",
-      "--format",
-      `{{range .Mounts}}{{if eq .Destination "${UPLOADS}"}}{{.Source}}{{end}}{{end}}`,
-      container.id
-    ]);
-    const uploads = mounts.stdout.trim();
-    if (mounts.code !== 0 || !uploads) {
-      throw new VisualError(
-        tr("\u540E\u7AEF\u6CA1\u6709\u6302\u8F7D uploads \u6587\u4EF6\u5939\u3002", "The backend has no uploads folder mounted.")
-      );
-    }
-    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const hostDir = path.join(uploads, "vs-visual", id);
-    const inside = `${UPLOADS}/vs-visual/${id}`;
-    fs.mkdirSync(hostDir, { recursive: true });
-    const exec = (args, timeoutMs) => runProgram("docker", ["exec", container.id, ...args], { timeoutMs });
-    const agy = async (prompt) => {
-      const result = await runProgram(
-        "agy",
-        ["-p", prompt, "--model", this.deps.model(), "--sandbox", "--print-timeout", "1200s"],
-        { cwd: hostDir, timeoutMs: 21 * 6e4 }
-      );
-      if (result.notFound)
-        throw new VisualError(
-          tr(
-            "\u6CA1\u627E\u5230 agy \u547D\u4EE4\uFF0C\u8BF7\u5148\u88C5\u597D Antigravity \u5E76\u767B\u5F55\u3002",
-            "The agy command was not found. Install Antigravity and sign in first."
-          )
-        );
-      if (result.code !== 0)
-        throw new VisualError(`agy: ${(result.stderr || result.stdout).trim().slice(-300)}`);
-      return result.stdout;
-    };
-    try {
-      step2(tr("\u4E0B\u8F7D 720p", "downloading 720p"));
-      const cookie = COOKIE_FILES[platform];
-      const hasCookie = cookie && (await exec(["test", "-s", cookie], 1e4)).code === 0;
-      const download = await exec(
-        [
-          "yt-dlp",
-          "--ignore-config",
-          "--js-runtimes",
-          "node",
-          "--no-playlist",
-          "--quiet",
-          "--no-progress",
-          "--socket-timeout",
-          "20",
-          ...hasCookie ? ["--cookies", cookie] : [],
-          ...platform === "bilibili" ? [
-            "--referer",
-            "https://www.bilibili.com/",
-            "--user-agent",
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125 Safari/537.36"
-          ] : [],
-          "-f",
-          "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b",
-          "-S",
-          "res:720,vcodec:h264",
-          "--merge-output-format",
-          "mp4",
-          "--max-filesize",
-          "1G",
-          "-o",
-          `${inside}/video.mp4`,
-          sourceUrl
-        ],
-        30 * 6e4
-      );
-      const video = "video.mp4";
-      if (download.code !== 0 || !fs.readdirSync(hostDir).includes(video)) {
-        const detail = download.stderr.trim().split(/\r?\n/).pop()?.slice(-200) ?? "";
-        throw new VisualError(
-          tr(`\u89C6\u9891\u6CA1\u4E0B\u8F7D\u4E0B\u6765\uFF1A${detail}`, `The video did not download: ${detail}`)
-        );
-      }
-      step2(tr("\u770B\u89C6\u9891", "watching"));
-      const reply = await agy(momentsPrompt(video, this.deps.language()));
-      const moments = parseMoments(reply);
-      if (!moments) {
-        throw new VisualError(
-          tr(
-            `agy \u7684\u56DE\u590D\u770B\u4E0D\u61C2\uFF1A${reply.trim().slice(0, 160)}`,
-            `agy's reply could not be read: ${reply.trim().slice(0, 160)}`
-          )
-        );
-      }
-      if (!moments.length) return 0;
-      step2(tr("\u622A\u56FE", "taking frames"));
-      const candidates = [];
-      for (const [index, moment] of moments.entries()) {
-        const taken = [];
-        for (const [k, offset] of CANDIDATE_OFFSETS.entries()) {
-          const seconds = Math.max(0, moment.seconds + offset);
-          if (taken.some((shot2) => shot2.seconds === seconds)) continue;
-          const name = candidateName(index, k);
-          const shot = await exec(
-            [
-              "ffmpeg",
-              "-loglevel",
-              "error",
-              "-y",
-              "-ss",
-              String(seconds),
-              "-i",
-              `${inside}/${video}`,
-              "-frames:v",
-              "1",
-              "-vf",
-              "scale='min(1280,iw)':-2",
-              "-q:v",
-              "3",
-              `${inside}/${name}`
-            ],
-            6e4
-          );
-          if (shot.code === 0 && fs.readdirSync(hostDir).includes(name))
-            taken.push({ seconds, name });
-        }
-        candidates.push(taken);
-      }
-      fs.rmSync(path.join(hostDir, video), { recursive: false, force: true });
-      if (!candidates.some((taken) => taken.length)) {
-        throw new VisualError(tr("\u622A\u56FE\u6CA1\u622A\u4E0B\u6765\u3002", "No frames could be taken."));
-      }
-      step2(tr("\u6311\u56FE\u5E76\u9010\u5B57\u8BFB", "reading the frames"));
-      const choices = parseFrameChoices(
-        await agy(
-          framesPrompt(
-            moments.map((moment, index) => ({
-              title: moment.title,
-              what: moment.what,
-              files: candidates[index].map((shot) => shot.name)
-            })),
-            this.deps.language()
-          )
-        )
-      );
-      const stem = frameStem(file.basename);
-      const read = [];
-      for (const [index, moment] of moments.entries()) {
-        const choice = choices.get(index + 1);
-        const shot = choice && candidates[index].find((item) => item.name === choice.file);
-        if (!choice || !shot) continue;
-        const clock3 = formatTimestamp(shot.seconds).replace(/:/g, "");
-        const imageName = `${stem}-\u753B\u9762-${clock3}.jpg`;
-        const data = fs.readFileSync(path.join(hostDir, shot.name)).slice().buffer;
-        const existing = this.deps.app.vault.getFiles().find((item) => item.name === imageName);
-        let image;
-        if (existing instanceof import_obsidian24.TFile) {
-          await this.deps.app.vault.modifyBinary(existing, data);
-          image = existing.path;
-        } else {
-          image = await this.deps.app.fileManager.getAvailablePathForAttachment(
-            imageName,
-            file.path
-          );
-          await this.deps.app.vault.createBinary(image, data);
-        }
-        read.push({
-          ...moment,
-          seconds: shot.seconds,
-          title: choice.title || moment.title,
-          what: choice.what || moment.what,
-          image,
-          text: choice.text
-        });
-      }
-      if (!read.length) return 0;
-      const section3 = renderVisualSection(read, sourceUrl, this.deps.model());
-      let previous = [];
-      await this.deps.app.vault.process(file, (note) => {
-        previous = sectionImages(note);
-        return upsertVisualSection(note, section3);
-      });
-      const kept = new Set(read.map((moment) => moment.image?.split("/").pop()));
-      for (const name of previous.filter((item) => !kept.has(item))) {
-        const stale = this.deps.app.vault.getFiles().find((item) => item.name === name);
-        if (stale) await this.deps.app.fileManager.trashFile(stale);
-      }
-      return read.length;
-    } finally {
-      fs.rmSync(hostDir, { recursive: true, force: true });
-    }
+    this.notice = new import_obsidian24.Notice(fragment, startable ? 2e4 : 1e4);
   }
 };
 
@@ -28997,12 +29257,12 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
       modal.open();
     });
   }
-  addToHistory(fileName, result, mode, meta) {
+  addToHistory(fileName2, result, mode, meta) {
     if (!this.settings.history) {
       this.settings.history = [];
     }
     this.settings.history.push({
-      file: fileName,
+      file: fileName2,
       path: meta?.path,
       result,
       mode,

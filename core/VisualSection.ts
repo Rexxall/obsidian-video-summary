@@ -39,6 +39,18 @@ export function wantsVisual(mode: VisualReaderMode, contentType: string | undefi
   return contentType === 'tutorial' || contentType === 'course';
 }
 
+/**
+ * Whether to read the screen before the note is written, so the writer can use it. Only the
+ * requested type is known then; with automatic typing, the lessons mode reads after writing,
+ * once the type is known.
+ */
+export function wantsVisualBefore(
+  mode: VisualReaderMode,
+  requestedType: string | undefined,
+): boolean {
+  return mode === 'always' || (mode === 'lessons' && wantsVisual(mode, requestedType));
+}
+
 /** "5:58", "05:58", "1:02:03" or a number of seconds. */
 export function parseClock(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;

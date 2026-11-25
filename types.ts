@@ -499,6 +499,8 @@ export interface VideoInput {
   persistedSegments?: VideoSegment[];
   persistedEvidenceClaims?: EvidenceClaim[];
   persistedVisualEvidence?: VisualEvidence[];
+  /** What was read off the screen before the note is written: time, title, text, frame path. */
+  screenNotes?: { time: string; title: string; text: string; image?: string }[];
   persistedRun?: {
     backend: ProcessingBackend;
     model: string;

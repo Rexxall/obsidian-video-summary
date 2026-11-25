@@ -6,6 +6,7 @@ import { locateContainer } from './BackendLauncher';
 import { endpointPort } from './BackendHealth';
 import { formatTimestamp } from './KnowledgeModel';
 import { detectPlatform } from './Platform';
+import { placeScreenBlocks, stripScreenBlocks } from './ScreenPlacement';
 import {
   type ReadMoment,
   CANDIDATE_OFFSETS,
@@ -15,9 +16,6 @@ import {
   momentsPrompt,
   parseFrameChoices,
   parseMoments,
-  renderVisualSection,
-  sectionImages,
-  upsertVisualSection,
 } from './VisualSection';
 
 export { DEFAULT_VISUAL_MODEL, type VisualReaderMode, wantsVisual } from './VisualSection';
@@ -47,6 +45,11 @@ export interface VisualReaderDeps {
   endpoint: () => string;
   model: () => string;
   language: () => string;
+}
+
+/** Whether this link's picture can be downloaded for reading. */
+export function canReadScreen(url: string | undefined): boolean {
+  return !!url && DOWNLOADABLE.has(detectPlatform(url));
 }
 
 /** Runs one video at a time: agy is slow and draws on the user's own quota. */
@@ -79,7 +82,7 @@ export class VisualReader {
       0,
     );
     try {
-      const count = await this.readInto(file, sourceUrl, (step) =>
+      const moments = await this.collect(file, sourceUrl, (step) =>
         notice.setMessage(
           tr(
             `读画面（${step}）：${file.basename}`,
@@ -87,17 +90,23 @@ export class VisualReader {
           ),
         ),
       );
+      const count = moments.length ? await this.place(file, moments, sourceUrl) : 0;
       notice.hide();
       new Notice(
         count
           ? tr(
-              `画面要点已加进「${file.basename}」，共 ${count} 处。`,
-              `Added ${count} on-screen points to "${file.basename}".`,
+              `画面已放进「${file.basename}」对应的段落，共 ${count} 处。`,
+              `Placed ${count} screens in "${file.basename}", next to the parts they belong to.`,
             )
-          : tr(
-              `「${file.basename}」的画面上没有讲话之外的内容，笔记没改。`,
-              `Nothing on screen in "${file.basename}" adds to the speech; the note is unchanged.`,
-            ),
+          : moments.length
+            ? tr(
+                `「${file.basename}」的正文已经包含这些画面，笔记没改。`,
+                `"${file.basename}" already shows these screens; the note is unchanged.`,
+              )
+            : tr(
+                `「${file.basename}」的画面上没有讲话之外的内容，笔记没改。`,
+                `Nothing on screen in "${file.basename}" adds to the speech; the note is unchanged.`,
+              ),
         8000,
       );
     } catch (error) {
@@ -108,11 +117,51 @@ export class VisualReader {
     }
   }
 
-  private async readInto(
+  /** Runs collect in the same one-at-a-time queue as the command. */
+  collectQueued(
     file: TFile,
     sourceUrl: string,
     step: (label: string) => void,
-  ): Promise<number> {
+  ): Promise<ReadMoment[]> {
+    const run = this.queue.then(() => this.collect(file, sourceUrl, step));
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /**
+   * Puts the moments into the note next to the parts they belong to, replacing what an earlier
+   * run put there; frames no longer shown go to the trash. Returns how many were placed.
+   */
+  async place(file: TFile, moments: ReadMoment[], sourceUrl: string): Promise<number> {
+    let previous: string[] = [];
+    let placed = 0;
+    await this.deps.app.vault.process(file, (note) => {
+      const stripped = stripScreenBlocks(note);
+      previous = stripped.images;
+      const result = placeScreenBlocks(stripped.note, moments, sourceUrl, this.deps.model());
+      placed = result.placed;
+      return result.note;
+    });
+    const kept = new Set(moments.map((moment) => moment.image?.split('/').pop()));
+    for (const name of previous.filter((item) => !kept.has(item))) {
+      const stale = this.deps.app.vault.getFiles().find((item) => item.name === name);
+      if (stale) await this.deps.app.fileManager.trashFile(stale);
+    }
+    return placed;
+  }
+
+  /**
+   * Downloads the picture, finds the moments worth keeping and reads their frames; the frames
+   * are saved next to the note. The note itself is not changed.
+   */
+  async collect(
+    file: TFile,
+    sourceUrl: string,
+    step: (label: string) => void,
+  ): Promise<ReadMoment[]> {
     const platform = detectPlatform(sourceUrl);
     if (!DOWNLOADABLE.has(platform)) {
       throw new VisualError(
@@ -228,7 +277,7 @@ export class VisualReader {
           ),
         );
       }
-      if (!moments.length) return 0;
+      if (!moments.length) return [];
 
       step(tr('截图', 'taking frames'));
       // Several frames per moment: the times picked while watching can be a few seconds off.
@@ -317,20 +366,7 @@ export class VisualReader {
           text: choice.text,
         });
       }
-      if (!read.length) return 0;
-      const section = renderVisualSection(read, sourceUrl, this.deps.model());
-      let previous: string[] = [];
-      await this.deps.app.vault.process(file, (note) => {
-        previous = sectionImages(note);
-        return upsertVisualSection(note, section);
-      });
-      // Frames an earlier run saved that this run no longer shows go to the trash, not stay behind.
-      const kept = new Set(read.map((moment) => moment.image?.split('/').pop()));
-      for (const name of previous.filter((item) => !kept.has(item))) {
-        const stale = this.deps.app.vault.getFiles().find((item) => item.name === name);
-        if (stale) await this.deps.app.fileManager.trashFile(stale);
-      }
-      return read.length;
+      return read;
     } finally {
       fs.rmSync(hostDir, { recursive: true, force: true });
     }

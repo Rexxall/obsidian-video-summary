@@ -7,7 +7,7 @@
 import type { SupportedLanguage } from '../types';
 
 /** Bumped with the note prompt; the style is folded in so a new style never reuses old notes. */
-export const NOTE_PROMPT_VERSION = 'video-note-prompt-v8';
+export const NOTE_PROMPT_VERSION = 'video-note-prompt-v9';
 
 export interface NoteImage {
   url: string;
