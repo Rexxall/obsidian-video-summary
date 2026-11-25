@@ -71,6 +71,8 @@ export function renderDetailPanel(container: HTMLElement, ctx: ViewContext) {
   );
   if (target) {
     ctx.state.detail = target;
+    // The same tab a stored record opens on from the library: the read-along, not a write preview.
+    ctx.state.detailTab = 'reader';
     renderStoredArtifactDetail(container, ctx, target.path, target.artifactId);
     return;
   }
@@ -269,7 +271,7 @@ function renderJobDetail(
       renderLogs(pane, job);
       break;
     default:
-      renderPreview(pane, ctx, job);
+      renderPreview(pane, ctx, job, persistedArtifact);
   }
 
   if (job.state === 'review') {
@@ -723,9 +725,28 @@ function prependCaret(button: HTMLElement) {
   button.append(holder);
 }
 
-function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job) {
+function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job, persisted = false) {
   const result = job.result;
   if (!result) return;
+
+  // A stored record keeps the timeline and transcript, not the note body: say where the body is
+  // instead of counting it as 0 characters, which reads as lost content. Open note sits right
+  // above the tabs, so the card does not repeat it.
+  if (persisted && !result.note && !result.summary) {
+    const card = body.createDiv({ cls: 'vs-write-card' });
+    setIcon(card.createDiv({ cls: 'vs-write-icon' }), 'file-text');
+    const text = card.createDiv({ cls: 'vs-write-text' });
+    text.createDiv({ text: tr('正文在笔记里', 'The body is in the note') });
+    if (result.video_transcript) {
+      text.createDiv({
+        text: tr(
+          `这里存着时间轴和文稿（${result.video_transcript.length.toLocaleString()} 字）`,
+          `Kept here: the timeline and transcript (${result.video_transcript.length.toLocaleString()} characters)`,
+        ),
+      });
+    }
+    return;
+  }
 
   const fields: string[] = [];
   if (result.video_title) fields.push('title');

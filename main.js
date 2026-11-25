@@ -15662,6 +15662,7 @@ function renderDetailPanel(container, ctx) {
   );
   if (target2) {
     ctx.state.detail = target2;
+    ctx.state.detailTab = "reader";
     renderStoredArtifactDetail(container, ctx, target2.path, target2.artifactId);
     return;
   }
@@ -15836,7 +15837,7 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
       renderLogs(pane, job);
       break;
     default:
-      renderPreview(pane, ctx, job);
+      renderPreview(pane, ctx, job, persistedArtifact);
   }
   if (job.state === "review") {
     const write = textButton(
@@ -16231,9 +16232,24 @@ function prependCaret(button) {
   (0, import_obsidian17.setIcon)(holder, "chevron-down");
   button.append(holder);
 }
-function renderPreview(body, ctx, job) {
+function renderPreview(body, ctx, job, persisted = false) {
   const result = job.result;
   if (!result) return;
+  if (persisted && !result.note && !result.summary) {
+    const card = body.createDiv({ cls: "vs-write-card" });
+    (0, import_obsidian17.setIcon)(card.createDiv({ cls: "vs-write-icon" }), "file-text");
+    const text2 = card.createDiv({ cls: "vs-write-text" });
+    text2.createDiv({ text: tr("\u6B63\u6587\u5728\u7B14\u8BB0\u91CC", "The body is in the note") });
+    if (result.video_transcript) {
+      text2.createDiv({
+        text: tr(
+          `\u8FD9\u91CC\u5B58\u7740\u65F6\u95F4\u8F74\u548C\u6587\u7A3F\uFF08${result.video_transcript.length.toLocaleString()} \u5B57\uFF09`,
+          `Kept here: the timeline and transcript (${result.video_transcript.length.toLocaleString()} characters)`
+        )
+      });
+    }
+    return;
+  }
   const fields = [];
   if (result.video_title) fields.push("title");
   if (result.video_author) fields.push("author");
