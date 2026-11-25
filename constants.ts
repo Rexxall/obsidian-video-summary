@@ -122,6 +122,8 @@ export const DEFAULT_SETTINGS: VideoSummarySettings = {
   defaultLanguage: 'zh',
   defaultMode: 'summary',
   defaultProcessingDepth: 'evidence',
+  visualReader: 'off',
+  visualModel: 'gemini-4-neon-medium',
   defaultContentType: 'auto',
   autoRouteContent: true,
   attentionAssessmentEnabled: true,

@@ -49,6 +49,8 @@ export const SETTINGS_SEARCH_TERMS: string[] = [
   'Default webhook (n8n or compatible)',
   '默认理解深度',
   'Default depth',
+  '读画面（本机 agy）',
+  'Read the screen (agy on this computer)',
   '默认内容类型',
   'Default content type',
   '观看价值判断',

@@ -1,0 +1,327 @@
+import { type App, Notice, TFile } from 'obsidian';
+
+import { tr } from '../utils/i18n';
+import { desktopRequire, runProgram } from '../utils/desktop';
+import { locateContainer } from './BackendLauncher';
+import { endpointPort } from './BackendHealth';
+import { formatTimestamp } from './KnowledgeModel';
+import { detectPlatform } from './Platform';
+import {
+  type ReadMoment,
+  CANDIDATE_OFFSETS,
+  candidateName,
+  frameStem,
+  framesPrompt,
+  momentsPrompt,
+  parseFrameChoices,
+  parseMoments,
+  renderVisualSection,
+  upsertVisualSection,
+} from './VisualSection';
+
+export { DEFAULT_VISUAL_MODEL, type VisualReaderMode, wantsVisual } from './VisualSection';
+
+/** Platforms the backend's yt-dlp can download a picture stream from. */
+const DOWNLOADABLE = new Set(['youtube', 'bilibili', 'douyin', 'tiktok', 'x']);
+const COOKIE_FILES: Record<string, string> = {
+  youtube: '/home/node/cookies/youtube_cookies.txt',
+  bilibili: '/home/node/cookies/bilibili_cookies.txt',
+  douyin: '/home/node/cookies/douyin_cookies.txt',
+  tiktok: '/home/node/cookies/tiktok_cookies.txt',
+  x: '/home/node/cookies/x_cookies.txt',
+};
+const UPLOADS = '/home/node/uploads';
+
+interface NodeFs {
+  mkdirSync(path: string, options: { recursive: boolean }): void;
+  readdirSync(path: string): string[];
+  readFileSync(path: string): Uint8Array;
+  rmSync(path: string, options: { recursive: boolean; force: boolean }): void;
+}
+
+class VisualError extends Error {}
+
+export interface VisualReaderDeps {
+  app: App;
+  endpoint: () => string;
+  model: () => string;
+  language: () => string;
+}
+
+/** Runs one video at a time: agy is slow and draws on the user's own quota. */
+export class VisualReader {
+  private queue: Promise<void> = Promise.resolve();
+  private readonly running = new Set<string>();
+
+  constructor(private readonly deps: VisualReaderDeps) {}
+
+  isRunning(file: TFile): boolean {
+    return this.running.has(file.path);
+  }
+
+  /** Queues the note; a note already queued is not queued twice. */
+  enqueue(file: TFile, sourceUrl: string): void {
+    if (this.running.has(file.path)) {
+      new Notice(tr('这篇已经在读画面了。', 'This note is already being read.'));
+      return;
+    }
+    this.running.add(file.path);
+    this.queue = this.queue
+      .then(() => this.read(file, sourceUrl))
+      .catch(() => undefined)
+      .finally(() => this.running.delete(file.path));
+  }
+
+  private async read(file: TFile, sourceUrl: string): Promise<void> {
+    const notice = new Notice(
+      tr(`正在读画面：${file.basename}`, `Reading the screen: ${file.basename}`),
+      0,
+    );
+    try {
+      const count = await this.readInto(file, sourceUrl, (step) =>
+        notice.setMessage(
+          tr(
+            `读画面（${step}）：${file.basename}`,
+            `Reading the screen (${step}): ${file.basename}`,
+          ),
+        ),
+      );
+      notice.hide();
+      new Notice(
+        count
+          ? tr(
+              `画面要点已加进「${file.basename}」，共 ${count} 处。`,
+              `Added ${count} on-screen points to "${file.basename}".`,
+            )
+          : tr(
+              `「${file.basename}」的画面上没有讲话之外的内容，笔记没改。`,
+              `Nothing on screen in "${file.basename}" adds to the speech; the note is unchanged.`,
+            ),
+        8000,
+      );
+    } catch (error) {
+      notice.hide();
+      const message = error instanceof Error ? error.message : String(error);
+      new Notice(tr(`读画面没成功：${message}`, `Could not read the screen: ${message}`), 12000);
+      console.warn('[Video Summary] visual reader', error);
+    }
+  }
+
+  private async readInto(
+    file: TFile,
+    sourceUrl: string,
+    step: (label: string) => void,
+  ): Promise<number> {
+    const platform = detectPlatform(sourceUrl);
+    if (!DOWNLOADABLE.has(platform)) {
+      throw new VisualError(
+        tr('这个平台的视频暂时读不了画面。', "This platform's videos can't be read yet."),
+      );
+    }
+    const fs = desktopRequire('fs') as NodeFs | undefined;
+    const path = desktopRequire('path') as { join(...parts: string[]): string } | undefined;
+    if (!fs || !path) throw new VisualError(tr('只能在电脑上用。', 'Desktop only.'));
+
+    const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
+    if (!container?.running) {
+      throw new VisualError(
+        tr(
+          '读画面要用这台电脑上的后端，没找到在运行的后端。',
+          'Reading the screen needs the backend on this computer, and none is running.',
+        ),
+      );
+    }
+    const mounts = await runProgram('docker', [
+      'inspect',
+      '--format',
+      `{{range .Mounts}}{{if eq .Destination "${UPLOADS}"}}{{.Source}}{{end}}{{end}}`,
+      container.id,
+    ]);
+    const uploads = mounts.stdout.trim();
+    if (mounts.code !== 0 || !uploads) {
+      throw new VisualError(
+        tr('后端没有挂载 uploads 文件夹。', 'The backend has no uploads folder mounted.'),
+      );
+    }
+
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const hostDir = path.join(uploads, 'vs-visual', id);
+    const inside = `${UPLOADS}/vs-visual/${id}`;
+    fs.mkdirSync(hostDir, { recursive: true });
+    const exec = (args: string[], timeoutMs: number) =>
+      runProgram('docker', ['exec', container.id, ...args], { timeoutMs });
+    const agy = async (prompt: string) => {
+      const result = await runProgram(
+        'agy',
+        ['-p', prompt, '--model', this.deps.model(), '--sandbox', '--print-timeout', '1200s'],
+        { cwd: hostDir, timeoutMs: 21 * 60_000 },
+      );
+      if (result.notFound)
+        throw new VisualError(
+          tr(
+            '没找到 agy 命令，请先装好 Antigravity 并登录。',
+            'The agy command was not found. Install Antigravity and sign in first.',
+          ),
+        );
+      if (result.code !== 0)
+        throw new VisualError(`agy: ${(result.stderr || result.stdout).trim().slice(-300)}`);
+      return result.stdout;
+    };
+
+    try {
+      step(tr('下载 720p', 'downloading 720p'));
+      const cookie = COOKIE_FILES[platform];
+      const hasCookie = cookie && (await exec(['test', '-s', cookie], 10_000)).code === 0;
+      const download = await exec(
+        [
+          'yt-dlp',
+          '--ignore-config',
+          '--js-runtimes',
+          'node',
+          '--no-playlist',
+          '--quiet',
+          '--no-progress',
+          '--socket-timeout',
+          '20',
+          ...(hasCookie ? ['--cookies', cookie] : []),
+          ...(platform === 'bilibili'
+            ? [
+                '--referer',
+                'https://www.bilibili.com/',
+                '--user-agent',
+                'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125 Safari/537.36',
+              ]
+            : []),
+          '-f',
+          'bv*[height<=720]+ba/b[height<=720]/bv*+ba/b',
+          '-S',
+          'res:720,vcodec:h264',
+          '--merge-output-format',
+          'mp4',
+          '--max-filesize',
+          '1G',
+          '-o',
+          `${inside}/video.mp4`,
+          sourceUrl,
+        ],
+        30 * 60_000,
+      );
+      // Only the merged file counts: when a site refuses one stream, yt-dlp can leave just the
+      // sound track behind, and agy would then "watch" a video with no picture.
+      const video = 'video.mp4';
+      if (download.code !== 0 || !fs.readdirSync(hostDir).includes(video)) {
+        const detail = download.stderr.trim().split(/\r?\n/).pop()?.slice(-200) ?? '';
+        throw new VisualError(
+          tr(`视频没下载下来：${detail}`, `The video did not download: ${detail}`),
+        );
+      }
+
+      step(tr('看视频', 'watching'));
+      const reply = await agy(momentsPrompt(video, this.deps.language()));
+      const moments = parseMoments(reply);
+      if (!moments) {
+        throw new VisualError(
+          tr(
+            `agy 的回复看不懂：${reply.trim().slice(0, 160)}`,
+            `agy's reply could not be read: ${reply.trim().slice(0, 160)}`,
+          ),
+        );
+      }
+      if (!moments.length) return 0;
+
+      step(tr('截图', 'taking frames'));
+      // Several frames per moment: the times picked while watching can be a few seconds off.
+      const candidates: { seconds: number; name: string }[][] = [];
+      for (const [index, moment] of moments.entries()) {
+        const taken: { seconds: number; name: string }[] = [];
+        for (const [k, offset] of CANDIDATE_OFFSETS.entries()) {
+          const seconds = Math.max(0, moment.seconds + offset);
+          if (taken.some((shot) => shot.seconds === seconds)) continue;
+          const name = candidateName(index, k);
+          const shot = await exec(
+            [
+              'ffmpeg',
+              '-loglevel',
+              'error',
+              '-y',
+              '-ss',
+              String(seconds),
+              '-i',
+              `${inside}/${video}`,
+              '-frames:v',
+              '1',
+              '-vf',
+              "scale='min(1280,iw)':-2",
+              '-q:v',
+              '3',
+              `${inside}/${name}`,
+            ],
+            60_000,
+          );
+          if (shot.code === 0 && fs.readdirSync(hostDir).includes(name))
+            taken.push({ seconds, name });
+        }
+        candidates.push(taken);
+      }
+      // The images are read next; the video in the same folder would only distract.
+      fs.rmSync(path.join(hostDir, video), { recursive: false, force: true });
+      if (!candidates.some((taken) => taken.length)) {
+        throw new VisualError(tr('截图没截下来。', 'No frames could be taken.'));
+      }
+
+      step(tr('挑图并逐字读', 'reading the frames'));
+      const choices = parseFrameChoices(
+        await agy(
+          framesPrompt(
+            moments.map((moment, index) => ({
+              title: moment.title,
+              what: moment.what,
+              files: candidates[index].map((shot) => shot.name),
+            })),
+            this.deps.language(),
+          ),
+        ),
+      );
+
+      const stem = frameStem(file.basename);
+      const read: ReadMoment[] = [];
+      for (const [index, moment] of moments.entries()) {
+        const choice = choices.get(index + 1);
+        const shot = choice && candidates[index].find((item) => item.name === choice.file);
+        // No frame shows what the watching pass described: leave the moment out rather than
+        // keep a sentence nothing on screen backs up.
+        if (!choice || !shot) continue;
+        const clock = formatTimestamp(shot.seconds).replace(/:/g, '');
+        const imageName = `${stem}-画面-${clock}.jpg`;
+        const data = fs.readFileSync(path.join(hostDir, shot.name)).slice().buffer;
+        // A second run over the same note replaces its frames instead of piling up copies.
+        const existing = this.deps.app.vault.getFiles().find((item) => item.name === imageName);
+        let image: string;
+        if (existing instanceof TFile) {
+          await this.deps.app.vault.modifyBinary(existing, data);
+          image = existing.path;
+        } else {
+          image = await this.deps.app.fileManager.getAvailablePathForAttachment(
+            imageName,
+            file.path,
+          );
+          await this.deps.app.vault.createBinary(image, data);
+        }
+        read.push({
+          ...moment,
+          seconds: shot.seconds,
+          title: choice.title || moment.title,
+          what: choice.what || moment.what,
+          image,
+          text: choice.text,
+        });
+      }
+      if (!read.length) return 0;
+      const section = renderVisualSection(read, sourceUrl, this.deps.model());
+      await this.deps.app.vault.process(file, (note) => upsertVisualSection(note, section));
+      return read.length;
+    } finally {
+      fs.rmSync(hostDir, { recursive: true, force: true });
+    }
+  }
+}

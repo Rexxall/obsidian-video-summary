@@ -1301,7 +1301,7 @@ function decodeBody(chunks) {
 }
 
 // main.ts
-var import_obsidian30 = require("obsidian");
+var import_obsidian31 = require("obsidian");
 
 // utils/i18n.ts
 var chinese = true;
@@ -3068,6 +3068,8 @@ var DEFAULT_SETTINGS = {
   defaultLanguage: "zh",
   defaultMode: "summary",
   defaultProcessingDepth: "evidence",
+  visualReader: "off",
+  visualModel: "gemini-4-neon-medium",
   defaultContentType: "auto",
   autoRouteContent: true,
   attentionAssessmentEnabled: true,
@@ -21742,6 +21744,148 @@ async function resolveArtifactPersistenceIdentity(input) {
   };
 }
 
+// core/VisualSection.ts
+var DEFAULT_VISUAL_MODEL = "gemini-4-neon-medium";
+var MAX_MOMENTS = 12;
+var START = "<!-- video-summary-visual:start -->";
+var END = "<!-- video-summary-visual:end -->";
+function wantsVisual(mode, contentType) {
+  if (mode === "always") return true;
+  if (mode !== "lessons") return false;
+  return contentType === "tutorial" || contentType === "course";
+}
+function parseClock2(value) {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value !== "string") return null;
+  const parts2 = value.trim().split(":");
+  if (parts2.length > 3 || parts2.some((part) => !/^\d+(?:\.\d+)?$/.test(part))) return null;
+  return parts2.reduce((total, part) => total * 60 + Number(part), 0);
+}
+function firstJsonObject(text2) {
+  const start = text2.indexOf("{");
+  const end = text2.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(text2.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+var languageName = (language) => language === "en" ? "English" : language === "ja" ? "Japanese" : "Simplified Chinese";
+function momentsPrompt(file, language) {
+  return [
+    `Watch the video file ${file} in this folder, with its sound. Do not use any tool to extract frames, transcode or zoom; watch the video itself.`,
+    "Find the moments where the screen carries information the speech does not fully say: code, commands, settings and menus, slides, formulas, tables, diagrams, on-screen lists and numbers. Skip talking heads, b-roll, the platform logo and burned-in subtitles.",
+    `Return up to ${MAX_MOMENTS} moments in time order, each at a second when that screen is fully shown and steady. Two moments showing the same screen count as one.`,
+    "Reply with one JSON object and nothing else:",
+    '{"moments":[{"t":"MM:SS","title":"short title","what":"one or two sentences: what the screen shows that the speech leaves out","exact":true}]}',
+    '"exact" is true when the screen has text worth copying word for word: code, commands, names, numbers.',
+    `Write "title" (at most 12 words) and "what" in ${languageName(language)}.`,
+    'If nothing on screen is worth it, reply {"moments":[]}.'
+  ].join("\n");
+}
+function parseMoments(reply, duration) {
+  const parsed = firstJsonObject(reply);
+  if (!Array.isArray(parsed?.moments)) return null;
+  const list2 = parsed.moments;
+  const moments = [];
+  for (const raw of list2) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw;
+    const seconds = parseClock2(item.t ?? item.time ?? item.seconds);
+    if (seconds === null || duration && seconds > duration) continue;
+    if (moments.some((moment) => Math.abs(moment.seconds - seconds) < 2)) continue;
+    moments.push({
+      seconds,
+      title: String(item.title ?? "").trim(),
+      what: String(item.what ?? "").trim(),
+      exact: item.exact !== false
+    });
+  }
+  return moments.sort((a, b) => a.seconds - b.seconds).slice(0, MAX_MOMENTS);
+}
+var CANDIDATE_OFFSETS = [-6, -3, 0, 3];
+var candidateName = (moment, candidate) => `m${String(moment + 1).padStart(2, "0")}_${"abcdefgh"[candidate]}.jpg`;
+function framesPrompt(moments, language) {
+  const list2 = moments.map(
+    (moment, index) => `Moment ${index + 1}: "${moment.title}" \u2014 ${moment.what}
+Candidates: ${moment.files.join(", ")}`
+  );
+  return [
+    "The images in this folder are frames from a video, taken around moments someone described from watching it. The descriptions may be a few seconds off or wrong.",
+    ...list2,
+    "For each moment, pick the one candidate that shows the described screen most fully and clearly. If no candidate shows it (for example they show a face, b-roll or another screen), pick none.",
+    "For the picked image, copy word for word the screen text that matters: code, commands, menu and setting names, list items, numbers, slide text. Keep the line breaks. Leave out burned-in subtitles, watermarks and the platform logo. Where text is cut off or unreadable, copy what you can see and then write \u2026; never fill in from common sense.",
+    `Then rewrite "what" in ${languageName(language)} so it states only what the picked image shows, in one or two sentences, and give a short "title" (at most 12 words).`,
+    "Do not use any tool to crop or zoom.",
+    "Reply with one JSON object and nothing else:",
+    '{"moments":[{"n":1,"file":"m01_c.jpg","title":"...","what":"...","text":"..."}]}',
+    'Use "file":"" for a moment with no matching candidate.'
+  ].join("\n");
+}
+function parseFrameChoices(reply) {
+  const parsed = firstJsonObject(reply);
+  const choices = /* @__PURE__ */ new Map();
+  for (const raw of Array.isArray(parsed?.moments) ? parsed.moments : []) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw;
+    const n = Number(item.n);
+    const file = typeof item.file === "string" ? item.file.trim() : "";
+    if (!Number.isInteger(n) || n < 1 || !/^m\d{2}_[a-h]\.jpg$/.test(file)) continue;
+    choices.set(n, {
+      file,
+      title: String(item.title ?? "").trim(),
+      what: String(item.what ?? "").trim(),
+      text: String(item.text ?? "").trim()
+    });
+  }
+  return choices;
+}
+function fence(text2) {
+  const longest = Math.max(2, ...(text2.match(/`+/g) ?? []).map((run) => run.length));
+  return "`".repeat(longest + 1);
+}
+function renderVisualSection(moments, sourceUrl, model) {
+  const lines = [
+    START,
+    tr("## \u753B\u9762\u8981\u70B9", "## On screen"),
+    "",
+    tr(
+      `> \u672C\u673A agy\uFF08${model}\uFF09\u770B\u753B\u9762\u6574\u7406\uFF0C\u622A\u56FE\u4E0A\u7684\u5B57\u9010\u5B57\u8BFB\u8FC7\uFF1B\u6709\u51FA\u5165\u65F6\u4EE5\u622A\u56FE\u4E3A\u51C6\u3002`,
+      `> Read from the picture by agy on this computer (${model}); the frames' text was copied word for word. Where they differ, the frame is right.`
+    )
+  ];
+  for (const moment of moments) {
+    const clock3 = formatTimestamp(moment.seconds);
+    const link = sourceUrl ? buildTimestampUrl(sourceUrl, moment.seconds) : void 0;
+    const stamp2 = link ? `[${clock3}](${link})` : clock3;
+    lines.push("", `### ${stamp2} ${moment.title}`.trimEnd());
+    if (moment.image) lines.push("", `![[${moment.image.split("/").pop()}]]`);
+    if (moment.what) lines.push("", moment.what);
+    if (moment.text) {
+      const marks = fence(moment.text);
+      lines.push("", `${marks}text`, moment.text, marks);
+    }
+  }
+  lines.push(END);
+  return lines.join("\n");
+}
+function upsertVisualSection(note, section3) {
+  const start = note.indexOf(START);
+  const end = note.indexOf(END);
+  if (start >= 0 && end > start) {
+    return note.slice(0, start) + section3 + note.slice(end + END.length);
+  }
+  return `${note.replace(/\s*$/, "")}
+
+${section3}
+`;
+}
+function frameStem(basename) {
+  const cleaned = basename.replace(/[\\/:*?"<>|#^[\]]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return cleaned || "video";
+}
+
 // core/JobService.ts
 var JobCancelledError = class extends Error {
   constructor() {
@@ -22188,6 +22332,10 @@ ${buildInsertionContent(result)}`
         );
       }
       await this.dropPending(job.id);
+      const sourceUrl = job.input.url || job.input.sourceUrl;
+      if (file && sourceUrl && wantsVisual(this.plugin.settings.visualReader, result.content_type)) {
+        this.plugin.visualReader.enqueue(file, sourceUrl);
+      }
       this.plugin.addToHistory(file?.basename || noteName, "success", job.mode, {
         path: file?.path,
         url: job.input.url || job.input.sourceUrl,
@@ -22963,8 +23111,271 @@ var BackendControl = class {
   }
 };
 
-// core/BackendInstaller.ts
+// core/VisualReader.ts
 var import_obsidian24 = require("obsidian");
+var DOWNLOADABLE = /* @__PURE__ */ new Set(["youtube", "bilibili", "douyin", "tiktok", "x"]);
+var COOKIE_FILES = {
+  youtube: "/home/node/cookies/youtube_cookies.txt",
+  bilibili: "/home/node/cookies/bilibili_cookies.txt",
+  douyin: "/home/node/cookies/douyin_cookies.txt",
+  tiktok: "/home/node/cookies/tiktok_cookies.txt",
+  x: "/home/node/cookies/x_cookies.txt"
+};
+var UPLOADS = "/home/node/uploads";
+var VisualError = class extends Error {
+};
+var VisualReader = class {
+  constructor(deps) {
+    this.deps = deps;
+    this.queue = Promise.resolve();
+    this.running = /* @__PURE__ */ new Set();
+  }
+  isRunning(file) {
+    return this.running.has(file.path);
+  }
+  /** Queues the note; a note already queued is not queued twice. */
+  enqueue(file, sourceUrl) {
+    if (this.running.has(file.path)) {
+      new import_obsidian24.Notice(tr("\u8FD9\u7BC7\u5DF2\u7ECF\u5728\u8BFB\u753B\u9762\u4E86\u3002", "This note is already being read."));
+      return;
+    }
+    this.running.add(file.path);
+    this.queue = this.queue.then(() => this.read(file, sourceUrl)).catch(() => void 0).finally(() => this.running.delete(file.path));
+  }
+  async read(file, sourceUrl) {
+    const notice = new import_obsidian24.Notice(
+      tr(`\u6B63\u5728\u8BFB\u753B\u9762\uFF1A${file.basename}`, `Reading the screen: ${file.basename}`),
+      0
+    );
+    try {
+      const count2 = await this.readInto(
+        file,
+        sourceUrl,
+        (step2) => notice.setMessage(
+          tr(
+            `\u8BFB\u753B\u9762\uFF08${step2}\uFF09\uFF1A${file.basename}`,
+            `Reading the screen (${step2}): ${file.basename}`
+          )
+        )
+      );
+      notice.hide();
+      new import_obsidian24.Notice(
+        count2 ? tr(
+          `\u753B\u9762\u8981\u70B9\u5DF2\u52A0\u8FDB\u300C${file.basename}\u300D\uFF0C\u5171 ${count2} \u5904\u3002`,
+          `Added ${count2} on-screen points to "${file.basename}".`
+        ) : tr(
+          `\u300C${file.basename}\u300D\u7684\u753B\u9762\u4E0A\u6CA1\u6709\u8BB2\u8BDD\u4E4B\u5916\u7684\u5185\u5BB9\uFF0C\u7B14\u8BB0\u6CA1\u6539\u3002`,
+          `Nothing on screen in "${file.basename}" adds to the speech; the note is unchanged.`
+        ),
+        8e3
+      );
+    } catch (error) {
+      notice.hide();
+      const message = error instanceof Error ? error.message : String(error);
+      new import_obsidian24.Notice(tr(`\u8BFB\u753B\u9762\u6CA1\u6210\u529F\uFF1A${message}`, `Could not read the screen: ${message}`), 12e3);
+      console.warn("[Video Summary] visual reader", error);
+    }
+  }
+  async readInto(file, sourceUrl, step2) {
+    const platform = detectPlatform2(sourceUrl);
+    if (!DOWNLOADABLE.has(platform)) {
+      throw new VisualError(
+        tr("\u8FD9\u4E2A\u5E73\u53F0\u7684\u89C6\u9891\u6682\u65F6\u8BFB\u4E0D\u4E86\u753B\u9762\u3002", "This platform's videos can't be read yet.")
+      );
+    }
+    const fs = desktopRequire("fs");
+    const path = desktopRequire("path");
+    if (!fs || !path) throw new VisualError(tr("\u53EA\u80FD\u5728\u7535\u8111\u4E0A\u7528\u3002", "Desktop only."));
+    const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
+    if (!container?.running) {
+      throw new VisualError(
+        tr(
+          "\u8BFB\u753B\u9762\u8981\u7528\u8FD9\u53F0\u7535\u8111\u4E0A\u7684\u540E\u7AEF\uFF0C\u6CA1\u627E\u5230\u5728\u8FD0\u884C\u7684\u540E\u7AEF\u3002",
+          "Reading the screen needs the backend on this computer, and none is running."
+        )
+      );
+    }
+    const mounts = await runProgram("docker", [
+      "inspect",
+      "--format",
+      `{{range .Mounts}}{{if eq .Destination "${UPLOADS}"}}{{.Source}}{{end}}{{end}}`,
+      container.id
+    ]);
+    const uploads = mounts.stdout.trim();
+    if (mounts.code !== 0 || !uploads) {
+      throw new VisualError(
+        tr("\u540E\u7AEF\u6CA1\u6709\u6302\u8F7D uploads \u6587\u4EF6\u5939\u3002", "The backend has no uploads folder mounted.")
+      );
+    }
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const hostDir = path.join(uploads, "vs-visual", id);
+    const inside = `${UPLOADS}/vs-visual/${id}`;
+    fs.mkdirSync(hostDir, { recursive: true });
+    const exec = (args, timeoutMs) => runProgram("docker", ["exec", container.id, ...args], { timeoutMs });
+    const agy = async (prompt) => {
+      const result = await runProgram(
+        "agy",
+        ["-p", prompt, "--model", this.deps.model(), "--sandbox", "--print-timeout", "1200s"],
+        { cwd: hostDir, timeoutMs: 21 * 6e4 }
+      );
+      if (result.notFound)
+        throw new VisualError(
+          tr(
+            "\u6CA1\u627E\u5230 agy \u547D\u4EE4\uFF0C\u8BF7\u5148\u88C5\u597D Antigravity \u5E76\u767B\u5F55\u3002",
+            "The agy command was not found. Install Antigravity and sign in first."
+          )
+        );
+      if (result.code !== 0)
+        throw new VisualError(`agy: ${(result.stderr || result.stdout).trim().slice(-300)}`);
+      return result.stdout;
+    };
+    try {
+      step2(tr("\u4E0B\u8F7D 720p", "downloading 720p"));
+      const cookie = COOKIE_FILES[platform];
+      const hasCookie = cookie && (await exec(["test", "-s", cookie], 1e4)).code === 0;
+      const download = await exec(
+        [
+          "yt-dlp",
+          "--ignore-config",
+          "--js-runtimes",
+          "node",
+          "--no-playlist",
+          "--quiet",
+          "--no-progress",
+          "--socket-timeout",
+          "20",
+          ...hasCookie ? ["--cookies", cookie] : [],
+          ...platform === "bilibili" ? [
+            "--referer",
+            "https://www.bilibili.com/",
+            "--user-agent",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125 Safari/537.36"
+          ] : [],
+          "-f",
+          "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b",
+          "-S",
+          "res:720,vcodec:h264",
+          "--merge-output-format",
+          "mp4",
+          "--max-filesize",
+          "1G",
+          "-o",
+          `${inside}/video.mp4`,
+          sourceUrl
+        ],
+        30 * 6e4
+      );
+      const video = "video.mp4";
+      if (download.code !== 0 || !fs.readdirSync(hostDir).includes(video)) {
+        const detail = download.stderr.trim().split(/\r?\n/).pop()?.slice(-200) ?? "";
+        throw new VisualError(
+          tr(`\u89C6\u9891\u6CA1\u4E0B\u8F7D\u4E0B\u6765\uFF1A${detail}`, `The video did not download: ${detail}`)
+        );
+      }
+      step2(tr("\u770B\u89C6\u9891", "watching"));
+      const reply = await agy(momentsPrompt(video, this.deps.language()));
+      const moments = parseMoments(reply);
+      if (!moments) {
+        throw new VisualError(
+          tr(
+            `agy \u7684\u56DE\u590D\u770B\u4E0D\u61C2\uFF1A${reply.trim().slice(0, 160)}`,
+            `agy's reply could not be read: ${reply.trim().slice(0, 160)}`
+          )
+        );
+      }
+      if (!moments.length) return 0;
+      step2(tr("\u622A\u56FE", "taking frames"));
+      const candidates = [];
+      for (const [index, moment] of moments.entries()) {
+        const taken = [];
+        for (const [k, offset] of CANDIDATE_OFFSETS.entries()) {
+          const seconds = Math.max(0, moment.seconds + offset);
+          if (taken.some((shot2) => shot2.seconds === seconds)) continue;
+          const name = candidateName(index, k);
+          const shot = await exec(
+            [
+              "ffmpeg",
+              "-loglevel",
+              "error",
+              "-y",
+              "-ss",
+              String(seconds),
+              "-i",
+              `${inside}/${video}`,
+              "-frames:v",
+              "1",
+              "-vf",
+              "scale='min(1280,iw)':-2",
+              "-q:v",
+              "3",
+              `${inside}/${name}`
+            ],
+            6e4
+          );
+          if (shot.code === 0 && fs.readdirSync(hostDir).includes(name))
+            taken.push({ seconds, name });
+        }
+        candidates.push(taken);
+      }
+      fs.rmSync(path.join(hostDir, video), { recursive: false, force: true });
+      if (!candidates.some((taken) => taken.length)) {
+        throw new VisualError(tr("\u622A\u56FE\u6CA1\u622A\u4E0B\u6765\u3002", "No frames could be taken."));
+      }
+      step2(tr("\u6311\u56FE\u5E76\u9010\u5B57\u8BFB", "reading the frames"));
+      const choices = parseFrameChoices(
+        await agy(
+          framesPrompt(
+            moments.map((moment, index) => ({
+              title: moment.title,
+              what: moment.what,
+              files: candidates[index].map((shot) => shot.name)
+            })),
+            this.deps.language()
+          )
+        )
+      );
+      const stem = frameStem(file.basename);
+      const read = [];
+      for (const [index, moment] of moments.entries()) {
+        const choice = choices.get(index + 1);
+        const shot = choice && candidates[index].find((item) => item.name === choice.file);
+        if (!choice || !shot) continue;
+        const clock3 = formatTimestamp(shot.seconds).replace(/:/g, "");
+        const imageName = `${stem}-\u753B\u9762-${clock3}.jpg`;
+        const data = fs.readFileSync(path.join(hostDir, shot.name)).slice().buffer;
+        const existing = this.deps.app.vault.getFiles().find((item) => item.name === imageName);
+        let image;
+        if (existing instanceof import_obsidian24.TFile) {
+          await this.deps.app.vault.modifyBinary(existing, data);
+          image = existing.path;
+        } else {
+          image = await this.deps.app.fileManager.getAvailablePathForAttachment(
+            imageName,
+            file.path
+          );
+          await this.deps.app.vault.createBinary(image, data);
+        }
+        read.push({
+          ...moment,
+          seconds: shot.seconds,
+          title: choice.title || moment.title,
+          what: choice.what || moment.what,
+          image,
+          text: choice.text
+        });
+      }
+      if (!read.length) return 0;
+      const section3 = renderVisualSection(read, sourceUrl, this.deps.model());
+      await this.deps.app.vault.process(file, (note) => upsertVisualSection(note, section3));
+      return read.length;
+    } finally {
+      fs.rmSync(hostDir, { recursive: true, force: true });
+    }
+  }
+};
+
+// core/BackendInstaller.ts
+var import_obsidian25 = require("obsidian");
 
 // core/ManagedBackend.ts
 var BACKEND_IMAGE_REPO = "ghcr.io/rexxall/video-summary-backend";
@@ -23176,7 +23587,7 @@ async function applyModelConfig(run, containerId, config) {
 }
 
 // core/BackendInstaller.ts
-var import_obsidian25 = require("obsidian");
+var import_obsidian26 = require("obsidian");
 var ONLINE_WAIT_MS = 30 * 6e4;
 var RESTART_WAIT_MS = 4 * 6e4;
 var APPLY_DEBOUNCE_MS = 1500;
@@ -23206,7 +23617,7 @@ var BackendInstaller = class {
   }
   /** Only a backend on this computer, on a desktop that can run docker, can be set up from here. */
   supported() {
-    return import_obsidian24.Platform.isDesktopApp && (import_obsidian24.Platform.isMacOS || import_obsidian24.Platform.isLinux);
+    return import_obsidian25.Platform.isDesktopApp && (import_obsidian25.Platform.isMacOS || import_obsidian25.Platform.isLinux);
   }
   /** Where the backend folder is, or where it will be written. */
   backendDir() {
@@ -23376,7 +23787,7 @@ var BackendInstaller = class {
           `\u6CA1\u80FD\u628A\u8BBE\u7F6E\u4EA4\u7ED9\u540E\u7AEF\uFF1A${result.detail || "\u672A\u77E5\u539F\u56E0"}`,
           `Could not hand the settings to the backend: ${result.detail || "unknown reason"}`
         );
-        if (announce) new import_obsidian24.Notice(message, 1e4);
+        if (announce) new import_obsidian25.Notice(message, 1e4);
         throw new Error(message);
       }
       monitor.setStep(
@@ -23388,13 +23799,13 @@ var BackendInstaller = class {
           "\u540E\u7AEF\u91CD\u542F\u540E\u6CA1\u6709\u5E94\u7B54\u3002\u6253\u5F00\u540E\u7AEF\u4F53\u68C0\u770B\u5361\u5728\u54EA\u4E00\u6B65\u3002",
           "The backend did not answer after restarting. Open the backend check-up to see where it stopped."
         );
-        if (announce) new import_obsidian24.Notice(message, 1e4);
+        if (announce) new import_obsidian25.Notice(message, 1e4);
         throw new Error(message);
       }
       settings.backendAppliedConfig = fingerprint;
       await this.plugin.saveSettings();
       if (announce)
-        new import_obsidian24.Notice(
+        new import_obsidian25.Notice(
           tr("\u540E\u7AEF\u5DF2\u6362\u4E0A\u65B0\u7684\u6A21\u578B\u548C\u5BC6\u94A5", "The backend now uses the new model and keys"),
           4e3
         );
@@ -23432,7 +23843,7 @@ var BackendInstaller = class {
       writeTextOutsideVault(
         dir,
         INSTALL_SCRIPT_NAME,
-        installScript({ chinese: (0, import_obsidian25.getLanguage)().startsWith("zh"), update }),
+        installScript({ chinese: (0, import_obsidian26.getLanguage)().startsWith("zh"), update }),
         493
       );
     } catch (error) {
@@ -23451,7 +23862,7 @@ var BackendInstaller = class {
   }
   async openTerminal() {
     const script = joinPath(this.backendDir(), INSTALL_SCRIPT_NAME);
-    const opened = import_obsidian24.Platform.isMacOS ? (await runProgram("/usr/bin/open", ["-a", "Terminal", script], { timeoutMs: 8e3 })).code === 0 : await openFileInSystem(script);
+    const opened = import_obsidian25.Platform.isMacOS ? (await runProgram("/usr/bin/open", ["-a", "Terminal", script], { timeoutMs: 8e3 })).code === 0 : await openFileInSystem(script);
     if (!opened) {
       throw new Error(
         tr(
@@ -23595,10 +24006,10 @@ function sleep(ms) {
 }
 
 // views/BackendSettings.ts
-var import_obsidian27 = require("obsidian");
+var import_obsidian28 = require("obsidian");
 
 // vendor/rex-ai-kit/settingsUI.ts
-var import_obsidian26 = require("obsidian");
+var import_obsidian27 = require("obsidian");
 var MANUAL = "__manual__";
 function renderAiSettings(containerEl, o) {
   const s = STRINGS[o.lang ?? "en"];
@@ -23615,9 +24026,9 @@ function renderAiSettings(containerEl, o) {
   const draw = () => {
     root.empty();
     const p = resolveProvider(slot);
-    if (o.heading !== false) new import_obsidian26.Setting(root).setName(s.heading).setHeading();
+    if (o.heading !== false) new import_obsidian27.Setting(root).setName(s.heading).setHeading();
     const showHint = !!p.hint && !p.localAgent && (p.id !== "gemini" || !!o.privateContent);
-    new import_obsidian26.Setting(root).setName(s.provider).setDesc(showHint ? p.hint : "").addDropdown((d) => {
+    new import_obsidian27.Setting(root).setName(s.provider).setDesc(showHint ? p.hint : "").addDropdown((d) => {
       const local = !!o.allowLocalAgents && o.client.canRunLocal;
       fillProviders(d, s, o.lang ?? "en", (p2) => (!p2.localAgent || local) && (!o.filter || o.filter(p2)));
       d.setValue(getProvider(slot.provider) ? slot.provider : "custom");
@@ -23634,7 +24045,7 @@ function renderAiSettings(containerEl, o) {
       });
     });
     if (p.localAgent) {
-      const row = new import_obsidian26.Setting(root).setName(s.program).setDesc(p.hint ?? "");
+      const row = new import_obsidian27.Setting(root).setName(s.program).setDesc(p.hint ?? "");
       if (status.kind === "busy") row.controlEl.createSpan({ cls: "rak-dot is-busy" });
       row.addButton(
         (b) => b.setButtonText(status.kind === "busy" ? s.checking : s.check).setDisabled(status.kind === "busy").onClick(async () => {
@@ -23648,9 +24059,9 @@ function renderAiSettings(containerEl, o) {
       if (status.kind === "ok" || status.kind === "missing")
         row.descEl.createDiv({ cls: `rak-keyline` }).createSpan({ cls: `rak-status is-${status.kind}`, text: status.detail ?? "" });
     } else if (p.needsKey) {
-      const keyRow = new import_obsidian26.Setting(root).setName(s.key).setDesc(s.keyDesc);
+      const keyRow = new import_obsidian27.Setting(root).setName(s.key).setDesc(s.keyDesc);
       keyRow.addComponent(
-        (el) => new import_obsidian26.SecretComponent(o.app, el).setValue(p.secretName).onChange(async (name) => {
+        (el) => new import_obsidian27.SecretComponent(o.app, el).setValue(p.secretName).onChange(async (name) => {
           slot.secretName = name && name !== resolveProvider({ provider: slot.provider }).secretName ? name : void 0;
           status = { kind: "idle" };
           balanceText = null;
@@ -23684,9 +24095,9 @@ function renderAiSettings(containerEl, o) {
         line.createSpan({ cls: "rak-expiry", text: s.expiresSoon(warn) });
       }
     } else if (!p.localAgent) {
-      new import_obsidian26.Setting(root).setName(s.key).setDesc(s.keyNone);
+      new import_obsidian27.Setting(root).setName(s.key).setDesc(s.keyNone);
     }
-    const modelRow = new import_obsidian26.Setting(root).setName(s.model).setDesc(p.modelsPath ? s.modelDesc : "");
+    const modelRow = new import_obsidian27.Setting(root).setName(s.model).setDesc(p.modelsPath ? s.modelDesc : "");
     if (modelError) modelRow.descEl.createDiv({ cls: "rak-keyline" }).createSpan({ cls: "rak-status is-invalid", text: s.modelError(modelError) });
     const cached = o.client.cache.get(p);
     const rows = pickerRows(p, cached, scene);
@@ -23745,14 +24156,14 @@ function renderAiSettings(containerEl, o) {
     }
     const det = root.createEl("details", { cls: "rak-advanced" });
     det.createEl("summary", { text: s.advanced });
-    new import_obsidian26.Setting(det).setName(p.localAgent ? s.programPath : s.baseUrl).setDesc(p.localAgent ? s.programPathDesc : s.baseUrlDesc).addText(
+    new import_obsidian27.Setting(det).setName(p.localAgent ? s.programPath : s.baseUrl).setDesc(p.localAgent ? s.programPathDesc : s.baseUrlDesc).addText(
       (t) => t.setPlaceholder(p.localAgent ? `/usr/local/bin/${p.localAgent}` : resolveProvider({ provider: slot.provider }).baseUrl || "https://\u2026/v1").setValue(slot.baseUrl ?? "").onChange(async (v) => {
         slot.baseUrl = v.trim() || void 0;
         await save2();
       })
     );
     if (p.needsKey) {
-      new import_obsidian26.Setting(det).setName(s.expiry).setDesc(s.expiryDesc).addText((t) => {
+      new import_obsidian27.Setting(det).setName(s.expiry).setDesc(s.expiryDesc).addText((t) => {
         t.inputEl.type = "date";
         t.setValue(slot.grantExpiry ?? "").onChange(async (v) => {
           slot.grantExpiry = v || void 0;
@@ -23873,7 +24284,7 @@ function renderModelSettings(parent, host) {
       applyToBackend: managed,
       onChange: () => refreshBackendGroup?.()
     });
-    new import_obsidian27.Setting(root).setName(tr("\u8F7B\u91CF\u6863", "Light tier")).setDesc(
+    new import_obsidian28.Setting(root).setName(tr("\u8F7B\u91CF\u6863", "Light tier")).setDesc(
       tr(
         "YouTube \u6709\u5B57\u5E55\u7684\u89C6\u9891\u548C\u7C98\u8D34\u7684\u6587\u7A3F\u76F4\u63A5\u4EA4\u7ED9\u603B\u7ED3\u6A21\u578B\uFF0C\u4E0D\u7ECF\u8FC7\u540E\u7AEF\uFF0C\u8FB9\u5199\u8FB9\u663E\u793A\u3002",
         "YouTube videos with captions and pasted transcripts go straight to the summary model, without the backend, and appear as they are written."
@@ -23962,13 +24373,13 @@ function drawFirstRun(root, host, redraw) {
   const progress = installer.progress();
   if (progress.phase === "failed") drawFailure(root, host);
   if (!facts) {
-    new import_obsidian27.Setting(root).setName(
+    new import_obsidian28.Setting(root).setName(
       tr("\u6B63\u5728\u770B\u8FD9\u53F0\u7535\u8111\u4E0A\u6709\u6CA1\u6709 Docker\u2026", "Looking for Docker on this computer\u2026")
     );
     return;
   }
   if (facts.docker === "missing") {
-    const setting = new import_obsidian27.Setting(root).setName(tr("\u5148\u88C5 Docker", "Install Docker first"));
+    const setting = new import_obsidian28.Setting(root).setName(tr("\u5148\u88C5 Docker", "Install Docker first"));
     const desc = createFragment();
     desc.appendText(
       tr(
@@ -23992,7 +24403,7 @@ function drawFirstRun(root, host, redraw) {
   }
   if (facts.docker === "stopped") {
     const app = dockerEngineApp();
-    new import_obsidian27.Setting(root).setName(tr("\u6253\u5F00 Docker", "Open Docker")).setDesc(tr("Docker \u5DF2\u7ECF\u88C5\u4E86\uFF0C\u4F46\u6CA1\u5728\u8FD0\u884C\u3002", "Docker is installed but not running.")).addButton(
+    new import_obsidian28.Setting(root).setName(tr("\u6253\u5F00 Docker", "Open Docker")).setDesc(tr("Docker \u5DF2\u7ECF\u88C5\u4E86\uFF0C\u4F46\u6CA1\u5728\u8FD0\u884C\u3002", "Docker is installed but not running.")).addButton(
       (button) => button.setButtonText(
         app ? tr(`\u6253\u5F00 ${app.name}`, `Open ${app.name}`) : tr("\u91CD\u65B0\u68C0\u67E5", "Check again")
       ).setCta().onClick(async () => {
@@ -24009,7 +24420,7 @@ function drawFirstRun(root, host, redraw) {
     return;
   }
   const ready = plugin.ai.hasKey(plugin.settings.ai);
-  new import_obsidian27.Setting(root).setName(tr("\u5B89\u88C5\u5E76\u542F\u52A8", "Install and start")).setDesc(
+  new import_obsidian28.Setting(root).setName(tr("\u5B89\u88C5\u5E76\u542F\u52A8", "Install and start")).setDesc(
     ready ? tr(
       `\u5199\u597D\u540E\u7AEF\u6587\u4EF6\u5939\uFF08${installer.backendDir()}\uFF09\uFF0C\u518D\u6253\u5F00\u7EC8\u7AEF\uFF0C\u7531\u4F60\u6309\u56DE\u8F66\u4E0B\u8F7D\u7EA6 550 MB \u7684\u540E\u7AEF\u955C\u50CF\u3002\u4E4B\u540E\u7684\u68C0\u67E5\u548C\u8BD5\u8DD1\u81EA\u52A8\u5B8C\u6210\u3002`,
       `Writes the backend folder (${installer.backendDir()}), then opens Terminal, where you press Return to download the backend image (about 550 MB). The check and the trial run follow by themselves.`
@@ -24042,7 +24453,7 @@ function drawInstalled(root, host) {
   }
   host.renderBilibili(root);
   if (managed && facts?.container) {
-    new import_obsidian27.Setting(root).setName(tr("\u5F00\u673A\u540E\u81EA\u52A8\u542F\u52A8", "Start with the computer")).setDesc(
+    new import_obsidian28.Setting(root).setName(tr("\u5F00\u673A\u540E\u81EA\u52A8\u542F\u52A8", "Start with the computer")).setDesc(
       tr(
         "Docker \u542F\u52A8\u65F6\u628A\u540E\u7AEF\u4E00\u8D77\u5E26\u8D77\u6765\u3002Docker \u81EA\u5DF1\u8981\u8BBE\u6210\u767B\u5F55\u65F6\u6253\u5F00\u3002",
         "Docker brings the backend up when it starts. Docker itself has to open at login."
@@ -24050,7 +24461,7 @@ function drawInstalled(root, host) {
     ).addToggle(
       (toggle) => toggle.setValue(installer.autoStart()).onChange(async (value) => {
         if (!await installer.setAutoStart(value)) {
-          new import_obsidian27.Notice(tr("\u6CA1\u6539\u6210\uFF0CDocker \u6CA1\u6709\u63A5\u53D7\u3002", "Not changed; Docker did not accept it."));
+          new import_obsidian28.Notice(tr("\u6CA1\u6539\u6210\uFF0CDocker \u6CA1\u6709\u63A5\u53D7\u3002", "Not changed; Docker did not accept it."));
         }
       })
     );
@@ -24155,12 +24566,12 @@ function drawModelRows(root, host, options) {
   };
   localNote();
   if (!hasSecretStorage(app)) return () => ui.destroy();
-  const speech = new import_obsidian27.Setting(root).setName(tr("\u8BED\u97F3\u8F6C\u5199\u5BC6\u94A5", "Speech-to-text key"));
+  const speech = new import_obsidian28.Setting(root).setName(tr("\u8BED\u97F3\u8F6C\u5199\u5BC6\u94A5", "Speech-to-text key"));
   const desc = createFragment();
   desc.createEl("a", { text: tr("\u53BB\u54EA\u62FF", "Where to get one"), href: SPEECH_DEFAULTS.keyUrl });
   speech.setDesc(desc);
   speech.addComponent(
-    (el) => new import_obsidian27.SecretComponent(app, el).setValue(settings.speechKeySecret || "").onChange(async (value) => {
+    (el) => new import_obsidian28.SecretComponent(app, el).setValue(settings.speechKeySecret || "").onChange(async (value) => {
       settings.speechKeySecret = (value || "").trim();
       await changed();
     })
@@ -25241,8 +25652,8 @@ function roundScore2(value) {
 }
 
 // modals/KnowledgeLabModal.ts
-var import_obsidian28 = require("obsidian");
-var KnowledgeLabModal = class extends import_obsidian28.Modal {
+var import_obsidian29 = require("obsidian");
+var KnowledgeLabModal = class extends import_obsidian29.Modal {
   constructor(app, plugin, mode) {
     super(app);
     this.artifacts = [];
@@ -25478,8 +25889,8 @@ var KnowledgeLabModal = class extends import_obsidian28.Modal {
     let source;
     const localPath = safeManagedVaultImagePath(reference.path, result.media_asset_root);
     if (localPath) {
-      const file = this.app.vault.getAbstractFileByPath((0, import_obsidian28.normalizePath)(localPath));
-      if (file instanceof import_obsidian28.TFile) source = this.app.vault.getResourcePath(file);
+      const file = this.app.vault.getAbstractFileByPath((0, import_obsidian29.normalizePath)(localPath));
+      if (file instanceof import_obsidian29.TFile) source = this.app.vault.getResourcePath(file);
     }
     if (!source) return;
     card.createEl("img", {
@@ -25623,7 +26034,7 @@ var KnowledgeLabModal = class extends import_obsidian28.Modal {
     const status = actions.createSpan();
     generate.onclick = async () => {
       if (selected.size < 2) {
-        new import_obsidian28.Notice(tr("\u8BF7\u81F3\u5C11\u9009\u62E9\u4E24\u4E2A\u6301\u4E45\u5316\u5DE5\u4EF6", "Pick at least two saved artifacts"));
+        new import_obsidian29.Notice(tr("\u8BF7\u81F3\u5C11\u9009\u62E9\u4E24\u4E2A\u6301\u4E45\u5316\u5DE5\u4EF6", "Pick at least two saved artifacts"));
         return;
       }
       generate.disabled = true;
@@ -25646,21 +26057,21 @@ var KnowledgeLabModal = class extends import_obsidian28.Modal {
     };
   }
   async saveClaimLab(labId, report) {
-    const baseFolder = (0, import_obsidian28.normalizePath)(
+    const baseFolder = (0, import_obsidian29.normalizePath)(
       `${this.plugin.settings.outputFolder || "\u89C6\u9891\u603B\u7ED3"}/\u77E5\u8BC6\u5B9E\u9A8C\u5BA4`
     );
     await ensureFolder(this.app, baseFolder);
     const selectionHash = stableTextHash(report.artifact_ids.join("|"));
-    const path = (0, import_obsidian28.normalizePath)(
+    const path = (0, import_obsidian29.normalizePath)(
       `${baseFolder}/\u8BBA\u70B9\u5B9E\u9A8C\u5BA4-${selectionHash || labId.replace(/^claim-lab-/, "")}.md`
     );
     const existing = this.app.vault.getAbstractFileByPath(path);
-    if (existing && !(existing instanceof import_obsidian28.TFile)) {
+    if (existing && !(existing instanceof import_obsidian29.TFile)) {
       throw new Error(`\u76EE\u6807\u8DEF\u5F84\u4E0D\u662F Markdown \u6587\u4EF6\uFF1A${path}`);
     }
-    const before = existing instanceof import_obsidian28.TFile ? await this.app.vault.read(existing) : "";
+    const before = existing instanceof import_obsidian29.TFile ? await this.app.vault.read(existing) : "";
     const after = upsertClaimLabMarkdown(before, report);
-    if (existing instanceof import_obsidian28.TFile) {
+    if (existing instanceof import_obsidian29.TFile) {
       if (after !== before) await this.app.vault.modify(existing, after);
       return existing;
     }
@@ -25669,12 +26080,12 @@ var KnowledgeLabModal = class extends import_obsidian28.Modal {
 };
 async function ensureFolder(app, folderPath) {
   let current = "";
-  for (const part of (0, import_obsidian28.normalizePath)(folderPath).split("/").filter(Boolean)) {
+  for (const part of (0, import_obsidian29.normalizePath)(folderPath).split("/").filter(Boolean)) {
     current = current ? `${current}/${part}` : part;
     const existing = app.vault.getAbstractFileByPath(current);
     if (!existing) {
       await app.vault.createFolder(current);
-    } else if (!(existing instanceof import_obsidian28.TFolder)) {
+    } else if (!(existing instanceof import_obsidian29.TFolder)) {
       throw new Error(`\u65E0\u6CD5\u521B\u5EFA\u6587\u4EF6\u5939\uFF0C\u8DEF\u5F84\u5DF2\u88AB\u6587\u4EF6\u5360\u7528\uFF1A${current}`);
     }
   }
@@ -26239,8 +26650,8 @@ function clone3(value) {
 }
 
 // views/LearningReviewModal.ts
-var import_obsidian29 = require("obsidian");
-var LearningReviewModal = class extends import_obsidian29.Modal {
+var import_obsidian30 = require("obsidian");
+var LearningReviewModal = class extends import_obsidian30.Modal {
   constructor(app, options) {
     super(app);
     this.queue = [];
@@ -26450,7 +26861,7 @@ var LearningReviewModal = class extends import_obsidian29.Modal {
     submit2.addEventListener("click", () => {
       const answer = this.selectedAnswer.trim();
       if (!answer) {
-        new import_obsidian29.Notice(tr("\u8BF7\u5148\u9009\u62E9\u6216\u586B\u5199\u7B54\u6848", "Pick or write an answer first"));
+        new import_obsidian30.Notice(tr("\u8BF7\u5148\u9009\u62E9\u6216\u586B\u5199\u7B54\u6848", "Pick or write an answer first"));
         return;
       }
       void this.record(item, answer, answersMatch(answer, item.answer));
@@ -26495,7 +26906,7 @@ var LearningReviewModal = class extends import_obsidian29.Modal {
       this.completedKeys.add(learningItemKey(item.item_kind, item.item_id));
       this.render();
     } catch (error) {
-      new import_obsidian29.Notice(error instanceof Error ? errorMessage(error) : String(error));
+      new import_obsidian30.Notice(error instanceof Error ? errorMessage(error) : String(error));
     }
   }
   renderResult(container, result) {
@@ -26551,7 +26962,7 @@ var LearningReviewModal = class extends import_obsidian29.Modal {
     const path = this.options.artifact.source.note_path;
     if (!path) return;
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian29.TFile)) return;
+    if (!(file instanceof import_obsidian30.TFile)) return;
     const sidecar = await this.options.store.getArtifactProgress(this.options.artifact.artifact_id);
     const currentItems = learningItemsFromArtifact(this.options.artifact);
     const progressByKey = sidecar?.items || {};
@@ -26607,7 +27018,7 @@ var LearningReviewModal = class extends import_obsidian29.Modal {
       window.open(externalUrl, "_blank", "noopener,noreferrer");
       return;
     }
-    new import_obsidian29.Notice(
+    new import_obsidian30.Notice(
       tr(
         "\u8BC1\u636E\u6709\u65F6\u95F4\u70B9\uFF0C\u4F46\u5F53\u524D\u5165\u53E3\u6CA1\u6709\u64AD\u653E\u5668\u5B9A\u4F4D\u56DE\u8C03",
         "The evidence has a timestamp, but this view cannot move the player"
@@ -27292,7 +27703,7 @@ function clone4(value) {
 }
 
 // main.ts
-var import_obsidian31 = require("obsidian");
+var import_obsidian32 = require("obsidian");
 
 // utils/settingGroups.ts
 function markSettingGroups(root) {
@@ -27503,6 +27914,8 @@ var SETTINGS_SEARCH_TERMS = [
   "Default webhook (n8n or compatible)",
   "\u9ED8\u8BA4\u7406\u89E3\u6DF1\u5EA6",
   "Default depth",
+  "\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09",
+  "Read the screen (agy on this computer)",
   "\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B",
   "Default content type",
   "\u89C2\u770B\u4EF7\u503C\u5224\u65AD",
@@ -27623,7 +28036,7 @@ function followRename(history, oldPath, newPath, newName) {
 }
 
 // main.ts
-var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
+var VideoSummaryPlugin = class extends import_obsidian31.Plugin {
   constructor() {
     super(...arguments);
     /** The extension's local endpoint; null on mobile or before layout is ready. */
@@ -27660,7 +28073,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
     );
   }
   async onload() {
-    setInterfaceLanguage((0, import_obsidian30.getLanguage)());
+    setInterfaceLanguage((0, import_obsidian31.getLanguage)());
     await this.loadSettings();
     this.ai = createAiClient(this.app, this.settings.modelCache);
     this.initializeApiInstance();
@@ -27699,6 +28112,12 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
     this.jobService = new JobService(this, this.jobs);
     this.backend = new BackendControl(this);
     this.backend.attach();
+    this.visualReader = new VisualReader({
+      app: this.app,
+      endpoint: () => this.backend.endpoint(),
+      model: () => this.settings.visualModel || DEFAULT_VISUAL_MODEL,
+      language: () => this.settings.defaultLanguage
+    });
     this.installer = new BackendInstaller(this);
     this.addBackendStatusBar();
     this.noteIndex = new NoteIndex(
@@ -27748,7 +28167,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
     this.addSettingTab(new VideoSummarySettingTab(this.app, this));
     this.registerEvent(
       this.app.metadataCache.on("changed", (file) => {
-        if (file instanceof import_obsidian30.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian31.TFile && file.extension === "md") {
           void this.noteIndex.refreshFile(file);
         }
       })
@@ -27757,7 +28176,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
       this.app.vault.on("delete", (file) => {
         this.noteIndex.handleDelete(file);
         this.historyLookupCache = null;
-        if (file instanceof import_obsidian30.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian31.TFile && file.extension === "md") {
           void this.handleVideoNoteDeleted(file.path).catch((error) => {
             console.warn("[Video Summary] \u5220\u9664\u540E\u7684\u5173\u8054\u6E05\u7406\u5931\u8D25", error);
           });
@@ -27768,7 +28187,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
       this.app.vault.on("rename", (file, oldPath) => {
         this.noteIndex.handleRename(file, oldPath);
         this.historyLookupCache = null;
-        if (file instanceof import_obsidian30.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian31.TFile && file.extension === "md") {
           if (followRename(this.settings.history || [], oldPath, file.path, file.basename)) {
             this.queueHistorySave();
           }
@@ -27793,7 +28212,28 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
       void this.writeHistoryFile();
     }
   }
+  /** The video link in a note's properties, when it has one. */
+  videoUrlOf(file) {
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    for (const field of ["link", "video_url", "source_url", "url"]) {
+      const value = frontmatter?.[field];
+      if (typeof value === "string" && VideoUtils.isValidVideoUrl(value.trim()))
+        return value.trim();
+    }
+    return void 0;
+  }
   addCommands() {
+    this.addCommand({
+      id: "read-screen",
+      name: tr("\u8BFB\u753B\u9762\uFF1A\u628A\u89C6\u9891\u753B\u9762\u8981\u70B9\u8865\u8FDB\u5F53\u524D\u7B14\u8BB0", "Read the screen into the current note"),
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        const url = file ? this.videoUrlOf(file) : void 0;
+        if (!file || !url) return false;
+        if (!checking) this.visualReader.enqueue(file, url);
+        return true;
+      }
+    });
     this.addCommand({
       id: "quick",
       name: tr("\u5FEB\u901F\u603B\u7ED3\u5F53\u524D\u7B14\u8BB0", "Quick summary of the current note"),
@@ -27933,7 +28373,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
   registerContextMenu() {
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
-        if (file instanceof import_obsidian30.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian31.TFile && file.extension === "md") {
           menu.addItem((item) => {
             item.setTitle(tr("\u89C6\u9891\u603B\u7ED3 - \u5FEB\u901F\u5904\u7406", "Video Summary - quick process")).setIcon("video").onClick(async () => {
               await this.processFile(file);
@@ -27952,7 +28392,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian30.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian31.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
@@ -27960,7 +28400,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
       const providedTranscript = this.extractProvidedTranscript(content);
       const localFileName = this.extractLocalFileName(content);
       if (!url && !providedTranscript && !localFileName) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -27970,7 +28410,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
       }
       new VideoSummaryModal(this.app, this, editor, view).open();
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u5904\u7406\u5F53\u524D\u7B14\u8BB0\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not process the current note: ${this.formatErrorForNotice(error)}`
@@ -27983,7 +28423,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian30.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian31.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
@@ -27991,7 +28431,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
       const providedTranscript = this.extractProvidedTranscript(content);
       const localFileName = this.extractLocalFileName(content);
       if (!url && !providedTranscript && !localFileName) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -28001,7 +28441,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
       }
       await this.processFileWithMode(file, mode);
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u5904\u7406\u5F53\u524D\u7B14\u8BB0\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not process the current note: ${this.formatErrorForNotice(error)}`
@@ -28014,13 +28454,13 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian30.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian31.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
       const videoInput = this.noteProcessor.buildVideoInput(content);
       if (!videoInput.url && !videoInput.transcript && !videoInput.localFile) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -28033,7 +28473,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
       }
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.jobService.updateCourseProgressForFile(file, "processing", 10);
-      const statusNotice = new import_obsidian30.Notice(tr("\u6B63\u5728\u83B7\u53D6\u89C6\u9891\u4FE1\u606F...", "Getting video info..."), 0);
+      const statusNotice = new import_obsidian31.Notice(tr("\u6B63\u5728\u83B7\u53D6\u89C6\u9891\u4FE1\u606F...", "Getting video info..."), 0);
       try {
         const result = await this.api.processVideo(
           file.basename,
@@ -28080,7 +28520,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
         window.setTimeout(() => statusNotice.hide(), 3e3);
       }
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u66F4\u65B0\u89C6\u9891\u4FE1\u606F\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not update the video info: ${this.formatErrorForNotice(error)}`
@@ -28093,12 +28533,12 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian30.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian31.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       await this.processFile(file);
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u91CD\u65B0\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not process again: ${this.formatErrorForNotice(error)}`
@@ -28111,7 +28551,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian30.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian31.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
@@ -28119,7 +28559,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
       const providedTranscript = this.extractProvidedTranscript(content);
       const localFileName = this.extractLocalFileName(content);
       if (!url && !providedTranscript && !localFileName) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -28132,7 +28572,7 @@ var VideoSummaryPlugin = class extends import_obsidian30.Plugin {
       }
       const requestLanguage = mode === "summary" ? this.settings.quickSummaryOptions.language : mode === "transcript-only" ? this.settings.quickTranscriptOptions.language : this.settings.defaultLanguage;
       const requestTimeoutMinutes = mode === "summary" ? this.settings.quickSummaryOptions.timeoutMinutes : mode === "transcript-only" ? this.settings.quickTranscriptOptions.timeoutMinutes : this.settings.timeoutMinutes;
-      const statusNotice = new import_obsidian30.Notice(
+      const statusNotice = new import_obsidian31.Notice(
         tr(
           `\u6B63\u5728\u5904\u7406: ${this.getModeDisplayText(mode)}`,
           `Processing: ${this.getModeDisplayText(mode)}`
@@ -28293,7 +28733,7 @@ ${extractResult.video_transcript}
         window.setTimeout(() => statusNotice.hide(), 3e3);
       }
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Processing failed: ${this.formatErrorForNotice(error)}`
@@ -28306,12 +28746,12 @@ ${extractResult.video_transcript}
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian30.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian31.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const fullText = editor.getValue();
       if (!fullText.trim()) {
-        new import_obsidian30.Notice(tr("\u7B14\u8BB0\u4E2D\u6CA1\u6709\u53D1\u73B0\u4EFB\u4F55\u6587\u672C\u5185\u5BB9", "The note has no text"));
+        new import_obsidian31.Notice(tr("\u7B14\u8BB0\u4E2D\u6CA1\u6709\u53D1\u73B0\u4EFB\u4F55\u6587\u672C\u5185\u5BB9", "The note has no text"));
         return;
       }
       const requestLanguage = this.settings.quickSummaryOptions?.language || this.settings.defaultLanguage;
@@ -28321,7 +28761,7 @@ ${extractResult.video_transcript}
       }
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.jobService.updateCourseProgressForFile(file, "processing", 10);
-      const statusNotice = new import_obsidian30.Notice(
+      const statusNotice = new import_obsidian31.Notice(
         tr(`\u6B63\u5728\u5C06\u5168\u6587\u53D1\u9001\u5904\u7406...`, `Sending the whole note for processing...`),
         0
       );
@@ -28392,7 +28832,7 @@ ${extractResult.video_transcript}
         window.setTimeout(() => statusNotice.hide(), 5e3);
       }
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u5904\u7406\u542F\u52A8\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not start: ${this.formatErrorForNotice(error)}`
@@ -28426,7 +28866,7 @@ ${extractResult.video_transcript}
         }
       }
       if (pendingFiles.length === 0) {
-        new import_obsidian30.Notice(tr("\u6CA1\u6709\u627E\u5230\u5F85\u5904\u7406\u7684\u89C6\u9891\u7B14\u8BB0", "No pending video notes found"));
+        new import_obsidian31.Notice(tr("\u6CA1\u6709\u627E\u5230\u5F85\u5904\u7406\u7684\u89C6\u9891\u7B14\u8BB0", "No pending video notes found"));
         return;
       }
       const confirmed = await this.showConfirmDialog(
@@ -28445,7 +28885,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
       if (!await this.ensureBackendReady()) {
         return;
       }
-      const progressNotice = new import_obsidian30.Notice(
+      const progressNotice = new import_obsidian31.Notice(
         tr(
           `\u6B63\u5728\u5904\u7406 ${pendingFiles.length} \u4E2A\u89C6\u9891...`,
           `Processing ${pendingFiles.length} videos...`
@@ -28482,7 +28922,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
       );
       window.setTimeout(() => progressNotice.hide(), 3e3);
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u6279\u91CF\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Batch processing failed: ${this.formatErrorForNotice(error)}`
@@ -28521,9 +28961,9 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
     try {
       this.settings.history = [];
       await this.saveSettings();
-      new import_obsidian30.Notice(tr("\u5904\u7406\u5386\u53F2\u5DF2\u6E05\u7406", "Processing history cleared"));
+      new import_obsidian31.Notice(tr("\u5904\u7406\u5386\u53F2\u5DF2\u6E05\u7406", "Processing history cleared"));
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u6E05\u7406\u5386\u53F2\u5931\u8D25: ${errorMessage(error)}`,
           `Could not clear the history: ${errorMessage(error)}`
@@ -28549,7 +28989,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
       const result = await this.api.testConnection();
       const label = tr("\u517C\u5BB9 n8n \u7684 webhook", "n8n-compatible webhook");
       if (result.success) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             `${label} \u8FDE\u63A5\u6210\u529F\uFF08${result.durationMs ?? 0}ms\uFF09`,
             `${label} connected (${result.durationMs ?? 0} ms)`
@@ -28559,7 +28999,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
         const hint = result.hint ? tr(`
 \u5EFA\u8BAE: ${result.hint}`, `
 Suggestion: ${result.hint}`) : "";
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             `${label} \u8FDE\u63A5\u5931\u8D25: ${result.error || "\u672A\u77E5\u9519\u8BEF"}${hint}`,
             `${label} connection failed: ${result.error || "unknown error"}${hint}`
@@ -28568,7 +29008,7 @@ Suggestion: ${result.hint}`) : "";
         );
       }
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u8FDE\u63A5\u5931\u8D25: ${this.api.formatUserFacingError(error)}`,
           `Connection failed: ${this.api.formatUserFacingError(error)}`
@@ -28594,7 +29034,7 @@ Suggestion: ${result.hint}`) : "";
     const content = await this.app.vault.cachedRead(file);
     const urls = VideoUtils.extractVideoUrls(content);
     if (urls.length === 0) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u201C${file.basename}\u201D\u91CC\u6CA1\u6709\u627E\u5230\u652F\u6301\u7684\u89C6\u9891\u94FE\u63A5`,
           `No supported video link in "${file.basename}"`
@@ -28604,7 +29044,7 @@ Suggestion: ${result.hint}`) : "";
     }
     const view = await this.activateView();
     view?.prefillInput(urls.join("\n"));
-    new import_obsidian30.Notice(
+    new import_obsidian31.Notice(
       tr(
         `\u5DF2\u628A ${urls.length} \u4E2A\u89C6\u9891\u94FE\u63A5\u653E\u8FDB\u4FA7\u680F\uFF0C\u9009\u597D\u6A21\u5F0F\u540E\u70B9\u201C\u5F00\u59CB\u201D`,
         `Put ${urls.length} video links into the side panel; pick a mode and press Start`
@@ -28656,7 +29096,7 @@ Suggestion: ${result.hint}`) : "";
       } catch {
         this.settingsWriteBlocked = true;
       }
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         kept ? tr(
           `Video Summary\uFF1A\u8BBE\u7F6E\u6587\u4EF6\u8BFB\u4E0D\u51FA\u6765\uFF0C\u5148\u7528\u9ED8\u8BA4\u8BBE\u7F6E\uFF1B\u539F\u6587\u4EF6\u5DF2\u53E6\u5B58\u4E3A ${aside}\u3002`,
           `Video Summary: the settings file could not be read, so defaults are in use. The original is kept as ${aside}.`
@@ -28672,7 +29112,7 @@ Suggestion: ${result.hint}`) : "";
       const salvage = salvageSettingsJson(raw);
       if (!salvage.corrupt) return { stored: salvage.settings, migrated: false };
       await adapter.write(`${this.pluginDir}/data.corrupt-${Date.now()}.json`, raw);
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `Video Summary\uFF1A\u8BBE\u7F6E\u6587\u4EF6\u635F\u574F\uFF08\u540C\u6B65\u51B2\u7A81\uFF09\uFF0C\u5DF2\u6551\u56DE ${salvage.history.length} \u6761\u5904\u7406\u8BB0\u5F55\u548C ${salvage.webhookHistory.length} \u6761\u7ED3\u679C\uFF0C\u539F\u6587\u4EF6\u53E6\u5B58\u4E3A data.corrupt-*.json\u3002`,
           `Video Summary: the settings file was damaged by a sync conflict. Recovered ${salvage.history.length} job records and ${salvage.webhookHistory.length} results; the original is saved as data.corrupt-*.json.`
@@ -28726,7 +29166,7 @@ Suggestion: ${result.hint}`) : "";
         }
       }
       await this.copyFolder(`${folder}/data`, `${this.pluginDir}/data`);
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `Video Summary\uFF1A\u5DF2\u4ECE\u65E7\u7248\u63D2\u4EF6\u76EE\u5F55\uFF08${folder}\uFF09\u5BFC\u5165\u8BBE\u7F6E\u3001${history.length} \u6761\u5904\u7406\u8BB0\u5F55\u548C ${webhookHistory.length} \u6761\u7ED3\u679C\u3002\u786E\u8BA4\u65E0\u8BEF\u540E\u53EF\u505C\u7528\u5E76\u5220\u9664\u65E7\u7248\u3002`,
           `Video Summary: imported settings, ${history.length} job records and ${webhookHistory.length} results from the old plugin folder (${folder}). Once everything looks right, disable and delete the old version.`
@@ -28918,7 +29358,7 @@ Suggestion: ${result.hint}`) : "";
   warnSaveFailed(file) {
     if (this.saveWarned) return;
     this.saveWarned = true;
-    new import_obsidian30.Notice(
+    new import_obsidian31.Notice(
       tr(
         `Video Summary\uFF1A${file} \u4FDD\u5B58\u540E\u8BFB\u56DE\u6765\u4E0D\u4E00\u81F4\uFF0C\u53EF\u80FD\u662F\u78C1\u76D8\u6216\u540C\u6B65\u51FA\u4E86\u95EE\u9898\u3002\u63D2\u4EF6\u4F1A\u7EE7\u7EED\u91CD\u8BD5\uFF0C\u8BF7\u5148\u522B\u5220\u63D2\u4EF6\u6587\u4EF6\u5939\u3002`,
         `Video Summary: ${file} did not read back as saved, perhaps a disk or sync problem. The plugin keeps retrying; do not delete the plugin folder for now.`
@@ -28950,7 +29390,7 @@ Suggestion: ${result.hint}`) : "";
     }
     if (!backup) this.historyWriteBlocked = true;
     console.error("[VideoSummary] history.json \u8BFB\u4E0D\u51FA\u6765", backup ?? "\u672A\u80FD\u53E6\u5B58");
-    new import_obsidian30.Notice(
+    new import_obsidian31.Notice(
       backup ? tr(
         `Video Summary\uFF1A\u5904\u7406\u8BB0\u5F55 history.json \u8BFB\u4E0D\u51FA\u6765\uFF0C\u5DF2\u53E6\u5B58\u4E3A ${backup}\uFF0C\u8FD9\u6B21\u4ECE\u7A7A\u8BB0\u5F55\u5F00\u59CB\u3002`,
         `Video Summary: the job history (history.json) could not be read. It is kept as ${backup}; this session starts with an empty history.`
@@ -28997,7 +29437,7 @@ Suggestion: ${result.hint}`) : "";
     }
     const vault = this.app.vault;
     this.historyLookupCache = {
-      exists: (path) => vault.getAbstractFileByPath(path) instanceof import_obsidian30.TFile,
+      exists: (path) => vault.getAbstractFileByPath(path) instanceof import_obsidian31.TFile,
       byName: (name) => names.get(name),
       byTitle: (title) => titles.get(title),
       byUrl: (url) => urls.get(url)
@@ -29008,7 +29448,7 @@ Suggestion: ${result.hint}`) : "";
   resolveHistoryNote(record) {
     const path = resolveHistoryPath(record, this.historyLookup());
     const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    return file instanceof import_obsidian30.TFile ? file : null;
+    return file instanceof import_obsidian31.TFile ? file : null;
   }
   /**
    * Older records kept only the name at the time. Once the index has every video note, the ones
@@ -29176,7 +29616,7 @@ Suggestion: ${result.hint}`) : "";
   async setActiveWebhook(profileId, options = {}) {
     const profile = this.settings.webhookProfiles.find((p) => p.id === profileId);
     if (!profile) {
-      new import_obsidian30.Notice(tr("\u672A\u627E\u5230\u5BF9\u5E94\u7684 webhook \u914D\u7F6E", "Webhook configuration not found"));
+      new import_obsidian31.Notice(tr("\u672A\u627E\u5230\u5BF9\u5E94\u7684 webhook \u914D\u7F6E", "Webhook configuration not found"));
       return null;
     }
     this.settings.activeWebhookId = profileId;
@@ -29184,7 +29624,7 @@ Suggestion: ${result.hint}`) : "";
     this.initializeApiInstance(profile.url);
     await this.saveSettings();
     if (!options.silent) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(`\u5DF2\u5207\u6362\u5230 ${profile.name || profile.url}`, `Switched to ${profile.name || profile.url}`)
       );
     }
@@ -29213,7 +29653,7 @@ Suggestion: ${result.hint}`) : "";
   async openDemoNote() {
     const path = DEMO_NOTE_NAME();
     let file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian30.TFile)) {
+    if (!(file instanceof import_obsidian31.TFile)) {
       const created = await this.app.vault.create(path, demoNoteContent());
       const cssClass = this.settings.noteCssClass ?? "";
       if (cssClass) {
@@ -29224,7 +29664,7 @@ Suggestion: ${result.hint}`) : "";
       }
       file = created;
     }
-    if (file instanceof import_obsidian30.TFile) await this.app.workspace.getLeaf(false).openFile(file);
+    if (file instanceof import_obsidian31.TFile) await this.app.workspace.getLeaf(false).openFile(file);
   }
   openSettingsPage() {
     const settingApi = this.app.setting;
@@ -29273,7 +29713,7 @@ Suggestion: ${result.hint}`) : "";
     const finished = await this.jobs.waitFor(job.id);
     if (!finished) return;
     if (finished.state === "error") {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u5904\u7406\u5931\u8D25: ${finished.error || "\u672A\u77E5\u9519\u8BEF"}`,
           `Processing failed: ${finished.error || "unknown error"}`
@@ -29283,11 +29723,11 @@ Suggestion: ${result.hint}`) : "";
       throw new Error(finished.error || "\u5904\u7406\u5931\u8D25");
     }
     if (finished.state === "cancelled") {
-      new import_obsidian30.Notice(tr("\u5904\u7406\u5DF2\u53D6\u6D88", "Processing cancelled"));
+      new import_obsidian31.Notice(tr("\u5904\u7406\u5DF2\u53D6\u6D88", "Processing cancelled"));
       return;
     }
     if (finished.state === "review") {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `${this.getModeDisplayText(mode)}\u5DF2\u5C31\u7EEA\uFF0C\u53BB\u4FA7\u680F\u786E\u8BA4\u5199\u5165`,
           `${this.getModeDisplayText(mode)} ready; confirm writing it in the side panel`
@@ -29296,7 +29736,7 @@ Suggestion: ${result.hint}`) : "";
       );
       return;
     }
-    new import_obsidian30.Notice(tr(`${this.getModeDisplayText(mode)}\u5B8C\u6210`, `${this.getModeDisplayText(mode)} done`));
+    new import_obsidian31.Notice(tr(`${this.getModeDisplayText(mode)}\u5B8C\u6210`, `${this.getModeDisplayText(mode)} done`));
   }
   /**
    * 刷新视频总结视图
@@ -29373,13 +29813,13 @@ Suggestion: ${result.hint}`) : "";
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian30.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian31.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       await this.noteProcessor.setProcessingStatus(file, "excluded");
-      new import_obsidian30.Notice(tr("\u5DF2\u6807\u8BB0\u4E3A\u975E\u89C6\u9891\u7B14\u8BB0", "Marked as not a video note"));
+      new import_obsidian31.Notice(tr("\u5DF2\u6807\u8BB0\u4E3A\u975E\u89C6\u9891\u7B14\u8BB0", "Marked as not a video note"));
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u6807\u8BB0\u4E3A\u975E\u89C6\u9891\u7B14\u8BB0\u5931\u8D25: ${errorMessage(error)}`,
           `Could not mark it: ${errorMessage(error)}`
@@ -29391,7 +29831,7 @@ Suggestion: ${result.hint}`) : "";
     try {
       const artifactId = await this.artifactIdForFile(file);
       if (!artifactId) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u8FD8\u6CA1\u6709\u6301\u4E45\u5316\u89C6\u9891\u5DE5\u4EF6\uFF0C\u8BF7\u5148\u5904\u7406\u4E00\u6B21\u3002",
             "This note has no saved video artifact yet; process it once first."
@@ -29403,7 +29843,7 @@ Suggestion: ${result.hint}`) : "";
       const artifact = await this.artifactStore.load(artifactId);
       const learningCount = (artifact.learning?.flashcards?.length || 0) + (artifact.learning?.questions?.length || 0);
       if (learningCount === 0) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             "\u8FD9\u4EFD\u5DE5\u4EF6\u6CA1\u6709\u5B66\u4E60\u5361\uFF1B\u91CD\u65B0\u5904\u7406\u65F6\u5F00\u542F\u201C\u751F\u6210\u5B66\u4E60\u7EC3\u4E60\u201D\u3002",
             'This artifact has no learning cards; turn on "Generate learning exercises" and process it again.'
@@ -29417,7 +29857,7 @@ Suggestion: ${result.hint}`) : "";
         artifact,
         onOpenEvidence: async (_source, target2) => {
           if (target2.start === null) {
-            new import_obsidian30.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
+            new import_obsidian31.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
             return;
           }
           const view = await this.activateView();
@@ -29426,7 +29866,7 @@ Suggestion: ${result.hint}`) : "";
         }
       }).open();
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u6253\u5F00\u5B66\u4E60\u590D\u4E60\u5931\u8D25\uFF1A${this.formatErrorForNotice(error)}`,
           `Could not open the review: ${this.formatErrorForNotice(error)}`
@@ -29456,11 +29896,11 @@ Suggestion: ${result.hint}`) : "";
         (left, right) => left.firstDue.localeCompare(right.firstDue) || right.dueCount - left.dueCount || String(left.artifact.title || "").localeCompare(String(right.artifact.title || ""))
       );
       if (candidates.length === 0) {
-        new import_obsidian30.Notice(tr("\u5F53\u524D\u6CA1\u6709\u5230\u671F\u7684\u89C6\u9891\u5B66\u4E60\u5361\u3002", "No video learning cards are due."));
+        new import_obsidian31.Notice(tr("\u5F53\u524D\u6CA1\u6709\u5230\u671F\u7684\u89C6\u9891\u5B66\u4E60\u5361\u3002", "No video learning cards are due."));
         return;
       }
       const total = candidates.reduce((sum, item) => sum + item.dueCount, 0);
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u5171\u6709 ${candidates.length} \u4E2A\u89C6\u9891\u3001${total} \u5F20\u5B66\u4E60\u5361\u5230\u671F\u3002`,
           `${candidates.length} videos, ${total} cards due.`
@@ -29470,7 +29910,7 @@ Suggestion: ${result.hint}`) : "";
       const openAt = (index) => {
         const candidate = candidates[index];
         if (!candidate) {
-          new import_obsidian30.Notice(tr("\u672C\u8F6E\u5230\u671F\u590D\u4E60\u5DF2\u5B8C\u6210\u3002", "All due reviews done."));
+          new import_obsidian31.Notice(tr("\u672C\u8F6E\u5230\u671F\u590D\u4E60\u5DF2\u5B8C\u6210\u3002", "All due reviews done."));
           return;
         }
         new LearningReviewModal(this.app, {
@@ -29479,12 +29919,12 @@ Suggestion: ${result.hint}`) : "";
           mode: "due",
           onOpenEvidence: async (artifact, target2) => {
             if (target2.start === null) {
-              new import_obsidian30.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
+              new import_obsidian31.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
               return;
             }
             const notePath = artifact.source.note_path;
             const noteFile = notePath ? this.app.vault.getAbstractFileByPath(notePath) : null;
-            if (notePath && noteFile instanceof import_obsidian30.TFile) {
+            if (notePath && noteFile instanceof import_obsidian31.TFile) {
               const view = await this.activateView();
               view?.openArtifact(notePath, artifact.artifact_id, target2.start);
               return;
@@ -29494,7 +29934,7 @@ Suggestion: ${result.hint}`) : "";
               window.open(externalUrl, "_blank", "noopener,noreferrer");
               return;
             }
-            new import_obsidian30.Notice(
+            new import_obsidian31.Notice(
               tr(
                 "\u5DE5\u4EF6\u539F\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\uFF0C\u65E0\u6CD5\u5B9A\u4F4D\u64AD\u653E\u5668\u3002",
                 "The artifact's original note is gone; cannot find the player."
@@ -29512,7 +29952,7 @@ Suggestion: ${result.hint}`) : "";
       };
       openAt(0);
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u6253\u5F00\u5230\u671F\u590D\u4E60\u5931\u8D25\uFF1A${this.formatErrorForNotice(error)}`,
           `Could not open the due review: ${this.formatErrorForNotice(error)}`
@@ -29525,7 +29965,7 @@ Suggestion: ${result.hint}`) : "";
     try {
       const artifactId = await this.artifactIdForFile(file);
       if (!artifactId) {
-        new import_obsidian30.Notice(tr("\u5F53\u524D\u7B14\u8BB0\u6CA1\u6709\u53EF\u590D\u73B0\u5DE5\u4EF6\u3002", "This note has no reproducible artifact."), 6e3);
+        new import_obsidian31.Notice(tr("\u5F53\u524D\u7B14\u8BB0\u6CA1\u6709\u53EF\u590D\u73B0\u5DE5\u4EF6\u3002", "This note has no reproducible artifact."), 6e3);
         return;
       }
       const manifest = await this.reproducibilityStore.load(artifactId);
@@ -29563,7 +30003,7 @@ Suggestion: ${result.hint}`) : "";
         }
       );
       if (!job) return;
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           "\u5DF2\u63D0\u4EA4\u65E0\u6E90\u91CD\u5904\u7406\uFF1A\u672C\u5730\u6587\u7A3F\u4F1A\u91CD\u65B0\u603B\u7ED3\uFF0C\u6821\u9A8C\u8FC7\u7684\u65E7\u8BC1\u636E\u4F5C\u4E3A\u7F3A\u5931\u56DE\u9000\uFF1B\u4E0D\u4F1A\u4E0B\u8F7D\u6765\u6E90\uFF0C\u7ED3\u679C\u4F7F\u7528\u5F53\u524D\u540E\u7AEF\u914D\u7F6E\u3002",
           "Sent for source-free reprocessing: the local transcript is summarised again and checked old evidence is kept as a fallback; nothing is downloaded and the current backend settings are used."
@@ -29575,7 +30015,7 @@ Suggestion: ${result.hint}`) : "";
         throw new Error(finished.error || "\u53EF\u590D\u73B0\u91CD\u5904\u7406\u5931\u8D25");
       }
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u53EF\u590D\u73B0\u91CD\u5904\u7406\u5931\u8D25\uFF1A${this.formatErrorForNotice(error)}`,
           `Reproducible reprocessing failed: ${this.formatErrorForNotice(error)}`
@@ -29600,11 +30040,11 @@ Suggestion: ${result.hint}`) : "";
     await this.ensureVaultFolder(folder);
     const path = folder ? `${folder}/Video Summary Library.base` : "Video Summary Library.base";
     const existing = this.app.vault.getAbstractFileByPath(path);
-    const existingContent = existing instanceof import_obsidian30.TFile ? await this.app.vault.read(existing) : void 0;
+    const existingContent = existing instanceof import_obsidian31.TFile ? await this.app.vault.read(existing) : void 0;
     const result = upsertVideoSummaryBase(existingContent);
     if (result.status === "created") {
       await this.app.vault.create(path, result.content);
-    } else if (result.status === "updated" && existing instanceof import_obsidian30.TFile) {
+    } else if (result.status === "updated" && existing instanceof import_obsidian31.TFile) {
       await this.app.vault.modify(existing, result.content);
     }
     if (notify) {
@@ -29612,7 +30052,7 @@ Suggestion: ${result.hint}`) : "";
         `\u5DF2\u4FDD\u7559\u7528\u6237\u4FEE\u6539\u7684 Base\uFF1A${path}\u3002\u5982\u9700\u65B0\u7248\uFF0C\u8BF7\u5148\u53E6\u5B58\u6216\u624B\u52A8\u5220\u9664\u8BE5\u6587\u4EF6\u3002`,
         `Kept your edited Base: ${path}. Save it under another name or delete it to get the new version.`
       ) : `${result.reason} ${path}`;
-      new import_obsidian30.Notice(message, 7e3);
+      new import_obsidian31.Notice(message, 7e3);
     }
   }
   async putCaptureIfAbsent(sourceHash, draft) {
@@ -29622,7 +30062,7 @@ Suggestion: ${result.hint}`) : "";
       const remembered = this.capturedEntries.get(sourceHash);
       if (remembered) {
         const rememberedFile = this.app.vault.getAbstractFileByPath(remembered.path);
-        if (rememberedFile instanceof import_obsidian30.TFile) {
+        if (rememberedFile instanceof import_obsidian31.TFile) {
           return { created: false, entry: { ...remembered } };
         }
         this.capturedEntries.delete(sourceHash);
@@ -29681,7 +30121,7 @@ Suggestion: ${result.hint}`) : "";
       (item) => item.source.source_hash === sourceHash && item.source.note_path
     );
     const artifactFile = artifact?.source.note_path ? this.app.vault.getAbstractFileByPath(artifact.source.note_path) : null;
-    return artifact?.source.note_path && artifactFile instanceof import_obsidian30.TFile ? {
+    return artifact?.source.note_path && artifactFile instanceof import_obsidian31.TFile ? {
       path: artifact.source.note_path,
       source_hash: sourceHash,
       source_identity: sourceIdentity,
@@ -29780,7 +30220,7 @@ Suggestion: ${result.hint}`) : "";
   }
   /** Start, restart or stop the extension's local endpoint to match the settings. */
   async startExtensionBridge() {
-    if (!import_obsidian30.Platform.isDesktopApp) return;
+    if (!import_obsidian31.Platform.isDesktopApp) return;
     if (this.settings.extensionBridgeEnabled !== true) {
       this.bridge?.stop();
       return;
@@ -29800,7 +30240,7 @@ Suggestion: ${result.hint}`) : "";
       const rawUrl = (params.url || params.link || "").trim();
       const localFile = (params.local_file || params.localFile || "").trim();
       if (!rawUrl && !localFile) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             "\u534F\u8BAE\u8C03\u7528 video-summary \u7F3A\u5C11 URL \u6216 local_file \u53C2\u6570",
             "The video-summary link is missing a URL or local_file"
@@ -29821,7 +30261,7 @@ Suggestion: ${result.hint}`) : "";
         captured_at: (params.captured_at || "").trim() || void 0
       });
       const file = this.app.vault.getAbstractFileByPath(result.entry.path);
-      if (!(file instanceof import_obsidian30.TFile)) {
+      if (!(file instanceof import_obsidian31.TFile)) {
         throw new Error(`\u6355\u83B7\u4ED3\u50A8\u8FD4\u56DE\u7684\u7B14\u8BB0\u4E0D\u5B58\u5728\uFF1A${result.entry.path}`);
       }
       const transcript = (params.transcript || "").trim();
@@ -29852,13 +30292,13 @@ Suggestion: ${result.hint}`) : "";
       }
       if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);
       if (!result.should_process) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           result.status === "created" ? tr("\u5DF2\u79BB\u7EBF\u52A0\u5165\u89C6\u9891\u6536\u4EF6\u7BB1", "Added to the video inbox offline") : tr("\u8BE5\u6765\u6E90\u5DF2\u5B58\u5728\uFF0C\u5DF2\u6253\u5F00\u539F\u7B14\u8BB0", "Already captured; opened the existing note")
         );
         return;
       }
       if (rawUrl && !isSupportedProtocolVideoUrl(rawUrl)) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             "\u5DF2\u6355\u83B7\u5230\u6536\u4EF6\u7BB1\uFF1B\u5F53\u524D\u81EA\u52A8\u5904\u7406\u53EA\u652F\u6301 YouTube\u3001\u54D4\u54E9\u54D4\u54E9\u3001\u6296\u97F3\u3001\u6296\u97F3\u56FD\u9645\u7248\u548C\u5C0F\u7EA2\u4E66\u94FE\u63A5\uFF0C\u901A\u7528 URL \u672A\u53D1\u9001\u5230\u540E\u7AEF\u3002",
             "Captured to the inbox. Automatic processing supports YouTube, Bilibili, Douyin, TikTok and Xiaohongshu links only, so this URL was not sent."
@@ -29869,7 +30309,7 @@ Suggestion: ${result.hint}`) : "";
       }
       if (localFile) {
         if (!isSupportedLocalMediaPath(localFile)) {
-          new import_obsidian30.Notice(
+          new import_obsidian31.Notice(
             tr(
               "\u5DF2\u6355\u83B7\u5230\u6536\u4EF6\u7BB1\uFF1B\u8BE5\u672C\u5730\u8DEF\u5F84\u4E0D\u662F\u53D7\u652F\u6301\u7684\u97F3\u89C6\u9891\u6587\u4EF6\uFF0C\u672A\u8BFB\u53D6\u6216\u53D1\u9001\u3002",
               "Captured to the inbox. This local path is not a supported media file and was not read or sent."
@@ -29878,7 +30318,7 @@ Suggestion: ${result.hint}`) : "";
           );
           return;
         }
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             "\u5DF2\u6355\u83B7\u5230\u6536\u4EF6\u7BB1\uFF1B\u540E\u7AEF\u8BFB\u4E0D\u5230\u7535\u8111\u4E0A\u7684\u7EDD\u5BF9\u8DEF\u5F84\u3002\u8BF7\u5148\u628A\u6587\u4EF6\u590D\u5236\u5230\u540E\u7AEF\u6587\u4EF6\u5939\u7684 uploads \u91CC\uFF0C\u518D\u7528\u6587\u4EF6\u540D\u63D0\u4EA4\u3002",
             "Captured to the inbox. The backend cannot read absolute paths on your computer: copy the file into the backend's uploads folder and submit its name."
@@ -29900,7 +30340,7 @@ Confirm only if you recognise where it came from.`
           )
         );
         if (!confirmed) {
-          new import_obsidian30.Notice(
+          new import_obsidian31.Notice(
             tr(
               "\u5DF2\u4FDD\u7559\u5728\u89C6\u9891\u6536\u4EF6\u7BB1\uFF1B\u672C\u5730\u6587\u4EF6\u672A\u8BFB\u53D6\u6216\u53D1\u9001\u3002",
               "Kept in the video inbox; the local file was not read or sent."
@@ -29910,7 +30350,7 @@ Confirm only if you recognise where it came from.`
           return;
         }
       }
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         result.status === "created" ? tr("\u5DF2\u6355\u83B7\uFF0C\u5F00\u59CB\u5904\u7406", "Captured; processing") : tr("\u8BE5\u6765\u6E90\u5DF2\u5B58\u5728\uFF0C\u5F00\u59CB\u91CD\u65B0\u5904\u7406", "Already captured; processing again")
       );
       const requestedMode = (params.mode || "").trim();
@@ -29919,7 +30359,7 @@ Confirm only if you recognise where it came from.`
       ) ? requestedMode : this.settings.defaultMode;
       const activeProcessing = this.captureProcessingLocks.get(result.entry.source_hash);
       if (activeProcessing) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr("\u8BE5\u6765\u6E90\u5DF2\u7ECF\u5728\u5904\u7406\uFF0C\u672C\u6B21\u6CA1\u6709\u91CD\u590D\u63D0\u4EA4\u3002", "Already processing; not sent twice."),
           5e3
         );
@@ -29935,7 +30375,7 @@ Confirm only if you recognise where it came from.`
         }
       }
     } catch (error) {
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `video-summary \u534F\u8BAE\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `video-summary link failed: ${this.formatErrorForNotice(error)}`
@@ -29948,7 +30388,7 @@ Confirm only if you recognise where it came from.`
 function normalizeSuccessStatusValue(value) {
   return normalizeSuccessStatusText(value, DEFAULT_SETTINGS.successStatusValue);
 }
-var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
+var VideoSummarySettingTab = class extends import_obsidian31.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     /** Where the page was last drawn: containerEl before Obsidian 1.13, the definition row from 1.13. */
@@ -29990,7 +30430,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
   }
   /** A row of buttons outside any group, ending on the same right line as the controls. */
   buttonRow(parent, build) {
-    build(new import_obsidian30.ButtonComponent(parent.createDiv({ cls: "ap-button-row" })));
+    build(new import_obsidian31.ButtonComponent(parent.createDiv({ cls: "ap-button-row" })));
   }
   redraw() {
     if (this.host) this.renderPage(this.host);
@@ -30031,7 +30471,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
     this.group(containerEl, tr("\u5904\u7406", "Processing"));
     this.createBasicSection(containerEl);
     this.createQuickProcessingSection(containerEl);
-    if (import_obsidian30.Platform.isDesktopApp) {
+    if (import_obsidian31.Platform.isDesktopApp) {
       this.group(containerEl, tr("\u6D4F\u89C8\u5668\u6269\u5C55", "Browser extension"));
       this.createExtensionBridgeSection(containerEl);
     }
@@ -30053,7 +30493,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
   }
   /** 一段的标题 */
   group(containerEl, title) {
-    const head = new import_obsidian30.Setting(containerEl).setName(title).setHeading();
+    const head = new import_obsidian31.Setting(containerEl).setName(title).setHeading();
     head.settingEl.addClass("vs-settings-group");
   }
   /** 页头：标题 + 版本副行 + 后端状态（点一下测试连接） */
@@ -30108,7 +30548,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
     );
     titleRow.addClass("setup-guide-title-row");
     if (this.plugin.settings.setupGuideDismissed) {
-      new import_obsidian30.Setting(section3).setName(tr("\u9996\u6B21\u914D\u7F6E\u5DF2\u5B8C\u6210", "First-run setup done")).setDesc(
+      new import_obsidian31.Setting(section3).setName(tr("\u9996\u6B21\u914D\u7F6E\u5DF2\u5B8C\u6210", "First-run setup done")).setDesc(
         tr(
           "\u6362\u4E86\u540E\u7AEF\u3001\u8FDE\u63A5\u51FA\u9519\u6216\u60F3\u91CD\u65B0\u68C0\u67E5\u65F6\uFF0C\u518D\u6253\u5F00\u5B83\u3002",
           "Open it again after changing the backend, when the connection fails, or to check again."
@@ -30150,7 +30590,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
     const applyCode = async (raw) => {
       const code = parseConnectionCode(raw, DEFAULT_N8N_WEBHOOK_URL);
       if (!code) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             "\u8FD9\u4E0D\u662F\u8FDE\u63A5\u7801\u3002\u8BF7\u7C98\u8D34\u542F\u52A8\u811A\u672C\u6700\u540E\u663E\u793A\u7684\u90A3\u4E00\u6574\u884C\u3002",
             "That is not a connection code. Paste the whole last line the start script printed."
@@ -30161,10 +30601,10 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
       }
       await this.applyConnectionCode(code);
       if (codeInput) codeInput.value = "";
-      new import_obsidian30.Notice(tr("\u8FDE\u63A5\u7801\u5DF2\u4FDD\u5B58\uFF0C\u6B63\u5728\u68C0\u67E5\u2026", "Connection code saved; checking\u2026"));
+      new import_obsidian31.Notice(tr("\u8FDE\u63A5\u7801\u5DF2\u4FDD\u5B58\uFF0C\u6B63\u5728\u68C0\u67E5\u2026", "Connection code saved; checking\u2026"));
       await runCheck(false);
     };
-    new import_obsidian30.Setting(section3).setName(tr("\u2460 \u8FDE\u63A5\u7801", "\u2460 Connection code")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u2460 \u8FDE\u63A5\u7801", "\u2460 Connection code")).setDesc(
       tr(
         "\u542F\u52A8\u811A\u672C\u7684\u6700\u540E\u4E00\u884C\uFF0C\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F\u3002\u8FDE\u63A5\u7801\u76F8\u5F53\u4E8E\u53E3\u4EE4\uFF0C\u4E0D\u8981\u53D1\u7ED9\u522B\u4EBA\u3002",
         "The last line of the start script, already on your clipboard. It works like a password; keep it to yourself."
@@ -30185,7 +30625,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
         try {
           clip = await navigator.clipboard.readText();
         } catch {
-          new import_obsidian30.Notice(
+          new import_obsidian31.Notice(
             tr(
               "\u8BFB\u4E0D\u5230\u526A\u8D34\u677F\uFF0C\u8BF7\u624B\u52A8\u7C98\u8D34\u5230\u8F93\u5165\u6846\u540E\u6309\u56DE\u8F66\u3002",
               "Cannot read the clipboard; paste into the box and press Enter."
@@ -30196,7 +30636,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
         await applyCode(clip);
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u2461 \u68C0\u67E5", "\u2461 Check")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u2461 \u68C0\u67E5", "\u2461 Check")).setDesc(
       tr(
         "\u5FEB\u901F\u68C0\u67E5\u53EA\u770B\u540E\u7AEF\u548C\u8FDE\u63A5\u7801\uFF1B\u5B8C\u6574\u68C0\u67E5\u8FD8\u4F1A\u786E\u8BA4\u6A21\u578B\u548C\u8BED\u97F3\u8F6C\u5199\u7684\u5BC6\u94A5\u771F\u7684\u80FD\u7528\u3002",
         "The quick check covers the backend and the connection code; the full check also confirms the model and speech-to-text keys work."
@@ -30216,7 +30656,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
     );
     section3.appendChild(results);
     const trialResult = section3.createDiv({ cls: "setup-diagnostic-result" });
-    new import_obsidian30.Setting(section3).setName(tr("\u2462 \u8BD5\u8FD0\u884C", "\u2462 Trial run")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u2462 \u8BD5\u8FD0\u884C", "\u2462 Trial run")).setDesc(
       tr(
         "\u7528\u4E00\u6BB5\u5185\u7F6E\u7684\u77ED\u6587\u7A3F\u751F\u6210\u4E00\u6B21\u603B\u7ED3\uFF0C\u786E\u8BA4\u6574\u6761\u6D41\u7A0B\u80FD\u8DD1\u901A\u3002\u4F1A\u6D88\u8017\u6781\u5C11\u91CF\u6A21\u578B\u989D\u5EA6\u3002",
         "Summarises a short built-in text to confirm the whole chain works. Uses a tiny amount of model credit."
@@ -30295,7 +30735,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
       polling = 0;
     };
     this.stopLoginPolling = stop;
-    new import_obsidian30.Setting(section3).setName(title ?? tr("\u2463 \u54D4\u54E9\u54D4\u54E9\u767B\u5F55\uFF08\u53EF\u9009\uFF09", "\u2463 Bilibili login (optional)")).setDesc(
+    new import_obsidian31.Setting(section3).setName(title ?? tr("\u2463 \u54D4\u54E9\u54D4\u54E9\u767B\u5F55\uFF08\u53EF\u9009\uFF09", "\u2463 Bilibili login (optional)")).setDesc(
       tr(
         "\u7528\u54D4\u54E9\u54D4\u54E9\u624B\u673A\u5BA2\u6237\u7AEF\u626B\u7801\u767B\u5F55\u540E\uFF0C\u80FD\u62FF\u5230\u5B83\u7684\u5B57\u5E55\u548C AI \u5B57\u5E55\uFF0C\u4E0D\u7528\u518D\u8F6C\u5199\u3002\u767B\u5F55\u4FE1\u606F\u53EA\u4EA4\u7ED9\u4F60\u81EA\u5DF1\u7684\u540E\u7AEF\uFF0C\u63D2\u4EF6\u4E0D\u4FDD\u5B58\u3002",
         "Scan with the Bilibili phone app to log in; the backend can then use Bilibili subtitles and AI subtitles instead of transcribing. The login goes only to your own backend; the plugin does not keep it."
@@ -30499,7 +30939,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
       `\u6B63\u5728\u63A5\u6536 \xB7 \u7AEF\u53E3 ${plugin.settings.extensionBridgePort}`,
       `Receiving \xB7 port ${plugin.settings.extensionBridgePort}`
     ) : state === "port-in-use" ? tr("\u7AEF\u53E3\u88AB\u5360\u7528\uFF0C\u6362\u4E00\u4E2A\u7AEF\u53E3\u518D\u8BD5", "The port is in use; choose another one") : state === "unavailable" ? tr("\u8FD9\u53F0\u8BBE\u5907\u4E0D\u80FD\u63A5\u6536", "Not available on this device") : tr("\u5DF2\u5173\u95ED", "Off");
-    new import_obsidian30.Setting(containerEl).setName(tr("\u540E\u53F0\u63A5\u6536\uFF0C\u4E0D\u5207\u5230 Obsidian", "Receive in the background")).setDesc(stateText).addToggle(
+    new import_obsidian31.Setting(containerEl).setName(tr("\u540E\u53F0\u63A5\u6536\uFF0C\u4E0D\u5207\u5230 Obsidian", "Receive in the background")).setDesc(stateText).addToggle(
       (toggle) => toggle.setValue(plugin.settings.extensionBridgeEnabled === true).onChange(async (value) => {
         plugin.settings.extensionBridgeEnabled = value;
         await restart();
@@ -30510,7 +30950,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
       plugin.settings.extensionBridgePort,
       plugin.settings.extensionBridgeToken
     );
-    const codeSetting = new import_obsidian30.Setting(containerEl).setName(tr("\u914D\u5BF9\u7801", "Pairing code")).setDesc(
+    const codeSetting = new import_obsidian31.Setting(containerEl).setName(tr("\u914D\u5BF9\u7801", "Pairing code")).setDesc(
       tr(
         "\u7C98\u8D34\u5230\u6269\u5C55\u7684\u201C\u8BBE\u7F6E \u2192 Obsidian \u914D\u5BF9\u7801\u201D\u3002",
         "Paste it into the extension under Settings \u2192 Obsidian pairing code."
@@ -30521,7 +30961,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
     codeSetting.addButton(
       (button) => button.setButtonText(tr("\u590D\u5236", "Copy")).onClick(async () => {
         await navigator.clipboard.writeText(code);
-        new import_obsidian30.Notice(tr("\u5DF2\u590D\u5236\u914D\u5BF9\u7801", "Pairing code copied"));
+        new import_obsidian31.Notice(tr("\u5DF2\u590D\u5236\u914D\u5BF9\u7801", "Pairing code copied"));
       })
     ).addExtraButton(
       (button) => button.setIcon("refresh-cw").setTooltip(
@@ -30531,7 +30971,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
         await restart();
       })
     );
-    new import_obsidian30.Setting(containerEl).setName(tr("\u7AEF\u53E3", "Port")).addText((text2) => {
+    new import_obsidian31.Setting(containerEl).setName(tr("\u7AEF\u53E3", "Port")).addText((text2) => {
       text2.inputEl.type = "number";
       text2.setValue(String(plugin.settings.extensionBridgePort));
       text2.inputEl.addEventListener("change", async () => {
@@ -30552,7 +30992,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
       cls: "setting-item-description"
     });
     const resultBox = section3.createDiv({ cls: "setup-diagnostic-result" });
-    new import_obsidian30.Setting(section3).setName(tr("\u540E\u7AEF\u6587\u4EF6\u5939", "Backend folder")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u540E\u7AEF\u6587\u4EF6\u5939", "Backend folder")).setDesc(
       tr(
         "\u6709 compose.yaml \u7684\u90A3\u4E2A\u6587\u4EF6\u5939\u3002\u201C\u542F\u52A8\u540E\u7AEF\u201D\u627E\u4E0D\u5230\u73B0\u6210\u7684\u5BB9\u5668\u65F6\uFF0C\u5728\u8FD9\u91CC\u8FD0\u884C docker compose up\u3002",
         "The folder with compose.yaml. When Start backend finds no existing container, it runs docker compose up here."
@@ -30563,7 +31003,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u540E\u7AEF\u955C\u50CF", "Backend image")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u540E\u7AEF\u955C\u50CF", "Backend image")).setDesc(
       tr(
         "\u7559\u7A7A\u7528\u5B98\u65B9\u955C\u50CF\u3002\u4E0B\u8F7D\u4E0D\u52A8\u65F6\u53EF\u4EE5\u586B\u955C\u50CF\u7AD9\u4E0A\u7684\u540C\u4E00\u4E2A\u955C\u50CF\uFF0C\u4E0B\u6B21\u5B89\u88C5\u6216\u66F4\u65B0\u65F6\u751F\u6548\u3002",
         "Leave empty for the official image. When the download does not work, enter the same image on a mirror; it applies at the next install or update."
@@ -30574,7 +31014,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("Cookies \u76EE\u5F55", "Cookies folder")).addText(
+    new import_obsidian31.Setting(section3).setName(tr("Cookies \u76EE\u5F55", "Cookies folder")).addText(
       (text2) => text2.setPlaceholder("/path/to/video-summary-backend/cookies").setValue(this.plugin.settings.cookiesDirPath || "").onChange(async (value) => {
         this.plugin.settings.cookiesDirPath = value.trim();
         await this.plugin.saveSettings();
@@ -30583,12 +31023,12 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
       (button) => button.setButtonText(tr("\u6253\u5F00\u76EE\u5F55", "Open folder")).onClick(() => {
         const dir = (this.plugin.settings.cookiesDirPath || "").trim();
         if (!dir) {
-          new import_obsidian30.Notice(tr("\u8BF7\u5148\u586B\u5199 cookies \u76EE\u5F55\u8DEF\u5F84", "Fill in the cookies folder first"));
+          new import_obsidian31.Notice(tr("\u8BF7\u5148\u586B\u5199 cookies \u76EE\u5F55\u8DEF\u5F84", "Fill in the cookies folder first"));
           return;
         }
         try {
           if (!openPathInSystem(dir)) {
-            new import_obsidian30.Notice(
+            new import_obsidian31.Notice(
               tr(
                 "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u6253\u5F00\u7CFB\u7EDF\u76EE\u5F55\uFF08\u4EC5\u684C\u9762\u7AEF\u53EF\u7528\uFF09",
                 "Opening system folders is not available here (desktop only)"
@@ -30596,7 +31036,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
             );
           }
         } catch (error) {
-          new import_obsidian30.Notice(
+          new import_obsidian31.Notice(
             tr(
               `\u6253\u5F00\u76EE\u5F55\u5931\u8D25: ${error.message}`,
               `Could not open the folder: ${error.message}`
@@ -30716,7 +31156,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
   }
   createApiSection(containerEl) {
     const { section: section3 } = this.sectionCard(containerEl, "link", tr("\u5904\u7406\u670D\u52A1", "Backend"));
-    const webhookSetting = new import_obsidian30.Setting(section3).setName(
+    const webhookSetting = new import_obsidian31.Setting(section3).setName(
       tr("\u9ED8\u8BA4 webhook\uFF08n8n \u6216\u517C\u5BB9\u670D\u52A1\uFF09", "Default webhook (n8n or compatible)")
     );
     let webhookDropdown = null;
@@ -30753,7 +31193,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
           const res = await this.plugin.api.testConnection();
           const label = tr("\u517C\u5BB9 n8n \u7684 webhook", "n8n-compatible webhook");
           if (res.success) {
-            new import_obsidian30.Notice(
+            new import_obsidian31.Notice(
               tr(
                 `${label} \u8FDE\u63A5\u6210\u529F\uFF08${res.durationMs}ms\uFF09`,
                 `${label} connected (${res.durationMs} ms)`
@@ -30764,7 +31204,7 @@ var VideoSummarySettingTab = class extends import_obsidian30.PluginSettingTab {
             const hint = res.hint ? tr(`
 \u5EFA\u8BAE: ${res.hint}`, `
 Suggestion: ${res.hint}`) : "";
-            new import_obsidian30.Notice(
+            new import_obsidian31.Notice(
               tr(
                 `${label} \u8FDE\u63A5\u5931\u8D25: ${res.error || "\u672A\u77E5\u9519\u8BEF"}${hint}`,
                 `${label} connection failed: ${res.error || "unknown error"}${hint}`
@@ -30883,7 +31323,7 @@ Suggestion: ${res.hint}`) : "";
         });
         deleteBtn.onclick = async () => {
           if (this.plugin.settings.webhookProfiles.length <= 1) {
-            new import_obsidian30.Notice(tr("\u81F3\u5C11\u9700\u8981\u4FDD\u7559\u4E00\u4E2A webhook", "Keep at least one webhook"));
+            new import_obsidian31.Notice(tr("\u81F3\u5C11\u9700\u8981\u4FDD\u7559\u4E00\u4E2A webhook", "Keep at least one webhook"));
             return;
           }
           this.plugin.settings.webhookProfiles = this.plugin.settings.webhookProfiles.filter(
@@ -30924,7 +31364,7 @@ Suggestion: ${res.hint}`) : "";
       "sliders-horizontal",
       tr("\u9ED8\u8BA4\u5904\u7406\u65B9\u5F0F", "Default processing")
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u9ED8\u8BA4\u7406\u89E3\u6DF1\u5EA6", "Default depth")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u9ED8\u8BA4\u7406\u89E3\u6DF1\u5EA6", "Default depth")).setDesc(
       tr(
         "\u6781\u901F\u53EA\u8BFB\u5B57\u5E55\uFF1B\u8BC1\u636E\u6A21\u5F0F\u4FDD\u7559\u65F6\u95F4\u8F74\uFF0C\u7B14\u8BB0\u91CC\u7684\u8981\u70B9\u80FD\u8DF3\u56DE\u539F\u8BDD\u3002",
         "Quick reads subtitles only; evidence keeps the timeline so key points link back to the quote."
@@ -30937,7 +31377,18 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B", "Default content type")).addDropdown(
+    new import_obsidian31.Setting(section3).setName(tr("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)")).setDesc(
+      tr(
+        "\u7B14\u8BB0\u5199\u5B8C\u540E\uFF0C\u8BA9\u8FD9\u53F0\u7535\u8111\u4E0A\u7684 agy \u770B\u4E00\u904D 720p \u753B\u9762\uFF0C\u628A\u4EE3\u7801\u3001\u754C\u9762\u3001\u5E7B\u706F\u7247\u4E0A\u7684\u5B57\u548C\u622A\u56FE\u8865\u8FDB\u7B14\u8BB0\u672B\u5C3E\u3002\u8981\u88C5\u597D Antigravity\uFF0C\u5E76\u7528\u672C\u673A\u540E\u7AEF\uFF1B\u7528\u7684\u662F\u4F60\u81EA\u5DF1\u7684 Gemini \u989D\u5EA6\uFF0C\u4E00\u4E2A 12 \u5206\u949F\u7684\u89C6\u9891\u7EA6\u5360\u6BCF\u5468\u989D\u5EA6 1%\u3002",
+        "After a note is written, agy on this computer watches the 720p picture and adds code, screens and slide text, with frames, to the end of the note. Needs Antigravity and a backend on this computer; it uses your own Gemini quota, about 1% of the weekly limit for a 12-minute video."
+      )
+    ).addDropdown(
+      (dropdown) => dropdown.addOption("off", tr("\u5173", "Off")).addOption("lessons", tr("\u6559\u7A0B\u548C\u8BFE\u7A0B", "Tutorials and courses")).addOption("always", tr("\u6BCF\u4E2A\u89C6\u9891", "Every video")).setValue(this.plugin.settings.visualReader).onChange(async (value) => {
+        this.plugin.settings.visualReader = value;
+        await this.plugin.saveSettings();
+      })
+    );
+    new import_obsidian31.Setting(section3).setName(tr("\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B", "Default content type")).addDropdown(
       (dropdown) => dropdown.addOption("auto", tr("\u81EA\u52A8\u8BC6\u522B", "Automatic")).addOption("course", tr("\u8BFE\u7A0B", "Course")).addOption("interview", tr("\u8BBF\u8C08", "Interview")).addOption("tutorial", tr("\u6559\u7A0B", "Tutorial")).addOption("news", tr("\u65B0\u95FB", "News")).addOption("meeting", tr("\u4F1A\u8BAE", "Meeting")).addOption("review", tr("\u8BC4\u6D4B", "Review")).addOption("general", tr("\u901A\u7528", "General")).setValue(this.plugin.settings.defaultContentType).onChange(async (value) => {
         const contentType = value;
         this.plugin.settings.defaultContentType = contentType;
@@ -30949,7 +31400,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u89C2\u770B\u4EF7\u503C\u5224\u65AD", "Worth watching?")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u89C2\u770B\u4EF7\u503C\u5224\u65AD", "Worth watching?")).setDesc(
       tr(
         "\u8F93\u51FA\u503C\u5F97\u89C2\u770B\u3001\u5EFA\u8BAE\u7565\u8BFB\u6216\u53EF\u4EE5\u8DF3\u8FC7\uFF0C\u5E76\u7ED9\u51FA\u9AD8\u4EF7\u503C\u7247\u6BB5\u3002",
         "Say whether a video is worth watching, worth skimming or skippable, with its best segments."
@@ -30961,7 +31412,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u751F\u6210\u5B66\u4E60\u7EC3\u4E60", "Generate learning exercises")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u751F\u6210\u5B66\u4E60\u7EC3\u4E60", "Generate learning exercises")).setDesc(
       tr(
         "\u968F\u7ED3\u679C\u751F\u6210\u95EA\u5361\u3001\u81EA\u6D4B\u9898\u548C\u8D39\u66FC\u89E3\u91CA\u9898\uFF1B\u9ED8\u8BA4\u5173\u95ED\u4EE5\u8282\u7701\u5904\u7406\u6210\u672C\u3002",
         "Add flashcards, quiz questions and Feynman prompts to the result; off by default to save cost."
@@ -30973,13 +31424,13 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u5904\u7406\u6A21\u578B", "Model")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u5904\u7406\u6A21\u578B", "Model")).setDesc(
       tr(
         `\u7531\u540E\u7AEF .env \u91CC\u7684 VS_CHAT_MODEL \u51B3\u5B9A\uFF0C\u6240\u6709\u603B\u7ED3\u6B65\u9AA4\u5171\u7528\u4E00\u4E2A\u6A21\u578B\u3002\u4E0A\u6B21\u68C0\u67E5\uFF1A${this.plugin.settings.aiModel || "\u8FD8\u6CA1\u68C0\u67E5"}\u3002\u6362\u6A21\u578B\u65F6\u6539 .env\uFF0C\u518D\u8FD0\u884C\u4E00\u6B21\u542F\u52A8\u811A\u672C\u3002`,
         `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${this.plugin.settings.aiModel || "not checked yet"}. To change it, edit .env and run the start script again.`
       )
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u8BF7\u6C42\u8D85\u65F6\u65F6\u95F4", "Request timeout")).addSlider(
+    new import_obsidian31.Setting(section3).setName(tr("\u8BF7\u6C42\u8D85\u65F6\u65F6\u95F4", "Request timeout")).addSlider(
       (slider) => slider.setLimits(1, 30, 1).setValue(this.plugin.settings.timeoutMinutes).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.timeoutMinutes = value;
         this.plugin.reinitializeApi();
@@ -30989,19 +31440,19 @@ Suggestion: ${res.hint}`) : "";
   }
   createOutputSection(containerEl) {
     const { section: section3 } = this.sectionCard(containerEl, "folder", tr("\u7B14\u8BB0", "Notes"));
-    new import_obsidian30.Setting(section3).setName(tr("\u9ED8\u8BA4\u8BED\u8A00", "Default language")).addDropdown(
+    new import_obsidian31.Setting(section3).setName(tr("\u9ED8\u8BA4\u8BED\u8A00", "Default language")).addDropdown(
       (dropdown) => dropdown.addOption("zh", "\u4E2D\u6587").addOption("en", tr("\u82F1\u6587", "English")).addOption("ja", tr("\u65E5\u6587", "Japanese")).setValue(this.plugin.settings.defaultLanguage).onChange(async (value) => {
         this.plugin.settings.defaultLanguage = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u81EA\u52A8\u4FDD\u5B58", "Save automatically")).addToggle(
+    new import_obsidian31.Setting(section3).setName(tr("\u81EA\u52A8\u4FDD\u5B58", "Save automatically")).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.autoSave).onChange(async (value) => {
         this.plugin.settings.autoSave = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u8F93\u51FA\u6587\u4EF6\u5939", "Output folder")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u8F93\u51FA\u6587\u4EF6\u5939", "Output folder")).setDesc(
       tr(
         "\u65B0\u5EFA\u89C6\u9891\u7B14\u8BB0\u5728\u5E93\u5185\u7684\u76F8\u5BF9\u8DEF\u5F84\uFF1B\u4E0D\u5141\u8BB8 .\u3001.. \u6216\u7EDD\u5BF9\u8DEF\u5F84\u3002",
         "Folder for new video notes, relative to the vault; ., .. and absolute paths are not allowed."
@@ -31014,7 +31465,7 @@ Suggestion: ${res.hint}`) : "";
           await this.plugin.saveSettings();
         } catch {
           text2.setValue(this.plugin.settings.outputFolder);
-          new import_obsidian30.Notice(
+          new import_obsidian31.Notice(
             tr(
               "\u8F93\u51FA\u6587\u4EF6\u5939\u5FC5\u987B\u662F\u5E93\u5185\u7684\u5B89\u5168\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u4E0D\u80FD\u5305\u542B . \u6216 ..\u3002",
               "The output folder must be a safe path inside the vault, without . or .."
@@ -31024,7 +31475,7 @@ Suggestion: ${res.hint}`) : "";
         }
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u89C6\u9891\u7B14\u8BB0\u7528\u9605\u8BFB\u89C6\u56FE\u6253\u5F00", "Open video notes in reading view")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u89C6\u9891\u7B14\u8BB0\u7528\u9605\u8BFB\u89C6\u56FE\u6253\u5F00", "Open video notes in reading view")).setDesc(
       tr(
         "\u5904\u7406\u597D\u7684\u89C6\u9891\u7B14\u8BB0\u6253\u5F00\u65F6\u76F4\u63A5\u663E\u793A\u6392\u597D\u7684\u6837\u5B50\uFF1B\u8981\u6539\u5B57\u65F6\u518D\u5207\u5230\u7F16\u8F91\u3002",
         "A finished video note opens as it reads; switch to editing when you want to change it."
@@ -31035,7 +31486,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u6570\u5B57\u7528\u886C\u7EBF", "Serif numbers")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u6570\u5B57\u7528\u886C\u7EBF", "Serif numbers")).setDesc(
       tr(
         "\u4FA7\u680F\u7B14\u8BB0\u5E93\u7684\u603B\u6570\u7528 Didot \u659C\u4F53\uFF0C\u548C\u5176\u4ED6\u63D2\u4EF6\u7684\u7B7E\u540D\u6570\u5B57\u4E00\u81F4\u3002",
         "The library count in the side panel in Didot italic, like the other plugins."
@@ -31047,7 +31498,7 @@ Suggestion: ${res.hint}`) : "";
         this.plugin.app.workspace.getLeavesOfType("video-summary-view").forEach((leaf) => leaf.view.applySignature?.());
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u7B14\u8BB0\u6837\u5F0F\u7C7B", "Note CSS class")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u7B14\u8BB0\u6837\u5F0F\u7C7B", "Note CSS class")).setDesc(
       tr(
         "\u5199\u8FDB\u6BCF\u7BC7\u89C6\u9891\u7B14\u8BB0\u7684 cssclasses\uFF0C\u8BA9\u5E93\u91CC\u7684 CSS \u7247\u6BB5\u7ED9\u5B83\u6362\u6837\u5B50\uFF1B\u63D2\u4EF6\u672C\u8EAB\u4E0D\u5E26\u8FD9\u4E2A\u6837\u5F0F\u3002\u7559\u7A7A\u5C31\u4E0D\u52A0\u3002",
         "Added to each video note's cssclasses so a CSS snippet in your vault can style it; the plugin ships no style for it. Leave empty to add none."
@@ -31058,7 +31509,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u9ED8\u8BA4\u5C5E\u6027", "Default properties")).setDesc(
+    new import_obsidian31.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u9ED8\u8BA4\u5C5E\u6027", "Default properties")).setDesc(
       tr(
         "\u5904\u7406\u6210\u529F\u65F6\u8865\u8FDB\u7B14\u8BB0\uFF0C\u4E00\u884C\u4E00\u4E2A\u201C\u540D\u79F0: \u503C\u201D\u3002\u7B14\u8BB0\u91CC\u5DF2\u6709\u7684\u503C\u4E0D\u8986\u76D6\uFF1Btags \u548C aliases \u4F1A\u5408\u5E76\uFF0C\u591A\u4E2A\u503C\u7528\u9017\u53F7\u9694\u5F00\u3002\u503C\u91CC\u53EF\u4EE5\u7528 {{title}} {{tldr}} {{summary}}\u3002",
         'Added to a note when it is processed, one "name: value" per line. Values the note already has are kept; tags and aliases are merged, with several values separated by commas. Values can use {{title}} {{tldr}} {{summary}}.'
@@ -31071,7 +31522,7 @@ Suggestion: ${res.hint}`) : "";
       area.inputEl.rows = 3;
       area.inputEl.addClass("vs-properties-input");
     });
-    new import_obsidian30.Setting(section3).setName(tr("\u6587\u7AE0\u7684\u6807\u7B7E", "Article tags")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u6587\u7AE0\u7684\u6807\u7B7E", "Article tags")).setDesc(
       tr(
         "\u7C98\u8D34\u7684\u6587\u7AE0\u6216\u6587\u7A3F\uFF08\u6CA1\u6709\u89C6\u9891\u94FE\u63A5\uFF09\u7528\u8FD9\u91CC\u7684\u6807\u7B7E\uFF0C\u4EE3\u66FF\u9ED8\u8BA4\u5C5E\u6027\u91CC\u7684 tags\u3002\u591A\u4E2A\u7528\u9017\u53F7\u9694\u5F00\uFF0C\u7559\u7A7A\u5C31\u4E0D\u52A0\u3002",
         "Pasted articles and transcripts (no video link) get these tags instead of the tags in the default properties. Separate several with commas; leave empty for none."
@@ -31082,7 +31533,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    const styleSetting = new import_obsidian30.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u5199\u4F5C\u98CE\u683C", "Writing style")).setDesc(
+    const styleSetting = new import_obsidian31.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u5199\u4F5C\u98CE\u683C", "Writing style")).setDesc(
       tr(
         "\u544A\u8BC9\u6A21\u578B\u4F60\u60F3\u8981\u7684\u7B14\u8BB0\u5199\u6CD5\uFF1A\u7528\u54EA\u4E9B callout\u3001\u8981\u4E0D\u8981\u9875\u8FB9\u6279\u6CE8\u3001\u5F15\u8BED\u600E\u4E48\u653E\u3002\u4F18\u5148\u4E8E\u9ED8\u8BA4\u5199\u6CD5\uFF0C\u8F7B\u91CF\u6863\u548C\u540E\u7AEF\u90FD\u7528\u3002\u7559\u7A7A\u5C31\u7528\u9ED8\u8BA4\u5199\u6CD5\u3002",
         "How you want notes written: which callouts, margin notes, how quotes look. It is followed over the default way, by the light tier and the backend alike. Leave empty for the default."
@@ -31120,7 +31571,7 @@ Suggestion: ${res.hint}`) : "";
         this.display();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("Ithaca \u624B\u8D26\u5916\u89C2", "Ithaca notebook look")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("Ithaca \u624B\u8D26\u5916\u89C2", "Ithaca notebook look")).setDesc(
       tr(
         "\u89C6\u9891\u7B14\u8BB0\u7528\u80F6\u7247\u9875\u7709\u3001\u76F8\u7247\u5899\u3001\u90AE\u6233\u3001\u4FBF\u5229\u8D34\u548C\u7EA2\u8272\u65F6\u95F4\u6233\uFF1B\u53EA\u6539\u89C6\u9891\u7B14\u8BB0\u3002\u914D Ithaca \u4E3B\u9898\u65F6\u5B57\u4F53\u548C\u7EB8\u8272\u6700\u5B8C\u6574\u3002",
         "Video notes get a film header, a photo wall, postmarks, pinned notes and red timestamps; other notes are untouched. With the Ithaca theme the fonts and paper are complete."
@@ -31132,7 +31583,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u53EA\u4FDD\u7559\u6307\u5411\u5DF2\u6709\u7B14\u8BB0\u7684\u53CC\u94FE", "Keep only links to existing notes")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u53EA\u4FDD\u7559\u6307\u5411\u5DF2\u6709\u7B14\u8BB0\u7684\u53CC\u94FE", "Keep only links to existing notes")).setDesc(
       tr(
         "\u7B14\u8BB0\u91CC\u7684 [[\u53CC\u94FE]] \u6307\u5411\u5E93\u91CC\u6CA1\u6709\u7684\u7B14\u8BB0\u65F6\uFF0C\u6539\u6210\u7EAF\u6587\u5B57\u3002",
         "A [[link]] in the note that points to a note your vault does not have becomes plain text."
@@ -31143,7 +31594,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u4E3B\u9898\u6807\u8BB0", "Theme marks")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u4E3B\u9898\u6807\u8BB0", "Theme marks")).setDesc(
       tr(
         "\u7ED9\u8BA4\u8BC6\u8FD9\u4E9B\u7C7B\u7684\u4E3B\u9898\u7528\uFF1A\u4E00\u53E5\u8BDD\u7ED3\u8BBA\u653E\u6210\u526F\u9898\uFF08ih-sub\uFF09\uFF0C\u5708\u51FA\u7B2C\u4E00\u4E2A ==\u91CD\u70B9==\uFF08ih-circ\uFF09\uFF0Cstatus \u4E3A \u2705 \u7684\u7B14\u8BB0\u76D6\u5370\u7AE0\uFF08ih-stamp-done\uFF09\u3002\u9875\u9762\u4E0A\u5DF2\u6709\u7684\u526F\u9898\u3001\u5708\u548C\u5370\u7AE0\u4FDD\u7559\u4E0D\u52A8\u3002\u63D2\u4EF6\u672C\u8EAB\u4E0D\u5E26\u8FD9\u4E9B\u6837\u5F0F\u3002",
         "For themes that style these classes: the one-line takeaway as a subtitle (ih-sub), a circle around the first ==highlight== (ih-circ), and a stamp on notes whose status is \u2705 (ih-stamp-done). A subtitle, circle or stamp already on the page is kept. The plugin ships no style for them."
@@ -31154,7 +31605,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u6587\u7A3F\u5F15\u7528\u683C\u5F0F", "Transcript quote format")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u6587\u7A3F\u5F15\u7528\u683C\u5F0F", "Transcript quote format")).setDesc(
       tr(
         "\u5728\u9605\u8BFB\u5668\u91CC\u53F3\u952E\u4E00\u6BB5\u6587\u7A3F\u201C\u590D\u5236\u5F15\u7528\u201D\u201C\u63D2\u5165\u5230\u7B14\u8BB0\u201D\u6216\u628A\u5B83\u62D6\u8FDB\u7B14\u8BB0\u65F6\u4F7F\u7528\u3002\u53EF\u7528 {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}\uFF0C\\n \u8868\u793A\u6362\u884C\u3002",
         "Used when you right-click a transcript line in Reader to copy a quote or insert it into a note, or drag it into a note. Available: {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}; \\n is a line break."
@@ -31177,13 +31628,13 @@ Suggestion: ${res.hint}`) : "";
       text: tr("\u4E00\u952E\u603B\u7ED3\u914D\u7F6E", "Quick summary settings"),
       cls: "vs-subsection-title"
     });
-    new import_obsidian30.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8BED\u8A00", "Summary language")).addDropdown(
+    new import_obsidian31.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8BED\u8A00", "Summary language")).addDropdown(
       (dropdown) => dropdown.addOption("zh", "\u4E2D\u6587").addOption("en", tr("\u82F1\u6587", "English")).addOption("ja", tr("\u65E5\u6587", "Japanese")).setValue(this.plugin.settings.quickSummaryOptions.language).onChange(async (value) => {
         this.plugin.settings.quickSummaryOptions.language = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8D85\u65F6\u65F6\u95F4", "Summary timeout")).addSlider(
+    new import_obsidian31.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8D85\u65F6\u65F6\u95F4", "Summary timeout")).addSlider(
       (slider) => slider.setLimits(1, 30, 1).setValue(this.plugin.settings.quickSummaryOptions.timeoutMinutes).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.quickSummaryOptions.timeoutMinutes = value;
         await this.plugin.saveSettings();
@@ -31194,13 +31645,13 @@ Suggestion: ${res.hint}`) : "";
       text: tr("\u4E00\u952E\u63D0\u53D6\u6587\u7A3F\u914D\u7F6E", "Quick transcript settings"),
       cls: "vs-subsection-title"
     });
-    new import_obsidian30.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8BED\u8A00", "Transcript language")).addDropdown(
+    new import_obsidian31.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8BED\u8A00", "Transcript language")).addDropdown(
       (dropdown) => dropdown.addOption("zh", "\u4E2D\u6587").addOption("en", tr("\u82F1\u6587", "English")).addOption("ja", tr("\u65E5\u6587", "Japanese")).setValue(this.plugin.settings.quickTranscriptOptions.language).onChange(async (value) => {
         this.plugin.settings.quickTranscriptOptions.language = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8D85\u65F6\u65F6\u95F4", "Transcript timeout")).addSlider(
+    new import_obsidian31.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8D85\u65F6\u65F6\u95F4", "Transcript timeout")).addSlider(
       (slider) => slider.setLimits(1, 30, 1).setValue(this.plugin.settings.quickTranscriptOptions.timeoutMinutes).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.quickTranscriptOptions.timeoutMinutes = value;
         await this.plugin.saveSettings();
@@ -31209,25 +31660,25 @@ Suggestion: ${res.hint}`) : "";
   }
   createFileProcessingSection(containerEl) {
     const { section: section3 } = this.sectionCard(containerEl, "files", tr("\u6587\u4EF6\u4E0E\u547D\u540D", "Files and names"));
-    new import_obsidian30.Setting(section3).setName(tr("\u5904\u7406\u540E\u81EA\u52A8\u91CD\u547D\u540D", "Rename after processing")).addToggle(
+    new import_obsidian31.Setting(section3).setName(tr("\u5904\u7406\u540E\u81EA\u52A8\u91CD\u547D\u540D", "Rename after processing")).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.autoRenameEnabled).onChange(async (value) => {
         this.plugin.settings.autoRenameEnabled = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u91CD\u547D\u540D\u51B2\u7A81\u7B56\u7565", "Name clash")).addDropdown(
+    new import_obsidian31.Setting(section3).setName(tr("\u91CD\u547D\u540D\u51B2\u7A81\u7B56\u7565", "Name clash")).addDropdown(
       (drop) => drop.addOption("append-number", tr("\u8FFD\u52A0\u7F16\u53F7", "Add a number")).addOption("append-date", tr("\u8FFD\u52A0\u65E5\u671F", "Add the date")).addOption("skip", tr("\u8DF3\u8FC7", "Skip")).setValue(this.plugin.settings.renameConflictStrategy).onChange(async (v) => {
         this.plugin.settings.renameConflictStrategy = v;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u6279\u91CF\u5904\u7406\u5E76\u53D1\u6570", "Batch parallelism")).addSlider(
+    new import_obsidian31.Setting(section3).setName(tr("\u6279\u91CF\u5904\u7406\u5E76\u53D1\u6570", "Batch parallelism")).addSlider(
       (slider) => slider.setLimits(1, 10, 1).setValue(this.plugin.settings.batchConcurrency).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.batchConcurrency = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u6210\u529F\u72B6\u6001\u503C", "Success status")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u6210\u529F\u72B6\u6001\u503C", "Success status")).setDesc(
       tr(
         "\u5904\u7406\u6210\u529F\u540E\u5199\u8FDB status\u3002\u63D2\u4EF6\u81EA\u5DF1\u7684\u72B6\u6001\u53E6\u8BB0\u5728 video_summary_status\uFF0C\u6240\u4EE5\u8FD9\u91CC\u53EF\u4EE5\u586B\u4F60\u5E93\u91CC\u201C\u5F85\u6574\u7406\u201D\u7684\u6807\u8BB0\uFF0C\u4F8B\u5982 \u274C\u3002",
         `Written to status after a note is processed. The plugin keeps its own state in video_summary_status, so this can be your vault's "to review" mark, such as \u274C.`
@@ -31236,7 +31687,7 @@ Suggestion: ${res.hint}`) : "";
       (text2) => text2.setPlaceholder(tr("\u4F8B\u5982 success", "For example success")).setValue(this.plugin.settings.successStatusValue ?? "success").onChange(async (value) => {
         const normalized = normalizeSuccessStatusValue(value);
         if (normalized !== value.trim()) {
-          new import_obsidian30.Notice(
+          new import_obsidian31.Notice(
             tr(
               "\u6210\u529F\u72B6\u6001\u4E0D\u80FD\u7528\u5F85\u5904\u7406\u3001\u5904\u7406\u4E2D\u3001\u5931\u8D25\u6216\u6392\u9664\u7684\u6807\u8BB0\uFF0C\u5DF2\u6062\u590D\u4E3A success",
               "The success status cannot be a pending, processing, failed or excluded value; reset to success"
@@ -31263,7 +31714,7 @@ Suggestion: ${res.hint}`) : "";
     });
     const keys = this.plugin.settings.payloadKeys;
     const createKeySetting = (name, key) => {
-      new import_obsidian30.Setting(section3).setName(name).addText(
+      new import_obsidian31.Setting(section3).setName(name).addText(
         (text2) => text2.setPlaceholder(DEFAULT_SETTINGS.payloadKeys[key]).setValue(keys[key]).onChange(async (value) => {
           keys[key] = value.trim() || DEFAULT_SETTINGS.payloadKeys[key];
           this.plugin.api.setPayloadKeys(keys);
@@ -31285,14 +31736,14 @@ Suggestion: ${res.hint}`) : "";
       "wrench",
       tr("\u7F13\u5B58\u4E0E\u8C03\u8BD5", "Cache and debugging")
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u8C03\u8BD5\u6A21\u5F0F", "Debug mode")).addToggle(
+    new import_obsidian31.Setting(section3).setName(tr("\u8C03\u8BD5\u6A21\u5F0F", "Debug mode")).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.enableDebugMode).onChange(async (value) => {
         this.plugin.settings.enableDebugMode = value;
         this.plugin.api.setDebug(!!value);
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u5904\u7406\u524D\u540E\u7AEF\u81EA\u68C0", "Check the backend before processing")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u5904\u7406\u524D\u540E\u7AEF\u81EA\u68C0", "Check the backend before processing")).setDesc(
       tr(
         "\u540E\u7AEF\u4E0D\u53EF\u8FBE\u65F6\u5148\u63D0\u793A\uFF0C\u53E6\u4E00\u4E2A\u540E\u7AEF\u53EF\u7528\u65F6\u5EFA\u8BAE\u5207\u6362\u3002",
         "Warns when the backend is unreachable and suggests the other one if it works."
@@ -31303,7 +31754,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian30.Setting(section3).setName(tr("\u77ED\u94FE\u81EA\u52A8\u5C55\u5F00", "Expand short links")).setDesc(
+    new import_obsidian31.Setting(section3).setName(tr("\u77ED\u94FE\u81EA\u52A8\u5C55\u5F00", "Expand short links")).setDesc(
       tr(
         "\u628A b23.tv\u3001v.douyin.com\u3001xhslink.com \u7B49\u77ED\u94FE\u6362\u6210\u6700\u7EC8\u94FE\u63A5\u518D\u53D1\u9001\uFF0C\u51CF\u5C11\u4E0B\u8F7D\u5931\u8D25\u3002",
         "Sends the final link instead of b23.tv, v.douyin.com, xhslink.com and other short links, so fewer downloads fail."
@@ -31315,7 +31766,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    const historyLimitSetting = new import_obsidian30.Setting(section3).setName(tr("\u5904\u7406\u5386\u53F2\u4E0A\u9650", "History limit")).setDesc(
+    const historyLimitSetting = new import_obsidian31.Setting(section3).setName(tr("\u5904\u7406\u5386\u53F2\u4E0A\u9650", "History limit")).setDesc(
       tr(
         `${this.plugin.settings.historyLimit ?? 300} \u6761`,
         `${this.plugin.settings.historyLimit ?? 300} entries`
@@ -31329,14 +31780,14 @@ Suggestion: ${res.hint}`) : "";
     );
     const cacheSubsection = section3.createDiv({ cls: "vs-subsection" });
     cacheSubsection.createDiv({ text: tr("\u7F13\u5B58\u914D\u7F6E", "Cache"), cls: "vs-subsection-title" });
-    const cacheStatusSetting = new import_obsidian30.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u72B6\u6001", "Cache status")).addButton(
+    const cacheStatusSetting = new import_obsidian31.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u72B6\u6001", "Cache status")).addButton(
       (button) => button.setButtonText(tr("\u{1F4CA} \u67E5\u770B\u72B6\u6001", "\u{1F4CA} Show status")).setClass("cache-status-btn").onClick(async () => {
         try {
           const stats = this.plugin.api.getCacheStats();
           await this.showCachePreviewModal(stats);
         } catch (error) {
           console.error("\u83B7\u53D6\u7F13\u5B58\u7EDF\u8BA1\u5931\u8D25:", error);
-          new import_obsidian30.Notice(
+          new import_obsidian31.Notice(
             tr(
               `\u274C \u83B7\u53D6\u7F13\u5B58\u7EDF\u8BA1\u5931\u8D25: ${errorMessage(error)}`,
               `\u274C Could not read cache statistics: ${errorMessage(error)}`
@@ -31347,7 +31798,7 @@ Suggestion: ${res.hint}`) : "";
       })
     );
     cacheStatusSetting.controlEl.addClass("cache-setting-item");
-    const enableCacheSetting = new import_obsidian30.Setting(cacheSubsection).setName(tr("\u542F\u7528\u7F13\u5B58", "Use the cache")).setDesc(
+    const enableCacheSetting = new import_obsidian31.Setting(cacheSubsection).setName(tr("\u542F\u7528\u7F13\u5B58", "Use the cache")).setDesc(
       tr(
         "\u7F13\u5B58\u5DF2\u5904\u7406\u7684\u89C6\u9891\u7ED3\u679C\uFF0C\u907F\u514D\u91CD\u590D\u8C03\u7528API\uFF08\u8282\u7701\u8D39\u7528\uFF09",
         "Keep processed results to avoid calling the API again (saves money)"
@@ -31357,14 +31808,14 @@ Suggestion: ${res.hint}`) : "";
         this.plugin.settings.enableCache = value;
         this.plugin.api.setCacheEnabled(value);
         await this.plugin.saveSettings();
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           value ? tr("\u2705 \u7F13\u5B58\u5DF2\u542F\u7528", "\u2705 Cache on") : tr("\u274C \u7F13\u5B58\u5DF2\u7981\u7528", "\u274C Cache off"),
           2e3
         );
       })
     );
     enableCacheSetting.controlEl.addClass("cache-setting-item");
-    const expirySetting = new import_obsidian30.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u8FC7\u671F\u65F6\u95F4", "Cache expiry")).setDesc(
+    const expirySetting = new import_obsidian31.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u8FC7\u671F\u65F6\u95F4", "Cache expiry")).setDesc(
       tr(
         `${this.plugin.settings.cacheExpiryDays ?? 30} \u5929`,
         `${this.plugin.settings.cacheExpiryDays ?? 30} days`
@@ -31393,7 +31844,7 @@ Suggestion: ${res.hint}`) : "";
       try {
         await this.addTestCacheData();
       } catch (error) {
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             `\u274C \u6DFB\u52A0\u6D4B\u8BD5\u6570\u636E\u5931\u8D25: ${errorMessage(error)}`,
             `\u274C Could not add test data: ${errorMessage(error)}`
@@ -31410,7 +31861,7 @@ Suggestion: ${res.hint}`) : "";
       try {
         this.plugin.api.cleanupCache();
         const stats = this.plugin.api.getCacheStats();
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             `\u{1F9F9} \u5DF2\u6E05\u7406\u8FC7\u671F\u7F13\u5B58\uFF0C\u5F53\u524D\u7F13\u5B58 ${stats.size} \u9879`,
             `\u{1F9F9} Removed expired entries; ${stats.size} left`
@@ -31419,7 +31870,7 @@ Suggestion: ${res.hint}`) : "";
         );
       } catch (error) {
         console.error("\u6E05\u7406\u8FC7\u671F\u7F13\u5B58\u5931\u8D25:", error);
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(
             `\u274C \u6E05\u7406\u8FC7\u671F\u7F13\u5B58\u5931\u8D25: ${errorMessage(error)}`,
             `\u274C Could not remove expired entries: ${errorMessage(error)}`
@@ -31448,10 +31899,10 @@ Suggestion: ${res.hint}`) : "";
       if (confirmed) {
         try {
           this.plugin.api.clearCache();
-          new import_obsidian30.Notice(tr("\u{1F5D1}\uFE0F \u5DF2\u6E05\u7A7A\u6240\u6709\u7F13\u5B58", "\u{1F5D1}\uFE0F Cache cleared"), 3e3);
+          new import_obsidian31.Notice(tr("\u{1F5D1}\uFE0F \u5DF2\u6E05\u7A7A\u6240\u6709\u7F13\u5B58", "\u{1F5D1}\uFE0F Cache cleared"), 3e3);
         } catch (error) {
           console.error("\u6E05\u7A7A\u7F13\u5B58\u5931\u8D25:", error);
-          new import_obsidian30.Notice(
+          new import_obsidian31.Notice(
             tr(
               `\u274C \u6E05\u7A7A\u7F13\u5B58\u5931\u8D25: ${errorMessage(error)}`,
               `\u274C Could not clear the cache: ${errorMessage(error)}`
@@ -31490,7 +31941,7 @@ Suggestion: ${res.hint}`) : "";
    * 显示缓存预览模态框
    */
   async showCachePreviewModal(stats) {
-    const modal = new import_obsidian31.Modal(this.app);
+    const modal = new import_obsidian32.Modal(this.app);
     modal.modalEl.addClass("ap", "ap-modal");
     modal.titleEl.setText(tr("\u{1F4CA} \u7F13\u5B58\u9884\u89C8", "\u{1F4CA} Cache preview"));
     const { contentEl } = modal;
@@ -31501,7 +31952,7 @@ Suggestion: ${res.hint}`) : "";
         await renderModalContent(contentEl, newStats);
       } catch (error) {
         console.error("\u274C \u5237\u65B0\u6A21\u6001\u6846\u5185\u5BB9\u5931\u8D25:", error);
-        new import_obsidian30.Notice(
+        new import_obsidian31.Notice(
           tr(`\u274C \u5237\u65B0\u5931\u8D25: ${errorMessage(error)}`, `\u274C Could not refresh: ${errorMessage(error)}`),
           5e3
         );
@@ -31527,7 +31978,7 @@ Suggestion: ${res.hint}`) : "";
       addStatCard(tr("\u603B\u5927\u5C0F", "Total size"), this.formatBytes(currentStats.totalSize));
       if (currentStats.size > 0) {
         const previewSection = container.createDiv({ cls: "cache-preview-content" });
-        new import_obsidian30.Setting(previewSection).setName(tr("\u7F13\u5B58\u5185\u5BB9\u9884\u89C8", "Cache contents")).setHeading();
+        new import_obsidian31.Setting(previewSection).setName(tr("\u7F13\u5B58\u5185\u5BB9\u9884\u89C8", "Cache contents")).setHeading();
         await this.showCacheContentPreview(previewSection);
       } else {
         const emptySection = container.createDiv({ cls: "cache-empty-section" });
@@ -31616,12 +32067,12 @@ Suggestion: ${res.hint}`) : "";
           try {
             await this.plugin.api.removeCacheItem(item.url, item.mode, item.language);
             itemEl.remove();
-            new import_obsidian30.Notice(
+            new import_obsidian31.Notice(
               tr(`\u2705 \u5DF2\u5220\u9664\u7F13\u5B58\u9879: ${item.url}`, `\u2705 Removed cache entry: ${item.url}`),
               3e3
             );
           } catch (error) {
-            new import_obsidian30.Notice(
+            new import_obsidian31.Notice(
               tr(
                 `\u274C \u5220\u9664\u5931\u8D25: ${errorMessage(error)}`,
                 `\u274C Could not delete: ${errorMessage(error)}`
@@ -31674,11 +32125,11 @@ Suggestion: ${res.hint}`) : "";
         "zh",
         testResult
       );
-      new import_obsidian30.Notice(tr("\u2705 \u5DF2\u6DFB\u52A0\u6D4B\u8BD5\u7F13\u5B58\u9879", "\u2705 Test cache entry added"), 3e3);
+      new import_obsidian31.Notice(tr("\u2705 \u5DF2\u6DFB\u52A0\u6D4B\u8BD5\u7F13\u5B58\u9879", "\u2705 Test cache entry added"), 3e3);
       this.plugin.api.getCacheStats();
     } catch (error) {
       console.error("\u6DFB\u52A0\u6D4B\u8BD5\u7F13\u5B58\u6570\u636E\u5931\u8D25:", error);
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         tr(
           `\u274C \u6DFB\u52A0\u6D4B\u8BD5\u7F13\u5B58\u6570\u636E\u5931\u8D25: ${errorMessage(error)}`,
           `\u274C Could not add test cache data: ${errorMessage(error)}`

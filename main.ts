@@ -72,6 +72,7 @@ import { safeExternalHttpUrl } from './utils/SafeExternalUrl';
 import { JobStore } from './core/JobStore';
 import { JobService } from './core/JobService';
 import { BackendControl } from './core/BackendControl';
+import { DEFAULT_VISUAL_MODEL, VisualReader, type VisualReaderMode } from './core/VisualReader';
 import { BackendInstaller } from './core/BackendInstaller';
 import { renderBackendSettings, renderModelSettings } from './views/BackendSettings';
 import { LEGACY_LLM_FIELDS, hasSecretStorage, migrateAiSlot } from './core/ModelSettings';
@@ -157,6 +158,7 @@ export default class VideoSummaryPlugin extends Plugin {
 
   /** 后端在不在、按住队列、“启动后端”都在这里 */
   backend: BackendControl;
+  visualReader: VisualReader;
   /** 从设置页安装、接管、更新后端，并把模型和密钥交给它 */
   installer: BackendInstaller;
 
@@ -228,6 +230,12 @@ export default class VideoSummaryPlugin extends Plugin {
     this.jobService = new JobService(this, this.jobs);
     this.backend = new BackendControl(this);
     this.backend.attach();
+    this.visualReader = new VisualReader({
+      app: this.app,
+      endpoint: () => this.backend.endpoint(),
+      model: () => this.settings.visualModel || DEFAULT_VISUAL_MODEL,
+      language: () => this.settings.defaultLanguage,
+    });
     this.installer = new BackendInstaller(this);
     this.addBackendStatusBar();
     this.noteIndex = new NoteIndex(
@@ -343,7 +351,30 @@ export default class VideoSummaryPlugin extends Plugin {
     }
   }
 
+  /** The video link in a note's properties, when it has one. */
+  videoUrlOf(file: TFile): string | undefined {
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    for (const field of ['link', 'video_url', 'source_url', 'url']) {
+      const value: unknown = frontmatter?.[field];
+      if (typeof value === 'string' && VideoUtils.isValidVideoUrl(value.trim()))
+        return value.trim();
+    }
+    return undefined;
+  }
+
   private addCommands() {
+    this.addCommand({
+      id: 'read-screen',
+      name: tr('读画面：把视频画面要点补进当前笔记', 'Read the screen into the current note'),
+      checkCallback: (checking: boolean) => {
+        const file = this.app.workspace.getActiveFile();
+        const url = file ? this.videoUrlOf(file) : undefined;
+        if (!file || !url) return false;
+        if (!checking) this.visualReader.enqueue(file, url);
+        return true;
+      },
+    });
+
     // 主要命令：快速总结当前笔记
     this.addCommand({
       id: 'quick',
@@ -4087,6 +4118,26 @@ class VideoSummarySettingTab extends PluginSettingTab {
             const depth = value as ProcessingDepth;
             this.plugin.settings.defaultProcessingDepth = depth;
             this.plugin.api.setAnalysisDefaults({ processingDepth: depth });
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(section)
+      .setName(tr('读画面（本机 agy）', 'Read the screen (agy on this computer)'))
+      .setDesc(
+        tr(
+          '笔记写完后，让这台电脑上的 agy 看一遍 720p 画面，把代码、界面、幻灯片上的字和截图补进笔记末尾。要装好 Antigravity，并用本机后端；用的是你自己的 Gemini 额度，一个 12 分钟的视频约占每周额度 1%。',
+          'After a note is written, agy on this computer watches the 720p picture and adds code, screens and slide text, with frames, to the end of the note. Needs Antigravity and a backend on this computer; it uses your own Gemini quota, about 1% of the weekly limit for a 12-minute video.',
+        ),
+      )
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOption('off', tr('关', 'Off'))
+          .addOption('lessons', tr('教程和课程', 'Tutorials and courses'))
+          .addOption('always', tr('每个视频', 'Every video'))
+          .setValue(this.plugin.settings.visualReader)
+          .onChange(async (value) => {
+            this.plugin.settings.visualReader = value as VisualReaderMode;
             await this.plugin.saveSettings();
           }),
       );

@@ -1,0 +1,212 @@
+import { tr } from '../utils/i18n';
+import { buildTimestampUrl, formatTimestamp } from './KnowledgeModel';
+
+/**
+ * Reads what a video shows on screen with the agy command (Antigravity) on this computer.
+ *
+ * Measured 2026-11-25 on a 60 s screen recording: Gemini sees a video at a fixed reduced size, so
+ * 720p reads as well as 1080p; watching the video it fills in small list items from common sense,
+ * while a still frame of the same moment is copied word for word. So it runs in two passes: the
+ * video picks the moments, then the frames of those moments are read.
+ */
+
+export type VisualReaderMode = 'off' | 'lessons' | 'always';
+export const DEFAULT_VISUAL_MODEL = 'gemini-4-neon-medium';
+export const MAX_MOMENTS = 12;
+
+const START = '<!-- video-summary-visual:start -->';
+const END = '<!-- video-summary-visual:end -->';
+
+export interface VisualMoment {
+  seconds: number;
+  title: string;
+  what: string;
+  exact: boolean;
+}
+
+export interface ReadMoment extends VisualMoment {
+  /** Vault path of the saved frame, when one was saved. */
+  image?: string;
+  /** Screen text copied from the frame. */
+  text: string;
+}
+
+/** Whether a finished note's content type asks for the screen to be read. */
+export function wantsVisual(mode: VisualReaderMode, contentType: string | undefined): boolean {
+  if (mode === 'always') return true;
+  if (mode !== 'lessons') return false;
+  return contentType === 'tutorial' || contentType === 'course';
+}
+
+/** "5:58", "05:58", "1:02:03" or a number of seconds. */
+export function parseClock(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value !== 'string') return null;
+  const parts = value.trim().split(':');
+  if (parts.length > 3 || parts.some((part) => !/^\d+(?:\.\d+)?$/.test(part))) return null;
+  return parts.reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+/** The first JSON object in a model reply, which may be wrapped in a code fence or prose. */
+export function firstJsonObject(text: string): unknown {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+const languageName = (language: string) =>
+  language === 'en' ? 'English' : language === 'ja' ? 'Japanese' : 'Simplified Chinese';
+
+export function momentsPrompt(file: string, language: string): string {
+  return [
+    `Watch the video file ${file} in this folder, with its sound. Do not use any tool to extract frames, transcode or zoom; watch the video itself.`,
+    'Find the moments where the screen carries information the speech does not fully say: code, commands, settings and menus, slides, formulas, tables, diagrams, on-screen lists and numbers. Skip talking heads, b-roll, the platform logo and burned-in subtitles.',
+    `Return up to ${MAX_MOMENTS} moments in time order, each at a second when that screen is fully shown and steady. Two moments showing the same screen count as one.`,
+    'Reply with one JSON object and nothing else:',
+    '{"moments":[{"t":"MM:SS","title":"short title","what":"one or two sentences: what the screen shows that the speech leaves out","exact":true}]}',
+    '"exact" is true when the screen has text worth copying word for word: code, commands, names, numbers.',
+    `Write "title" (at most 12 words) and "what" in ${languageName(language)}.`,
+    'If nothing on screen is worth it, reply {"moments":[]}.',
+  ].join('\n');
+}
+
+/** null when the reply has no moments list at all, which is not the same as an empty one. */
+export function parseMoments(reply: string, duration?: number): VisualMoment[] | null {
+  const parsed = firstJsonObject(reply) as { moments?: unknown } | null;
+  if (!Array.isArray(parsed?.moments)) return null;
+  const list: unknown[] = parsed.moments;
+  const moments: VisualMoment[] = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const seconds = parseClock(item.t ?? item.time ?? item.seconds);
+    if (seconds === null || (duration && seconds > duration)) continue;
+    // A frame within two seconds of one already kept shows the same screen.
+    if (moments.some((moment) => Math.abs(moment.seconds - seconds) < 2)) continue;
+    moments.push({
+      seconds,
+      title: String(item.title ?? '').trim(),
+      what: String(item.what ?? '').trim(),
+      exact: item.exact !== false,
+    });
+  }
+  return moments.sort((a, b) => a.seconds - b.seconds).slice(0, MAX_MOMENTS);
+}
+
+/**
+ * Seconds around a moment to take candidate frames at. Measured 2026-11-25: on a 12-minute video
+ * the times agy gives from watching drift by up to about eight seconds in the second half.
+ */
+export const CANDIDATE_OFFSETS = [-6, -3, 0, 3];
+
+export const candidateName = (moment: number, candidate: number) =>
+  `m${String(moment + 1).padStart(2, '0')}_${'abcdefgh'[candidate]}.jpg`;
+
+export function framesPrompt(
+  moments: { title: string; what: string; files: string[] }[],
+  language: string,
+): string {
+  const list = moments.map(
+    (moment, index) =>
+      `Moment ${index + 1}: "${moment.title}" — ${moment.what}\nCandidates: ${moment.files.join(', ')}`,
+  );
+  return [
+    'The images in this folder are frames from a video, taken around moments someone described from watching it. The descriptions may be a few seconds off or wrong.',
+    ...list,
+    'For each moment, pick the one candidate that shows the described screen most fully and clearly. If no candidate shows it (for example they show a face, b-roll or another screen), pick none.',
+    'For the picked image, copy word for word the screen text that matters: code, commands, menu and setting names, list items, numbers, slide text. Keep the line breaks. Leave out burned-in subtitles, watermarks and the platform logo. Where text is cut off or unreadable, copy what you can see and then write …; never fill in from common sense.',
+    `Then rewrite "what" in ${languageName(language)} so it states only what the picked image shows, in one or two sentences, and give a short "title" (at most 12 words).`,
+    'Do not use any tool to crop or zoom.',
+    'Reply with one JSON object and nothing else:',
+    '{"moments":[{"n":1,"file":"m01_c.jpg","title":"...","what":"...","text":"..."}]}',
+    'Use "file":"" for a moment with no matching candidate.',
+  ].join('\n');
+}
+
+export interface FrameChoice {
+  file: string;
+  title: string;
+  what: string;
+  text: string;
+}
+
+/** The picked frame per moment number (1-based); moments with no match are left out. */
+export function parseFrameChoices(reply: string): Map<number, FrameChoice> {
+  const parsed = firstJsonObject(reply) as { moments?: unknown } | null;
+  const choices = new Map<number, FrameChoice>();
+  for (const raw of Array.isArray(parsed?.moments) ? parsed.moments : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const n = Number(item.n);
+    const file = typeof item.file === 'string' ? item.file.trim() : '';
+    if (!Number.isInteger(n) || n < 1 || !/^m\d{2}_[a-h]\.jpg$/.test(file)) continue;
+    choices.set(n, {
+      file,
+      title: String(item.title ?? '').trim(),
+      what: String(item.what ?? '').trim(),
+      text: String(item.text ?? '').trim(),
+    });
+  }
+  return choices;
+}
+
+/** A fence longer than any run of backticks inside the text. */
+function fence(text: string): string {
+  const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  return '`'.repeat(longest + 1);
+}
+
+export function renderVisualSection(
+  moments: ReadMoment[],
+  sourceUrl: string | undefined,
+  model: string,
+): string {
+  const lines = [
+    START,
+    tr('## 画面要点', '## On screen'),
+    '',
+    tr(
+      `> 本机 agy（${model}）看画面整理，截图上的字逐字读过；有出入时以截图为准。`,
+      `> Read from the picture by agy on this computer (${model}); the frames' text was copied word for word. Where they differ, the frame is right.`,
+    ),
+  ];
+  for (const moment of moments) {
+    const clock = formatTimestamp(moment.seconds);
+    const link = sourceUrl ? buildTimestampUrl(sourceUrl, moment.seconds) : undefined;
+    const stamp = link ? `[${clock}](${link})` : clock;
+    lines.push('', `### ${stamp} ${moment.title}`.trimEnd());
+    if (moment.image) lines.push('', `![[${moment.image.split('/').pop()}]]`);
+    if (moment.what) lines.push('', moment.what);
+    if (moment.text) {
+      const marks = fence(moment.text);
+      lines.push('', `${marks}text`, moment.text, marks);
+    }
+  }
+  lines.push(END);
+  return lines.join('\n');
+}
+
+/** Puts the section at the end of the note, replacing the one an earlier run wrote. */
+export function upsertVisualSection(note: string, section: string): string {
+  const start = note.indexOf(START);
+  const end = note.indexOf(END);
+  if (start >= 0 && end > start) {
+    return note.slice(0, start) + section + note.slice(end + END.length);
+  }
+  return `${note.replace(/\s*$/, '')}\n\n${section}\n`;
+}
+
+/** File-name-safe stem for the saved frames. */
+export function frameStem(basename: string): string {
+  const cleaned = basename
+    .replace(/[\\/:*?"<>|#^[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+  return cleaned || 'video';
+}

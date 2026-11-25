@@ -43,6 +43,7 @@ import {
 
 import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
+import { wantsVisual } from './VisualSection';
 export interface SubmitOptions {
   mode: ProcessingMode;
   language: SupportedLanguage;
@@ -577,6 +578,14 @@ export class JobService {
         );
       }
       await this.dropPending(job.id);
+      const sourceUrl = job.input.url || job.input.sourceUrl;
+      if (
+        file &&
+        sourceUrl &&
+        wantsVisual(this.plugin.settings.visualReader, result.content_type)
+      ) {
+        this.plugin.visualReader.enqueue(file, sourceUrl);
+      }
       this.plugin.addToHistory(file?.basename || noteName, 'success', job.mode, {
         path: file?.path,
         url: job.input.url || job.input.sourceUrl,

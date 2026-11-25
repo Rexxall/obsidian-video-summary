@@ -295,6 +295,10 @@ export interface VideoSummarySettings {
   defaultLanguage: 'zh' | 'en' | 'ja';
   defaultMode: ProcessingMode;
   defaultProcessingDepth: ProcessingDepth;
+  /** Read the picture with agy after a note is written: off, tutorials and courses, or every video. */
+  visualReader: 'off' | 'lessons' | 'always';
+  /** The agy model for reading the screen. */
+  visualModel: string;
   defaultContentType: RequestedContentType;
   autoRouteContent: boolean;
   attentionAssessmentEnabled: boolean;
