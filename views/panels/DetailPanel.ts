@@ -30,6 +30,7 @@ import { openPathInSystem } from '../../utils/desktop';
 import { isPlaceholderCover, smallerCover } from '../../core/CoverPlaceholder';
 import { tr } from '../../utils/i18n';
 import { renderSourceHealth } from './SourceHealthCard';
+import { historyDetailTarget } from '../../core/NoteArtifactLinks';
 /** 详情层：结果预览 + 写入方式 + 失败日志。写入笔记前能先看到要写什么。 */
 export function renderDetailPanel(container: HTMLElement, ctx: ViewContext) {
   const ref = ctx.state.detail;
@@ -55,6 +56,22 @@ export function renderDetailPanel(container: HTMLElement, ctx: ViewContext) {
   );
   if (!record) {
     ctx.closeDetail();
+    return;
+  }
+  const file = ctx.plugin.resolveHistoryNote(record);
+  const frontmatter: Record<string, unknown> | undefined = file
+    ? ctx.plugin.app.metadataCache.getFileCache(file)?.frontmatter
+    : undefined;
+  const linked =
+    typeof frontmatter?.video_artifact_id === 'string' ? frontmatter.video_artifact_id : '';
+  const target = historyDetailTarget(
+    record,
+    file?.path,
+    linked.trim() || (file ? ctx.plugin.noteLinks.get(file.path)?.artifactId : undefined),
+  );
+  if (target) {
+    ctx.state.detail = target;
+    renderStoredArtifactDetail(container, ctx, target.path, target.artifactId);
     return;
   }
   renderRecordDetail(container, ctx, record);

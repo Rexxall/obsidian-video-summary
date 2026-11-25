@@ -91,3 +91,17 @@ export class NoteArtifactLinks {
     this.listeners.forEach((listener) => listener());
   }
 }
+
+/**
+ * Where a history row should open. A finished job's full detail lives only in memory, so after
+ * Obsidian or the plugin restarts a row is just a history record; when its note has a stored
+ * record, that record holds the same reader, evidence and transcript, so open it instead.
+ */
+export function historyDetailTarget(
+  record: { result?: string },
+  notePath: string | undefined,
+  artifactId: string | undefined,
+): { kind: 'note'; path: string; artifactId: string } | null {
+  if (record.result !== 'success' || !notePath || !artifactId) return null;
+  return { kind: 'note', path: notePath, artifactId };
+}

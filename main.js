@@ -15556,6 +15556,78 @@ function renderSourceHealth(body, ctx, job) {
   return true;
 }
 
+// core/NoteArtifactLinks.ts
+var NoteArtifactLinks = class _NoteArtifactLinks {
+  constructor() {
+    this.byPath = /* @__PURE__ */ new Map();
+    this.listeners = /* @__PURE__ */ new Set();
+  }
+  static fromArtifact(artifact) {
+    return {
+      artifactId: artifact.artifact_id,
+      contentType: artifact.content_type || void 0,
+      attentionAction: artifact.attention?.action || void 0,
+      processingDepth: artifact.provenance?.processing_depth || void 0
+    };
+  }
+  rebuild(artifacts) {
+    this.byPath.clear();
+    const sorted = [...artifacts].sort(
+      (a, b) => String(a.updated_at || "").localeCompare(String(b.updated_at || ""))
+    );
+    for (const artifact of sorted) {
+      const path = artifact.source?.note_path;
+      if (path) this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
+    }
+    this.emit();
+  }
+  record(artifact) {
+    const path = artifact.source?.note_path;
+    if (!path) {
+      let changed = false;
+      for (const [key, link] of this.byPath) {
+        if (link.artifactId === artifact.artifact_id) changed = this.byPath.delete(key) || changed;
+      }
+      if (changed) this.emit();
+      return;
+    }
+    for (const [key, link] of this.byPath) {
+      if (link.artifactId === artifact.artifact_id && key !== path) this.byPath.delete(key);
+    }
+    this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
+    this.emit();
+  }
+  rename(oldPath, newPath) {
+    const link = this.byPath.get(oldPath);
+    if (!link) return;
+    this.byPath.delete(oldPath);
+    this.byPath.set(newPath, link);
+    this.emit();
+  }
+  remove(path) {
+    if (this.byPath.delete(path)) this.emit();
+  }
+  get(path) {
+    return this.byPath.get(path);
+  }
+  /** The note a record belongs to, if this map knows it. */
+  pathFor(artifactId) {
+    for (const [path, link] of this.byPath) if (link.artifactId === artifactId) return path;
+    return void 0;
+  }
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  emit() {
+    this.listeners.forEach((listener) => listener());
+  }
+};
+function historyDetailTarget(record, notePath, artifactId) {
+  if (record.result !== "success" || !notePath || !artifactId) return null;
+  return { kind: "note", path: notePath, artifactId };
+}
+
 // views/panels/DetailPanel.ts
 function renderDetailPanel(container, ctx) {
   const ref = ctx.state.detail;
@@ -15578,6 +15650,19 @@ function renderDetailPanel(container, ctx) {
   );
   if (!record) {
     ctx.closeDetail();
+    return;
+  }
+  const file = ctx.plugin.resolveHistoryNote(record);
+  const frontmatter = file ? ctx.plugin.app.metadataCache.getFileCache(file)?.frontmatter : void 0;
+  const linked = typeof frontmatter?.video_artifact_id === "string" ? frontmatter.video_artifact_id : "";
+  const target2 = historyDetailTarget(
+    record,
+    file?.path,
+    linked.trim() || (file ? ctx.plugin.noteLinks.get(file.path)?.artifactId : void 0)
+  );
+  if (target2) {
+    ctx.state.detail = target2;
+    renderStoredArtifactDetail(container, ctx, target2.path, target2.artifactId);
     return;
   }
   renderRecordDetail(container, ctx, record);
@@ -21749,6 +21834,7 @@ var DEFAULT_VISUAL_MODEL = "gemini-4-neon-medium";
 var MAX_MOMENTS = 12;
 var START = "<!-- video-summary-visual:start -->";
 var END = "<!-- video-summary-visual:end -->";
+var TRANSCRIPT_START = "<!-- video-summary-transcript:start -->";
 function wantsVisual(mode, contentType) {
   if (mode === "always") return true;
   if (mode !== "lessons") return false;
@@ -21867,19 +21953,36 @@ function renderVisualSection(moments, sourceUrl, model) {
       lines.push("", `${marks}text`, moment.text, marks);
     }
   }
-  lines.push(END);
+  lines.push("", END);
   return lines.join("\n");
 }
 function upsertVisualSection(note, section3) {
   const start = note.indexOf(START);
   const end = note.indexOf(END);
-  if (start >= 0 && end > start) {
-    return note.slice(0, start) + section3 + note.slice(end + END.length);
+  const rest = start >= 0 && end > start ? `${note.slice(0, start).replace(/\s*$/, "")}
+
+${note.slice(end + END.length).replace(/^\s*/, "")}` : note;
+  const transcript = rest.indexOf(TRANSCRIPT_START);
+  if (transcript >= 0) {
+    const before = rest.slice(0, transcript).replace(/\s*$/, "");
+    return `${before}
+
+${section3}
+
+${rest.slice(transcript)}`;
   }
-  return `${note.replace(/\s*$/, "")}
+  return `${rest.replace(/\s*$/, "")}
 
 ${section3}
 `;
+}
+function sectionImages(note) {
+  const start = note.indexOf(START);
+  const end = note.indexOf(END);
+  if (start < 0 || end <= start) return [];
+  return [...note.slice(start, end).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)].map(
+    (match) => match[1]
+  );
 }
 function frameStem(basename) {
   const cleaned = basename.replace(/[\\/:*?"<>|#^[\]]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
@@ -23366,7 +23469,16 @@ var VisualReader = class {
       }
       if (!read.length) return 0;
       const section3 = renderVisualSection(read, sourceUrl, this.deps.model());
-      await this.deps.app.vault.process(file, (note) => upsertVisualSection(note, section3));
+      let previous = [];
+      await this.deps.app.vault.process(file, (note) => {
+        previous = sectionImages(note);
+        return upsertVisualSection(note, section3);
+      });
+      const kept = new Set(read.map((moment) => moment.image?.split("/").pop()));
+      for (const name of previous.filter((item) => !kept.has(item))) {
+        const stale = this.deps.app.vault.getFiles().find((item) => item.name === name);
+        if (stale) await this.deps.app.fileManager.trashFile(stale);
+      }
       return read.length;
     } finally {
       fs.rmSync(hostDir, { recursive: true, force: true });
@@ -24578,74 +24690,6 @@ function drawModelRows(root, host, options) {
   );
   return () => ui.destroy();
 }
-
-// core/NoteArtifactLinks.ts
-var NoteArtifactLinks = class _NoteArtifactLinks {
-  constructor() {
-    this.byPath = /* @__PURE__ */ new Map();
-    this.listeners = /* @__PURE__ */ new Set();
-  }
-  static fromArtifact(artifact) {
-    return {
-      artifactId: artifact.artifact_id,
-      contentType: artifact.content_type || void 0,
-      attentionAction: artifact.attention?.action || void 0,
-      processingDepth: artifact.provenance?.processing_depth || void 0
-    };
-  }
-  rebuild(artifacts) {
-    this.byPath.clear();
-    const sorted = [...artifacts].sort(
-      (a, b) => String(a.updated_at || "").localeCompare(String(b.updated_at || ""))
-    );
-    for (const artifact of sorted) {
-      const path = artifact.source?.note_path;
-      if (path) this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
-    }
-    this.emit();
-  }
-  record(artifact) {
-    const path = artifact.source?.note_path;
-    if (!path) {
-      let changed = false;
-      for (const [key, link] of this.byPath) {
-        if (link.artifactId === artifact.artifact_id) changed = this.byPath.delete(key) || changed;
-      }
-      if (changed) this.emit();
-      return;
-    }
-    for (const [key, link] of this.byPath) {
-      if (link.artifactId === artifact.artifact_id && key !== path) this.byPath.delete(key);
-    }
-    this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
-    this.emit();
-  }
-  rename(oldPath, newPath) {
-    const link = this.byPath.get(oldPath);
-    if (!link) return;
-    this.byPath.delete(oldPath);
-    this.byPath.set(newPath, link);
-    this.emit();
-  }
-  remove(path) {
-    if (this.byPath.delete(path)) this.emit();
-  }
-  get(path) {
-    return this.byPath.get(path);
-  }
-  /** The note a record belongs to, if this map knows it. */
-  pathFor(artifactId) {
-    for (const [path, link] of this.byPath) if (link.artifactId === artifactId) return path;
-    return void 0;
-  }
-  subscribe(listener) {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-  emit() {
-    this.listeners.forEach((listener) => listener());
-  }
-};
 
 // core/ClaimLab.ts
 var CLAIM_LAB_CONTRACT_VERSION = "claim-lab-v1";
