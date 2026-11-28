@@ -3,7 +3,7 @@ import { type App, Notice, TFile } from 'obsidian';
 import { tr } from '../utils/i18n';
 import { desktopRequire, runProgram } from '../utils/desktop';
 import { locateContainer } from './BackendLauncher';
-import { endpointPort } from './BackendHealth';
+import { endpointPort, isLocalEndpoint } from './BackendHealth';
 import { formatTimestamp } from './KnowledgeModel';
 import { detectPlatform } from './Platform';
 import { placeScreenBlocks, stripScreenBlocks } from './ScreenPlacement';
@@ -96,9 +96,19 @@ export class VisualReader {
       if (!desktopRequire('fs')) return tr('只能在电脑上用', 'desktop only');
       if (!agyInstalled())
         return tr('没装 agy（Antigravity）', 'agy (Antigravity) is not installed');
+      if (!isLocalEndpoint(this.deps.endpoint()))
+        return tr('后端不在这台电脑上', 'the backend is not on this computer');
       const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
       if (!container?.running)
         return tr('这台电脑上没有在运行的后端', 'no backend is running on this computer');
+      const mounts = await runProgram('docker', [
+        'inspect',
+        '--format',
+        `{{range .Mounts}}{{if eq .Destination "${UPLOADS}"}}{{.Source}}{{end}}{{end}}`,
+        container.id,
+      ]);
+      if (mounts.code !== 0 || !mounts.stdout.trim())
+        return tr('后端没有挂载 uploads 文件夹', 'the backend has no uploads folder mounted');
       return null;
     })().catch(() => tr('检查没成功', 'the check failed'));
     this.checked = { at: Date.now(), missing };

@@ -22258,9 +22258,19 @@ var VisualReader = class {
       if (!desktopRequire("fs")) return tr("\u53EA\u80FD\u5728\u7535\u8111\u4E0A\u7528", "desktop only");
       if (!agyInstalled())
         return tr("\u6CA1\u88C5 agy\uFF08Antigravity\uFF09", "agy (Antigravity) is not installed");
+      if (!isLocalEndpoint(this.deps.endpoint()))
+        return tr("\u540E\u7AEF\u4E0D\u5728\u8FD9\u53F0\u7535\u8111\u4E0A", "the backend is not on this computer");
       const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
       if (!container?.running)
         return tr("\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u6709\u5728\u8FD0\u884C\u7684\u540E\u7AEF", "no backend is running on this computer");
+      const mounts = await runProgram("docker", [
+        "inspect",
+        "--format",
+        `{{range .Mounts}}{{if eq .Destination "${UPLOADS}"}}{{.Source}}{{end}}{{end}}`,
+        container.id
+      ]);
+      if (mounts.code !== 0 || !mounts.stdout.trim())
+        return tr("\u540E\u7AEF\u6CA1\u6709\u6302\u8F7D uploads \u6587\u4EF6\u5939", "the backend has no uploads folder mounted");
       return null;
     })().catch(() => tr("\u68C0\u67E5\u6CA1\u6210\u529F", "the check failed"));
     this.checked = { at: Date.now(), missing };
