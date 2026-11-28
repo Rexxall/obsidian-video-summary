@@ -1,13 +1,13 @@
-# Chrome Web Store listing: Video Summary Capture 0.9.1
+# Chrome Web Store listing: Video Summary Capture 0.10.0
 
 Everything the developer dashboard asks for, ready to paste. Checked against the Chrome Web Store program policies, the privacy-tab guide and the listing-image guide on developer.chrome.com on 2026-11-12.
 
 ## Package
 
-Upload `video-summary-capture-0.9.1.zip`, built from `browser-extension/`:
+Upload `video-summary-capture-0.10.0.zip`, built from `browser-extension/`:
 
 ```bash
-cd browser-extension && zip -qrX ../video-summary-capture-0.9.1.zip . -x README.md -x '.*' -x '*/.DS_Store' -x 'vendor/*.mjs'
+cd browser-extension && zip -qrX ../video-summary-capture-0.10.0.zip . -x README.md -x '.*' -x '*/.DS_Store' -x 'vendor/*.mjs'
 ```
 
 `vendor/*.mjs` are the module copies the tests import; the extension loads only `vendor/shared.global.js`.

@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here.
 
+## 2.15.0
+
+- **Notes can read the screen, not only the speech.** Turn on **Settings → Video Summary → Read the screen (agy on this computer)** for tutorials and courses, or for every video. Before the note is written, agy (Antigravity) on this computer watches the video at 720p and picks the moments where code, an interface or a slide matters; the note is then written from the speech and the screen together. Each moment sits next to the part of the summary it belongs to, as a `[!screen]` callout with the frame, one line on what it shows and the screen text copied word for word. It needs Antigravity and a backend on this computer, and uses your own Gemini quota (about 1% of the weekly limit for a 12-minute video). If reading fails, the note is written from the speech alone and a notice says why. Off by default.
+- **Read the screen into the current note** (command): adds the screen to a note that is already written. Running it again replaces its own callouts and moves the frames it replaces to the trash.
+- **X posts and WeChat articles.** A link to an X post with a video is transcribed like other videos; **X sign-in** and **Douyin sign-in** in the browser extension sync those cookies to your backend, as Bilibili sign-in does. A WeChat article with an uploaded video is transcribed; an article without one is read as an article note.
+- **Running a finished video again keeps the old note.** The new result goes to a copy beside it, so you can compare the two; notes that never finished still run in place.
+- **Right-click a video thumbnail and choose _Send this video_** in the browser extension (YouTube and Bilibili). With **Send captions** on, the video's own page is opened muted in a background tab to read its captions and closed right after; Chrome asks once for access to that site. On a page that is not a video, the extension now says to right-click a thumbnail.
+- **Finished history rows open their stored record after a restart**, on the reader, and say that the body is in the note.
+- **YouTube covers fall back to a smaller picture** when the large one is missing, instead of a blank card.
+- Browser extension 0.10.0.
+
 ## 2.14.1
 
 - **Bilibili frames at the video's own resolution.** With background sending on, ⌘⇧S on a Bilibili video saves its three frames at the size the video plays (1920×1080 for a 1080p video) instead of Bilibili's 480×270 previews. The page decodes a few seconds around each moment in a hidden player; the video you are watching keeps playing. Needs extension 0.9.1. Without background sending, or when the stream cannot be read, the previews are used as before.
