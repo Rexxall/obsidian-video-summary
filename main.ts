@@ -72,7 +72,12 @@ import { safeExternalHttpUrl } from './utils/SafeExternalUrl';
 import { JobStore } from './core/JobStore';
 import { JobService } from './core/JobService';
 import { BackendControl } from './core/BackendControl';
-import { DEFAULT_VISUAL_MODEL, VisualReader, type VisualReaderMode } from './core/VisualReader';
+import {
+  DEFAULT_VISUAL_MODEL,
+  VisualReader,
+  type VisualReaderMode,
+  visualSettingState,
+} from './core/VisualReader';
 import { BackendInstaller } from './core/BackendInstaller';
 import { renderBackendSettings, renderModelSettings } from './views/BackendSettings';
 import { LEGACY_LLM_FIELDS, hasSecretStorage, migrateAiSlot } from './core/ModelSettings';
@@ -4122,14 +4127,10 @@ class VideoSummarySettingTab extends PluginSettingTab {
           }),
       );
 
-    new Setting(section)
+    // Shown only where agy and a backend on this computer can run it, or once it is on. Built
+    // in place and hidden, so the row stays inside its group while the check runs.
+    const visualSetting = new Setting(section)
       .setName(tr('读画面（本机 agy）', 'Read the screen (agy on this computer)'))
-      .setDesc(
-        tr(
-          '笔记写完后，让这台电脑上的 agy 看一遍 720p 画面，把代码、界面、幻灯片上的字和截图补进笔记末尾。要装好 Antigravity，并用本机后端；用的是你自己的 Gemini 额度，一个 12 分钟的视频约占每周额度 1%。',
-          'After a note is written, agy on this computer watches the 720p picture and adds code, screens and slide text, with frames, to the end of the note. Needs Antigravity and a backend on this computer; it uses your own Gemini quota, about 1% of the weekly limit for a 12-minute video.',
-        ),
-      )
       .addDropdown((dropdown) =>
         dropdown
           .addOption('off', tr('关', 'Off'))
@@ -4141,6 +4142,23 @@ class VideoSummarySettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           }),
       );
+    visualSetting.settingEl.hide();
+    void this.plugin.visualReader.missing().then((missing) => {
+      const state = visualSettingState(this.plugin.settings.visualReader, missing);
+      if (state === 'hide') return;
+      visualSetting.setDesc(
+        state === 'warn'
+          ? tr(
+              `这台电脑现在读不了画面：${missing ?? ''}。开着的话，每个视频会先试一次再只用文稿写。`,
+              `This computer can't read the screen now: ${missing ?? ''}. While it is on, each video tries once, then is written from the speech only.`,
+            )
+          : tr(
+              '先让这台电脑上的 agy 看一遍 720p 画面，再把讲的话和画面一起写成笔记；代码、界面、幻灯片上的字连同截图放在对应的那段旁边。用你自己的 Gemini 额度，一个 12 分钟的视频约占每周额度 1%。',
+              'agy on this computer first watches the 720p picture, and the note is written from the speech and the screen together; code, screens and slide text sit next to the part they belong to, with frames. It uses your own Gemini quota, about 1% of the weekly limit for a 12-minute video.',
+            ),
+      );
+      visualSetting.settingEl.show();
+    });
 
     new Setting(section)
       .setName(tr('默认内容类型', 'Default content type'))

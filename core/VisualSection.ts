@@ -51,6 +51,19 @@ export function wantsVisualBefore(
   return mode === 'always' || (mode === 'lessons' && wantsVisual(mode, requestedType));
 }
 
+/**
+ * How the settings show the screen-reading choice. It needs agy and a backend container on this
+ * computer, which most people do not have, so it stays out of their way; once it is on, it stays
+ * visible so it can be turned off, with what is missing.
+ */
+export function visualSettingState(
+  mode: VisualReaderMode,
+  missing: string | null | undefined,
+): 'show' | 'warn' | 'hide' {
+  if (missing === null) return 'show';
+  return mode === 'off' ? 'hide' : 'warn';
+}
+
 /** "5:58", "05:58", "1:02:03" or a number of seconds. */
 export function parseClock(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;

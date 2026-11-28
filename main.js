@@ -21889,6 +21889,10 @@ function wantsVisual(mode, contentType) {
 function wantsVisualBefore(mode, requestedType) {
   return mode === "always" || mode === "lessons" && wantsVisual(mode, requestedType);
 }
+function visualSettingState(mode, missing) {
+  if (missing === null) return "show";
+  return mode === "off" ? "hide" : "warn";
+}
 function parseClock2(value) {
   if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
   if (typeof value !== "string") return null;
@@ -22218,6 +22222,22 @@ var COOKIE_FILES = {
 var UPLOADS = "/home/node/uploads";
 var VisualError = class extends Error {
 };
+function agyInstalled() {
+  const fs = desktopRequire("fs");
+  const env = desktopRequire("process")?.env;
+  if (!fs || !env) return false;
+  const home = env.HOME || env.USERPROFILE || "";
+  const windows = !!env.USERPROFILE && !env.HOME;
+  const dirs = [
+    ...(env.PATH || "").split(windows ? ";" : ":"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    `${home}/.local/bin`,
+    `${home}/.antigravity/bin`
+  ].filter(Boolean);
+  const names = windows ? ["agy.exe", "agy.cmd"] : ["agy"];
+  return dirs.some((dir) => names.some((name) => fs.existsSync(`${dir}/${name}`)));
+}
 function canReadScreen(url) {
   return !!url && DOWNLOADABLE.has(detectPlatform2(url));
 }
@@ -22226,6 +22246,25 @@ var VisualReader = class {
     this.deps = deps;
     this.queue = Promise.resolve();
     this.running = /* @__PURE__ */ new Set();
+    this.checked = null;
+  }
+  /**
+   * What this computer lacks for reading the screen, in a few words, or null when it can run.
+   * Checked when asked (the settings page), never at startup; kept for half a minute.
+   */
+  missing() {
+    if (this.checked && Date.now() - this.checked.at < 3e4) return this.checked.missing;
+    const missing = (async () => {
+      if (!desktopRequire("fs")) return tr("\u53EA\u80FD\u5728\u7535\u8111\u4E0A\u7528", "desktop only");
+      if (!agyInstalled())
+        return tr("\u6CA1\u88C5 agy\uFF08Antigravity\uFF09", "agy (Antigravity) is not installed");
+      const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
+      if (!container?.running)
+        return tr("\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u6709\u5728\u8FD0\u884C\u7684\u540E\u7AEF", "no backend is running on this computer");
+      return null;
+    })().catch(() => tr("\u68C0\u67E5\u6CA1\u6210\u529F", "the check failed"));
+    this.checked = { at: Date.now(), missing };
+    return missing;
   }
   isRunning(file) {
     return this.running.has(file.path);
@@ -31697,17 +31736,27 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian31.Setting(section3).setName(tr("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)")).setDesc(
-      tr(
-        "\u7B14\u8BB0\u5199\u5B8C\u540E\uFF0C\u8BA9\u8FD9\u53F0\u7535\u8111\u4E0A\u7684 agy \u770B\u4E00\u904D 720p \u753B\u9762\uFF0C\u628A\u4EE3\u7801\u3001\u754C\u9762\u3001\u5E7B\u706F\u7247\u4E0A\u7684\u5B57\u548C\u622A\u56FE\u8865\u8FDB\u7B14\u8BB0\u672B\u5C3E\u3002\u8981\u88C5\u597D Antigravity\uFF0C\u5E76\u7528\u672C\u673A\u540E\u7AEF\uFF1B\u7528\u7684\u662F\u4F60\u81EA\u5DF1\u7684 Gemini \u989D\u5EA6\uFF0C\u4E00\u4E2A 12 \u5206\u949F\u7684\u89C6\u9891\u7EA6\u5360\u6BCF\u5468\u989D\u5EA6 1%\u3002",
-        "After a note is written, agy on this computer watches the 720p picture and adds code, screens and slide text, with frames, to the end of the note. Needs Antigravity and a backend on this computer; it uses your own Gemini quota, about 1% of the weekly limit for a 12-minute video."
-      )
-    ).addDropdown(
+    const visualSetting = new import_obsidian31.Setting(section3).setName(tr("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)")).addDropdown(
       (dropdown) => dropdown.addOption("off", tr("\u5173", "Off")).addOption("lessons", tr("\u6559\u7A0B\u548C\u8BFE\u7A0B", "Tutorials and courses")).addOption("always", tr("\u6BCF\u4E2A\u89C6\u9891", "Every video")).setValue(this.plugin.settings.visualReader).onChange(async (value) => {
         this.plugin.settings.visualReader = value;
         await this.plugin.saveSettings();
       })
     );
+    visualSetting.settingEl.hide();
+    void this.plugin.visualReader.missing().then((missing) => {
+      const state = visualSettingState(this.plugin.settings.visualReader, missing);
+      if (state === "hide") return;
+      visualSetting.setDesc(
+        state === "warn" ? tr(
+          `\u8FD9\u53F0\u7535\u8111\u73B0\u5728\u8BFB\u4E0D\u4E86\u753B\u9762\uFF1A${missing ?? ""}\u3002\u5F00\u7740\u7684\u8BDD\uFF0C\u6BCF\u4E2A\u89C6\u9891\u4F1A\u5148\u8BD5\u4E00\u6B21\u518D\u53EA\u7528\u6587\u7A3F\u5199\u3002`,
+          `This computer can't read the screen now: ${missing ?? ""}. While it is on, each video tries once, then is written from the speech only.`
+        ) : tr(
+          "\u5148\u8BA9\u8FD9\u53F0\u7535\u8111\u4E0A\u7684 agy \u770B\u4E00\u904D 720p \u753B\u9762\uFF0C\u518D\u628A\u8BB2\u7684\u8BDD\u548C\u753B\u9762\u4E00\u8D77\u5199\u6210\u7B14\u8BB0\uFF1B\u4EE3\u7801\u3001\u754C\u9762\u3001\u5E7B\u706F\u7247\u4E0A\u7684\u5B57\u8FDE\u540C\u622A\u56FE\u653E\u5728\u5BF9\u5E94\u7684\u90A3\u6BB5\u65C1\u8FB9\u3002\u7528\u4F60\u81EA\u5DF1\u7684 Gemini \u989D\u5EA6\uFF0C\u4E00\u4E2A 12 \u5206\u949F\u7684\u89C6\u9891\u7EA6\u5360\u6BCF\u5468\u989D\u5EA6 1%\u3002",
+          "agy on this computer first watches the 720p picture, and the note is written from the speech and the screen together; code, screens and slide text sit next to the part they belong to, with frames. It uses your own Gemini quota, about 1% of the weekly limit for a 12-minute video."
+        )
+      );
+      visualSetting.settingEl.show();
+    });
     new import_obsidian31.Setting(section3).setName(tr("\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B", "Default content type")).addDropdown(
       (dropdown) => dropdown.addOption("auto", tr("\u81EA\u52A8\u8BC6\u522B", "Automatic")).addOption("course", tr("\u8BFE\u7A0B", "Course")).addOption("interview", tr("\u8BBF\u8C08", "Interview")).addOption("tutorial", tr("\u6559\u7A0B", "Tutorial")).addOption("news", tr("\u65B0\u95FB", "News")).addOption("meeting", tr("\u4F1A\u8BAE", "Meeting")).addOption("review", tr("\u8BC4\u6D4B", "Review")).addOption("general", tr("\u901A\u7528", "General")).setValue(this.plugin.settings.defaultContentType).onChange(async (value) => {
         const contentType = value;

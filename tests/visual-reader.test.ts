@@ -12,6 +12,7 @@ import {
   sectionImages,
   upsertVisualSection,
   wantsVisual,
+  visualSettingState,
   wantsVisualBefore,
 } from '../core/VisualSection';
 
@@ -154,4 +155,13 @@ void test('the frames of the current section are listed for clean-up on a rerun'
 void test('frame names drop characters a file name or wikilink cannot hold', () => {
   assert.equal(frameStem('a/b: c#d [e] | f'), 'a b c d e f');
   assert.equal(frameStem('   '), 'video');
+});
+
+void test('the screen-reading choice shows only where it can run, or once it is on', () => {
+  assert.equal(visualSettingState('off', null), 'show');
+  assert.equal(visualSettingState('always', null), 'show');
+  assert.equal(visualSettingState('off', 'agy'), 'hide');
+  assert.equal(visualSettingState('lessons', 'agy'), 'warn');
+  // Still checking: nothing is shown yet for someone who never turned it on.
+  assert.equal(visualSettingState('off', undefined), 'hide');
 });

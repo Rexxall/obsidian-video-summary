@@ -18,7 +18,12 @@ import {
   parseMoments,
 } from './VisualSection';
 
-export { DEFAULT_VISUAL_MODEL, type VisualReaderMode, wantsVisual } from './VisualSection';
+export {
+  DEFAULT_VISUAL_MODEL,
+  type VisualReaderMode,
+  visualSettingState,
+  wantsVisual,
+} from './VisualSection';
 
 /** Platforms the backend's yt-dlp can download a picture stream from. */
 const DOWNLOADABLE = new Set(['youtube', 'bilibili', 'douyin', 'tiktok', 'x']);
@@ -40,6 +45,26 @@ interface NodeFs {
 
 class VisualError extends Error {}
 
+/** Whether an agy program file exists on the search path; no process is started. */
+function agyInstalled(): boolean {
+  const fs = desktopRequire('fs') as { existsSync(path: string): boolean } | undefined;
+  const env = (
+    desktopRequire('process') as { env?: Record<string, string | undefined> } | undefined
+  )?.env;
+  if (!fs || !env) return false;
+  const home = env.HOME || env.USERPROFILE || '';
+  const windows = !!env.USERPROFILE && !env.HOME;
+  const dirs = [
+    ...(env.PATH || '').split(windows ? ';' : ':'),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    `${home}/.local/bin`,
+    `${home}/.antigravity/bin`,
+  ].filter(Boolean);
+  const names = windows ? ['agy.exe', 'agy.cmd'] : ['agy'];
+  return dirs.some((dir) => names.some((name) => fs.existsSync(`${dir}/${name}`)));
+}
+
 export interface VisualReaderDeps {
   app: App;
   endpoint: () => string;
@@ -57,7 +82,28 @@ export class VisualReader {
   private queue: Promise<void> = Promise.resolve();
   private readonly running = new Set<string>();
 
+  private checked: { at: number; missing: Promise<string | null> } | null = null;
+
   constructor(private readonly deps: VisualReaderDeps) {}
+
+  /**
+   * What this computer lacks for reading the screen, in a few words, or null when it can run.
+   * Checked when asked (the settings page), never at startup; kept for half a minute.
+   */
+  missing(): Promise<string | null> {
+    if (this.checked && Date.now() - this.checked.at < 30_000) return this.checked.missing;
+    const missing = (async () => {
+      if (!desktopRequire('fs')) return tr('只能在电脑上用', 'desktop only');
+      if (!agyInstalled())
+        return tr('没装 agy（Antigravity）', 'agy (Antigravity) is not installed');
+      const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
+      if (!container?.running)
+        return tr('这台电脑上没有在运行的后端', 'no backend is running on this computer');
+      return null;
+    })().catch(() => tr('检查没成功', 'the check failed'));
+    this.checked = { at: Date.now(), missing };
+    return missing;
+  }
 
   isRunning(file: TFile): boolean {
     return this.running.has(file.path);
