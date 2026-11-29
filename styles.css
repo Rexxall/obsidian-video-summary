@@ -763,6 +763,7 @@
   border: 0;
   border-radius: var(--ap-r-sheet);
   background: var(--ap-glass);
+  color: var(--ap-label);
   -webkit-backdrop-filter: var(--ap-blur);
   backdrop-filter: var(--ap-blur);
   box-shadow: var(--ap-glass-edge), var(--ap-shadow-3);
