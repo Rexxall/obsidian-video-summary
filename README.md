@@ -1,24 +1,18 @@
 <p align="right"><a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a></p>
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/icon-dark.svg"><img src="assets/readme/icon-light.svg" width="96" height="96" alt="Video Summary icon"></picture></p>
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg">
-  <img src="assets/readme/hero-light.svg" width="100%" alt="Video Summary: paste a video link, get a finished note. A finished job for a TED talk above the note it wrote, with a summary and key points.">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Video Summary: a film strip with a finished summary note printed in its frame.">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/video-summary"><b>Install from Obsidian</b></a> · <a href="https://rexxall.github.io/video-summary/">See how it works</a></p>
 
-<img src="assets/readme/demo.webp" width="100%" alt="In the Video Summary side panel, a YouTube link is pasted and Start is pressed. The job finishes, the new note opens from Recently finished, and the page scrolls through its key frames, summary and timestamped points.">
-
-<img src="assets/readme/demo-light-tier.webp" width="100%" alt="On a YouTube video in Chrome, Command Shift S is pressed and the extension says Sent with captions. In Obsidian the job runs without the backend, and the finished note opens from Recently finished and scrolls.">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Video Summary: paste a link, file or transcript and press Start; the finished note opens with a summary first; then speakers and topics.">
+</picture>
 
 <p align="center"><b>No backend needed for YouTube.</b> Press ⌘⇧S on a video with captions and the <a href="https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn">browser extension</a> hands them to your summary model.</p>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-dark.svg">
-  <img src="assets/readme/cards-light.svg" width="100%" alt="Any source: links, recordings or a transcript. A finished note: summary, key points, transcript. Your own backend: on your computer, with your keys.">
-</picture>
 
 ## Start in three steps
 
