@@ -1,0 +1,56 @@
+name: Can't install or set up
+description: Video Summary will not install, enable or start working. 装不上、启用不了、用不起来
+labels: [setup]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out note contents, API keys and personal details. 请不要贴笔记内容、密钥和个人信息。
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How did you install it?
+      description: 安装方式
+      options:
+        - Community plugins
+        - Manually from a release
+        - BRAT
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where did you get stuck?
+      description: The step, and any message you saw. 卡在哪一步，看到了什么提示
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Settings → Community plugins → Video Summary. 插件版本
+      placeholder: '1.0.0'
+    validations:
+      required: true
+  - type: input
+    id: obsidian-version
+    attributes:
+      label: Obsidian version
+      description: Settings → General. Obsidian 版本
+      placeholder: '1.13.0'
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: 系统
+      placeholder: macOS 26, Windows 11, Ubuntu 26.04
+    validations:
+      required: true
+  - type: input
+    id: backend-version
+    attributes:
+      label: Backend version
+      description: Optional. Shown in the backend section of the settings. 后端版本
+    validations:
+      required: false

@@ -7749,7 +7749,7 @@ async function bilibiliNoteImages(app, url, notePath, cover, framesJson, frameFi
   return images;
 }
 
-// node_modules/qrcode-generator/dist/qrcode.mjs
+// ../../../Obsidian/Projects/.plugin-dev/video-summary-plugin/node_modules/qrcode-generator/dist/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
   const PAD0 = 236;
   const PAD1 = 17;
@@ -28074,6 +28074,29 @@ function clone4(value) {
 // main.ts
 var import_obsidian32 = require("obsidian");
 
+// utils/feedback.ts
+var TEMPLATES = {
+  bug: "2-bug.yml",
+  feature: "3-feature.yml"
+};
+function feedbackUrl(repo, kind, env) {
+  const params = new URLSearchParams({
+    template: TEMPLATES[kind],
+    "plugin-version": env.pluginVersion,
+    "obsidian-version": env.obsidianVersion,
+    os: env.os
+  });
+  return `https://github.com/${repo}/issues/new?${params.toString()}`;
+}
+function platformName(flags) {
+  if (flags.isIosApp) return "iOS";
+  if (flags.isAndroidApp) return "Android";
+  if (flags.isMacOS) return "macOS";
+  if (flags.isWin) return "Windows";
+  if (flags.isLinux) return "Linux";
+  return "";
+}
+
 // utils/settingGroups.ts
 function markSettingGroups(root) {
   root.parentElement?.toggleClass("ap-settings-host", root.parentElement.hasClass("setting-items"));
@@ -30857,8 +30880,30 @@ var VideoSummarySettingTab = class extends import_obsidian31.PluginSettingTab {
     this.createPlatformMatrixSection(advanced);
     this.createPayloadKeysSection(advanced);
     this.createAdvancedSection(advanced);
+    this.renderFeedback(containerEl);
     this.stopGroupMarks?.();
     this.stopGroupMarks = watchSettingGroups(containerEl);
+  }
+  /** 页底：报告问题和功能建议，打开仓库的 issue 表单，只带三个版本号 */
+  renderFeedback(containerEl) {
+    const row = containerEl.createDiv({ cls: "vs-settings-feedback" });
+    const env = {
+      pluginVersion: this.plugin.manifest.version,
+      obsidianVersion: import_obsidian31.apiVersion,
+      os: platformName(import_obsidian31.Platform)
+    };
+    const link = (text2, kind) => {
+      const button = row.createEl("button", {
+        text: text2,
+        cls: "vs-feedback-link",
+        attr: { type: "button" }
+      });
+      button.addEventListener("click", () => {
+        window.open(feedbackUrl("Rexxall/obsidian-video-summary", kind, env));
+      });
+    };
+    link(tr("\u62A5\u544A\u95EE\u9898", "Report a problem"), "bug");
+    link(tr("\u529F\u80FD\u5EFA\u8BAE", "Suggest a feature"), "feature");
   }
   /** 一段的标题 */
   group(containerEl, title) {

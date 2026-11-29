@@ -3600,6 +3600,32 @@ body {
   content: '▾ ';
 }
 
+/* 页底反馈：两个小字链接 */
+.vs-settings .vs-settings-feedback {
+  display: flex;
+  gap: 16px;
+  margin-top: 18px;
+  padding-bottom: 8px;
+}
+.vs-settings .vs-settings-feedback button.vs-feedback-link {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  cursor: pointer;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+.vs-settings .vs-settings-feedback button.vs-feedback-link:hover {
+  color: var(--text-accent);
+}
+.vs-settings .vs-settings-feedback button.vs-feedback-link:focus-visible {
+  border-radius: var(--radius-s);
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: 2px;
+}
+
 /* 安装检查 */
 .vs-settings .setup-guide-title-row {
   justify-content: space-between;

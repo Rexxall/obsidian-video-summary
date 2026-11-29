@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+- **Report a problem** and **Suggest a feature** at the bottom of the settings open the plugin's GitHub issue form with the plugin version, Obsidian version and operating system filled in. Nothing from your vault, settings or keys goes into the link.
+- Issue forms for setup trouble, bugs and feature requests.
+
 ## 2.15.0
 
 - **Notes can read the screen, not only the speech.** Turn on **Settings → Video Summary → Read the screen (agy on this computer)** for tutorials and courses, or for every video. Before the note is written, agy (Antigravity) on this computer watches the video at 720p and picks the moments where code, an interface or a slide matters; the note is then written from the speech and the screen together. Each moment sits next to the part of the summary it belongs to, as a `[!screen]` callout with the frame, one line on what it shows and the screen text copied word for word. It needs Antigravity and a backend on this computer, and uses your own Gemini quota (about 1% of the weekly limit for a 12-minute video). If reading fails, the note is written from the speech alone and a notice says why. Off by default.

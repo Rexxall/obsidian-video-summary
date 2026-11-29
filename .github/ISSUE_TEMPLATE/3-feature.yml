@@ -1,0 +1,49 @@
+name: Feature request
+description: Suggest something Video Summary should do. 功能建议
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task or problem, in your own words. 你想完成什么事
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: Optional. 你设想的做法（可不填）
+    validations:
+      required: false
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Settings → Community plugins → Video Summary. 插件版本
+      placeholder: '1.0.0'
+    validations:
+      required: false
+  - type: input
+    id: obsidian-version
+    attributes:
+      label: Obsidian version
+      description: Settings → General. Obsidian 版本
+      placeholder: '1.13.0'
+    validations:
+      required: false
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: 系统
+      placeholder: macOS 26, Windows 11, Ubuntu 26.04
+    validations:
+      required: false
+  - type: input
+    id: backend-version
+    attributes:
+      label: Backend version
+      description: Optional. Shown in the backend section of the settings. 后端版本
+    validations:
+      required: false

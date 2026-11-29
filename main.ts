@@ -10,6 +10,7 @@ import {
   MarkdownView,
   Notice,
   Platform,
+  apiVersion,
   Plugin,
   PluginSettingTab,
   Setting,
@@ -108,6 +109,7 @@ import { CourseStore } from './core/CourseStore';
 import { DEFAULT_QUOTE_TEMPLATE } from './core/TranscriptQuote';
 import { syncCourseIndexAtomic } from './core/CourseIndexWriter';
 import { Modal } from 'obsidian';
+import { feedbackUrl, platformName, type FeedbackKind } from './utils/feedback';
 
 import { fire } from './utils/fire';
 import { errorMessage } from './utils/errors';
@@ -3061,8 +3063,32 @@ class VideoSummarySettingTab extends PluginSettingTab {
     this.createPayloadKeysSection(advanced);
     this.createAdvancedSection(advanced);
 
+    this.renderFeedback(containerEl);
+
     this.stopGroupMarks?.();
     this.stopGroupMarks = watchSettingGroups(containerEl);
+  }
+
+  /** 页底：报告问题和功能建议，打开仓库的 issue 表单，只带三个版本号 */
+  private renderFeedback(containerEl: HTMLElement) {
+    const row = containerEl.createDiv({ cls: 'vs-settings-feedback' });
+    const env = {
+      pluginVersion: this.plugin.manifest.version,
+      obsidianVersion: apiVersion,
+      os: platformName(Platform),
+    };
+    const link = (text: string, kind: FeedbackKind) => {
+      const button = row.createEl('button', {
+        text,
+        cls: 'vs-feedback-link',
+        attr: { type: 'button' },
+      });
+      button.addEventListener('click', () => {
+        window.open(feedbackUrl('Rexxall/obsidian-video-summary', kind, env));
+      });
+    };
+    link(tr('报告问题', 'Report a problem'), 'bug');
+    link(tr('功能建议', 'Suggest a feature'), 'feature');
   }
 
   /** 一段的标题 */
