@@ -281,3 +281,23 @@ export function separateTables(note: string): string {
     })
     .join('');
 }
+
+/**
+ * Dataview runs inline code that starts with "=" (or "$=") as a query, so a copied screen text
+ * such as `= same thing` shows a parsing error. A zero-width space in front keeps it plain text.
+ * Fenced code is left alone; Dataview only reads inline code.
+ */
+export function quietInlineQueries(note: string): string {
+  let inFence = false;
+  return note
+    .split('\n')
+    .map((line) => {
+      if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line;
+      return line.replace(/(^|[^`])`(\$?=)/g, '$1`\u200B$2');
+    })
+    .join('\n');
+}

@@ -249,6 +249,17 @@ function separateTables(note) {
     return out.join("\n");
   }).join("");
 }
+function quietInlineQueries(note) {
+  let inFence = false;
+  return note.split("\n").map((line) => {
+    if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      return line;
+    }
+    if (inFence) return line;
+    return line.replace(/(^|[^`])`(\$?=)/g, "$1`\u200B$2");
+  }).join("\n");
+}
 
 // utils/i18n.ts
 var chinese = true;
@@ -17467,7 +17478,10 @@ ${body}`;
     }
     if (result.note) {
       const link = typeof fm.link === "string" ? fm.link : void 0;
-      result = { ...result, note: separateTables(linkTimestamps(result.note, link)) };
+      result = {
+        ...result,
+        note: quietInlineQueries(separateTables(linkTimestamps(result.note, link)))
+      };
     }
     if (prefs.themeMarks) {
       addDoneStamp(fm);

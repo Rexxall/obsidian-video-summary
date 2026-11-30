@@ -21,7 +21,7 @@ import { writePluginStatus } from './successStatus';
 import { addDoneStamp, markNoteBody, readExistingMarks } from './themeMarks';
 import { unlinkMissingNotes } from './wikiLinks';
 import { readTranscriptFold } from './NoteOutput';
-import { linkTimestamps, separateTables } from '../core/NoteStyle';
+import { linkTimestamps, quietInlineQueries, separateTables } from '../core/NoteStyle';
 import { markReadingView } from '../core/ReadingViewRule';
 
 /** Written into properties by older versions; kept in the plugin's own records since. */
@@ -244,7 +244,10 @@ export class NoteProcessor {
     if (result.note) {
       // [12:34] becomes a link to that second of the video.
       const link = typeof fm.link === 'string' ? fm.link : undefined;
-      result = { ...result, note: separateTables(linkTimestamps(result.note, link)) };
+      result = {
+        ...result,
+        note: quietInlineQueries(separateTables(linkTimestamps(result.note, link))),
+      };
     }
     if (prefs.themeMarks) {
       addDoneStamp(fm);

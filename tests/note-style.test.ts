@@ -174,3 +174,9 @@ test("the Ithaca style gets the video's channel, date, length and id; frames get
     ['cover', 'frame near [02:27]', 'frame near [04:53]', 'frame near [07:20]'],
   );
 });
+
+void test('inline code that starts with = is kept from running as a Dataview query', async () => {
+  const { quietInlineQueries } = await import('../core/NoteStyle');
+  const out = quietInlineQueries('`saves 200,000` / `= same thing` / `$=dv.x`\n```\n`= keep`\n```');
+  assert.equal(out, '`saves 200,000` / `\u200B= same thing` / `\u200B$=dv.x`\n```\n`= keep`\n```');
+});
