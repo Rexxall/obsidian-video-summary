@@ -4760,6 +4760,12 @@ body {
   width: 100%;
   max-height: none;
 }
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-bare .internal-embed {
+  float: none;
+  width: auto;
+  max-width: min(100%, 480px);
+  margin: 0 0 4px;
+}
 .markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-zoomed .internal-embed {
   float: none;
   width: auto;

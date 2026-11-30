@@ -274,7 +274,35 @@ var screenTextLabel = (lines) => tr(`\u5C4F\u5E55\u6587\u5B57 ${lines} \u884C`, 
 // core/ScreenBlockView.ts
 var import_obsidian = require("obsidian");
 var DONE = "vsScreen";
+var FRAME = /-画面-\d+\.(?:jpe?g|png|webp)$/i;
+function wrapWrittenFrames(el) {
+  for (const p of Array.from(el.querySelectorAll("p"))) {
+    if (p.closest(".callout")) continue;
+    const embeds = p.querySelectorAll(":scope > .internal-embed");
+    if (embeds.length !== 1) continue;
+    const embed = embeds[0];
+    if (!FRAME.test(embed.getAttribute("src") ?? "")) continue;
+    const rest = Array.from(p.childNodes).filter((node) => node !== embed);
+    const plain = rest.every(
+      (node) => node.nodeType === Node.TEXT_NODE && !node.textContent?.trim() || node instanceof HTMLElement && node.tagName === "A" || node instanceof HTMLElement && node.tagName === "BR"
+    );
+    if (!plain) continue;
+    const callout = createDiv({ cls: ["callout", "is-bare"], attr: { "data-callout": "screen" } });
+    const inner = callout.createDiv({ cls: "callout-title" }).createDiv({ cls: "callout-title-inner" });
+    inner.appendText(tr("\u5C4F\u5E55", "Screen"));
+    for (const link of rest.filter((node) => node instanceof HTMLElement)) {
+      if (link.tagName !== "A") continue;
+      inner.appendText(" ");
+      inner.append(link);
+    }
+    const caption = embed.getAttribute("alt")?.trim();
+    if (caption) inner.appendText(` ${caption}`);
+    callout.createDiv({ cls: "callout-content" }).append(embed);
+    p.replaceWith(callout);
+  }
+}
 function decorateScreenBlocks(app, el, ctx, mode) {
+  wrapWrittenFrames(el);
   const callouts = el.matches('.callout[data-callout="screen"]') ? [el] : Array.from(el.querySelectorAll('.callout[data-callout="screen"]'));
   for (const callout of callouts) {
     if (callout.dataset[DONE]) continue;

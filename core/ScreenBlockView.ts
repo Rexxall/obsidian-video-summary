@@ -1,8 +1,47 @@
 import { setIcon, type App, type MarkdownPostProcessorContext } from 'obsidian';
 
+import { tr } from '../utils/i18n';
 import { screenTextLabel, screenTextLines, type ScreenBlockMode } from './ScreenBlockMode';
 
 const DONE = 'vsScreen';
+const FRAME = /-画面-\d+\.(?:jpe?g|png|webp)$/i;
+
+/**
+ * The note writer may place a frame itself, as "![caption](frame) [m:ss](link)" in a paragraph.
+ * Such a paragraph is given the shape of a screen block, so it folds like the others.
+ */
+function wrapWrittenFrames(el: HTMLElement): void {
+  for (const p of Array.from(el.querySelectorAll<HTMLElement>('p'))) {
+    if (p.closest('.callout')) continue;
+    const embeds = p.querySelectorAll<HTMLElement>(':scope > .internal-embed');
+    if (embeds.length !== 1) continue;
+    const embed = embeds[0];
+    if (!FRAME.test(embed.getAttribute('src') ?? '')) continue;
+    // Only the frame, its time links and blanks; a frame inside running text stays as it is.
+    const rest = Array.from(p.childNodes).filter((node) => node !== embed);
+    const plain = rest.every(
+      (node) =>
+        (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) ||
+        (node instanceof HTMLElement && node.tagName === 'A') ||
+        (node instanceof HTMLElement && node.tagName === 'BR'),
+    );
+    if (!plain) continue;
+    const callout = createDiv({ cls: ['callout', 'is-bare'], attr: { 'data-callout': 'screen' } });
+    const inner = callout
+      .createDiv({ cls: 'callout-title' })
+      .createDiv({ cls: 'callout-title-inner' });
+    inner.appendText(tr('屏幕', 'Screen'));
+    for (const link of rest.filter((node): node is HTMLElement => node instanceof HTMLElement)) {
+      if (link.tagName !== 'A') continue;
+      inner.appendText(' ');
+      inner.append(link);
+    }
+    const caption = embed.getAttribute('alt')?.trim();
+    if (caption) inner.appendText(` ${caption}`);
+    callout.createDiv({ cls: 'callout-content' }).append(embed);
+    p.replaceWith(callout);
+  }
+}
 
 export function decorateScreenBlocks(
   app: App,
@@ -10,6 +49,7 @@ export function decorateScreenBlocks(
   ctx: MarkdownPostProcessorContext,
   mode: () => ScreenBlockMode,
 ): void {
+  wrapWrittenFrames(el);
   const callouts = el.matches('.callout[data-callout="screen"]')
     ? [el]
     : Array.from(el.querySelectorAll<HTMLElement>('.callout[data-callout="screen"]'));
