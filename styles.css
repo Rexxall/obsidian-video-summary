@@ -4686,6 +4686,13 @@ body {
 
 /* Drawn by the plugin (core/ScreenBlockView.ts): one line when folded; open, the frame sits small
    beside the text and the copied text waits behind a button. */
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen {
+  /* A theme may ink callouts for a paper slip; the row has no slip under it, so it takes the page's ink. */
+  --text-normal: inherit;
+  --text-muted: inherit;
+  --text-faint: inherit;
+  color: var(--text-normal);
+}
 .markdown-rendered .callout.callout[data-callout='screen'].vs-screen .callout-title {
   align-items: center;
   gap: 8px;
@@ -4720,6 +4727,10 @@ body {
 .markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-folded {
   padding: 7px 10px;
   transition: background-color 120ms ease-out;
+}
+.markdown-source-view .cm-embed-block .callout.callout[data-callout='screen'].vs-screen.is-folded {
+  /* In the editor each block is its own widget; folded rows sit close like a list. */
+  margin-block: 2px;
 }
 .markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-folded:hover {
   background: color-mix(in srgb, var(--text-normal) 6%, transparent);
