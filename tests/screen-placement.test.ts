@@ -8,6 +8,7 @@ import {
   stripScreenBlocks,
   timesIn,
 } from '../core/ScreenPlacement';
+import { screenBlockMode, screenTextLines } from '../core/ScreenBlockMode';
 import type { ReadMoment } from '../core/VisualSection';
 
 const note = [
@@ -214,4 +215,12 @@ void test('a review section quoting the whole video does not pull frames away fr
   const at = (text: string) => placed.indexOf(text);
   assert.ok(at('生理表') > at('## 二、') && at('生理表') < at('## 三、'));
   assert.ok(at('病理表') > at('## 三、') && at('病理表') < at('## 复习'));
+});
+
+void test('an unknown layout falls back to one line, and copied text is counted without edge blanks', () => {
+  assert.equal(screenBlockMode(undefined), 'row');
+  assert.equal(screenBlockMode('film'), 'film');
+  assert.equal(screenBlockMode('grid'), 'row');
+  assert.equal(screenTextLines('a\nb\n\nc\n'), 4);
+  assert.equal(screenTextLines('\n  \n'), 0);
 });

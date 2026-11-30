@@ -297,6 +297,8 @@ export interface VideoSummarySettings {
   defaultProcessingDepth: ProcessingDepth;
   /** Read the picture with agy after a note is written: off, tutorials and courses, or every video. */
   visualReader: 'off' | 'lessons' | 'always';
+  /** How a screen block is drawn in a note: one line, a film frame, or open. */
+  screenBlocks: 'row' | 'film' | 'open';
   /** The agy model for reading the screen. */
   visualModel: string;
   defaultContentType: RequestedContentType;

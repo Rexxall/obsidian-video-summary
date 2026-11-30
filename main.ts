@@ -1,5 +1,7 @@
 import { fileTitle } from './utils/fileTitle';
 import { ITHACA_NOTE_STYLE } from './core/NoteStyle';
+import { screenBlockMode, SCREEN_BLOCK_MODES } from './core/ScreenBlockMode';
+import { decorateScreenBlocks } from './core/ScreenBlockView';
 import { installReadingView } from './core/ReadingView';
 import { relinkVideoJobs } from './utils/NoteOutput';
 import { ExtensionBridge, bridgePairingCode, newBridgeToken } from './core/ExtensionBridge';
@@ -203,6 +205,11 @@ export default class VideoSummaryPlugin extends Plugin {
       ),
     );
 
+    this.registerMarkdownPostProcessor((el, ctx) =>
+      decorateScreenBlocks(this.app, el, ctx, () => screenBlockMode(this.settings.screenBlocks)),
+    );
+    this.applyScreenBlockStyle();
+
     // 初始化文件与笔记处理器
     this.fileProcessor = new FileProcessor(this.app, this);
     this.noteProcessor = this.createNoteProcessor();
@@ -345,6 +352,7 @@ export default class VideoSummaryPlugin extends Plugin {
     if (this.settingsCheckTimer !== null) window.clearTimeout(this.settingsCheckTimer);
     this.bridge?.stop();
     document.body.removeClass('vs-notebook-style');
+    document.body.removeClass('vs-screen-film');
     BackendHealthModal.closeAll();
     this.installer?.dispose();
     this.noteIndex?.flush();
@@ -2752,6 +2760,14 @@ export default class VideoSummaryPlugin extends Plugin {
     document.body.toggleClass('vs-notebook-style', this.settings.notebookStyle === true);
   }
 
+  /** Folded screen blocks are drawn as film frames when this class is on body. */
+  applyScreenBlockStyle(): void {
+    document.body.toggleClass(
+      'vs-screen-film',
+      screenBlockMode(this.settings.screenBlocks) === 'film',
+    );
+  }
+
   /** Start, restart or stop the extension's local endpoint to match the settings. */
   async startExtensionBridge(): Promise<void> {
     if (!Platform.isDesktopApp) return;
@@ -4142,6 +4158,24 @@ class VideoSummarySettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           }),
       );
+    const screenLabels = {
+      row: tr('收成一行，点开再看', 'One line; opens on a click'),
+      film: tr('胶片格，点开再看', 'Film frames; open on a click'),
+      open: tr('直接展开', 'Open'),
+    };
+    const screenBlocksSetting = new Setting(section)
+      .setName(tr('笔记里的画面', 'Frames in the note'))
+      .addDropdown((dropdown) => {
+        for (const mode of SCREEN_BLOCK_MODES) dropdown.addOption(mode, screenLabels[mode]);
+        dropdown
+          .setValue(screenBlockMode(this.plugin.settings.screenBlocks))
+          .onChange(async (value) => {
+            this.plugin.settings.screenBlocks = screenBlockMode(value);
+            this.plugin.applyScreenBlockStyle();
+            await this.plugin.saveSettings();
+          });
+      });
+    screenBlocksSetting.settingEl.hide();
     visualSetting.settingEl.hide();
     void this.plugin.visualReader.missing().then((missing) => {
       const state = visualSettingState(this.plugin.settings.visualReader, missing);
@@ -4158,6 +4192,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
             ),
       );
       visualSetting.settingEl.show();
+      screenBlocksSetting.settingEl.show();
     });
 
     new Setting(section)
