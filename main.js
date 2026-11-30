@@ -22052,7 +22052,7 @@ Candidates: ${moment.files.join(", ")}`
     ...list2,
     "For each moment, pick the one candidate that shows the described screen most fully and clearly. If no candidate shows it (for example they show a face, b-roll or another screen), pick none.",
     "For the picked image, copy word for word the screen text that matters: code, commands, menu and setting names, list items, numbers, slide text. Keep the line breaks. Leave out burned-in subtitles, watermarks and the platform logo. Where text is cut off or unreadable, copy what you can see and then write \u2026; never fill in from common sense.",
-    `Then rewrite "what" in ${languageName(language)} in one sentence: what the screen is and what it is for, from the picked image only. The reader sees the copied text next to it, so do not list or repeat its words; name only what the text alone does not show, such as how it is laid out or what is marked. Give a short "title" (at most 12 words).`,
+    `Then rewrite "what" in ${languageName(language)} as one sentence saying what this screen tells the viewer: its point, in your own words. The copied text sits next to it, so do not list its words or describe the layout. Give a short "title" (at most 12 words).`,
     "Do not use any tool to crop or zoom.",
     "Reply with one JSON object and nothing else:",
     '{"moments":[{"n":1,"file":"m01_c.jpg","title":"...","what":"...","text":"..."}]}',
@@ -22180,11 +22180,22 @@ function screenBlock(moment, sourceUrl) {
     ...lines.slice(1).map((line) => line ? `> ${line}` : ">")
   ].join("\n");
 }
-function stripScreenBlocks(note) {
+var WRITTEN_FRAME = /^!\[[^\]]*\]\(([^)\s]*-(?:%E7%94%BB%E9%9D%A2|画面)-\d+\.(?:jpe?g|png|webp))\)(?:\s*\[[^\]]*\]\([^)]*\))*\s*$/i;
+function stripScreenBlocks(note, writtenFrames = false) {
   const images = [];
   const keep = [];
   let inBlock = false;
   for (const line of note.split("\n")) {
+    const written = writtenFrames ? WRITTEN_FRAME.exec(line.trim()) : null;
+    if (written) {
+      const name = written[1].split("/").pop() ?? "";
+      try {
+        images.push(decodeURIComponent(name));
+      } catch {
+        images.push(name);
+      }
+      continue;
+    }
     if (line.startsWith(CALLOUT)) {
       inBlock = true;
     } else if (inBlock && !line.startsWith(">")) {
@@ -22401,7 +22412,7 @@ var VisualReader = class {
           )
         )
       );
-      const count2 = moments.length ? await this.place(file, moments, sourceUrl) : 0;
+      const count2 = moments.length ? await this.place(file, moments, sourceUrl, true) : 0;
       notice.hide();
       new import_obsidian23.Notice(
         count2 ? tr(
@@ -22436,11 +22447,11 @@ var VisualReader = class {
    * Puts the moments into the note next to the parts they belong to, replacing what an earlier
    * run put there; frames no longer shown go to the trash. Returns how many were placed.
    */
-  async place(file, moments, sourceUrl) {
+  async place(file, moments, sourceUrl, rereading = false) {
     let previous = [];
     let placed = 0;
     await this.deps.app.vault.process(file, (note) => {
-      const stripped = stripScreenBlocks(note);
+      const stripped = stripScreenBlocks(note, rereading);
       previous = stripped.images;
       const result = placeScreenBlocks(stripped.note, moments, sourceUrl, this.deps.model());
       placed = result.placed;

@@ -81,11 +81,32 @@ export function screenBlock(moment: ReadMoment, sourceUrl: string | undefined): 
 }
 
 /** Removes the blocks and the end-of-note section an earlier run wrote; returns their frames. */
-export function stripScreenBlocks(note: string): { note: string; images: string[] } {
+/** A line that is only a frame the note writer placed, with its times: "![caption](frame) [1:53](…)". */
+const WRITTEN_FRAME =
+  /^!\[[^\]]*\]\(([^)\s]*-(?:%E7%94%BB%E9%9D%A2|画面)-\d+\.(?:jpe?g|png|webp))\)(?:\s*\[[^\]]*\]\([^)]*\))*\s*$/i;
+
+/**
+ * Removes the screen blocks an earlier run placed. With writtenFrames, frames the note writer put
+ * in the text go too: a second read of the screen replaces every frame, not only its own.
+ */
+export function stripScreenBlocks(
+  note: string,
+  writtenFrames = false,
+): { note: string; images: string[] } {
   const images: string[] = [];
   const keep: string[] = [];
   let inBlock = false;
   for (const line of note.split('\n')) {
+    const written = writtenFrames ? WRITTEN_FRAME.exec(line.trim()) : null;
+    if (written) {
+      const name = written[1].split('/').pop() ?? '';
+      try {
+        images.push(decodeURIComponent(name));
+      } catch {
+        images.push(name);
+      }
+      continue;
+    }
     if (line.startsWith(CALLOUT)) {
       inBlock = true;
     } else if (inBlock && !line.startsWith('>')) {

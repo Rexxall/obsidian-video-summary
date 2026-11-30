@@ -224,3 +224,14 @@ void test('an unknown layout falls back to one line, and copied text is counted 
   assert.equal(screenTextLines('a\nb\n\nc\n'), 4);
   assert.equal(screenTextLines('\n  \n'), 0);
 });
+
+void test('a second read of the screen also replaces frames the writer put in the text', () => {
+  const written = note.replace(
+    '- 清醒分两类',
+    '![总览](%E9%99%84%E4%BB%B6/s-%E7%94%BB%E9%9D%A2-439.jpg) [04:39](https://x?t=279)\n- 清醒分两类',
+  );
+  assert.equal(stripScreenBlocks(written).note, written);
+  const stripped = stripScreenBlocks(written, true);
+  assert.equal(stripped.note, note);
+  assert.deepEqual(stripped.images, ['s-画面-439.jpg']);
+});
