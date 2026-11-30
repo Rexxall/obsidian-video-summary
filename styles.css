@@ -4631,6 +4631,9 @@ body {
 }
 .markdown-rendered .callout.callout[data-callout='screen'] .callout-title-inner a {
   margin: 0 2px;
+  /* No link-out icon, and no room kept for it, between the time and the title. */
+  padding-right: 0;
+  background-image: none;
   font-variant-numeric: tabular-nums;
   font-weight: 400;
   white-space: nowrap;
@@ -4651,6 +4654,10 @@ body {
 .markdown-rendered .callout.callout[data-callout='screen'] .internal-embed {
   display: block;
   margin-bottom: 8px;
+}
+/* The description follows the frame on the next line; its line break would add an empty line. */
+.markdown-rendered .callout.callout[data-callout='screen'] .internal-embed + br {
+  display: none;
 }
 .markdown-rendered .callout.callout[data-callout='screen'] .internal-embed.image-embed img {
   display: block;
