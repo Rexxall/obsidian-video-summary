@@ -9,7 +9,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Video Summary: paste a link, file or transcript and press Start; the finished note opens with a summary first; then speakers and topics.">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Video Summary: paste a video link and press Start; the finished note opens with its summary; a section attributed to one speaker.">
 </picture>
 
 <p align="center"><b>No backend needed for YouTube.</b> Press ⌘⇧S on a video with captions and the <a href="https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn">browser extension</a> hands them to your summary model.</p>
