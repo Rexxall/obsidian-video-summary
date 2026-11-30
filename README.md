@@ -47,7 +47,7 @@
 - **Across videos:** one search over transcripts and evidence, a claim matrix for two or more videos, and playlists compiled into a course without calling the model.
 - **Side panel:** the open note, the input, jobs with their stage, elapsed time, cancel and retry, and a library of every video note. Turn on preview to confirm each result before it touches a note.
 
-The note reads what is said. With **Read the screen (agy on this computer)** on, for tutorials and courses or for every video, agy (Antigravity) also watches the picture at 720p, and the note is written from both: code, interfaces and slide text sit next to the part of the summary they belong to, each with its frame. It needs Antigravity and a backend on this computer and uses your own Gemini quota; off by default. What the backend does, what the n8n workflow looks like and where to find errors: [backend capability matrix](docs/BACKEND_CAPABILITY_MATRIX.md).
+The note reads what is said. With **Read the screen (agy on this computer)** on, for tutorials and courses or for every video, agy (Antigravity) also watches the picture at 720p, and the note is written from both: code, interfaces and slide text sit next to the part of the summary they belong to, each with its frame. Each frame folds to one line with a thumbnail until you open it. It needs Antigravity and a backend on this computer and uses your own Gemini quota; off by default. What the backend does, what the n8n workflow looks like and where to find errors: [backend capability matrix](docs/BACKEND_CAPABILITY_MATRIX.md).
 
 <table>
 <tr>

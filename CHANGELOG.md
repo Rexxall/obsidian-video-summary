@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## 2.16.0
+
+- **Frames in a note fold to one line.** Each `[!screen]` block now shows as a row with a small thumbnail, the time and a title; click it to open the frame beside its one-line description, with the copied screen text behind a **Screen text, N lines** button. Click the frame to see it full width; the time still opens the video at that second. **Settings → Video Summary → Frames in the note** chooses _one line_ (default), _film frames_ (folded frames line up as a film strip) or _always open_. Notes already written change too, with nothing to regenerate; with the plugin off they are ordinary callouts.
+- **Frames the note writer placed in the text fold the same way** in reading view, and a second **Read the screen** replaces them with screen blocks instead of adding a second copy.
+- **The description under a frame says what the screen is for** in one sentence, instead of reading out the text that is copied right below it.
+- **Screen rows stay readable in themes that ink callouts for paper** (dark mode included), and sit close together in the editor.
+- **Screen text such as `= same thing` no longer shows a Dataview error.** Inline code that starts with `=` is kept from running as a Dataview query.
+- **Bold that ends on a bracket before Chinese or Japanese text closes in the editor too,** e.g. `**外向性（extroversion）**得分` no longer leaves `**` showing and the rest of the paragraph bold.
+
 ## 2.15.0
 
 - **Notes can read the screen, not only the speech.** Turn on **Settings → Video Summary → Read the screen (agy on this computer)** for tutorials and courses, or for every video. Before the note is written, agy (Antigravity) on this computer watches the video at 720p and picks the moments where code, an interface or a slide matters; the note is then written from the speech and the screen together. Each moment sits next to the part of the summary it belongs to, as a `[!screen]` callout with the frame, one line on what it shows and the screen text copied word for word. It needs Antigravity and a backend on this computer, and uses your own Gemini quota (about 1% of the weekly limit for a 12-minute video). If reading fails, the note is written from the speech alone and a notice says why. Off by default.
