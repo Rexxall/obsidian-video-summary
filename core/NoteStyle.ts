@@ -301,3 +301,45 @@ export function quietInlineQueries(note: string): string {
     })
     .join('\n');
 }
+
+const PUNCT = /[\p{P}\p{S}]/u;
+const HAIR = '\u200A';
+
+/**
+ * "**外向性（extroversion）**得分" stays bold in reading view but not in the editor, whose
+ * parser follows the CommonMark rule that a closing ** after punctuation must be followed by a
+ * space or punctuation. A hair space there (and before an opening ** that starts with punctuation
+ * after a letter) keeps the bold in both views and is almost invisible.
+ */
+export function closeCjkBold(note: string): string {
+  let inFence = false;
+  return note
+    .split('\n')
+    .map((line) => {
+      if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line;
+      // Inline code keeps its stars.
+      return line
+        .split(/(`[^`]*`)/)
+        .map((part, index) =>
+          index % 2
+            ? part
+            : part.replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, (whole, inner: string, at: number) => {
+                const before = part[at - 1] ?? ' ';
+                const after = part[at + whole.length] ?? ' ';
+                const open =
+                  PUNCT.test(inner[0]) && !/\s/.test(before) && !PUNCT.test(before) ? HAIR : '';
+                const close =
+                  PUNCT.test(inner[inner.length - 1]) && !/\s/.test(after) && !PUNCT.test(after)
+                    ? HAIR
+                    : '';
+                return `${open}**${inner}**${close}`;
+              }),
+        )
+        .join('');
+    })
+    .join('\n');
+}

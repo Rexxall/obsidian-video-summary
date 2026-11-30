@@ -180,3 +180,13 @@ void test('inline code that starts with = is kept from running as a Dataview que
   const out = quietInlineQueries('`saves 200,000` / `= same thing` / `$=dv.x`\n```\n`= keep`\n```');
   assert.equal(out, '`saves 200,000` / `\u200B= same thing` / `\u200B$=dv.x`\n```\n`= keep`\n```');
 });
+
+void test('bold that ends on punctuation before a letter gets a hair space so the editor closes it', async () => {
+  const { closeCjkBold } = await import('../core/NoteStyle');
+  assert.equal(
+    closeCjkBold('的**外向性（extroversion）**得分；**普通**词；`**x）**y`'),
+    '的**外向性（extroversion）**\u200A得分；**普通**词；`**x）**y`',
+  );
+  assert.equal(closeCjkBold('说**「好」**。'), '说\u200A**「好」**。');
+  assert.equal(closeCjkBold('```\n**a）**b\n```'), '```\n**a）**b\n```');
+});

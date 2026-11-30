@@ -21,7 +21,12 @@ import { writePluginStatus } from './successStatus';
 import { addDoneStamp, markNoteBody, readExistingMarks } from './themeMarks';
 import { unlinkMissingNotes } from './wikiLinks';
 import { readTranscriptFold } from './NoteOutput';
-import { linkTimestamps, quietInlineQueries, separateTables } from '../core/NoteStyle';
+import {
+  closeCjkBold,
+  linkTimestamps,
+  quietInlineQueries,
+  separateTables,
+} from '../core/NoteStyle';
 import { markReadingView } from '../core/ReadingViewRule';
 
 /** Written into properties by older versions; kept in the plugin's own records since. */
@@ -246,7 +251,7 @@ export class NoteProcessor {
       const link = typeof fm.link === 'string' ? fm.link : undefined;
       result = {
         ...result,
-        note: quietInlineQueries(separateTables(linkTimestamps(result.note, link))),
+        note: closeCjkBold(quietInlineQueries(separateTables(linkTimestamps(result.note, link)))),
       };
     }
     if (prefs.themeMarks) {

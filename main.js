@@ -260,6 +260,27 @@ function quietInlineQueries(note) {
     return line.replace(/(^|[^`])`(\$?=)/g, "$1`\u200B$2");
   }).join("\n");
 }
+var PUNCT = /[\p{P}\p{S}]/u;
+var HAIR = "\u200A";
+function closeCjkBold(note) {
+  let inFence = false;
+  return note.split("\n").map((line) => {
+    if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      return line;
+    }
+    if (inFence) return line;
+    return line.split(/(`[^`]*`)/).map(
+      (part, index) => index % 2 ? part : part.replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, (whole, inner, at2) => {
+        const before = part[at2 - 1] ?? " ";
+        const after = part[at2 + whole.length] ?? " ";
+        const open = PUNCT.test(inner[0]) && !/\s/.test(before) && !PUNCT.test(before) ? HAIR : "";
+        const close = PUNCT.test(inner[inner.length - 1]) && !/\s/.test(after) && !PUNCT.test(after) ? HAIR : "";
+        return `${open}**${inner}**${close}`;
+      })
+    ).join("");
+  }).join("\n");
+}
 
 // utils/i18n.ts
 var chinese = true;
@@ -17480,7 +17501,7 @@ ${body}`;
       const link = typeof fm.link === "string" ? fm.link : void 0;
       result = {
         ...result,
-        note: quietInlineQueries(separateTables(linkTimestamps(result.note, link)))
+        note: closeCjkBold(quietInlineQueries(separateTables(linkTimestamps(result.note, link))))
       };
     }
     if (prefs.themeMarks) {
