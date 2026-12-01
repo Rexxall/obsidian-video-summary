@@ -1175,7 +1175,9 @@ export class VideoSummaryAPI {
     let answer = await ask(timeoutMs);
     // A backend busy with a video can take longer than the short check to answer the test.
     // When the service itself is up, give the workflow one longer try before calling it down.
-    if (answer.timedOut && (await this.pingService(timeoutMs))) {
+    // Only a health page that answers 2xx is a backend that is running but busy; a custom
+    // workflow without one is not sent the test request a second time.
+    if (answer.timedOut && (await this.pingService(timeoutMs, true))) {
       answer = await ask(Math.max(timeoutMs, SLOW_BACKEND_TIMEOUT_MS));
     }
     const serviceUp = answer.status === 404 ? await this.pingService(timeoutMs) : undefined;
@@ -1183,12 +1185,15 @@ export class VideoSummaryAPI {
   }
 
   /** n8n 进程还在不在：/healthz 有任何 HTTP 应答都算在。只用于处理中的掉线探测。 */
-  async pingService(timeoutMs = 4000): Promise<boolean> {
+  async pingService(timeoutMs = 4000, healthyOnly = false): Promise<boolean> {
     const origin = endpointOrigin(this.webhookUrl || '');
     if (!origin) return false;
     try {
-      await VideoSummaryAPI.nativeRequest({ url: `${origin}/healthz`, method: 'GET' }, timeoutMs);
-      return true;
+      const response = await VideoSummaryAPI.nativeRequest(
+        { url: `${origin}/healthz`, method: 'GET' },
+        timeoutMs,
+      );
+      return !healthyOnly || (response.status >= 200 && response.status < 300);
     } catch {
       return false;
     }

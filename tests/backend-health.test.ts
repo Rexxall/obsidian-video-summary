@@ -353,6 +353,17 @@ void test('a backend that is up but slow to answer the check gets one longer try
     };
     assert.equal((await api.diagnose(20)).fault, 'timeout');
     assert.equal(calls.filter((call) => call.startsWith('POST')).length, 1);
+
+    // A custom workflow whose server has no health page (404) is not sent the test twice.
+    calls.length = 0;
+    VideoSummaryAPI.transport = async (request) => {
+      calls.push(`${request.method} ${request.url}`);
+      if (request.url.endsWith('/healthz')) return reply(404, 'not found');
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return reply(200, '{"ok":true}');
+    };
+    assert.equal((await api.diagnose(20)).fault, 'timeout');
+    assert.equal(calls.filter((call) => call.startsWith('POST')).length, 1);
   } finally {
     VideoSummaryAPI.transport = original;
   }
