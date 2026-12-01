@@ -241,6 +241,24 @@ export function linkTimestamps(note: string, url: string | undefined): string {
     .join('');
 }
 
+/**
+ * For a transcript without timing: times written as [12:34] or [00:26–00:52] are dropped, with
+ * the space before them. Code and diagrams stay as written; links the writer made are left alone.
+ */
+export function dropTimestamps(note: string): string {
+  return note
+    .split(/(^```[\s\S]*?^```)/m)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part.replace(
+            /[ \t]*\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()/g,
+            '',
+          ),
+    )
+    .join('');
+}
+
 function timeLinker(url: string | undefined): ((seconds: number) => string) | null {
   const id = youTubeId(url);
   if (id) return (s) => `https://www.youtube.com/watch?v=${id}&t=${s}`;

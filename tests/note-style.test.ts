@@ -8,6 +8,7 @@ import {
   fillNoteStyle,
   NOTE_PROMPT_VERSION,
   linkTimestamps,
+  dropTimestamps,
   separateTables,
   noteImagesFor,
   promptVersionFor,
@@ -46,6 +47,28 @@ test('times in a note link to that second of the video, outside code and diagram
   assert.equal(
     linkTimestamps('- range [00:26–00:52]', 'https://www.youtube.com/watch?v=NNnIGh9g6fA'),
     '- range [00:26–00:52](https://www.youtube.com/watch?v=NNnIGh9g6fA&t=26)',
+  );
+});
+
+test('a transcript without timing keeps no guessed times, but code and real links stay', () => {
+  const note = [
+    '- the first follower matters [03:00]',
+    '- a range [00:26–00:52] in the middle',
+    '- already a link [07:00](https://example.com)',
+    '```',
+    'at [00:10]',
+    '```',
+  ].join('\n');
+  assert.equal(
+    dropTimestamps(note),
+    [
+      '- the first follower matters',
+      '- a range in the middle',
+      '- already a link [07:00](https://example.com)',
+      '```',
+      'at [00:10]',
+      '```',
+    ].join('\n'),
   );
 });
 

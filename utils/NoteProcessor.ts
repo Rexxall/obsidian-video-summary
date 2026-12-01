@@ -24,6 +24,7 @@ import { readTranscriptFold } from './NoteOutput';
 import {
   closeCjkBold,
   linkTimestamps,
+  dropTimestamps,
   quietInlineQueries,
   separateTables,
 } from '../core/NoteStyle';
@@ -249,9 +250,19 @@ export class NoteProcessor {
     if (result.note) {
       // [12:34] becomes a link to that second of the video.
       const link = typeof fm.link === 'string' ? fm.link : undefined;
+      // The transcript came in segments with no times (speech-to-text without timing): any
+      // [mm:ss] the writer put in is a guess, so it stays out of the note. Results without
+      // segments (custom workflows) keep their times.
+      const segments = result.video_segments ?? [];
+      const timed = !(
+        result.timing_quality === 'none' &&
+        segments.length > 0 &&
+        segments.every((segment) => typeof segment.start !== 'number')
+      );
+      const note = timed ? linkTimestamps(result.note, link) : dropTimestamps(result.note);
       result = {
         ...result,
-        note: closeCjkBold(quietInlineQueries(separateTables(linkTimestamps(result.note, link)))),
+        note: closeCjkBold(quietInlineQueries(separateTables(note))),
       };
     }
     if (prefs.themeMarks) {
