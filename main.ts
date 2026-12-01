@@ -392,45 +392,45 @@ export default class VideoSummaryPlugin extends Plugin {
     this.addCommand({
       id: 'quick',
       name: tr('快速总结当前笔记', 'Quick summary of the current note'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.quickProcessCurrentNote(editor, view, 'summary');
-      },
+      }),
     });
 
     // 新增命令：将全文作为文稿总结
     this.addCommand({
       id: 'full-text',
       name: tr('将当前笔记全文作为文稿总结', 'Summarise the whole note as a transcript'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.processFullTextAsTranscript(editor, view);
-      },
+      }),
     });
 
     // 快速提取文稿
     this.addCommand({
       id: 'transcript-quick',
       name: tr('快速提取文稿', 'Quick transcript'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.quickProcessCurrentNote(editor, view, 'transcript-only');
-      },
+      }),
     });
 
     // 只更新视频信息
     this.addCommand({
       id: 'info-update',
       name: tr('更新视频信息（不改正文）', 'Update video info (body unchanged)'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.updateVideoInfoOnly(editor, view, false);
-      },
+      }),
     });
 
     // 更新视频信息并重命名
     this.addCommand({
       id: 'info-update-rename',
       name: tr('更新视频信息并重命名', 'Update video info and rename'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.updateVideoInfoOnly(editor, view, true);
-      },
+      }),
     });
 
     // 把当前笔记里的视频链接收进侧栏添加框，确认后再批量处理
@@ -470,9 +470,9 @@ export default class VideoSummaryPlugin extends Plugin {
     this.addCommand({
       id: 'reprocess',
       name: tr('重新处理当前笔记', 'Process the current note again'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.reprocessCurrentNote(editor, view);
-      },
+      }),
     });
 
     // 处理所有待处理视频
@@ -512,9 +512,9 @@ export default class VideoSummaryPlugin extends Plugin {
     this.addCommand({
       id: 'learning-review',
       name: tr('复习当前视频的学习卡', "Review this video's learning cards"),
-      editorCallback: (_editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((_editor: Editor, view: MarkdownView) => {
         if (view.file) void this.openLearningReviewForFile(view.file);
-      },
+      }),
     });
 
     this.addCommand({
@@ -528,9 +528,9 @@ export default class VideoSummaryPlugin extends Plugin {
     this.addCommand({
       id: 'reprocess-from-artifact',
       name: tr('用本地可复现工件重新处理', 'Process again from the local reproducible artifact'),
-      editorCallback: (_editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((_editor: Editor, view: MarkdownView) => {
         if (view.file) void this.reprocessFromPersistedArtifact(view.file);
-      },
+      }),
     });
 
     this.addCommand({
@@ -548,9 +548,9 @@ export default class VideoSummaryPlugin extends Plugin {
     this.addCommand({
       id: 'mark-excluded',
       name: tr('标记为非视频笔记', 'Mark as not a video note'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.markAsExcluded(editor, view);
-      },
+      }),
     });
   }
 
@@ -746,6 +746,21 @@ export default class VideoSummaryPlugin extends Plugin {
         8000,
       );
     }
+  }
+
+  /**
+   * Note commands that also work in reading view. Finished video notes open in reading view
+   * (obsidianUIMode: preview), where an editorCallback command is hidden from the palette.
+   */
+  private onMarkdownNote(
+    run: (editor: Editor, view: MarkdownView) => void,
+  ): (checking: boolean) => boolean {
+    return (checking) => {
+      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (!view?.file) return false;
+      if (!checking) run(view.editor, view);
+      return true;
+    };
   }
 
   private async reprocessCurrentNote(editor: Editor, view: MarkdownView) {

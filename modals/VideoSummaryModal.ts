@@ -3,6 +3,7 @@ import VideoSummaryPlugin from '../main';
 import { ProcessingMode, SupportedLanguage } from '../types';
 import { LANGUAGE_OPTIONS, processingModes, ERROR_MESSAGES } from '../constants';
 import { NoteProcessor } from '../utils/NoteProcessor';
+import { NoteFactory } from '../core/NoteFactory';
 import { RetryUtils } from '../utils/RetryUtils';
 
 import { errorMessage } from '../utils/errors';
@@ -28,6 +29,8 @@ export class VideoSummaryModal extends Modal {
     this.editor = editor;
     this.view = view;
     this.noteProcessor = plugin.createNoteProcessor();
+    this.mode = plugin.settings.defaultMode ?? 'summary';
+    this.language = plugin.settings.defaultLanguage ?? 'zh';
   }
 
   onOpen() {
@@ -174,15 +177,28 @@ export class VideoSummaryModal extends Modal {
   }
 
   async processVideo() {
-    const file = this.view.file;
-    if (!file) {
+    const current = this.view.file;
+    if (!current) {
       new Notice(ERROR_MESSAGES.NO_FILE);
       return;
     }
+    let file = current;
 
     try {
       // 读取文件内容
       const content = await this.app.vault.read(file);
+      // A finished note keeps what it says, edits included: the new run writes to a copy beside it.
+      const status = this.noteProcessor.getProcessingStatus(content);
+      const done = this.plugin.settings.successStatusValue ?? 'success';
+      if (status === 'success' || status === done) {
+        file = await new NoteFactory(this.app).copyForRerun(current);
+        new Notice(
+          tr(
+            `新结果写进「${file.basename}」，原笔记保留`,
+            `The new result goes to “${file.basename}”; the original note stays`,
+          ),
+        );
+      }
 
       // 构建视频输入（从文件内容）
       const videoInput = this.noteProcessor.buildVideoInput(content);
