@@ -20,6 +20,8 @@ export interface ViewState {
   detailTab: DetailTab;
   /** One-shot seek target used when another UI (for example review) opens evidence. */
   readerSeekSeconds?: number;
+  /** The read-along's transcript search, kept while jumping within the same record. */
+  readerQuery?: { artifactId: string; text: string };
   librarySearch: string;
   libraryFilter: LibraryFilter;
   librarySort: string;

@@ -15288,7 +15288,10 @@ function renderReaderPanel(container, ctx, job) {
   const highlights = /* @__PURE__ */ new Set();
   let visibleCount2 = Math.min(PAGE_SIZE2, segments.length);
   let activeId = "";
-  let query = "";
+  const recordId = ctx.state.detail?.kind === "note" ? ctx.state.detail.artifactId : "";
+  const kept = recordId && ctx.state.readerQuery?.artifactId === recordId ? ctx.state.readerQuery.text : "";
+  if (kept) search.value = kept;
+  let query = kept.trim().toLocaleLowerCase();
   const renderRows = () => {
     list2.empty();
     footer.empty();
@@ -15423,6 +15426,7 @@ function renderReaderPanel(container, ctx, job) {
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
       query = search.value.trim().toLocaleLowerCase();
+      if (recordId) ctx.state.readerQuery = { artifactId: recordId, text: search.value };
       renderRows();
     }, 120);
   });
@@ -15484,7 +15488,8 @@ function createPlayer(container, ctx, job, sourceUrl, startAt) {
   const youtubeId = extractYouTubeId(sourceUrl);
   if (youtubeId) return createYouTubePlayer(container, youtubeId, startAt);
   const bilibiliId = extractBilibiliId(sourceUrl);
-  if (bilibiliId) return createBilibiliPlayer(container, bilibiliId, startAt);
+  if (bilibiliId)
+    return createBilibiliPlayer(container, bilibiliId, startAt, bilibiliPage(sourceUrl));
   const fallback = container.createDiv({ cls: "vs-reader-player-fallback" });
   const icon = fallback.createDiv({ cls: "vs-reader-player-icon" });
   (0, import_obsidian16.setIcon)(icon, "external-link");
@@ -15598,7 +15603,7 @@ function createYouTubePlayer(container, videoId, startAt) {
     }
   };
 }
-function createBilibiliPlayer(container, bvid, startAt) {
+function createBilibiliPlayer(container, bvid, startAt, page = 1) {
   const iframe = container.createEl("iframe", {
     cls: "vs-reader-iframe",
     attr: {
@@ -15618,7 +15623,7 @@ function createBilibiliPlayer(container, bvid, startAt) {
   const loadAt = (seconds) => {
     iframe.src = `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
       bvid
-    )}&page=1&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
+    )}&page=${page}&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
   };
   loadAt(startAt ?? 0);
   return {
@@ -15660,6 +15665,14 @@ function extractYouTubeId(sourceUrl) {
     return "";
   }
   return "";
+}
+function bilibiliPage(sourceUrl) {
+  try {
+    const page = Number(new URL(sourceUrl).searchParams.get("p"));
+    return Number.isInteger(page) && page > 0 ? page : 1;
+  } catch {
+    return 1;
+  }
 }
 function extractBilibiliId(sourceUrl) {
   try {
@@ -30797,24 +30810,31 @@ Suggestion: ${result.hint}`) : "";
     if (this.settings.playTimestampsInObsidian === false) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return;
-    const anchor = event.target instanceof Element ? event.target.closest("a") : null;
-    const href = anchor?.getAttribute("href") || "";
-    if (!anchor || !/^https?:/.test(href)) return;
-    const leaf = this.app.workspace.getLeavesOfType("markdown").find((candidate) => candidate.view.containerEl.contains(anchor));
-    const file = leaf?.view instanceof import_obsidian32.MarkdownView ? leaf.view.file : null;
-    if (!file) return;
+    const target2 = event.target instanceof Element ? event.target : null;
+    if (!target2) return;
+    const leaf = this.app.workspace.getLeavesOfType("markdown").find((candidate) => candidate.view.containerEl.contains(target2));
+    const view = leaf?.view instanceof import_obsidian32.MarkdownView ? leaf.view : null;
+    const file = view?.file ?? null;
+    if (!view || !file) return;
+    const anchor = target2.closest("a");
+    const href = anchor?.getAttribute("href") || (target2.closest(".cm-editor") ? linkUnderPointer(view, event) : "") || "";
+    if (!/^https?:/.test(href)) return;
     const link = this.app.metadataCache.getFileCache(file)?.frontmatter?.link;
     const seconds = timestampForNote(href, typeof link === "string" ? link : void 0);
     if (seconds === null) return;
     event.preventDefault();
     event.stopPropagation();
     const artifactId = await this.artifactIdForFile(file);
-    if (!artifactId) {
+    const stored = artifactId ? await this.artifactStore.load(artifactId).then(
+      () => true,
+      () => false
+    ) : false;
+    if (!artifactId || !stored) {
       window.open(href);
       return;
     }
-    const view = await this.activateView();
-    view?.openArtifact(file.path, artifactId, seconds);
+    const panel = await this.activateView();
+    panel?.openArtifact(file.path, artifactId, seconds);
   }
   async artifactIdForFile(file) {
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
@@ -33010,4 +33030,17 @@ function frontmatterScalarValue(content, key) {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const raw = block.match(new RegExp(`^${escaped}:\\s*(.*?)\\s*$`, "m"))?.[1] || "";
   return raw.trim().replace(/^['"]|['"]$/g, "");
+}
+function linkUnderPointer(view, event) {
+  const editor = view.editor;
+  const cm = editor.cm;
+  const pos = cm?.posAtCoords({ x: event.clientX, y: event.clientY });
+  if (!cm || pos === null || pos === void 0) return "";
+  const line = cm.state.doc.lineAt(pos);
+  const offset = pos - line.from;
+  for (const match of line.text.matchAll(/\[[^\]]*\]\((https?:[^)\s]+)\)/g)) {
+    const start = match.index ?? 0;
+    if (offset >= start && offset <= start + match[0].length) return match[1];
+  }
+  return "";
 }

@@ -75,7 +75,12 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
   const highlights = new Set<string>();
   let visibleCount = Math.min(PAGE_SIZE, segments.length);
   let activeId = '';
-  let query = '';
+  // A jump within the same record re-renders the panel; the search typed there stays.
+  const recordId = ctx.state.detail?.kind === 'note' ? ctx.state.detail.artifactId : '';
+  const kept =
+    recordId && ctx.state.readerQuery?.artifactId === recordId ? ctx.state.readerQuery.text : '';
+  if (kept) search.value = kept;
+  let query = kept.trim().toLocaleLowerCase();
 
   const renderRows = () => {
     list.empty();
@@ -224,6 +229,7 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
       query = search.value.trim().toLocaleLowerCase();
+      if (recordId) ctx.state.readerQuery = { artifactId: recordId, text: search.value };
       renderRows();
     }, 120);
   });
@@ -297,7 +303,8 @@ function createPlayer(
   if (youtubeId) return createYouTubePlayer(container, youtubeId, startAt);
 
   const bilibiliId = extractBilibiliId(sourceUrl);
-  if (bilibiliId) return createBilibiliPlayer(container, bilibiliId, startAt);
+  if (bilibiliId)
+    return createBilibiliPlayer(container, bilibiliId, startAt, bilibiliPage(sourceUrl));
 
   const fallback = container.createDiv({ cls: 'vs-reader-player-fallback' });
   const icon = fallback.createDiv({ cls: 'vs-reader-player-icon' });
@@ -424,6 +431,7 @@ function createBilibiliPlayer(
   container: HTMLElement,
   bvid: string,
   startAt?: number,
+  page = 1,
 ): PlayerController {
   const iframe = container.createEl('iframe', {
     cls: 'vs-reader-iframe',
@@ -444,7 +452,7 @@ function createBilibiliPlayer(
   const loadAt = (seconds: number) => {
     iframe.src = `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
       bvid,
-    )}&page=1&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
+    )}&page=${page}&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
   };
   loadAt(startAt ?? 0);
   return {
@@ -488,6 +496,16 @@ function extractYouTubeId(sourceUrl: string): string {
     return '';
   }
   return '';
+}
+
+/** The part (?p=2) of a multi-part Bilibili video; 1 when there is none. */
+function bilibiliPage(sourceUrl: string): number {
+  try {
+    const page = Number(new URL(sourceUrl).searchParams.get('p'));
+    return Number.isInteger(page) && page > 0 ? page : 1;
+  } catch {
+    return 1;
+  }
 }
 
 function extractBilibiliId(sourceUrl: string): string {

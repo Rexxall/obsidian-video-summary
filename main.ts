@@ -2562,14 +2562,22 @@ export default class VideoSummaryPlugin extends Plugin {
     if (this.settings.playTimestampsInObsidian === false) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return;
-    const anchor = event.target instanceof Element ? event.target.closest('a') : null;
-    const href = anchor?.getAttribute('href') || '';
-    if (!anchor || !/^https?:/.test(href)) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
     const leaf = this.app.workspace
       .getLeavesOfType('markdown')
-      .find((candidate) => candidate.view.containerEl.contains(anchor));
-    const file = leaf?.view instanceof MarkdownView ? leaf.view.file : null;
-    if (!file) return;
+      .find((candidate) => candidate.view.containerEl.contains(target));
+    const view = leaf?.view instanceof MarkdownView ? leaf.view : null;
+    const file = view?.file ?? null;
+    if (!view || !file) return;
+    // Reading view renders a link as <a>; Live Preview draws it as styled text in the editor, so
+    // the link is read from the Markdown under the pointer.
+    const anchor = target.closest('a');
+    const href =
+      anchor?.getAttribute('href') ||
+      (target.closest('.cm-editor') ? linkUnderPointer(view, event) : '') ||
+      '';
+    if (!/^https?:/.test(href)) return;
     const link: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.link;
     const seconds = timestampForNote(href, typeof link === 'string' ? link : undefined);
     if (seconds === null) return;
@@ -2577,12 +2585,19 @@ export default class VideoSummaryPlugin extends Plugin {
     event.preventDefault();
     event.stopPropagation();
     const artifactId = await this.artifactIdForFile(file);
-    if (!artifactId) {
+    // No stored record, or one whose file is gone: the browser plays it, as before.
+    const stored = artifactId
+      ? await this.artifactStore.load(artifactId).then(
+          () => true,
+          () => false,
+        )
+      : false;
+    if (!artifactId || !stored) {
       window.open(href);
       return;
     }
-    const view = await this.activateView();
-    view?.openArtifact(file.path, artifactId, seconds);
+    const panel = await this.activateView();
+    panel?.openArtifact(file.path, artifactId, seconds);
   }
 
   private async artifactIdForFile(file: TFile): Promise<string | undefined> {
@@ -5349,4 +5364,24 @@ function frontmatterScalarValue(content: string, key: string): string {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const raw = block.match(new RegExp(`^${escaped}:\\s*(.*?)\\s*$`, 'm'))?.[1] || '';
   return raw.trim().replace(/^['"]|['"]$/g, '');
+}
+
+/** The URL of the Markdown link [text](url) under the pointer in a Live Preview editor, or ''. */
+function linkUnderPointer(view: MarkdownView, event: MouseEvent): string {
+  const editor = view.editor as unknown as {
+    cm?: {
+      posAtCoords(c: { x: number; y: number }): number | null;
+      state: { doc: { lineAt(pos: number): { from: number; text: string } } };
+    };
+  };
+  const cm = editor.cm;
+  const pos = cm?.posAtCoords({ x: event.clientX, y: event.clientY });
+  if (!cm || pos === null || pos === undefined) return '';
+  const line = cm.state.doc.lineAt(pos);
+  const offset = pos - line.from;
+  for (const match of line.text.matchAll(/\[[^\]]*\]\((https?:[^)\s]+)\)/g)) {
+    const start = match.index ?? 0;
+    if (offset >= start && offset <= start + match[0].length) return match[1];
+  }
+  return '';
 }
