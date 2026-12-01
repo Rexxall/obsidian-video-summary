@@ -4292,6 +4292,14 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
             text: tr(`\u5904\u7406\u72B6\u6001: ${status}`, `Status: ${status}`)
           });
         }
+        if (status === "success" || status === (this.plugin.settings.successStatusValue ?? "success")) {
+          infoEl.createEl("p", {
+            text: tr(
+              "\u8FD9\u7BC7\u5DF2\u7ECF\u505A\u597D\uFF1A\u65B0\u7ED3\u679C\u5199\u8FDB\u65C1\u8FB9\u7684\u526F\u672C\uFF0C\u539F\u7B14\u8BB0\u548C\u4F60\u7684\u6539\u52A8\u4FDD\u7559\u3002",
+              "This note is finished: the new result goes to a copy beside it, and the note keeps your edits."
+            )
+          });
+        }
       });
     }
     const buttonContainer = contentEl.createDiv({ cls: "video-summary-buttons" });

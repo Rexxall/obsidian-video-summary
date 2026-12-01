@@ -148,6 +148,17 @@ export class VideoSummaryModal extends Modal {
             text: tr(`处理状态: ${status}`, `Status: ${status}`),
           });
         }
+        if (
+          status === 'success' ||
+          status === (this.plugin.settings.successStatusValue ?? 'success')
+        ) {
+          infoEl.createEl('p', {
+            text: tr(
+              '这篇已经做好：新结果写进旁边的副本，原笔记和你的改动保留。',
+              'This note is finished: the new result goes to a copy beside it, and the note keeps your edits.',
+            ),
+          });
+        }
       });
     }
 
