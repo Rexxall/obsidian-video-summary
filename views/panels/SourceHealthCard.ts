@@ -130,14 +130,18 @@ function nextStep(
  */
 export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job): boolean {
   const isLink = !!job.input.url;
-  const first = diagnoseSource(job.error || '', { isLink });
+  const url = job.input.url;
+  const first = diagnoseSource(job.error || '', { isLink, url });
   if (!first) return false;
   // Speech-to-text only matters when the video simply has no subtitles; ask the backend then.
   const speechMatters = first.problem === 'no-subtitles' || first.problem === 'speech-off';
   const diagnosis =
     speechMatters && isLink
-      ? (diagnoseSource(job.error || '', { isLink, speechConfigured: speechConfigured(ctx) }) ??
-        first)
+      ? (diagnoseSource(job.error || '', {
+          isLink,
+          url,
+          speechConfigured: speechConfigured(ctx),
+        }) ?? first)
       : first;
 
   const card = body.createDiv({ cls: 'vs-source-health' });

@@ -70,10 +70,16 @@ void test('each cause gets its own next step, and a route that cannot work is no
     friendly(
       'yt-dlp failed with exit code 1: ERROR: \r[download] Got error: HTTP Error 567: Unknown Status. Giving up after 10 retries',
     ),
-    { isLink: true },
+    { isLink: true, url: 'https://www.bilibili.com/video/BV1xx411c7mD' },
   );
   assert.equal(bilibili567?.problem, 'login');
   assert.equal(bilibili567?.canPaste, true);
+  // The same code from anywhere else is not a sign-in problem.
+  const custom567 = diagnoseSource('Custom workflow: model API returned HTTP Error 567', {
+    isLink: true,
+    url: 'https://www.youtube.com/watch?v=abc',
+  });
+  assert.equal(custom567, null);
 });
 
 void test('no subtitles: speech-to-text decides whether the problem is the key or the video', () => {
