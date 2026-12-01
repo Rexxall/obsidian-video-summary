@@ -154,7 +154,7 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
       label: tr('看示例笔记', 'See an example note'),
       run: () => void ctx.plugin.openDemoNote(),
     };
-    if (!ctx.plugin.isBackendConfigured()) {
+    if (!ctx.plugin.hasBackend()) {
       emptyState(
         container,
         'plug-zap',
