@@ -217,6 +217,14 @@ function linkTimestamps(note, url) {
     )
   ).join("");
 }
+function dropTimestamps(note) {
+  return note.split(/(^```[\s\S]*?^```)/m).map(
+    (part, index) => index % 2 === 1 ? part : part.replace(
+      /[ \t]*\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()/g,
+      ""
+    )
+  ).join("");
+}
 function timeLinker(url) {
   const id = youTubeId(url);
   if (id) return (s) => `https://www.youtube.com/watch?v=${id}&t=${s}`;
@@ -3304,6 +3312,801 @@ function withDefaultSettings(stored) {
   return Object.assign({}, DEFAULT_SETTINGS, stored);
 }
 
+// core/Platform.ts
+var HOSTS = [
+  ["bilibili", ["bilibili.com", "b23.tv"]],
+  ["youtube", ["youtube.com", "youtu.be"]],
+  ["douyin", ["douyin.com", "iesdouyin.com"]],
+  ["tiktok", ["tiktok.com"]],
+  ["xiaohongshu", ["xiaohongshu.com", "xhslink.com", "xhs.cn"]],
+  // Matched on the host: 'x.com' and 't.co' sit inside many other addresses.
+  ["x", ["x.com", "twitter.com", "t.co"]],
+  ["wechat", ["mp.weixin.qq.com"]]
+];
+function detectPlatform2(url) {
+  const text2 = url.trim();
+  let host = "";
+  try {
+    host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text2) ? text2 : `https://${text2}`).hostname;
+  } catch {
+    return "other";
+  }
+  host = host.toLowerCase();
+  for (const [platform, hosts] of HOSTS) {
+    if (hosts.some((entry) => host === entry || host.endsWith(`.${entry}`))) return platform;
+  }
+  return "other";
+}
+
+// core/InputParser.ts
+var MEDIA_EXTENSIONS = /\.(mp4|mkv|mov|avi|flv|webm|mp3|m4a|wav|aac|flac|ogg)$/i;
+function parseInput(raw, options = {}) {
+  const text2 = (raw || "").trim();
+  const transcript = (options.transcript || "").trim();
+  const localFiles = splitLocalFiles(options.localFiles || "");
+  if (text2 && looksLikeJson(text2)) {
+    return [
+      {
+        title: "Webhook JSON",
+        input: {},
+        source: "json",
+        rawJson: text2
+      }
+    ];
+  }
+  const urls = extractUrls(text2, options.keepPartParam === true);
+  if (urls.length > 0 && !looksLikeLinkList(text2)) {
+    return [
+      {
+        title: titleForTranscript(text2),
+        input: buildInput({
+          transcript: transcript ? `${text2}
+
+${transcript}` : text2,
+          localFile: localFiles[0]
+        }),
+        source: "transcript"
+      }
+    ];
+  }
+  if (urls.length > 0) {
+    return urls.map((url) => ({
+      title: titleForUrl(url),
+      input: buildInput({ url, transcript, localFile: localFiles[0] }),
+      source: "url",
+      platform: detectPlatform2(url)
+    }));
+  }
+  if (localFiles.length > 0) {
+    return localFiles.map((file) => ({
+      title: titleForLocalFile(file),
+      input: buildInput({ transcript, localFile: file }),
+      source: "local-file"
+    }));
+  }
+  if (text2 && (MEDIA_EXTENSIONS.test(text2) || isAbsoluteLocalPath(text2))) {
+    return [
+      {
+        title: titleForLocalFile(text2),
+        input: buildInput({ transcript, localFile: text2 }),
+        source: "local-file"
+      }
+    ];
+  }
+  const body = transcript || text2;
+  if (body) {
+    return [
+      {
+        title: titleForTranscript(body),
+        input: buildInput({ transcript: body }),
+        source: "transcript"
+      }
+    ];
+  }
+  return [];
+}
+function expandParts(url, startPart, endPart, options = {}) {
+  const videoId = extractVideoId(url);
+  if (!videoId) return [];
+  const transcript = (options.transcript || "").trim();
+  const localFile = splitLocalFiles(options.localFiles || "")[0];
+  const drafts = [];
+  for (let index = startPart; index <= endPart; index += 1) {
+    const partUrl = VideoUtils.generatePartUrl(url, videoId, index);
+    drafts.push({
+      title: `${titleForUrl(partUrl)}_P${index}`,
+      input: buildInput({ url: partUrl, transcript, localFile }),
+      source: "url",
+      platform: detectPlatform2(partUrl)
+    });
+  }
+  return drafts;
+}
+function extractVideoId(url) {
+  const cleanUrl = VideoUtils.cleanVideoUrl(url);
+  const bilibili = cleanUrl.match(/\/video\/(BV[a-zA-Z0-9]+)/);
+  if (bilibili) return bilibili[1];
+  const youtube = cleanUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/);
+  if (youtube) return youtube[1];
+  const numeric = cleanUrl.match(/\/video\/(\d+)/);
+  if (numeric) return numeric[1];
+  return null;
+}
+function titleForUrl(url) {
+  const videoId = extractVideoId(url) || "video";
+  switch (detectPlatform2(url)) {
+    case "bilibili":
+      return `B\u7AD9\u89C6\u9891_${videoId}`;
+    case "youtube":
+      return `YouTube\u89C6\u9891_${videoId}`;
+    case "douyin":
+      return `\u6296\u97F3\u89C6\u9891_${videoId}`;
+    case "tiktok":
+      return `TikTok\u89C6\u9891_${videoId}`;
+    case "xiaohongshu":
+      return `\u5C0F\u7EA2\u4E66_${videoId}`;
+    case "x": {
+      const status = url.match(/\/status\/(\d+)/);
+      return `X_${status ? status[1] : videoId}`;
+    }
+    case "wechat":
+      return `\u516C\u4F17\u53F7_${url.split("/s/")[1]?.slice(0, 22) || videoId}`;
+    default:
+      return `\u89C6\u9891_${videoId}`;
+  }
+}
+function isAbsoluteLocalPath(value) {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return /^([a-zA-Z]:\\|\\\\|\/)/.test(trimmed);
+}
+function titleForLocalFile(path) {
+  const fileName2 = path.split("/").pop() || path.split("\\").pop() || "local_file";
+  return `\u672C\u5730\u6587\u4EF6_${fileName2}`;
+}
+function titleForTranscript(text2) {
+  const now = /* @__PURE__ */ new Date();
+  const stamp2 = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+    "_",
+    String(now.getHours()).padStart(2, "0"),
+    String(now.getMinutes()).padStart(2, "0"),
+    String(now.getSeconds()).padStart(2, "0")
+  ].join("");
+  const firstLine = text2.split("\n").map((line) => proseOf(line.replace(/^#+\s*/, ""))).find((line) => line.length > 0) || "";
+  const snippet = firstLine.substring(0, 12).replace(/[<>:"/\\|?*\s]/g, "_");
+  return snippet ? `\u6587\u7A3F_${stamp2}_${snippet}` : `\u6587\u7A3F\u5904\u7406_${stamp2}`;
+}
+function buildInput(parts2) {
+  const input = {};
+  if (parts2.url) input.url = parts2.url;
+  if (parts2.transcript) input.transcript = parts2.transcript;
+  if (parts2.localFile) input.localFile = parts2.localFile;
+  return input;
+}
+function splitLocalFiles(value) {
+  return value.split(",").map((item) => item.trim()).filter((item) => item.length > 0);
+}
+function looksLikeJson(text2) {
+  if (!/^[[{]/.test(text2)) return false;
+  try {
+    JSON.parse(text2);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function extractUrls(text2, keepPartParam) {
+  if (!text2) return [];
+  const cleaned = findUrls(text2).map(
+    (url) => keepPartParam ? VideoUtils.cleanVideoUrlKeepP(url) : VideoUtils.cleanVideoUrl(url)
+  ).filter((url) => url.length > 0);
+  return Array.from(new Set(cleaned));
+}
+var MARKDOWN_LINK = /\[([^\]\n]*)\]\((https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)/g;
+var BARE_URL = /https?:\/\/[^\s"'<>]+/g;
+var TRAILING_PUNCTUATION = /[.,;:!?，。；：！？、】》」』'"]+$/;
+function findUrls(text2) {
+  const found = [];
+  const masked = text2.replace(
+    MARKDOWN_LINK,
+    (match, _label, url, offset) => {
+      found.push({ index: offset, url });
+      return " ".repeat(match.length);
+    }
+  );
+  for (const match of masked.matchAll(BARE_URL)) {
+    const url = trimUrlTail(match[0]);
+    if (url) found.push({ index: match.index ?? 0, url });
+  }
+  return found.sort((a, b) => a.index - b.index).map((item) => item.url);
+}
+function trimUrlTail(url) {
+  let out = url;
+  for (; ; ) {
+    const before = out;
+    out = out.replace(TRAILING_PUNCTUATION, "");
+    if (/[)）]$/.test(out) && count(out, "(") + count(out, "\uFF08") < count(out, ")") + count(out, "\uFF09")) {
+      out = out.slice(0, -1);
+    }
+    if (out === before) return out.replace(/^https?:\/\/$/, "");
+  }
+}
+function count(value, char) {
+  return value.split(char).length - 1;
+}
+var LINK_LIST_PROSE_BUDGET = 200;
+var LINK_LINE_NOTE_LIMIT = 80;
+var PLAIN_LINE_NOTE_LIMIT = 40;
+function looksLikeLinkList(text2) {
+  const lines = text2.split("\n").map((line) => line.trim()).filter(Boolean);
+  let total = 0;
+  let linkLines = 0;
+  let plainLines = 0;
+  let everyLineShort = true;
+  for (const line of lines) {
+    const hasUrl = /https?:\/\//.test(line);
+    const proseLength = weightedLength(proseOf(line));
+    total += proseLength;
+    if (hasUrl) {
+      linkLines += 1;
+      if (proseLength > LINK_LINE_NOTE_LIMIT) everyLineShort = false;
+    } else {
+      plainLines += 1;
+      if (proseLength > PLAIN_LINE_NOTE_LIMIT) everyLineShort = false;
+    }
+  }
+  if (total < LINK_LIST_PROSE_BUDGET) return true;
+  return everyLineShort && plainLines <= linkLines;
+}
+function proseOf(line) {
+  return line.replace(MARKDOWN_LINK, (_match, label) => ` ${label} `).replace(BARE_URL, " ").replace(/^\s*(?:[-*+•]|\d+[.)、])\s+/, "").replace(/\s+/g, " ").trim();
+}
+function weightedLength(value) {
+  let length = 0;
+  for (const char of value) {
+    length += /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(char) ? 2 : 1;
+  }
+  return length;
+}
+
+// core/KnowledgeMarkdown.ts
+var SOURCE_LABELS = {
+  speech: "\u53E3\u8FF0",
+  screen: "\u5C4F\u5E55",
+  comment: "\u8BC4\u8BBA",
+  user: "\u7528\u6237",
+  "ai-inference": "AI \u63A8\u65AD"
+};
+function upsertManagedBlock(body, kind, markdown) {
+  const start = `<!-- video-summary-${kind}:start -->`;
+  const end = `<!-- video-summary-${kind}:end -->`;
+  const expression = new RegExp(`${escapeRegExp(start)}[\\s\\S]*?${escapeRegExp(end)}`, "g");
+  const cleanMarkdown = markdown.trim();
+  const replacement = cleanMarkdown ? `${start}
+${cleanMarkdown}
+${end}` : "";
+  if (expression.test(body)) return body.replace(expression, replacement);
+  if (!replacement) return body;
+  const withoutPlaceholder = removeLegacyPlaceholder(body, kind);
+  if (!withoutPlaceholder) return `${replacement}
+`;
+  const separator = withoutPlaceholder.endsWith("\n\n") ? "" : withoutPlaceholder.endsWith("\n") ? "\n" : "\n\n";
+  return `${withoutPlaceholder}${separator}${replacement}
+`;
+}
+function writeManagedKnowledgeMarkdown(body, result, sourceUrl = "", options = {}) {
+  if (options.includeDiagnostics !== true) {
+    if (options.updateGenerated === false && options.updateEvidence === false) return body;
+    let next2 = writeCleanVideoBody(body, result, options.updateGenerated !== false);
+    if (options.updateLearning !== false && result.learning) {
+      next2 = upsertManagedBlock(next2, "learning", renderLearningMarkdown(result));
+    }
+    return next2;
+  }
+  const {
+    updateGenerated = true,
+    updateEvidence = true,
+    updateAttention = true,
+    updateLearning = true
+  } = options;
+  let next = body;
+  if (updateGenerated) {
+    next = upsertManagedBlock(next, "generated", renderGeneratedMarkdown(result));
+  }
+  if (updateEvidence) {
+    const hasEvidence = !!result.video_segments?.length || !!result.evidence_claims?.length || !!result.visual_evidence?.length;
+    next = upsertManagedBlock(
+      next,
+      "evidence",
+      hasEvidence ? renderEvidenceMarkdown(result, sourceUrl) : ""
+    );
+  }
+  if (updateAttention) {
+    next = upsertManagedBlock(
+      next,
+      "attention",
+      result.attention ? renderAttentionMarkdown(result, sourceUrl) : ""
+    );
+  }
+  if (updateLearning) {
+    next = upsertManagedBlock(
+      next,
+      "learning",
+      result.learning ? renderLearningMarkdown(result) : ""
+    );
+  }
+  return next;
+}
+function managedWriteOptionsForMode(mode) {
+  if (mode === "summary") return {};
+  if (mode === "transcript-only") {
+    return {
+      updateGenerated: false,
+      updateEvidence: true,
+      updateAttention: false,
+      updateLearning: false
+    };
+  }
+  return {
+    updateGenerated: false,
+    updateEvidence: false,
+    updateAttention: false,
+    updateLearning: false
+  };
+}
+function buildRichFrontmatterFields(result) {
+  const fields = {};
+  assignNonEmptyString(fields, "video_title", result.video_title);
+  assignNonEmptyString(fields, "video_author", result.video_author);
+  assignNonEmptyString(fields, "video_duration", result.video_duration);
+  assignNonEmptyString(
+    fields,
+    "video_cover",
+    safeRemoteImageUrl(result.video_cover) || safeInlineRasterDataUrl(result.video_cover)
+  );
+  assignNonEmptyString(fields, "summary", result.summary);
+  const learningItems = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
+  if (learningItems > 0) fields.video_learning_items = learningItems;
+  return fields;
+}
+function serializeScalarFrontmatter(fields) {
+  for (const [key, value] of Object.entries(fields)) {
+    if (!isSafeFrontmatterScalar(value)) {
+      throw new TypeError(`Frontmatter field "${key}" must be a scalar value.`);
+    }
+  }
+  return Object.entries(fields).map(([key, value]) => `${yamlKey(key)}: ${yamlScalar(value)}`).join("\n");
+}
+var YAML_AMBIGUOUS = /^(?:true|false|yes|no|on|off|null|~|[-+]?(?:\.?\d|\.(?:inf|nan))[\d.eE_:+-]*|\d{4}-\d\d-\d\d.*)$/i;
+function yamlKey(key) {
+  return /^[A-Za-z_][\w-]*$/.test(key) ? key : JSON.stringify(key);
+}
+function yamlScalar(value) {
+  if (value === null) return "null";
+  if (typeof value !== "string") return String(value);
+  const plain = value.length > 0 && value === value.trim() && !YAML_AMBIGUOUS.test(value) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(value) && !/[\n\r\t]|: | #|:$/.test(value);
+  return plain ? value : JSON.stringify(value);
+}
+function renderGeneratedMarkdown(result) {
+  return sanitizeGeneratedMarkdownActiveResources(result.note || result.summary || "").trim();
+}
+function sanitizeGeneratedMarkdownActiveResources(markdown) {
+  return String(markdown || "").replace(/!/g, "&#33;").replace(/</g, "&lt;");
+}
+function escapeUntrustedMarkdownInline(value) {
+  const escaped = scalarText(value).replace(/\\/g, "\\\\").replace(/([*_[\]`()#|>])/g, "\\$1").replace(/\r?\n+/g, " ");
+  return sanitizeGeneratedMarkdownActiveResources(escaped).trim();
+}
+function renderEvidenceMarkdown(result, sourceUrl = "", limits = {}) {
+  const claims = (result.evidence_claims || []).slice(0, limits.claims ?? 20);
+  const segments = result.video_segments || [];
+  const segmentById = new Map(segments.map((segment) => [segment.id, segment]));
+  const visual = (result.visual_evidence || []).slice(0, limits.visual ?? 12);
+  const lines = ["## \u8BC1\u636E\u5730\u56FE"];
+  const allowTimestamps = result.timing_quality !== "none";
+  if (result.timing_quality === "none") {
+    lines.push(
+      "",
+      "> [!warning] \u5F53\u524D\u6587\u7A3F\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u8F74",
+      "> \u6587\u672C\u4ECD\u53EF\u6838\u5BF9\uFF0C\u4F46\u63D2\u4EF6\u4E0D\u4F1A\u4F2A\u9020\u53EF\u70B9\u51FB\u7684\u65F6\u95F4\u6233\u3002"
+    );
+  } else if (result.timing_quality === "estimated") {
+    lines.push("", "> [!warning] \u90E8\u5206\u65F6\u95F4\u70B9\u4E3A\u4F30\u7B97\u503C", "> \u5F15\u7528\u524D\u8BF7\u56DE\u770B\u539F\u89C6\u9891\u786E\u8BA4\u3002");
+  }
+  const warnings = result.artifact?.warnings || [];
+  if (warnings.length > 0) {
+    lines.push("", "> [!info] \u5904\u7406\u9650\u5236");
+    warnings.slice(0, 5).forEach((warning) => lines.push(`> - ${escapeInline(warning)}`));
+  }
+  if (claims.length > 0) {
+    lines.push("", "### \u5173\u952E\u4E3B\u5F20");
+    claims.forEach((claim) => renderClaim(lines, claim, segmentById, sourceUrl, allowTimestamps));
+  } else if (segments.length > 0) {
+    lines.push("", "### \u53EF\u6838\u5BF9\u7247\u6BB5");
+    segments.slice(0, limits.segments ?? 40).forEach((segment) => {
+      const prefix = segmentLink(segment, sourceUrl, allowTimestamps);
+      lines.push(`- ${prefix} ${escapeInline(segment.text)} ^${segment.id}`);
+      const meta = segmentMeta(segment);
+      if (meta) lines.push(`  - ${meta}`);
+    });
+  } else {
+    lines.push("", "> [!info] \u8FD9\u6B21\u7ED3\u679C\u6CA1\u6709\u8FD4\u56DE\u7ED3\u6784\u5316\u8BC1\u636E\u3002");
+  }
+  if (visual.length > 0) {
+    lines.push("", "### \u753B\u9762\u8BC1\u636E");
+    visual.forEach(
+      (item) => renderVisual(lines, item, sourceUrl, allowTimestamps, result.artifact?.media_asset_root)
+    );
+  }
+  return lines.join("\n");
+}
+function renderAttentionMarkdown(result, sourceUrl = "") {
+  const assessment = result.attention;
+  if (!assessment) return "";
+  const actionLabel = {
+    watch: "\u503C\u5F97\u89C2\u770B",
+    skim: "\u5EFA\u8BAE\u9009\u6BB5\u6D4F\u89C8",
+    skip: "\u53EF\u4EE5\u8DF3\u8FC7"
+  }[assessment.action];
+  const lines = [
+    "## \u89C2\u770B\u4EF7\u503C\u5224\u65AD",
+    "",
+    `> [!summary] ${actionLabel}`,
+    `> ${escapeInline(assessment.rationale)}`
+  ];
+  const metrics = [
+    ["\u7EFC\u5408\u5206", assessment.score],
+    ["\u7F6E\u4FE1\u5EA6", assessment.confidence],
+    ["\u4FE1\u606F\u5BC6\u5EA6", assessment.information_density],
+    ["\u539F\u521B\u6027", assessment.originality],
+    ["\u53EF\u64CD\u4F5C\u6027", assessment.actionability],
+    ["\u4E0E\u5F53\u524D\u77E5\u8BC6\u5E93\u76F8\u5173\u5EA6", assessment.vault_relevance],
+    ["\u63A8\u5E7F\u5185\u5BB9\u5360\u6BD4", assessment.promotional_ratio]
+  ].filter((item) => typeof item[1] === "number");
+  if (metrics.length > 0) {
+    lines.push("", "| \u7EF4\u5EA6 | \u7ED3\u679C |", "| --- | ---: |");
+    metrics.forEach(([label, value]) => lines.push(`| ${label} | ${Math.round(value * 100)}% |`));
+  }
+  if (assessment.estimated_useful_seconds !== void 0) {
+    lines.push("", `\u9884\u8BA1\u9AD8\u4EF7\u503C\u5185\u5BB9\uFF1A\u7EA6 ${formatDuration(assessment.estimated_useful_seconds)}`);
+  }
+  const allowTimestamps = result.timing_quality !== "none";
+  appendRanges(lines, "\u5EFA\u8BAE\u89C2\u770B", assessment.must_watch, sourceUrl, allowTimestamps);
+  appendRanges(lines, "\u53EF\u4EE5\u7565\u8FC7", assessment.skippable, sourceUrl, allowTimestamps);
+  if (assessment.limitations?.length) {
+    lines.push("", "### \u5224\u65AD\u9650\u5236");
+    assessment.limitations.forEach((item) => lines.push(`- ${escapeInline(item)}`));
+  }
+  return lines.join("\n");
+}
+function renderLearningMarkdown(result) {
+  const learning = result.learning;
+  if (!learning) return "";
+  const lines = ["## \u5B66\u4E60\u7EC3\u4E60"];
+  if (learning.flashcards?.length) {
+    lines.push("", "### \u95EA\u5361");
+    learning.flashcards.forEach((card) => {
+      lines.push(`- **\u95EE\uFF1A${escapeInline(card.front)}** ^${sanitizeBlockId(card.id)}`);
+      lines.push(`  - \u7B54\uFF1A${escapeInline(card.back)}`);
+      if (card.evidence_segment_ids?.length) {
+        lines.push(`  - \u8BC1\u636E\uFF1A${card.evidence_segment_ids.map((id) => `#^${id}`).join("\u3001")}`);
+      }
+    });
+  }
+  if (learning.questions?.length) {
+    lines.push("", "### \u81EA\u6D4B\u9898");
+    learning.questions.forEach((question, index) => {
+      lines.push(`${index + 1}. ${escapeInline(question.prompt)} ^${sanitizeBlockId(question.id)}`);
+      if (question.choices?.length) {
+        question.choices.forEach((choice) => lines.push(`   - ${escapeInline(choice)}`));
+      }
+      lines.push(`   - \u7B54\u6848\uFF1A||${escapeInline(question.answer)}||`);
+      if (question.explanation) lines.push(`   - \u89E3\u91CA\uFF1A${escapeInline(question.explanation)}`);
+    });
+  }
+  if (learning.feynman_prompts?.length) {
+    lines.push("", "### \u8D39\u66FC\u89E3\u91CA");
+    learning.feynman_prompts.forEach((prompt) => lines.push(`- [ ] ${escapeInline(prompt)}`));
+  }
+  return lines.join("\n");
+}
+function renderClaim(lines, claim, segments, sourceUrl, allowTimestamps) {
+  const firstSegment = claim.evidence.map((reference) => segments.get(reference.segment_id)).find(Boolean);
+  const start = allowTimestamps ? claim.start ?? firstSegment?.start ?? null : null;
+  const timestampUrl2 = buildTimestampUrl(sourceUrl, start);
+  const timestamp = start === null ? "\u6587\u672C\u8BC1\u636E" : timestampUrl2 ? `[${formatTimestamp(start)}](${timestampUrl2})` : formatTimestamp(start);
+  const review = claim.review_state === "needs-review" ? " \xB7 **\u9700\u590D\u6838**" : claim.review_state === "inference" ? " \xB7 AI \u63A8\u65AD" : "";
+  lines.push(`- ${timestamp} ${escapeInline(claim.claim)}${review} ^${sanitizeBlockId(claim.id)}`);
+  if (claim.evidence.length === 0) {
+    lines.push("  - \u6CA1\u6709\u53EF\u9A8C\u8BC1\u7684\u6765\u6E90\u5F15\u7528");
+    return;
+  }
+  claim.evidence.forEach((reference) => {
+    const segment = segments.get(reference.segment_id);
+    const label = SOURCE_LABELS[reference.source];
+    const quote = reference.quote || segment?.text;
+    const segmentTimestamp = segment ? segmentLink(segment, sourceUrl, allowTimestamps) : "\u6765\u6E90\u7F3A\u5931";
+    lines.push(`  - ${label} \xB7 ${segmentTimestamp}${quote ? `\uFF1A${escapeInline(quote)}` : ""}`);
+  });
+}
+function renderVisual(lines, item, sourceUrl, allowTimestamps, managedMediaRoot) {
+  if (!allowTimestamps) {
+    lines.push(
+      `- \u753B\u9762\u8BC1\u636E\uFF08\u65F6\u95F4\u672A\u5BF9\u9F50\uFF09 ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`
+    );
+    if (item.ocr_text) lines.push(`  - \u5C4F\u5E55\u6587\u5B57\uFF1A${escapeInline(item.ocr_text)}`);
+    appendKeyframe(lines, item, managedMediaRoot);
+    return;
+  }
+  const timestampUrl2 = buildTimestampUrl(sourceUrl, item.start);
+  const timestamp = timestampUrl2 ? `[${formatTimestamp(item.start)}](${timestampUrl2})` : formatTimestamp(item.start);
+  lines.push(`- ${timestamp} ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`);
+  if (item.ocr_text) lines.push(`  - \u5C4F\u5E55\u6587\u5B57\uFF1A${escapeInline(item.ocr_text)}`);
+  appendKeyframe(lines, item, managedMediaRoot);
+}
+function appendKeyframe(lines, item, managedMediaRoot) {
+  const path = safeManagedVaultImagePath(item.keyframe?.path, managedMediaRoot);
+  if (path) {
+    lines.push(`  - ![[${path.replace(/\|/g, "\\|")}]]`);
+    return;
+  }
+  const url = safeRemoteImageUrl(item.keyframe?.url);
+  if (url) lines.push(`  - [\u8FDC\u7A0B\u5173\u952E\u5E27\uFF08\u70B9\u51FB\u6253\u5F00\uFF09](<${escapeMarkdownDestination(url)}>)`);
+}
+function escapeMarkdownDestination(value) {
+  return value.replace(/</g, "%3C").replace(/>/g, "%3E").replace(/\r?\n/g, "");
+}
+function segmentLink(segment, sourceUrl, allowTimestamps) {
+  if (!allowTimestamps || segment.start === null || segment.timing_quality === "none") {
+    return "\u6587\u672C\u8BC1\u636E";
+  }
+  const url = safeExternalHttpUrl(segment.timestamp_url) || buildTimestampUrl(sourceUrl, segment.start);
+  const label = formatTimestamp(segment.start);
+  return url ? `[${label}](<${escapeMarkdownDestination(url)}>)` : label;
+}
+function segmentMeta(segment) {
+  const parts2 = [SOURCE_LABELS[segment.source]];
+  if (segment.speaker) parts2.push(segment.speaker);
+  if (segment.timing_quality === "estimated") parts2.push("\u4F30\u7B97\u65F6\u95F4");
+  if (segment.visual_text) parts2.push(`\u5C4F\u5E55\uFF1A${escapeInline(segment.visual_text)}`);
+  return parts2.join(" \xB7 ");
+}
+function appendRanges(lines, title, ranges, sourceUrl, allowTimestamps) {
+  if (!Array.isArray(ranges) || ranges.length === 0) return;
+  lines.push("", `### ${title}`);
+  ranges.forEach((range) => {
+    if (!allowTimestamps) {
+      lines.push(`- \u65F6\u95F4\u672A\u5BF9\u9F50 \xB7 ${escapeInline(range.reason)}`);
+      return;
+    }
+    const url = buildTimestampUrl(sourceUrl, range.start);
+    const time = `${formatTimestamp(range.start)}\u2013${formatTimestamp(range.end)}`;
+    lines.push(`- ${url ? `[${time}](${url})` : time} ${escapeInline(range.reason)}`);
+  });
+}
+function removeLegacyPlaceholder(body, kind) {
+  if (kind !== "generated") return body;
+  return body.replace(/## 视频内容\s*\n<!-- 视频总结将在这里生成 -->\s*/g, "");
+}
+function formatDuration(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.round(seconds % 60);
+  return minutes > 0 ? `${minutes} \u5206 ${remainder} \u79D2` : `${remainder} \u79D2`;
+}
+function escapeInline(value) {
+  return sanitizeGeneratedMarkdownActiveResources(String(value || "")).replace(/\r?\n+/g, " ").replace(/\|/g, "\\|").trim();
+}
+function sanitizeBlockId(value) {
+  const raw = String(value || "").trim();
+  const normalized = raw.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!normalized) return `video-evidence-${stableHash(raw || "missing")}`;
+  return normalized === raw ? normalized : `${normalized}-${stableHash(raw)}`;
+}
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function assignNonEmptyString(fields, key, value) {
+  if (typeof value === "string" && value.trim()) fields[key] = value;
+}
+function isSafeFrontmatterScalar(value) {
+  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+
+// core/NoteFactory.ts
+var NoteFactory = class {
+  constructor(app) {
+    this.app = app;
+  }
+  /** 为一个待处理任务创建占位笔记 */
+  async createStubNote(draft, options) {
+    const targetFolder = this.resolveFolder(options.outputFolder);
+    await this.ensureFolder(targetFolder);
+    const filePath = await this.uniquePath(targetFolder, sanitizeFileName(draft.title));
+    const now = /* @__PURE__ */ new Date();
+    const dateString = formatDateTime(now);
+    const lines = ["---"];
+    if (draft.input.url) lines.push(`link: ${yamlEscape(draft.input.url)}`);
+    lines.push("video_summary: true");
+    const article = draft.input.article || !(draft.input.url || draft.input.localFile);
+    lines.push(`source_type: ${article ? "article" : "video"}`);
+    lines.push("video_summary_status: pending");
+    lines.push("status: pending");
+    lines.push(`video_title: ${yamlEscape(draft.title)}`);
+    lines.push(`date: ${dateString}`);
+    if (draft.input.transcript) {
+      lines.push("provided_transcript: |");
+      lines.push(`  ${draft.input.transcript.replace(/\n/g, "\n  ")}`);
+    }
+    if (draft.input.localFile) {
+      lines.push(`local_file: ${yamlEscape(draft.input.localFile)}`);
+    }
+    lines.push("---");
+    const content = `${lines.join("\n")}
+`;
+    try {
+      return await this.app.vault.create(filePath, content);
+    } catch (error) {
+      console.error("[NoteFactory] \u521B\u5EFA\u7B14\u8BB0\u5931\u8D25", error);
+      return null;
+    }
+  }
+  /** 直接把一份 webhook 结果落成新笔记 */
+  async createNoteFromResult(entry, options) {
+    const folder = this.resolveFolder(options.outputFolder);
+    await this.ensureFolder(folder);
+    const baseTitle = entry.result.video_title || (entry.input.url ? titleForUrl(entry.input.url) : "Webhook\u7ED3\u679C");
+    const fileName2 = `${sanitizeFileName(baseTitle)}_${entry.timestamp}`;
+    const filePath = await this.uniquePath(folder, fileName2);
+    const fm = {
+      video_summary: true,
+      source_type: "video",
+      video_summary_status: "success",
+      status: options.successStatusValue || "success",
+      date: new Date(entry.timestamp).toISOString(),
+      ...buildRichFrontmatterFields(entry.result)
+    };
+    if (entry.input.url) fm.link = entry.input.url;
+    const learningItems = (entry.result.learning?.flashcards?.length || 0) + (entry.result.learning?.questions?.length || 0);
+    if (learningItems > 0) fm.video_review_due = new Date(entry.timestamp).toISOString();
+    const frontmatter = serializeScalarFrontmatter(fm);
+    const body = writeManagedKnowledgeMarkdown("", entry.result, entry.input.url).trim();
+    try {
+      return await this.app.vault.create(
+        filePath,
+        `---
+${frontmatter}
+---
+${body ? `${body}
+` : ""}`
+      );
+    } catch (error) {
+      console.error("[NoteFactory] \u4ECE\u7ED3\u679C\u521B\u5EFA\u7B14\u8BB0\u5931\u8D25", error);
+      return null;
+    }
+  }
+  resolveFolder(outputFolder) {
+    if (outputFolder) return outputFolder;
+    const activeFile = this.app.workspace.getActiveFile();
+    return activeFile?.parent?.path && activeFile.parent.path !== "/" ? activeFile.parent.path : "";
+  }
+  async ensureFolder(folder) {
+    const parts2 = folder.split("/").map((part) => part.trim()).filter(Boolean);
+    let current = "";
+    for (const part of parts2) {
+      current = current ? `${current}/${part}` : part;
+      if (!this.app.vault.getAbstractFileByPath(current)) {
+        await this.app.vault.createFolder(current);
+      }
+    }
+  }
+  /**
+   * A copy of a finished note for running it again, beside the original: the old note keeps
+   * what it says. The copy starts out pending; the new run replaces its body.
+   */
+  async copyForRerun(file) {
+    const folder = file.parent && file.parent.path !== "/" ? file.parent.path : "";
+    const path = await this.uniquePath(folder, file.basename);
+    const copy = await this.app.vault.create(path, await this.app.vault.read(file));
+    await this.app.fileManager.processFrontMatter(copy, (fm) => {
+      fm.video_summary_status = "pending";
+      if ("status" in fm) fm.status = "pending";
+    });
+    return copy;
+  }
+  async uniquePath(folder, baseName2) {
+    let candidate = folder ? `${folder}/${baseName2}.md` : `${baseName2}.md`;
+    let counter = 1;
+    while (await this.app.vault.adapter.exists(candidate)) {
+      const name = `${baseName2} (${counter})`;
+      candidate = folder ? `${folder}/${name}.md` : `${name}.md`;
+      counter += 1;
+    }
+    return candidate;
+  }
+};
+function buildInsertionContent(result) {
+  const lines = ["---", "## Webhook \u7ED3\u679C"];
+  if (result.video_title) {
+    lines.push(`- **\u6807\u9898**: ${escapeUntrustedMarkdownInline(result.video_title)}`);
+  }
+  if (result.video_author) {
+    lines.push(`- **\u4F5C\u8005**: ${escapeUntrustedMarkdownInline(result.video_author)}`);
+  }
+  if (result.video_duration) {
+    lines.push(`- **\u65F6\u957F**: ${escapeUntrustedMarkdownInline(result.video_duration)}`);
+  }
+  if (result.summary) {
+    lines.push("", "### \u603B\u7ED3", sanitizeGeneratedMarkdownActiveResources(result.summary));
+  }
+  if (result.note) {
+    lines.push("", "### \u5927\u7EB2", sanitizeGeneratedMarkdownActiveResources(result.note));
+  }
+  if (result.video_transcript) {
+    lines.push("", "### \u6587\u7A3F", sanitizeGeneratedMarkdownActiveResources(result.video_transcript));
+  }
+  if (result.video_segments?.length || result.evidence_claims?.length) {
+    lines.push("", renderEvidenceMarkdown(result, result.artifact?.source_url));
+  }
+  if (result.attention) {
+    lines.push("", renderAttentionMarkdown(result, result.artifact?.source_url));
+  }
+  if (result.learning) {
+    lines.push("", renderLearningMarkdown(result));
+  }
+  lines.push("---");
+  return lines.join("\n");
+}
+function extractVideoInputFromPayload(raw) {
+  const sources = [];
+  const collect = (obj) => {
+    if (!isRecord(obj)) return;
+    sources.push(obj);
+    for (const nested of [obj.metadata, obj.input, obj.artifact]) {
+      if (isRecord(nested)) sources.push(nested);
+    }
+    if (isRecord(obj.result)) {
+      sources.push(obj.result);
+      if (isRecord(obj.result.input)) sources.push(obj.result.input);
+      if (isRecord(obj.result.artifact)) sources.push(obj.result.artifact);
+    }
+  };
+  if (Array.isArray(raw)) raw.forEach(collect);
+  else collect(raw);
+  const pick = (keys) => {
+    for (const source of sources) {
+      for (const key of keys) {
+        const value = source[key];
+        if (typeof value === "string" && value.trim()) return value.trim();
+      }
+    }
+    return void 0;
+  };
+  const input = {};
+  const link = pick(["link", "url", "source_url"]);
+  if (link) input.url = link;
+  const transcript = pick(["provided_transcript", "transcript"]);
+  if (transcript) input.transcript = transcript;
+  return input;
+}
+function sanitizeFileName(name) {
+  return fileTitle(name) || "video_note";
+}
+function yamlEscape(value) {
+  const trimmed = value.trim();
+  if (!trimmed) return '""';
+  const needsQuotes = /[:[\]{}#,&*!?|<>=@`]/.test(trimmed);
+  return needsQuotes ? `"${trimmed.replace(/"/g, '\\"')}"` : trimmed;
+}
+function formatDateTime(date) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
 // utils/RetryUtils.ts
 var RetryUtils = class {
   /**
@@ -3407,6 +4210,8 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
     this.editor = editor;
     this.view = view;
     this.noteProcessor = plugin.createNoteProcessor();
+    this.mode = plugin.settings.defaultMode ?? "summary";
+    this.language = plugin.settings.defaultLanguage ?? "zh";
   }
   onOpen() {
     this.modalEl.addClass("ap", "ap-modal");
@@ -3507,13 +4312,25 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
     contentEl.addClass("vs-modal", "video-summary-modal");
   }
   async processVideo() {
-    const file = this.view.file;
-    if (!file) {
+    const current = this.view.file;
+    if (!current) {
       new import_obsidian3.Notice(ERROR_MESSAGES.NO_FILE);
       return;
     }
+    let file = current;
     try {
       const content = await this.app.vault.read(file);
+      const status = this.noteProcessor.getProcessingStatus(content);
+      const done = this.plugin.settings.successStatusValue ?? "success";
+      if (status === "success" || status === done) {
+        file = await new NoteFactory(this.app).copyForRerun(current);
+        new import_obsidian3.Notice(
+          tr(
+            `\u65B0\u7ED3\u679C\u5199\u8FDB\u300C${file.basename}\u300D\uFF0C\u539F\u7B14\u8BB0\u4FDD\u7559`,
+            `The new result goes to \u201C${file.basename}\u201D; the original note stays`
+          )
+        );
+      }
       const videoInput = this.noteProcessor.buildVideoInput(content);
       if (this.videoUrlInput && this.videoUrlInput.value.trim()) {
         videoInput.url = this.videoUrlInput.value.trim();
@@ -4102,7 +4919,7 @@ function appendBilibiliItems(records, output, seen, maxItems) {
       url,
       title: stringField(value, "title") || `B\u7AD9\u89C6\u9891 ${bvid}`,
       author: stringField(owner, "name") || stringField(author, "name") || "",
-      duration: typeof seconds === "number" ? formatDuration(seconds) : void 0,
+      duration: typeof seconds === "number" ? formatDuration2(seconds) : void 0,
       position: output.length
     });
   }
@@ -4126,7 +4943,7 @@ function normalizeUrlInput(url) {
     throw new Error("\u94FE\u63A5\u683C\u5F0F\u65E0\u6548");
   }
 }
-function formatDuration(seconds) {
+function formatDuration2(seconds) {
   const whole = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(whole / 3600);
   const minutes = Math.floor(whole % 3600 / 60);
@@ -4593,34 +5410,6 @@ function emptyState(parent, icon, title, hint, action, secondary) {
 
 // core/NoteIndex.ts
 var import_obsidian6 = require("obsidian");
-
-// core/Platform.ts
-var HOSTS = [
-  ["bilibili", ["bilibili.com", "b23.tv"]],
-  ["youtube", ["youtube.com", "youtu.be"]],
-  ["douyin", ["douyin.com", "iesdouyin.com"]],
-  ["tiktok", ["tiktok.com"]],
-  ["xiaohongshu", ["xiaohongshu.com", "xhslink.com", "xhs.cn"]],
-  // Matched on the host: 'x.com' and 't.co' sit inside many other addresses.
-  ["x", ["x.com", "twitter.com", "t.co"]],
-  ["wechat", ["mp.weixin.qq.com"]]
-];
-function detectPlatform2(url) {
-  const text2 = url.trim();
-  let host = "";
-  try {
-    host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text2) ? text2 : `https://${text2}`).hostname;
-  } catch {
-    return "other";
-  }
-  host = host.toLowerCase();
-  for (const [platform, hosts] of HOSTS) {
-    if (hosts.some((entry) => host === entry || host.endsWith(`.${entry}`))) return platform;
-  }
-  return "other";
-}
-
-// core/NoteIndex.ts
 var BODY_SCAN_CHUNK = 60;
 var REMOTE_COVER_CONCURRENCY = 2;
 var REMOTE_COVER_TIMEOUT_MS = 8e3;
@@ -5655,9 +6444,9 @@ function renderCourseManagedBlock(manifest) {
     COURSE_INDEX_START,
     "## \u8BFE\u7A0B\u7D22\u5F15",
     "",
-    `> \u6765\u6E90\uFF1A[${escapeInline(manifest.source.platform)}](${manifest.source.canonical_url}) \xB7 ${active.length} \u8282 \xB7 \u66F4\u65B0\u4E8E ${manifest.updated_at}`
+    `> \u6765\u6E90\uFF1A[${escapeInline2(manifest.source.platform)}](${manifest.source.canonical_url}) \xB7 ${active.length} \u8282 \xB7 \u66F4\u65B0\u4E8E ${manifest.updated_at}`
   ];
-  if (manifest.description) lines.push("", escapeInline(manifest.description));
+  if (manifest.description) lines.push("", escapeInline2(manifest.description));
   lines.push(
     "",
     `\u8FDB\u5EA6\uFF1A${manifest.progress.complete}/${active.length} \u5B8C\u6210 \xB7 ${manifest.progress.pending} \u5F85\u5904\u7406 \xB7 ${manifest.progress.error} \u5931\u8D25`,
@@ -5689,7 +6478,7 @@ function renderCourseManagedBlock(manifest) {
   return lines.join("\n");
 }
 function courseIndexBaseName(manifest) {
-  return `${sanitizeFileName(manifest.title)} [${manifest.course_id.slice(-8)}]`;
+  return `${sanitizeFileName2(manifest.title)} [${manifest.course_id.slice(-8)}]`;
 }
 function dedupeIncoming(items) {
   const unique = [];
@@ -5771,7 +6560,7 @@ function progressLabel(status) {
     error: "\u5931\u8D25"
   }[status];
 }
-function sanitizeFileName(value) {
+function sanitizeFileName2(value) {
   return fileTitle(value) || "\u89C6\u9891\u8BFE\u7A0B";
 }
 function yamlQuote(value) {
@@ -5780,783 +6569,14 @@ function yamlQuote(value) {
 function escapeHeading(value) {
   return value.replace(/\n/g, " ").trim();
 }
-function escapeInline(value) {
+function escapeInline2(value) {
   return value.replace(/\r?\n/g, " ").trim();
 }
 function escapeTable(value) {
-  return escapeInline(value).replace(/\|/g, "\\|");
+  return escapeInline2(value).replace(/\|/g, "\\|");
 }
 function escapeWikiTarget(value) {
   return value.replace(/\.md$/i, "").replace(/\|/g, "\\|");
-}
-
-// core/InputParser.ts
-var MEDIA_EXTENSIONS = /\.(mp4|mkv|mov|avi|flv|webm|mp3|m4a|wav|aac|flac|ogg)$/i;
-function parseInput(raw, options = {}) {
-  const text2 = (raw || "").trim();
-  const transcript = (options.transcript || "").trim();
-  const localFiles = splitLocalFiles(options.localFiles || "");
-  if (text2 && looksLikeJson(text2)) {
-    return [
-      {
-        title: "Webhook JSON",
-        input: {},
-        source: "json",
-        rawJson: text2
-      }
-    ];
-  }
-  const urls = extractUrls(text2, options.keepPartParam === true);
-  if (urls.length > 0 && !looksLikeLinkList(text2)) {
-    return [
-      {
-        title: titleForTranscript(text2),
-        input: buildInput({
-          transcript: transcript ? `${text2}
-
-${transcript}` : text2,
-          localFile: localFiles[0]
-        }),
-        source: "transcript"
-      }
-    ];
-  }
-  if (urls.length > 0) {
-    return urls.map((url) => ({
-      title: titleForUrl(url),
-      input: buildInput({ url, transcript, localFile: localFiles[0] }),
-      source: "url",
-      platform: detectPlatform2(url)
-    }));
-  }
-  if (localFiles.length > 0) {
-    return localFiles.map((file) => ({
-      title: titleForLocalFile(file),
-      input: buildInput({ transcript, localFile: file }),
-      source: "local-file"
-    }));
-  }
-  if (text2 && (MEDIA_EXTENSIONS.test(text2) || isAbsoluteLocalPath(text2))) {
-    return [
-      {
-        title: titleForLocalFile(text2),
-        input: buildInput({ transcript, localFile: text2 }),
-        source: "local-file"
-      }
-    ];
-  }
-  const body = transcript || text2;
-  if (body) {
-    return [
-      {
-        title: titleForTranscript(body),
-        input: buildInput({ transcript: body }),
-        source: "transcript"
-      }
-    ];
-  }
-  return [];
-}
-function expandParts(url, startPart, endPart, options = {}) {
-  const videoId = extractVideoId(url);
-  if (!videoId) return [];
-  const transcript = (options.transcript || "").trim();
-  const localFile = splitLocalFiles(options.localFiles || "")[0];
-  const drafts = [];
-  for (let index = startPart; index <= endPart; index += 1) {
-    const partUrl = VideoUtils.generatePartUrl(url, videoId, index);
-    drafts.push({
-      title: `${titleForUrl(partUrl)}_P${index}`,
-      input: buildInput({ url: partUrl, transcript, localFile }),
-      source: "url",
-      platform: detectPlatform2(partUrl)
-    });
-  }
-  return drafts;
-}
-function extractVideoId(url) {
-  const cleanUrl = VideoUtils.cleanVideoUrl(url);
-  const bilibili = cleanUrl.match(/\/video\/(BV[a-zA-Z0-9]+)/);
-  if (bilibili) return bilibili[1];
-  const youtube = cleanUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/);
-  if (youtube) return youtube[1];
-  const numeric = cleanUrl.match(/\/video\/(\d+)/);
-  if (numeric) return numeric[1];
-  return null;
-}
-function titleForUrl(url) {
-  const videoId = extractVideoId(url) || "video";
-  switch (detectPlatform2(url)) {
-    case "bilibili":
-      return `B\u7AD9\u89C6\u9891_${videoId}`;
-    case "youtube":
-      return `YouTube\u89C6\u9891_${videoId}`;
-    case "douyin":
-      return `\u6296\u97F3\u89C6\u9891_${videoId}`;
-    case "tiktok":
-      return `TikTok\u89C6\u9891_${videoId}`;
-    case "xiaohongshu":
-      return `\u5C0F\u7EA2\u4E66_${videoId}`;
-    case "x": {
-      const status = url.match(/\/status\/(\d+)/);
-      return `X_${status ? status[1] : videoId}`;
-    }
-    case "wechat":
-      return `\u516C\u4F17\u53F7_${url.split("/s/")[1]?.slice(0, 22) || videoId}`;
-    default:
-      return `\u89C6\u9891_${videoId}`;
-  }
-}
-function isAbsoluteLocalPath(value) {
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  return /^([a-zA-Z]:\\|\\\\|\/)/.test(trimmed);
-}
-function titleForLocalFile(path) {
-  const fileName2 = path.split("/").pop() || path.split("\\").pop() || "local_file";
-  return `\u672C\u5730\u6587\u4EF6_${fileName2}`;
-}
-function titleForTranscript(text2) {
-  const now = /* @__PURE__ */ new Date();
-  const stamp2 = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, "0"),
-    String(now.getDate()).padStart(2, "0"),
-    "_",
-    String(now.getHours()).padStart(2, "0"),
-    String(now.getMinutes()).padStart(2, "0"),
-    String(now.getSeconds()).padStart(2, "0")
-  ].join("");
-  const firstLine = text2.split("\n").map((line) => proseOf(line.replace(/^#+\s*/, ""))).find((line) => line.length > 0) || "";
-  const snippet = firstLine.substring(0, 12).replace(/[<>:"/\\|?*\s]/g, "_");
-  return snippet ? `\u6587\u7A3F_${stamp2}_${snippet}` : `\u6587\u7A3F\u5904\u7406_${stamp2}`;
-}
-function buildInput(parts2) {
-  const input = {};
-  if (parts2.url) input.url = parts2.url;
-  if (parts2.transcript) input.transcript = parts2.transcript;
-  if (parts2.localFile) input.localFile = parts2.localFile;
-  return input;
-}
-function splitLocalFiles(value) {
-  return value.split(",").map((item) => item.trim()).filter((item) => item.length > 0);
-}
-function looksLikeJson(text2) {
-  if (!/^[[{]/.test(text2)) return false;
-  try {
-    JSON.parse(text2);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function extractUrls(text2, keepPartParam) {
-  if (!text2) return [];
-  const cleaned = findUrls(text2).map(
-    (url) => keepPartParam ? VideoUtils.cleanVideoUrlKeepP(url) : VideoUtils.cleanVideoUrl(url)
-  ).filter((url) => url.length > 0);
-  return Array.from(new Set(cleaned));
-}
-var MARKDOWN_LINK = /\[([^\]\n]*)\]\((https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)/g;
-var BARE_URL = /https?:\/\/[^\s"'<>]+/g;
-var TRAILING_PUNCTUATION = /[.,;:!?，。；：！？、】》」』'"]+$/;
-function findUrls(text2) {
-  const found = [];
-  const masked = text2.replace(
-    MARKDOWN_LINK,
-    (match, _label, url, offset) => {
-      found.push({ index: offset, url });
-      return " ".repeat(match.length);
-    }
-  );
-  for (const match of masked.matchAll(BARE_URL)) {
-    const url = trimUrlTail(match[0]);
-    if (url) found.push({ index: match.index ?? 0, url });
-  }
-  return found.sort((a, b) => a.index - b.index).map((item) => item.url);
-}
-function trimUrlTail(url) {
-  let out = url;
-  for (; ; ) {
-    const before = out;
-    out = out.replace(TRAILING_PUNCTUATION, "");
-    if (/[)）]$/.test(out) && count(out, "(") + count(out, "\uFF08") < count(out, ")") + count(out, "\uFF09")) {
-      out = out.slice(0, -1);
-    }
-    if (out === before) return out.replace(/^https?:\/\/$/, "");
-  }
-}
-function count(value, char) {
-  return value.split(char).length - 1;
-}
-var LINK_LIST_PROSE_BUDGET = 200;
-var LINK_LINE_NOTE_LIMIT = 80;
-var PLAIN_LINE_NOTE_LIMIT = 40;
-function looksLikeLinkList(text2) {
-  const lines = text2.split("\n").map((line) => line.trim()).filter(Boolean);
-  let total = 0;
-  let linkLines = 0;
-  let plainLines = 0;
-  let everyLineShort = true;
-  for (const line of lines) {
-    const hasUrl = /https?:\/\//.test(line);
-    const proseLength = weightedLength(proseOf(line));
-    total += proseLength;
-    if (hasUrl) {
-      linkLines += 1;
-      if (proseLength > LINK_LINE_NOTE_LIMIT) everyLineShort = false;
-    } else {
-      plainLines += 1;
-      if (proseLength > PLAIN_LINE_NOTE_LIMIT) everyLineShort = false;
-    }
-  }
-  if (total < LINK_LIST_PROSE_BUDGET) return true;
-  return everyLineShort && plainLines <= linkLines;
-}
-function proseOf(line) {
-  return line.replace(MARKDOWN_LINK, (_match, label) => ` ${label} `).replace(BARE_URL, " ").replace(/^\s*(?:[-*+•]|\d+[.)、])\s+/, "").replace(/\s+/g, " ").trim();
-}
-function weightedLength(value) {
-  let length = 0;
-  for (const char of value) {
-    length += /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(char) ? 2 : 1;
-  }
-  return length;
-}
-
-// core/KnowledgeMarkdown.ts
-var SOURCE_LABELS = {
-  speech: "\u53E3\u8FF0",
-  screen: "\u5C4F\u5E55",
-  comment: "\u8BC4\u8BBA",
-  user: "\u7528\u6237",
-  "ai-inference": "AI \u63A8\u65AD"
-};
-function upsertManagedBlock(body, kind, markdown) {
-  const start = `<!-- video-summary-${kind}:start -->`;
-  const end = `<!-- video-summary-${kind}:end -->`;
-  const expression = new RegExp(`${escapeRegExp(start)}[\\s\\S]*?${escapeRegExp(end)}`, "g");
-  const cleanMarkdown = markdown.trim();
-  const replacement = cleanMarkdown ? `${start}
-${cleanMarkdown}
-${end}` : "";
-  if (expression.test(body)) return body.replace(expression, replacement);
-  if (!replacement) return body;
-  const withoutPlaceholder = removeLegacyPlaceholder(body, kind);
-  if (!withoutPlaceholder) return `${replacement}
-`;
-  const separator = withoutPlaceholder.endsWith("\n\n") ? "" : withoutPlaceholder.endsWith("\n") ? "\n" : "\n\n";
-  return `${withoutPlaceholder}${separator}${replacement}
-`;
-}
-function writeManagedKnowledgeMarkdown(body, result, sourceUrl = "", options = {}) {
-  if (options.includeDiagnostics !== true) {
-    if (options.updateGenerated === false && options.updateEvidence === false) return body;
-    let next2 = writeCleanVideoBody(body, result, options.updateGenerated !== false);
-    if (options.updateLearning !== false && result.learning) {
-      next2 = upsertManagedBlock(next2, "learning", renderLearningMarkdown(result));
-    }
-    return next2;
-  }
-  const {
-    updateGenerated = true,
-    updateEvidence = true,
-    updateAttention = true,
-    updateLearning = true
-  } = options;
-  let next = body;
-  if (updateGenerated) {
-    next = upsertManagedBlock(next, "generated", renderGeneratedMarkdown(result));
-  }
-  if (updateEvidence) {
-    const hasEvidence = !!result.video_segments?.length || !!result.evidence_claims?.length || !!result.visual_evidence?.length;
-    next = upsertManagedBlock(
-      next,
-      "evidence",
-      hasEvidence ? renderEvidenceMarkdown(result, sourceUrl) : ""
-    );
-  }
-  if (updateAttention) {
-    next = upsertManagedBlock(
-      next,
-      "attention",
-      result.attention ? renderAttentionMarkdown(result, sourceUrl) : ""
-    );
-  }
-  if (updateLearning) {
-    next = upsertManagedBlock(
-      next,
-      "learning",
-      result.learning ? renderLearningMarkdown(result) : ""
-    );
-  }
-  return next;
-}
-function managedWriteOptionsForMode(mode) {
-  if (mode === "summary") return {};
-  if (mode === "transcript-only") {
-    return {
-      updateGenerated: false,
-      updateEvidence: true,
-      updateAttention: false,
-      updateLearning: false
-    };
-  }
-  return {
-    updateGenerated: false,
-    updateEvidence: false,
-    updateAttention: false,
-    updateLearning: false
-  };
-}
-function buildRichFrontmatterFields(result) {
-  const fields = {};
-  assignNonEmptyString(fields, "video_title", result.video_title);
-  assignNonEmptyString(fields, "video_author", result.video_author);
-  assignNonEmptyString(fields, "video_duration", result.video_duration);
-  assignNonEmptyString(
-    fields,
-    "video_cover",
-    safeRemoteImageUrl(result.video_cover) || safeInlineRasterDataUrl(result.video_cover)
-  );
-  assignNonEmptyString(fields, "summary", result.summary);
-  const learningItems = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
-  if (learningItems > 0) fields.video_learning_items = learningItems;
-  return fields;
-}
-function serializeScalarFrontmatter(fields) {
-  for (const [key, value] of Object.entries(fields)) {
-    if (!isSafeFrontmatterScalar(value)) {
-      throw new TypeError(`Frontmatter field "${key}" must be a scalar value.`);
-    }
-  }
-  return Object.entries(fields).map(([key, value]) => `${yamlKey(key)}: ${yamlScalar(value)}`).join("\n");
-}
-var YAML_AMBIGUOUS = /^(?:true|false|yes|no|on|off|null|~|[-+]?(?:\.?\d|\.(?:inf|nan))[\d.eE_:+-]*|\d{4}-\d\d-\d\d.*)$/i;
-function yamlKey(key) {
-  return /^[A-Za-z_][\w-]*$/.test(key) ? key : JSON.stringify(key);
-}
-function yamlScalar(value) {
-  if (value === null) return "null";
-  if (typeof value !== "string") return String(value);
-  const plain = value.length > 0 && value === value.trim() && !YAML_AMBIGUOUS.test(value) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(value) && !/[\n\r\t]|: | #|:$/.test(value);
-  return plain ? value : JSON.stringify(value);
-}
-function renderGeneratedMarkdown(result) {
-  return sanitizeGeneratedMarkdownActiveResources(result.note || result.summary || "").trim();
-}
-function sanitizeGeneratedMarkdownActiveResources(markdown) {
-  return String(markdown || "").replace(/!/g, "&#33;").replace(/</g, "&lt;");
-}
-function escapeUntrustedMarkdownInline(value) {
-  const escaped = scalarText(value).replace(/\\/g, "\\\\").replace(/([*_[\]`()#|>])/g, "\\$1").replace(/\r?\n+/g, " ");
-  return sanitizeGeneratedMarkdownActiveResources(escaped).trim();
-}
-function renderEvidenceMarkdown(result, sourceUrl = "", limits = {}) {
-  const claims = (result.evidence_claims || []).slice(0, limits.claims ?? 20);
-  const segments = result.video_segments || [];
-  const segmentById = new Map(segments.map((segment) => [segment.id, segment]));
-  const visual = (result.visual_evidence || []).slice(0, limits.visual ?? 12);
-  const lines = ["## \u8BC1\u636E\u5730\u56FE"];
-  const allowTimestamps = result.timing_quality !== "none";
-  if (result.timing_quality === "none") {
-    lines.push(
-      "",
-      "> [!warning] \u5F53\u524D\u6587\u7A3F\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u8F74",
-      "> \u6587\u672C\u4ECD\u53EF\u6838\u5BF9\uFF0C\u4F46\u63D2\u4EF6\u4E0D\u4F1A\u4F2A\u9020\u53EF\u70B9\u51FB\u7684\u65F6\u95F4\u6233\u3002"
-    );
-  } else if (result.timing_quality === "estimated") {
-    lines.push("", "> [!warning] \u90E8\u5206\u65F6\u95F4\u70B9\u4E3A\u4F30\u7B97\u503C", "> \u5F15\u7528\u524D\u8BF7\u56DE\u770B\u539F\u89C6\u9891\u786E\u8BA4\u3002");
-  }
-  const warnings = result.artifact?.warnings || [];
-  if (warnings.length > 0) {
-    lines.push("", "> [!info] \u5904\u7406\u9650\u5236");
-    warnings.slice(0, 5).forEach((warning) => lines.push(`> - ${escapeInline2(warning)}`));
-  }
-  if (claims.length > 0) {
-    lines.push("", "### \u5173\u952E\u4E3B\u5F20");
-    claims.forEach((claim) => renderClaim(lines, claim, segmentById, sourceUrl, allowTimestamps));
-  } else if (segments.length > 0) {
-    lines.push("", "### \u53EF\u6838\u5BF9\u7247\u6BB5");
-    segments.slice(0, limits.segments ?? 40).forEach((segment) => {
-      const prefix = segmentLink(segment, sourceUrl, allowTimestamps);
-      lines.push(`- ${prefix} ${escapeInline2(segment.text)} ^${segment.id}`);
-      const meta = segmentMeta(segment);
-      if (meta) lines.push(`  - ${meta}`);
-    });
-  } else {
-    lines.push("", "> [!info] \u8FD9\u6B21\u7ED3\u679C\u6CA1\u6709\u8FD4\u56DE\u7ED3\u6784\u5316\u8BC1\u636E\u3002");
-  }
-  if (visual.length > 0) {
-    lines.push("", "### \u753B\u9762\u8BC1\u636E");
-    visual.forEach(
-      (item) => renderVisual(lines, item, sourceUrl, allowTimestamps, result.artifact?.media_asset_root)
-    );
-  }
-  return lines.join("\n");
-}
-function renderAttentionMarkdown(result, sourceUrl = "") {
-  const assessment = result.attention;
-  if (!assessment) return "";
-  const actionLabel = {
-    watch: "\u503C\u5F97\u89C2\u770B",
-    skim: "\u5EFA\u8BAE\u9009\u6BB5\u6D4F\u89C8",
-    skip: "\u53EF\u4EE5\u8DF3\u8FC7"
-  }[assessment.action];
-  const lines = [
-    "## \u89C2\u770B\u4EF7\u503C\u5224\u65AD",
-    "",
-    `> [!summary] ${actionLabel}`,
-    `> ${escapeInline2(assessment.rationale)}`
-  ];
-  const metrics = [
-    ["\u7EFC\u5408\u5206", assessment.score],
-    ["\u7F6E\u4FE1\u5EA6", assessment.confidence],
-    ["\u4FE1\u606F\u5BC6\u5EA6", assessment.information_density],
-    ["\u539F\u521B\u6027", assessment.originality],
-    ["\u53EF\u64CD\u4F5C\u6027", assessment.actionability],
-    ["\u4E0E\u5F53\u524D\u77E5\u8BC6\u5E93\u76F8\u5173\u5EA6", assessment.vault_relevance],
-    ["\u63A8\u5E7F\u5185\u5BB9\u5360\u6BD4", assessment.promotional_ratio]
-  ].filter((item) => typeof item[1] === "number");
-  if (metrics.length > 0) {
-    lines.push("", "| \u7EF4\u5EA6 | \u7ED3\u679C |", "| --- | ---: |");
-    metrics.forEach(([label, value]) => lines.push(`| ${label} | ${Math.round(value * 100)}% |`));
-  }
-  if (assessment.estimated_useful_seconds !== void 0) {
-    lines.push("", `\u9884\u8BA1\u9AD8\u4EF7\u503C\u5185\u5BB9\uFF1A\u7EA6 ${formatDuration2(assessment.estimated_useful_seconds)}`);
-  }
-  const allowTimestamps = result.timing_quality !== "none";
-  appendRanges(lines, "\u5EFA\u8BAE\u89C2\u770B", assessment.must_watch, sourceUrl, allowTimestamps);
-  appendRanges(lines, "\u53EF\u4EE5\u7565\u8FC7", assessment.skippable, sourceUrl, allowTimestamps);
-  if (assessment.limitations?.length) {
-    lines.push("", "### \u5224\u65AD\u9650\u5236");
-    assessment.limitations.forEach((item) => lines.push(`- ${escapeInline2(item)}`));
-  }
-  return lines.join("\n");
-}
-function renderLearningMarkdown(result) {
-  const learning = result.learning;
-  if (!learning) return "";
-  const lines = ["## \u5B66\u4E60\u7EC3\u4E60"];
-  if (learning.flashcards?.length) {
-    lines.push("", "### \u95EA\u5361");
-    learning.flashcards.forEach((card) => {
-      lines.push(`- **\u95EE\uFF1A${escapeInline2(card.front)}** ^${sanitizeBlockId(card.id)}`);
-      lines.push(`  - \u7B54\uFF1A${escapeInline2(card.back)}`);
-      if (card.evidence_segment_ids?.length) {
-        lines.push(`  - \u8BC1\u636E\uFF1A${card.evidence_segment_ids.map((id) => `#^${id}`).join("\u3001")}`);
-      }
-    });
-  }
-  if (learning.questions?.length) {
-    lines.push("", "### \u81EA\u6D4B\u9898");
-    learning.questions.forEach((question, index) => {
-      lines.push(`${index + 1}. ${escapeInline2(question.prompt)} ^${sanitizeBlockId(question.id)}`);
-      if (question.choices?.length) {
-        question.choices.forEach((choice) => lines.push(`   - ${escapeInline2(choice)}`));
-      }
-      lines.push(`   - \u7B54\u6848\uFF1A||${escapeInline2(question.answer)}||`);
-      if (question.explanation) lines.push(`   - \u89E3\u91CA\uFF1A${escapeInline2(question.explanation)}`);
-    });
-  }
-  if (learning.feynman_prompts?.length) {
-    lines.push("", "### \u8D39\u66FC\u89E3\u91CA");
-    learning.feynman_prompts.forEach((prompt) => lines.push(`- [ ] ${escapeInline2(prompt)}`));
-  }
-  return lines.join("\n");
-}
-function renderClaim(lines, claim, segments, sourceUrl, allowTimestamps) {
-  const firstSegment = claim.evidence.map((reference) => segments.get(reference.segment_id)).find(Boolean);
-  const start = allowTimestamps ? claim.start ?? firstSegment?.start ?? null : null;
-  const timestampUrl2 = buildTimestampUrl(sourceUrl, start);
-  const timestamp = start === null ? "\u6587\u672C\u8BC1\u636E" : timestampUrl2 ? `[${formatTimestamp(start)}](${timestampUrl2})` : formatTimestamp(start);
-  const review = claim.review_state === "needs-review" ? " \xB7 **\u9700\u590D\u6838**" : claim.review_state === "inference" ? " \xB7 AI \u63A8\u65AD" : "";
-  lines.push(`- ${timestamp} ${escapeInline2(claim.claim)}${review} ^${sanitizeBlockId(claim.id)}`);
-  if (claim.evidence.length === 0) {
-    lines.push("  - \u6CA1\u6709\u53EF\u9A8C\u8BC1\u7684\u6765\u6E90\u5F15\u7528");
-    return;
-  }
-  claim.evidence.forEach((reference) => {
-    const segment = segments.get(reference.segment_id);
-    const label = SOURCE_LABELS[reference.source];
-    const quote = reference.quote || segment?.text;
-    const segmentTimestamp = segment ? segmentLink(segment, sourceUrl, allowTimestamps) : "\u6765\u6E90\u7F3A\u5931";
-    lines.push(`  - ${label} \xB7 ${segmentTimestamp}${quote ? `\uFF1A${escapeInline2(quote)}` : ""}`);
-  });
-}
-function renderVisual(lines, item, sourceUrl, allowTimestamps, managedMediaRoot) {
-  if (!allowTimestamps) {
-    lines.push(
-      `- \u753B\u9762\u8BC1\u636E\uFF08\u65F6\u95F4\u672A\u5BF9\u9F50\uFF09 ${escapeInline2(item.description)} ^${sanitizeBlockId(item.id)}`
-    );
-    if (item.ocr_text) lines.push(`  - \u5C4F\u5E55\u6587\u5B57\uFF1A${escapeInline2(item.ocr_text)}`);
-    appendKeyframe(lines, item, managedMediaRoot);
-    return;
-  }
-  const timestampUrl2 = buildTimestampUrl(sourceUrl, item.start);
-  const timestamp = timestampUrl2 ? `[${formatTimestamp(item.start)}](${timestampUrl2})` : formatTimestamp(item.start);
-  lines.push(`- ${timestamp} ${escapeInline2(item.description)} ^${sanitizeBlockId(item.id)}`);
-  if (item.ocr_text) lines.push(`  - \u5C4F\u5E55\u6587\u5B57\uFF1A${escapeInline2(item.ocr_text)}`);
-  appendKeyframe(lines, item, managedMediaRoot);
-}
-function appendKeyframe(lines, item, managedMediaRoot) {
-  const path = safeManagedVaultImagePath(item.keyframe?.path, managedMediaRoot);
-  if (path) {
-    lines.push(`  - ![[${path.replace(/\|/g, "\\|")}]]`);
-    return;
-  }
-  const url = safeRemoteImageUrl(item.keyframe?.url);
-  if (url) lines.push(`  - [\u8FDC\u7A0B\u5173\u952E\u5E27\uFF08\u70B9\u51FB\u6253\u5F00\uFF09](<${escapeMarkdownDestination(url)}>)`);
-}
-function escapeMarkdownDestination(value) {
-  return value.replace(/</g, "%3C").replace(/>/g, "%3E").replace(/\r?\n/g, "");
-}
-function segmentLink(segment, sourceUrl, allowTimestamps) {
-  if (!allowTimestamps || segment.start === null || segment.timing_quality === "none") {
-    return "\u6587\u672C\u8BC1\u636E";
-  }
-  const url = safeExternalHttpUrl(segment.timestamp_url) || buildTimestampUrl(sourceUrl, segment.start);
-  const label = formatTimestamp(segment.start);
-  return url ? `[${label}](<${escapeMarkdownDestination(url)}>)` : label;
-}
-function segmentMeta(segment) {
-  const parts2 = [SOURCE_LABELS[segment.source]];
-  if (segment.speaker) parts2.push(segment.speaker);
-  if (segment.timing_quality === "estimated") parts2.push("\u4F30\u7B97\u65F6\u95F4");
-  if (segment.visual_text) parts2.push(`\u5C4F\u5E55\uFF1A${escapeInline2(segment.visual_text)}`);
-  return parts2.join(" \xB7 ");
-}
-function appendRanges(lines, title, ranges, sourceUrl, allowTimestamps) {
-  if (!Array.isArray(ranges) || ranges.length === 0) return;
-  lines.push("", `### ${title}`);
-  ranges.forEach((range) => {
-    if (!allowTimestamps) {
-      lines.push(`- \u65F6\u95F4\u672A\u5BF9\u9F50 \xB7 ${escapeInline2(range.reason)}`);
-      return;
-    }
-    const url = buildTimestampUrl(sourceUrl, range.start);
-    const time = `${formatTimestamp(range.start)}\u2013${formatTimestamp(range.end)}`;
-    lines.push(`- ${url ? `[${time}](${url})` : time} ${escapeInline2(range.reason)}`);
-  });
-}
-function removeLegacyPlaceholder(body, kind) {
-  if (kind !== "generated") return body;
-  return body.replace(/## 视频内容\s*\n<!-- 视频总结将在这里生成 -->\s*/g, "");
-}
-function formatDuration2(seconds) {
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.round(seconds % 60);
-  return minutes > 0 ? `${minutes} \u5206 ${remainder} \u79D2` : `${remainder} \u79D2`;
-}
-function escapeInline2(value) {
-  return sanitizeGeneratedMarkdownActiveResources(String(value || "")).replace(/\r?\n+/g, " ").replace(/\|/g, "\\|").trim();
-}
-function sanitizeBlockId(value) {
-  const raw = String(value || "").trim();
-  const normalized = raw.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
-  if (!normalized) return `video-evidence-${stableHash(raw || "missing")}`;
-  return normalized === raw ? normalized : `${normalized}-${stableHash(raw)}`;
-}
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function assignNonEmptyString(fields, key, value) {
-  if (typeof value === "string" && value.trim()) fields[key] = value;
-}
-function isSafeFrontmatterScalar(value) {
-  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-}
-
-// core/NoteFactory.ts
-var NoteFactory = class {
-  constructor(app) {
-    this.app = app;
-  }
-  /** 为一个待处理任务创建占位笔记 */
-  async createStubNote(draft, options) {
-    const targetFolder = this.resolveFolder(options.outputFolder);
-    await this.ensureFolder(targetFolder);
-    const filePath = await this.uniquePath(targetFolder, sanitizeFileName2(draft.title));
-    const now = /* @__PURE__ */ new Date();
-    const dateString = formatDateTime(now);
-    const lines = ["---"];
-    if (draft.input.url) lines.push(`link: ${yamlEscape(draft.input.url)}`);
-    lines.push("video_summary: true");
-    const article = draft.input.article || !(draft.input.url || draft.input.localFile);
-    lines.push(`source_type: ${article ? "article" : "video"}`);
-    lines.push("video_summary_status: pending");
-    lines.push("status: pending");
-    lines.push(`video_title: ${yamlEscape(draft.title)}`);
-    lines.push(`date: ${dateString}`);
-    if (draft.input.transcript) {
-      lines.push("provided_transcript: |");
-      lines.push(`  ${draft.input.transcript.replace(/\n/g, "\n  ")}`);
-    }
-    if (draft.input.localFile) {
-      lines.push(`local_file: ${yamlEscape(draft.input.localFile)}`);
-    }
-    lines.push("---");
-    const content = `${lines.join("\n")}
-`;
-    try {
-      return await this.app.vault.create(filePath, content);
-    } catch (error) {
-      console.error("[NoteFactory] \u521B\u5EFA\u7B14\u8BB0\u5931\u8D25", error);
-      return null;
-    }
-  }
-  /** 直接把一份 webhook 结果落成新笔记 */
-  async createNoteFromResult(entry, options) {
-    const folder = this.resolveFolder(options.outputFolder);
-    await this.ensureFolder(folder);
-    const baseTitle = entry.result.video_title || (entry.input.url ? titleForUrl(entry.input.url) : "Webhook\u7ED3\u679C");
-    const fileName2 = `${sanitizeFileName2(baseTitle)}_${entry.timestamp}`;
-    const filePath = await this.uniquePath(folder, fileName2);
-    const fm = {
-      video_summary: true,
-      source_type: "video",
-      video_summary_status: "success",
-      status: options.successStatusValue || "success",
-      date: new Date(entry.timestamp).toISOString(),
-      ...buildRichFrontmatterFields(entry.result)
-    };
-    if (entry.input.url) fm.link = entry.input.url;
-    const learningItems = (entry.result.learning?.flashcards?.length || 0) + (entry.result.learning?.questions?.length || 0);
-    if (learningItems > 0) fm.video_review_due = new Date(entry.timestamp).toISOString();
-    const frontmatter = serializeScalarFrontmatter(fm);
-    const body = writeManagedKnowledgeMarkdown("", entry.result, entry.input.url).trim();
-    try {
-      return await this.app.vault.create(
-        filePath,
-        `---
-${frontmatter}
----
-${body ? `${body}
-` : ""}`
-      );
-    } catch (error) {
-      console.error("[NoteFactory] \u4ECE\u7ED3\u679C\u521B\u5EFA\u7B14\u8BB0\u5931\u8D25", error);
-      return null;
-    }
-  }
-  resolveFolder(outputFolder) {
-    if (outputFolder) return outputFolder;
-    const activeFile = this.app.workspace.getActiveFile();
-    return activeFile?.parent?.path && activeFile.parent.path !== "/" ? activeFile.parent.path : "";
-  }
-  async ensureFolder(folder) {
-    const parts2 = folder.split("/").map((part) => part.trim()).filter(Boolean);
-    let current = "";
-    for (const part of parts2) {
-      current = current ? `${current}/${part}` : part;
-      if (!this.app.vault.getAbstractFileByPath(current)) {
-        await this.app.vault.createFolder(current);
-      }
-    }
-  }
-  /**
-   * A copy of a finished note for running it again, beside the original: the old note keeps
-   * what it says. The copy starts out pending; the new run replaces its body.
-   */
-  async copyForRerun(file) {
-    const folder = file.parent && file.parent.path !== "/" ? file.parent.path : "";
-    const path = await this.uniquePath(folder, file.basename);
-    const copy = await this.app.vault.create(path, await this.app.vault.read(file));
-    await this.app.fileManager.processFrontMatter(copy, (fm) => {
-      fm.video_summary_status = "pending";
-      if ("status" in fm) fm.status = "pending";
-    });
-    return copy;
-  }
-  async uniquePath(folder, baseName2) {
-    let candidate = folder ? `${folder}/${baseName2}.md` : `${baseName2}.md`;
-    let counter = 1;
-    while (await this.app.vault.adapter.exists(candidate)) {
-      const name = `${baseName2} (${counter})`;
-      candidate = folder ? `${folder}/${name}.md` : `${name}.md`;
-      counter += 1;
-    }
-    return candidate;
-  }
-};
-function buildInsertionContent(result) {
-  const lines = ["---", "## Webhook \u7ED3\u679C"];
-  if (result.video_title) {
-    lines.push(`- **\u6807\u9898**: ${escapeUntrustedMarkdownInline(result.video_title)}`);
-  }
-  if (result.video_author) {
-    lines.push(`- **\u4F5C\u8005**: ${escapeUntrustedMarkdownInline(result.video_author)}`);
-  }
-  if (result.video_duration) {
-    lines.push(`- **\u65F6\u957F**: ${escapeUntrustedMarkdownInline(result.video_duration)}`);
-  }
-  if (result.summary) {
-    lines.push("", "### \u603B\u7ED3", sanitizeGeneratedMarkdownActiveResources(result.summary));
-  }
-  if (result.note) {
-    lines.push("", "### \u5927\u7EB2", sanitizeGeneratedMarkdownActiveResources(result.note));
-  }
-  if (result.video_transcript) {
-    lines.push("", "### \u6587\u7A3F", sanitizeGeneratedMarkdownActiveResources(result.video_transcript));
-  }
-  if (result.video_segments?.length || result.evidence_claims?.length) {
-    lines.push("", renderEvidenceMarkdown(result, result.artifact?.source_url));
-  }
-  if (result.attention) {
-    lines.push("", renderAttentionMarkdown(result, result.artifact?.source_url));
-  }
-  if (result.learning) {
-    lines.push("", renderLearningMarkdown(result));
-  }
-  lines.push("---");
-  return lines.join("\n");
-}
-function extractVideoInputFromPayload(raw) {
-  const sources = [];
-  const collect = (obj) => {
-    if (!isRecord(obj)) return;
-    sources.push(obj);
-    for (const nested of [obj.metadata, obj.input, obj.artifact]) {
-      if (isRecord(nested)) sources.push(nested);
-    }
-    if (isRecord(obj.result)) {
-      sources.push(obj.result);
-      if (isRecord(obj.result.input)) sources.push(obj.result.input);
-      if (isRecord(obj.result.artifact)) sources.push(obj.result.artifact);
-    }
-  };
-  if (Array.isArray(raw)) raw.forEach(collect);
-  else collect(raw);
-  const pick = (keys) => {
-    for (const source of sources) {
-      for (const key of keys) {
-        const value = source[key];
-        if (typeof value === "string" && value.trim()) return value.trim();
-      }
-    }
-    return void 0;
-  };
-  const input = {};
-  const link = pick(["link", "url", "source_url"]);
-  if (link) input.url = link;
-  const transcript = pick(["provided_transcript", "transcript"]);
-  if (transcript) input.transcript = transcript;
-  return input;
-}
-function sanitizeFileName2(name) {
-  return fileTitle(name) || "video_note";
-}
-function yamlEscape(value) {
-  const trimmed = value.trim();
-  if (!trimmed) return '""';
-  const needsQuotes = /[:[\]{}#,&*!?|<>=@`]/.test(trimmed);
-  return needsQuotes ? `"${trimmed.replace(/"/g, '\\"')}"` : trimmed;
-}
-function formatDateTime(date) {
-  const pad = (value) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours()
-  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 // core/CourseIndexWriter.ts
@@ -10876,6 +10896,7 @@ function withBackendWatch(work, options) {
 
 // api/VideoSummaryAPI.ts
 var CACHE_ARTIFACT_SCHEMA_VERSION = 3;
+var SLOW_BACKEND_TIMEOUT_MS = 15e3;
 var NO_SUMMARY = "\u670D\u52A1\u5668\u6CA1\u6709\u8FD4\u56DE\u603B\u7ED3";
 var NO_TRANSCRIPT = "\u670D\u52A1\u5668\u6CA1\u6709\u8FD4\u56DE\u8F6C\u5F55\u6587\u672C";
 var BACKEND_ERROR = "\u540E\u7AEF\u62A5\u9519";
@@ -11702,21 +11723,26 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   async diagnose(timeoutMs = 4e3) {
     const url = (this.webhookUrl || "").trim();
     if (!url) return { ok: false, fault: "not-configured", checkedAt: Date.now() };
-    let answer;
-    try {
-      const response = await _VideoSummaryAPI.nativeRequest(
-        {
-          url,
-          method: "POST",
-          contentType: "application/json",
-          headers: this.buildN8nHeaders(),
-          body: JSON.stringify(this.buildConnectionTestPayload())
-        },
-        timeoutMs
-      );
-      answer = { status: response.status, bodyEmpty: !(response.text || "").trim() };
-    } catch (error) {
-      answer = error?.name === "TimeoutError" ? { timedOut: true } : { networkError: errorMessage(error) };
+    const ask = async (wait) => {
+      try {
+        const response = await _VideoSummaryAPI.nativeRequest(
+          {
+            url,
+            method: "POST",
+            contentType: "application/json",
+            headers: this.buildN8nHeaders(),
+            body: JSON.stringify(this.buildConnectionTestPayload())
+          },
+          wait
+        );
+        return { status: response.status, bodyEmpty: !(response.text || "").trim() };
+      } catch (error) {
+        return error?.name === "TimeoutError" ? { timedOut: true } : { networkError: errorMessage(error) };
+      }
+    };
+    let answer = await ask(timeoutMs);
+    if (answer.timedOut && await this.pingService(timeoutMs)) {
+      answer = await ask(Math.max(timeoutMs, SLOW_BACKEND_TIMEOUT_MS));
     }
     const serviceUp = answer.status === 404 ? await this.pingService(timeoutMs) : void 0;
     return diagnoseBackend(answer, serviceUp, Date.now());
@@ -17499,9 +17525,12 @@ ${body}`;
     }
     if (result.note) {
       const link = typeof fm.link === "string" ? fm.link : void 0;
+      const segments = result.video_segments ?? [];
+      const timed = !(result.timing_quality === "none" && segments.length > 0 && segments.every((segment) => typeof segment.start !== "number"));
+      const note = timed ? linkTimestamps(result.note, link) : dropTimestamps(result.note);
       result = {
         ...result,
-        note: closeCjkBold(quietInlineQueries(separateTables(linkTimestamps(result.note, link))))
+        note: closeCjkBold(quietInlineQueries(separateTables(note)))
       };
     }
     if (prefs.themeMarks) {
@@ -28756,37 +28785,37 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     this.addCommand({
       id: "quick",
       name: tr("\u5FEB\u901F\u603B\u7ED3\u5F53\u524D\u7B14\u8BB0", "Quick summary of the current note"),
-      editorCallback: (editor, view) => {
+      checkCallback: this.onMarkdownNote((editor, view) => {
         void this.quickProcessCurrentNote(editor, view, "summary");
-      }
+      })
     });
     this.addCommand({
       id: "full-text",
       name: tr("\u5C06\u5F53\u524D\u7B14\u8BB0\u5168\u6587\u4F5C\u4E3A\u6587\u7A3F\u603B\u7ED3", "Summarise the whole note as a transcript"),
-      editorCallback: (editor, view) => {
+      checkCallback: this.onMarkdownNote((editor, view) => {
         void this.processFullTextAsTranscript(editor, view);
-      }
+      })
     });
     this.addCommand({
       id: "transcript-quick",
       name: tr("\u5FEB\u901F\u63D0\u53D6\u6587\u7A3F", "Quick transcript"),
-      editorCallback: (editor, view) => {
+      checkCallback: this.onMarkdownNote((editor, view) => {
         void this.quickProcessCurrentNote(editor, view, "transcript-only");
-      }
+      })
     });
     this.addCommand({
       id: "info-update",
       name: tr("\u66F4\u65B0\u89C6\u9891\u4FE1\u606F\uFF08\u4E0D\u6539\u6B63\u6587\uFF09", "Update video info (body unchanged)"),
-      editorCallback: (editor, view) => {
+      checkCallback: this.onMarkdownNote((editor, view) => {
         void this.updateVideoInfoOnly(editor, view, false);
-      }
+      })
     });
     this.addCommand({
       id: "info-update-rename",
       name: tr("\u66F4\u65B0\u89C6\u9891\u4FE1\u606F\u5E76\u91CD\u547D\u540D", "Update video info and rename"),
-      editorCallback: (editor, view) => {
+      checkCallback: this.onMarkdownNote((editor, view) => {
         void this.updateVideoInfoOnly(editor, view, true);
-      }
+      })
     });
     this.addCommand({
       id: "collect-note-links",
@@ -28818,9 +28847,9 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     this.addCommand({
       id: "reprocess",
       name: tr("\u91CD\u65B0\u5904\u7406\u5F53\u524D\u7B14\u8BB0", "Process the current note again"),
-      editorCallback: (editor, view) => {
+      checkCallback: this.onMarkdownNote((editor, view) => {
         void this.reprocessCurrentNote(editor, view);
-      }
+      })
     });
     this.addCommand({
       id: "process-all-pending",
@@ -28853,9 +28882,9 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     this.addCommand({
       id: "learning-review",
       name: tr("\u590D\u4E60\u5F53\u524D\u89C6\u9891\u7684\u5B66\u4E60\u5361", "Review this video's learning cards"),
-      editorCallback: (_editor, view) => {
+      checkCallback: this.onMarkdownNote((_editor, view) => {
         if (view.file) void this.openLearningReviewForFile(view.file);
-      }
+      })
     });
     this.addCommand({
       id: "learning-review-due",
@@ -28867,9 +28896,9 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     this.addCommand({
       id: "reprocess-from-artifact",
       name: tr("\u7528\u672C\u5730\u53EF\u590D\u73B0\u5DE5\u4EF6\u91CD\u65B0\u5904\u7406", "Process again from the local reproducible artifact"),
-      editorCallback: (_editor, view) => {
+      checkCallback: this.onMarkdownNote((_editor, view) => {
         if (view.file) void this.reprocessFromPersistedArtifact(view.file);
-      }
+      })
     });
     this.addCommand({
       id: "generate-base",
@@ -28884,9 +28913,9 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     this.addCommand({
       id: "mark-excluded",
       name: tr("\u6807\u8BB0\u4E3A\u975E\u89C6\u9891\u7B14\u8BB0", "Mark as not a video note"),
-      editorCallback: (editor, view) => {
+      checkCallback: this.onMarkdownNote((editor, view) => {
         void this.markAsExcluded(editor, view);
-      }
+      })
     });
   }
   registerContextMenu() {
@@ -29047,6 +29076,18 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
         8e3
       );
     }
+  }
+  /**
+   * Note commands that also work in reading view. Finished video notes open in reading view
+   * (obsidianUIMode: preview), where an editorCallback command is hidden from the palette.
+   */
+  onMarkdownNote(run) {
+    return (checking) => {
+      const view = this.app.workspace.getActiveViewOfType(import_obsidian32.MarkdownView);
+      if (!view?.file) return false;
+      if (!checking) run(view.editor, view);
+      return true;
+    };
   }
   async reprocessCurrentNote(editor, view) {
     try {
