@@ -64,6 +64,16 @@ void test('each cause gets its own next step, and a route that cannot work is no
   );
   assert.equal(bilibili?.problem, 'login');
   assert.equal(bilibili?.retryUseless, false);
+
+  // Bilibili's own 567 (not a standard HTTP status) comes through yt-dlp without the site name.
+  const bilibili567 = diagnoseSource(
+    friendly(
+      'yt-dlp failed with exit code 1: ERROR: \r[download] Got error: HTTP Error 567: Unknown Status. Giving up after 10 retries',
+    ),
+    { isLink: true },
+  );
+  assert.equal(bilibili567?.problem, 'login');
+  assert.equal(bilibili567?.canPaste, true);
 });
 
 void test('no subtitles: speech-to-text decides whether the problem is the key or the video', () => {
