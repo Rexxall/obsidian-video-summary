@@ -8,6 +8,7 @@ import {
   fillNoteStyle,
   NOTE_PROMPT_VERSION,
   linkTimestamps,
+  dropTimestamps,
   separateTables,
   noteImagesFor,
   promptVersionFor,
@@ -46,6 +47,66 @@ test('times in a note link to that second of the video, outside code and diagram
   assert.equal(
     linkTimestamps('- range [00:26–00:52]', 'https://www.youtube.com/watch?v=NNnIGh9g6fA'),
     '- range [00:26–00:52](https://www.youtube.com/watch?v=NNnIGh9g6fA&t=26)',
+  );
+});
+
+test('a transcript without timing keeps no guessed times, but code and real links stay', () => {
+  const note = [
+    '- the first follower matters [03:00]',
+    '- a range [00:26–00:52] in the middle',
+    '- already a link [07:00](https://example.com)',
+    '- code `array[00:10]` and a link [[00:10]]',
+    '```',
+    'at [00:10]',
+    '```',
+  ].join('\n');
+  assert.equal(
+    dropTimestamps(note),
+    [
+      '- the first follower matters',
+      '- a range in the middle',
+      '- already a link [07:00](https://example.com)',
+      '- code `array[00:10]` and a link [[00:10]]',
+      '```',
+      'at [00:10]',
+      '```',
+    ].join('\n'),
+  );
+});
+
+test('dropping times keeps headings, list items and every kind of code intact', () => {
+  const note = [
+    '## [00:15]: Intro',
+    '## [00:30]：中文标题',
+    '- [01:45]: a bullet',
+    '- [02:00]：中文要点',
+    '1. [02:05] a step',
+    '> - [02:10] quoted item',
+    'see this ([02:15]) and （[02:30]） here',
+    '~~~',
+    'at [03:15]',
+    '~~~',
+    '> ```text',
+    '> at [03:00]',
+    '> ```',
+  ].join('\n');
+  assert.equal(
+    dropTimestamps(note),
+    [
+      '## Intro',
+      '## 中文标题',
+      '- a bullet',
+      '- 中文要点',
+      '1. a step',
+      '> - quoted item',
+      'see this and here',
+      '~~~',
+      'at [03:15]',
+      '~~~',
+      '> ```text',
+      '> at [03:00]',
+      '> ```',
+    ].join('\n'),
   );
 });
 
@@ -173,4 +234,20 @@ test("the Ithaca style gets the video's channel, date, length and id; frames get
     frames.map((f) => f.label),
     ['cover', 'frame near [02:27]', 'frame near [04:53]', 'frame near [07:20]'],
   );
+});
+
+void test('inline code that starts with = is kept from running as a Dataview query', async () => {
+  const { quietInlineQueries } = await import('../core/NoteStyle');
+  const out = quietInlineQueries('`saves 200,000` / `= same thing` / `$=dv.x`\n```\n`= keep`\n```');
+  assert.equal(out, '`saves 200,000` / `\u200B= same thing` / `\u200B$=dv.x`\n```\n`= keep`\n```');
+});
+
+void test('bold that ends on punctuation before a letter gets a hair space so the editor closes it', async () => {
+  const { closeCjkBold } = await import('../core/NoteStyle');
+  assert.equal(
+    closeCjkBold('的**外向性（extroversion）**得分；**普通**词；`**x）**y`'),
+    '的**外向性（extroversion）**\u200A得分；**普通**词；`**x）**y`',
+  );
+  assert.equal(closeCjkBold('说**「好」**。'), '说\u200A**「好」**。');
+  assert.equal(closeCjkBold('```\n**a）**b\n```'), '```\n**a）**b\n```');
 });

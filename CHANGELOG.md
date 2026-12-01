@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+- **Frames in a note fold to one line.** Each `[!screen]` block now shows as a row with a small thumbnail, the time and a title; click it to open the frame beside its one-line description, with the copied screen text behind a **Screen text, N lines** button. Click the frame to see it full width; the time still opens the video at that second. **Settings → Video Summary → Frames in the note** chooses _one line_ (default), _film frames_ (folded frames line up as a film strip) or _always open_. Notes already written change too, with nothing to regenerate; with the plugin off they are ordinary callouts.
+- **Frames the note writer placed in the text fold the same way** in reading view, and a second **Read the screen** replaces them with screen blocks instead of adding a second copy.
+- **The description under a frame says what the screen is for** in one sentence, instead of reading out the text that is copied right below it.
+- **Screen rows stay readable in themes that ink callouts for paper** (dark mode included), and sit close together in the editor.
+- **Screen text such as `= same thing` no longer shows a Dataview error.** Inline code that starts with `=` is kept from running as a Dataview query.
+- **Bold that ends on a bracket before Chinese or Japanese text closes in the editor too,** e.g. `**外向性（extroversion）**得分` no longer leaves `**` showing and the rest of the paragraph bold.
 - **Report a problem** and **Suggest a feature** at the bottom of the settings open the plugin's GitHub issue form with the plugin version, Obsidian version and operating system filled in. Nothing from your vault, settings or keys goes into the link.
 - Issue forms for setup trouble, bugs and feature requests.
 

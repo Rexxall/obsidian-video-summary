@@ -87,6 +87,7 @@ void test('the picked candidate frame is kept per moment, and unmatched moments 
   );
   assert.match(prompt, /Candidates: m01_a\.jpg, m01_b\.jpg/);
   assert.match(prompt, /Simplified Chinese/);
+  assert.match(prompt, /do not list its words or describe the layout/);
 });
 
 void test('the section links each moment to its second and fences code safely', () => {

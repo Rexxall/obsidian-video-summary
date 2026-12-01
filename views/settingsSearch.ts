@@ -51,6 +51,8 @@ export const SETTINGS_SEARCH_TERMS: string[] = [
   'Default depth',
   '读画面（本机 agy）',
   'Read the screen (agy on this computer)',
+  '笔记里的画面',
+  'Frames in the note',
   '默认内容类型',
   'Default content type',
   '观看价值判断',

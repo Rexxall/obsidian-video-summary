@@ -154,7 +154,7 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
       label: tr('看示例笔记', 'See an example note'),
       run: () => void ctx.plugin.openDemoNote(),
     };
-    if (!ctx.plugin.isBackendConfigured()) {
+    if (!ctx.plugin.hasBackend()) {
       emptyState(
         container,
         'plug-zap',
@@ -548,7 +548,7 @@ function renderHistoryRow(container: HTMLElement, ctx: ViewContext, row: History
 /** 失败行下面给一个能直接做的下一步；认不出原因时不加 */
 function renderNextStep(container: HTMLElement, ctx: ViewContext, row: HistoryRow) {
   const url = row.job?.input.url || row.record?.url || '';
-  const diagnosis = diagnoseSource(row.error || '', { isLink: !!url });
+  const diagnosis = diagnoseSource(row.error || '', { isLink: !!url, url });
   if (!diagnosis) return;
   const strip = container.createDiv({ cls: 'vs-next-step' });
   if (diagnosis.problem === 'backend') {

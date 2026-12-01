@@ -146,7 +146,7 @@ export class VisualReader {
           ),
         ),
       );
-      const count = moments.length ? await this.place(file, moments, sourceUrl) : 0;
+      const count = moments.length ? await this.place(file, moments, sourceUrl, true) : 0;
       notice.hide();
       new Notice(
         count
@@ -191,11 +191,16 @@ export class VisualReader {
    * Puts the moments into the note next to the parts they belong to, replacing what an earlier
    * run put there; frames no longer shown go to the trash. Returns how many were placed.
    */
-  async place(file: TFile, moments: ReadMoment[], sourceUrl: string): Promise<number> {
+  async place(
+    file: TFile,
+    moments: ReadMoment[],
+    sourceUrl: string,
+    rereading = false,
+  ): Promise<number> {
     let previous: string[] = [];
     let placed = 0;
     await this.deps.app.vault.process(file, (note) => {
-      const stripped = stripScreenBlocks(note);
+      const stripped = stripScreenBlocks(note, rereading);
       previous = stripped.images;
       const result = placeScreenBlocks(stripped.note, moments, sourceUrl, this.deps.model());
       placed = result.placed;

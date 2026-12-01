@@ -763,6 +763,7 @@
   border: 0;
   border-radius: var(--ap-r-sheet);
   background: var(--ap-glass);
+  color: var(--ap-label);
   -webkit-backdrop-filter: var(--ap-blur);
   backdrop-filter: var(--ap-blur);
   box-shadow: var(--ap-glass-edge), var(--ap-shadow-3);
@@ -4620,6 +4621,341 @@ body {
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+/* ---- Screen blocks in video notes: a frame read off the video, with the text on it ---- */
+.markdown-rendered .callout.callout[data-callout='screen'] {
+  --callout-icon: lucide-monitor;
+  --callout-color: var(--mono-rgb-100);
+  margin: 1.2em 0;
+  padding: 10px 12px 12px;
+  /* Tinted from the text colour: some themes make every surface and border the same as the page. */
+  border: 1px solid color-mix(in srgb, var(--text-normal) 9%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text-normal) 3%, transparent);
+  color: var(--text-normal);
+  box-shadow: none;
+}
+.markdown-rendered .callout.callout[data-callout='screen'] .callout-title {
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--text-muted);
+}
+.markdown-rendered .callout.callout[data-callout='screen'] .callout-icon {
+  flex: none;
+  height: calc(var(--font-ui-small) * 1.45);
+  align-items: center;
+  --icon-size: 14px;
+}
+.markdown-rendered .callout.callout[data-callout='screen'] .callout-title-inner {
+  font: 500 var(--font-ui-small) / 1.45 var(--font-interface);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text-normal);
+}
+.markdown-rendered .callout.callout[data-callout='screen'] .callout-title-inner a {
+  margin: 0 2px;
+  /* No link-out icon, and no room kept for it, between the time and the title. */
+  padding-right: 0;
+  background-image: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.markdown-rendered .callout.callout[data-callout='screen'] .callout-content {
+  padding: 0;
+  background: transparent;
+  font-size: var(--font-small);
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.markdown-rendered .callout.callout[data-callout='screen'] .callout-content > p {
+  margin: 0;
+}
+.markdown-rendered .callout.callout[data-callout='screen'] .callout-content > * + * {
+  margin-top: 8px;
+}
+.markdown-rendered .callout.callout[data-callout='screen'] .internal-embed {
+  display: block;
+  margin-bottom: 8px;
+}
+/* The description follows the frame on the next line; its line break would add an empty line. */
+.markdown-rendered .callout.callout[data-callout='screen'] .internal-embed + br {
+  display: none;
+}
+.markdown-rendered .callout.callout[data-callout='screen'] .internal-embed.image-embed img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 420px;
+  border: 1px solid color-mix(in srgb, var(--text-normal) 9%, transparent);
+  border-radius: 6px;
+  box-shadow: none;
+}
+.markdown-rendered .callout.callout[data-callout='screen'] pre {
+  margin-bottom: 0;
+  padding: 8px 10px;
+  min-height: 0;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-normal) 5%, transparent);
+}
+.markdown-rendered .callout.callout[data-callout='screen'] pre code {
+  font-size: var(--font-smaller);
+  line-height: 1.55;
+  color: var(--text-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Drawn by the plugin (core/ScreenBlockView.ts): one line when folded; open, the frame sits small
+   beside the text and the copied text waits behind a button. */
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen {
+  /* A theme may ink callouts for a paper slip; the row has no slip under it, so it takes the page's ink. */
+  --text-normal: inherit;
+  --text-muted: inherit;
+  --text-faint: inherit;
+  color: var(--text-normal);
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen .callout-title {
+  align-items: center;
+  gap: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen .callout-title:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 3px;
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen .vs-screen-thumb {
+  flex: none;
+  width: 46px;
+  height: 28px;
+  border: 1px solid color-mix(in srgb, var(--text-normal) 12%, transparent);
+  border-radius: 4px;
+  object-fit: cover;
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen .vs-screen-chevron {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+  color: var(--text-faint);
+  transition: transform 160ms ease-out;
+  --icon-size: 14px;
+}
+.markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen:not(.is-folded)
+  .vs-screen-chevron {
+  transform: rotate(90deg);
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-folded {
+  padding: 7px 10px;
+  transition: background-color 120ms ease-out;
+}
+.markdown-source-view .cm-embed-block .callout.callout[data-callout='screen'].vs-screen.is-folded {
+  /* In the editor each block is its own widget; folded rows sit close like a list. */
+  margin-block: 2px;
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-folded:hover {
+  background: color-mix(in srgb, var(--text-normal) 6%, transparent);
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-folded .callout-title {
+  margin: 0;
+}
+.markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen.is-folded
+  .callout-title-inner {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen.is-folded.has-thumb
+  .callout-icon,
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-folded .callout-content,
+.markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen:not(.is-folded)
+  .vs-screen-thumb {
+  display: none;
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen .callout-content {
+  display: flow-root;
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen .internal-embed {
+  float: right;
+  width: 42%;
+  max-width: 240px;
+  margin: 2px 0 6px 14px;
+  cursor: zoom-in;
+}
+.markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen
+  .internal-embed.image-embed
+  img {
+  width: 100%;
+  max-height: none;
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-bare .internal-embed {
+  float: none;
+  width: auto;
+  max-width: min(100%, 480px);
+  margin: 0 0 4px;
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-zoomed .internal-embed {
+  float: none;
+  width: auto;
+  max-width: 100%;
+  margin: 0 0 8px;
+  cursor: zoom-out;
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen .vs-screen-text > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-normal) 6%, transparent);
+  font: var(--font-ui-smaller) / 1.6 var(--font-interface);
+  color: var(--text-muted);
+  list-style: none;
+  cursor: pointer;
+}
+.markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen
+  .vs-screen-text
+  > summary::-webkit-details-marker {
+  display: none;
+}
+.markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen
+  .vs-screen-text
+  > summary::after {
+  content: '›';
+  color: var(--text-faint);
+  transition: transform 160ms ease-out;
+}
+.markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen
+  .vs-screen-text[open]
+  > summary::after {
+  transform: rotate(90deg);
+}
+.markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen
+  .vs-screen-text
+  > summary:hover {
+  color: var(--text-normal);
+}
+/* Its own block beside the frame, so the text opens under the line instead of under the picture. */
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen .vs-screen-text[open] {
+  display: flow-root;
+}
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen .vs-screen-text[open] > pre {
+  margin-top: 8px;
+}
+
+.markdown-rendered .callout.callout[data-callout='screen'].vs-screen .callout-title-inner a::after {
+  content: none;
+}
+/* Folded blocks one after another read as a list, not as separate cards. */
+body:not(.vs-screen-film)
+  .vs-screen-cell.is-folded
+  + .vs-screen-cell.is-folded
+  > .callout.callout[data-callout='screen'].vs-screen {
+  margin-top: -0.6em;
+}
+
+/* Film: folded blocks are frames on a strip, one after another; a click opens one in place. */
+body.vs-screen-film .vs-screen-cell.is-folded {
+  display: inline-block;
+  width: 160px;
+  margin: 10px 0;
+  vertical-align: top;
+}
+body.vs-screen-film .markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-folded {
+  --vs-film: #1d1b18;
+  --vs-film-hole: var(--background-primary);
+  width: 160px;
+  margin: 0;
+  padding: 17px 6px;
+  border: 0;
+  border-radius: 0;
+  background:
+    repeating-linear-gradient(90deg, var(--vs-film-hole) 0 9px, transparent 9px 16px) 4px 5px / 100%
+      7px no-repeat,
+    repeating-linear-gradient(90deg, var(--vs-film-hole) 0 9px, transparent 9px 16px) 4px
+      calc(100% - 5px) / 100% 7px no-repeat,
+    var(--vs-film);
+}
+body.vs-screen-film
+  .markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen.is-folded
+  .callout-title {
+  flex-direction: column;
+  gap: 4px;
+}
+body.vs-screen-film
+  .markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen.is-folded
+  .vs-screen-thumb {
+  width: 148px;
+  height: 84px;
+  border: 0;
+  border-radius: 2px;
+  transition: filter 120ms ease-out;
+}
+body.vs-screen-film
+  .markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen.is-folded:hover
+  .vs-screen-thumb {
+  filter: brightness(1.12);
+}
+/* On a dark page the film is lighter than the page, so the holes still read. */
+body.vs-screen-film.theme-dark
+  .markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen.is-folded {
+  --vs-film: #3b3732;
+}
+/* Only the time shows under a frame; the title is one click away. */
+body.vs-screen-film
+  .markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen.is-folded
+  .callout-title-inner {
+  font-size: 0;
+  line-height: 0;
+}
+body.vs-screen-film
+  .markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen.is-folded
+  .callout-title-inner
+  a {
+  margin: 0;
+  font: 10px / 1.2 var(--font-monospace);
+  letter-spacing: 0.04em;
+  color: #e8b872;
+  text-decoration: none;
+}
+body.vs-screen-film
+  .markdown-rendered
+  .callout.callout[data-callout='screen'].vs-screen.is-folded
+  .vs-screen-chevron {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .markdown-rendered .callout.callout[data-callout='screen'].vs-screen .vs-screen-chevron,
+  .markdown-rendered
+    .callout.callout[data-callout='screen'].vs-screen
+    .vs-screen-text
+    > summary::after,
+  .markdown-rendered .callout.callout[data-callout='screen'].vs-screen.is-folded,
+  body.vs-screen-film
+    .markdown-rendered
+    .callout.callout[data-callout='screen'].vs-screen.is-folded
+    .vs-screen-thumb {
+    transition: none;
+  }
 }
 
 /* ---- Ithaca notebook style (generated by tools/build-notebook-style.mjs) ---- */

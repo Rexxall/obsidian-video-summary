@@ -23,6 +23,7 @@ import { aiLang } from './AiKit';
 import { JobDraft } from './InputParser';
 import { isPlaceholderTitle, youTubeOEmbed } from './VideoOEmbed';
 import { NoteFactory, buildInsertionContent, extractVideoInputFromPayload } from './NoteFactory';
+import { VideoUtils } from '../utils/VideoUtils';
 import { detectPlatform } from './NoteIndex';
 import {
   ArtifactNotFoundError,
@@ -164,9 +165,9 @@ export class JobService {
    * it, so the two results can be compared. Notes that never finished run in place.
    */
   async submitRerun(file: TFile, options: SubmitOptions): Promise<Job | null> {
-    const status = this.noteProcessor.getProcessingStatus(await this.plugin.app.vault.read(file));
+    const content = await this.plugin.app.vault.read(file);
     const done = this.plugin.settings.successStatusValue ?? 'success';
-    if (status !== 'success' && status !== done) return this.submitFile(file, options);
+    if (!VideoUtils.isFinishedNote(content, done)) return this.submitFile(file, options);
     const copy = await this.noteFactory.copyForRerun(file);
     const job = await this.submitFile(copy, options);
     if (!job) {

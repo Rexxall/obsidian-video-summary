@@ -138,6 +138,25 @@ export class VideoUtils {
   }
 
   /**
+   * Whether a note holds a finished result, judged the same way the library list does: the
+   * status the note says, or for older notes without the plugin's fields, the summary or
+   * transcript they already contain. `statusText` is the user's own success text.
+   */
+  static isFinishedNote(content: string, statusText = 'success'): boolean {
+    const status = this.getProcessingStatus(content);
+    if (status === 'success') return true;
+    if (status === 'running' && this.hasGeneratedOutput(content)) return true;
+    const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+    const text = statusText.trim();
+    return (
+      !!text &&
+      ['video_summary_status', 'status'].some(
+        (field) => this.readYamlScalar(fm, field).value === text,
+      )
+    );
+  }
+
+  /**
    * 从内容中提取处理状态
    */
   static getProcessingStatus(content: string): string | null {

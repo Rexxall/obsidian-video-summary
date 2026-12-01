@@ -21,7 +21,13 @@ import { writePluginStatus } from './successStatus';
 import { addDoneStamp, markNoteBody, readExistingMarks } from './themeMarks';
 import { unlinkMissingNotes } from './wikiLinks';
 import { readTranscriptFold } from './NoteOutput';
-import { linkTimestamps, separateTables } from '../core/NoteStyle';
+import {
+  closeCjkBold,
+  linkTimestamps,
+  dropTimestamps,
+  quietInlineQueries,
+  separateTables,
+} from '../core/NoteStyle';
 import { markReadingView } from '../core/ReadingViewRule';
 
 /** Written into properties by older versions; kept in the plugin's own records since. */
@@ -244,7 +250,16 @@ export class NoteProcessor {
     if (result.note) {
       // [12:34] becomes a link to that second of the video.
       const link = typeof fm.link === 'string' ? fm.link : undefined;
-      result = { ...result, note: separateTables(linkTimestamps(result.note, link)) };
+      // The backend sent the transcript in segments with no times (speech-to-text without
+      // timing): any [mm:ss] the writer put in is a guess, so it stays out of the note. Plain
+      // transcripts and custom workflows keep their times.
+      const note = result.transcript_untimed
+        ? dropTimestamps(result.note)
+        : linkTimestamps(result.note, link);
+      result = {
+        ...result,
+        note: closeCjkBold(quietInlineQueries(separateTables(note))),
+      };
     }
     if (prefs.themeMarks) {
       addDoneStamp(fm);
@@ -585,8 +600,10 @@ export class NoteProcessor {
             }
           }
           if (strategy === 'append-number') {
+            // The note's own name counts as free: a copy "X (1)" renamed to X stays "X (1)".
+            const taken = (p: string) => exists(p) && p !== file.path;
             let index = 1;
-            while (exists(`${file.parent.path}/${cleanTitle} (${index}).md`)) index++;
+            while (taken(`${file.parent.path}/${cleanTitle} (${index}).md`)) index++;
             targetPath = `${file.parent.path}/${cleanTitle} (${index}).md`;
           }
         }
@@ -610,8 +627,9 @@ export class NoteProcessor {
             }
           }
           if (strategy === 'append-number') {
+            const taken = (p: string) => exists(p) && p !== file.path;
             let index = 1;
-            while (exists(`${cleanTitle} (${index}).md`)) index++;
+            while (taken(`${cleanTitle} (${index}).md`)) index++;
             targetPath = `${cleanTitle} (${index}).md`;
           }
         }

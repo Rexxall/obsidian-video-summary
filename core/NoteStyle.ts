@@ -241,6 +241,57 @@ export function linkTimestamps(note: string, url: string | undefined): string {
     .join('');
 }
 
+const TIME = String.raw`\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()`;
+const LEADING_TIME = new RegExp(
+  String.raw`^(\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?)` +
+    TIME +
+    String.raw`\s*[:：]?\s*`,
+);
+const BRACKETED_TIME = new RegExp(String.raw`[ \t]*[(（]\s*` + TIME + String.raw`\s*[)）]`, 'g');
+const INLINE_TIME = new RegExp(String.raw`[ \t]*` + TIME, 'g');
+
+/**
+ * For a transcript without timing: times written as [12:34] or [00:26–00:52] are dropped. A time
+ * that opens a heading or list item goes with the colon after it, so the line stays a heading or
+ * an item; a time in brackets goes with its brackets. Code (fenced with ``` or ~~~, also inside
+ * callouts), inline code, [[links]] and links the writer made are left alone.
+ */
+export function dropTimestamps(note: string): string {
+  let fence = '';
+  return note
+    .split('\n')
+    .map((line) => {
+      const bare = line.replace(/^\s*(?:>\s*)*/, '');
+      const marker = /^(`{3,}|~{3,})/.exec(bare)?.[1];
+      if (fence) {
+        if (
+          marker &&
+          marker[0] === fence[0] &&
+          marker.length >= fence.length &&
+          !bare.slice(marker.length).trim()
+        ) {
+          fence = '';
+        }
+        return line;
+      }
+      if (marker) {
+        fence = marker;
+        return line;
+      }
+      return line
+        .split(/(`[^`\n]*`|\[\[[^\]\n]*\]\])/)
+        .map((part, index) =>
+          index % 2 === 1
+            ? part
+            : (index === 0 ? part.replace(LEADING_TIME, '$1') : part)
+                .replace(BRACKETED_TIME, '')
+                .replace(INLINE_TIME, ''),
+        )
+        .join('');
+    })
+    .join('\n');
+}
+
 function timeLinker(url: string | undefined): ((seconds: number) => string) | null {
   const id = youTubeId(url);
   if (id) return (s) => `https://www.youtube.com/watch?v=${id}&t=${s}`;
@@ -280,4 +331,66 @@ export function separateTables(note: string): string {
       return out.join('\n');
     })
     .join('');
+}
+
+/**
+ * Dataview runs inline code that starts with "=" (or "$=") as a query, so a copied screen text
+ * such as `= same thing` shows a parsing error. A zero-width space in front keeps it plain text.
+ * Fenced code is left alone; Dataview only reads inline code.
+ */
+export function quietInlineQueries(note: string): string {
+  let inFence = false;
+  return note
+    .split('\n')
+    .map((line) => {
+      if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line;
+      return line.replace(/(^|[^`])`(\$?=)/g, '$1`\u200B$2');
+    })
+    .join('\n');
+}
+
+const PUNCT = /[\p{P}\p{S}]/u;
+const HAIR = '\u200A';
+
+/**
+ * "**外向性（extroversion）**得分" stays bold in reading view but not in the editor, whose
+ * parser follows the CommonMark rule that a closing ** after punctuation must be followed by a
+ * space or punctuation. A hair space there (and before an opening ** that starts with punctuation
+ * after a letter) keeps the bold in both views and is almost invisible.
+ */
+export function closeCjkBold(note: string): string {
+  let inFence = false;
+  return note
+    .split('\n')
+    .map((line) => {
+      if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line;
+      // Inline code keeps its stars.
+      return line
+        .split(/(`[^`]*`)/)
+        .map((part, index) =>
+          index % 2
+            ? part
+            : part.replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, (whole, inner: string, at: number) => {
+                const before = part[at - 1] ?? ' ';
+                const after = part[at + whole.length] ?? ' ';
+                const open =
+                  PUNCT.test(inner[0]) && !/\s/.test(before) && !PUNCT.test(before) ? HAIR : '';
+                const close =
+                  PUNCT.test(inner[inner.length - 1]) && !/\s/.test(after) && !PUNCT.test(after)
+                    ? HAIR
+                    : '';
+                return `${open}**${inner}**${close}`;
+              }),
+        )
+        .join('');
+    })
+    .join('\n');
 }

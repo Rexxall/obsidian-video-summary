@@ -32,6 +32,10 @@ const BLOCKED =
   /抖音目前读不到|小红书目前读不到|can't be read at the moment|\[xiaohongshu\].*no video formats|wechat_(?:channels_video|no_video|silent|deleted|too_long|too_large)|视频号|没有视频|没有声音|no video could be found|has no video|已被删除|deleted or blocked/;
 const LOGIN =
   /b 站拒绝|bilibili refused|bilibili.*412|cookie|登录状态|login expired|log in|需要验证|扫码|验证码|要求登录|要登录后|signed-in viewer|\[twitter\]/;
+// Bilibili answers a blocked download with HTTP 567 and no site name; the same code from any
+// other source (a custom workflow's model API, say) says nothing about signing in.
+const BILIBILI_567 = /http error 567/;
+const BILIBILI_URL = /(?:^|\.|\/\/)(?:bilibili\.com|b23\.tv)\b/i;
 const SPEECH =
   /语音转写|speech.?to.?text|audio\/transcriptions|transcription failed|siliconflow|sensevoice/;
 const NO_SUBTITLES =
@@ -41,7 +45,7 @@ const BACKEND =
 
 export function diagnoseSource(
   error: string,
-  options: { isLink: boolean; speechConfigured?: boolean },
+  options: { isLink: boolean; url?: string; speechConfigured?: boolean },
 ): SourceDiagnosis | null {
   const text = error.toLowerCase();
   const speech: SourceDiagnosis['speech'] =
@@ -67,6 +71,9 @@ export function diagnoseSource(
   if (BLOCKED.test(text)) return diagnosis('blocked', 'blocked', true);
   if (RATE_LIMIT.test(text)) return diagnosis('rate-limit', 'rate-limit', false);
   if (LOGIN.test(text)) return diagnosis('login', 'login', false);
+  if (BILIBILI_567.test(text) && BILIBILI_URL.test(options.url ?? '')) {
+    return diagnosis('login', 'login', false);
+  }
   if (SPEECH.test(text)) return { ...diagnosis('speech-off', 'missing', true), speech: 'off' };
   if (NO_SUBTITLES.test(text)) {
     return diagnosis(

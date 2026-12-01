@@ -309,3 +309,62 @@ void test('a job sent while the backend restarts with new settings waits and the
   assert.equal(job.state, 'success');
   assert.equal(job.error, undefined);
 });
+
+void test('a backend that is up but slow to answer the check gets one longer try', async () => {
+  const original = VideoSummaryAPI.transport;
+  const api = new VideoSummaryAPI(
+    'http://localhost:5678/webhook/vs',
+    { adapter: {} } as never,
+    '.obsidian/plugins/video-summary/data',
+    undefined,
+    { headerName: 'X-Video-Summary-Token', secret: 'test-token' },
+  );
+  const reply = (status: number, text: string) => ({
+    status,
+    text,
+    headers: {},
+    json: null,
+    arrayBuffer: new ArrayBuffer(0),
+  });
+  const calls: string[] = [];
+  let posts = 0;
+  try {
+    VideoSummaryAPI.transport = async (request) => {
+      calls.push(`${request.method} ${request.url}`);
+      if (request.url.endsWith('/healthz')) return reply(200, '{"status":"ok"}');
+      posts += 1;
+      // The first test request is answered after the short check has given up.
+      if (posts === 1) await new Promise((resolve) => setTimeout(resolve, 60));
+      return reply(200, '{"ok":true}');
+    };
+    assert.equal((await api.diagnose(20)).ok, true);
+    assert.deepEqual(calls, [
+      'POST http://localhost:5678/webhook/vs',
+      'GET http://localhost:5678/healthz',
+      'POST http://localhost:5678/webhook/vs',
+    ]);
+
+    // n8n itself is silent: no second try, it is reported as a timeout.
+    calls.length = 0;
+    VideoSummaryAPI.transport = async (request) => {
+      calls.push(`${request.method} ${request.url}`);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return reply(200, '{"ok":true}');
+    };
+    assert.equal((await api.diagnose(20)).fault, 'timeout');
+    assert.equal(calls.filter((call) => call.startsWith('POST')).length, 1);
+
+    // A custom workflow whose server has no health page (404) is not sent the test twice.
+    calls.length = 0;
+    VideoSummaryAPI.transport = async (request) => {
+      calls.push(`${request.method} ${request.url}`);
+      if (request.url.endsWith('/healthz')) return reply(404, 'not found');
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return reply(200, '{"ok":true}');
+    };
+    assert.equal((await api.diagnose(20)).fault, 'timeout');
+    assert.equal(calls.filter((call) => call.startsWith('POST')).length, 1);
+  } finally {
+    VideoSummaryAPI.transport = original;
+  }
+});

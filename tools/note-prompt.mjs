@@ -103,13 +103,17 @@ export function buildNotePrompt(input) {
     const rest = total % 60;
     return (minutes < 10 ? '0' : '') + minutes + ':' + (rest < 10 ? '0' : '') + rest;
   }
+  // A start of null or empty is no time at all (Number(null) would read it as 0:00).
+  function hasTime(segment) {
+    const start = segment.start;
+    return start !== null && start !== undefined && start !== '' && Number.isFinite(Number(start));
+  }
+  const timed = segments.some(hasTime);
   // With timed segments, each transcript line carries its id, so the text is sent once.
   const transcriptText = segments.length
     ? segments
         .map(function (segment) {
-          const time = Number.isFinite(Number(segment.start))
-            ? '[' + clock(segment.start) + '] '
-            : '';
+          const time = hasTime(segment) ? '[' + clock(segment.start) + '] ' : '';
           return time + '(' + segment.id + ') ' + segment.text;
         })
         .join('\n')
@@ -128,7 +132,9 @@ export function buildNotePrompt(input) {
     'Requested content type: ' + contentType,
     '',
     segments.length
-      ? 'Transcript (each line: time, segment id in parentheses, words):'
+      ? timed
+        ? 'Transcript (each line: time, segment id in parentheses, words):'
+        : 'Transcript (each line: segment id in parentheses, words; this transcript has no times, so write no [mm:ss] anywhere in the note):'
       : 'Transcript:',
     '---',
     transcriptText,

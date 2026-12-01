@@ -3,6 +3,8 @@ import VideoSummaryPlugin from '../main';
 import { ProcessingMode, SupportedLanguage } from '../types';
 import { LANGUAGE_OPTIONS, processingModes, ERROR_MESSAGES } from '../constants';
 import { NoteProcessor } from '../utils/NoteProcessor';
+import { NoteFactory } from '../core/NoteFactory';
+import { VideoUtils } from '../utils/VideoUtils';
 import { RetryUtils } from '../utils/RetryUtils';
 
 import { errorMessage } from '../utils/errors';
@@ -28,6 +30,8 @@ export class VideoSummaryModal extends Modal {
     this.editor = editor;
     this.view = view;
     this.noteProcessor = plugin.createNoteProcessor();
+    this.mode = plugin.settings.defaultMode ?? 'summary';
+    this.language = plugin.settings.defaultLanguage ?? 'zh';
   }
 
   onOpen() {
@@ -36,6 +40,12 @@ export class VideoSummaryModal extends Modal {
     contentEl.empty();
 
     contentEl.createEl('h2', { text: tr('📺 视频总结处理', '📺 Video Summary') });
+
+    // 语言选择只在完整总结模式下显示
+    const languageRow: { el?: HTMLElement } = {};
+    const updateLanguageVisibility = () => {
+      languageRow.el?.toggle(this.mode === 'summary');
+    };
 
     // 处理模式选择
     new Setting(contentEl)
@@ -48,10 +58,11 @@ export class VideoSummaryModal extends Modal {
         dropdown.setValue(this.mode);
         dropdown.onChange((value) => {
           this.mode = value as ProcessingMode;
+          languageRow.el = languageSetting.settingEl;
+          updateLanguageVisibility();
         });
       });
 
-    // 语言选择（仅在完整总结模式下显示）
     const languageSetting = new Setting(contentEl)
       .setName(tr('输出语言', 'Output language'))
       .setDesc(tr('生成总结的语言', 'Language of the summary'))
@@ -65,18 +76,7 @@ export class VideoSummaryModal extends Modal {
         });
       });
 
-    // 根据模式显示/隐藏语言选择
-    const updateLanguageVisibility = () => {
-      languageSetting.settingEl.toggle(this.mode === 'summary');
-    };
     updateLanguageVisibility();
-
-    // 监听模式变化
-    contentEl.addEventListener('change', (e) => {
-      if ((e.target as HTMLSelectElement).name === 'mode') {
-        updateLanguageVisibility();
-      }
-    });
 
     // 视频链接输入
     const videoUrlSetting = new Setting(contentEl)
@@ -145,6 +145,16 @@ export class VideoSummaryModal extends Modal {
             text: tr(`处理状态: ${status}`, `Status: ${status}`),
           });
         }
+        if (
+          VideoUtils.isFinishedNote(content, this.plugin.settings.successStatusValue ?? 'success')
+        ) {
+          infoEl.createEl('p', {
+            text: tr(
+              '这篇已经做好：新结果写进旁边的副本，原笔记和你的改动保留。',
+              'This note is finished: the new result goes to a copy beside it, and the note keeps your edits.',
+            ),
+          });
+        }
       });
     }
 
@@ -174,16 +184,16 @@ export class VideoSummaryModal extends Modal {
   }
 
   async processVideo() {
-    const file = this.view.file;
-    if (!file) {
+    const current = this.view.file;
+    if (!current) {
       new Notice(ERROR_MESSAGES.NO_FILE);
       return;
     }
+    let file = current;
 
     try {
       // 读取文件内容
       const content = await this.app.vault.read(file);
-
       // 构建视频输入（从文件内容）
       const videoInput = this.noteProcessor.buildVideoInput(content);
 
@@ -206,6 +216,20 @@ export class VideoSummaryModal extends Modal {
         return;
       }
       if (!(await this.plugin.ensureBackendReady())) return;
+
+      // A finished note keeps what it says, edits included: the new run writes to a copy beside it.
+      // The copy is made only once the run can start, so a run that never starts leaves nothing behind.
+      if (
+        VideoUtils.isFinishedNote(content, this.plugin.settings.successStatusValue ?? 'success')
+      ) {
+        file = await new NoteFactory(this.app).copyForRerun(current);
+        new Notice(
+          tr(
+            `新结果写进「${file.basename}」，原笔记保留`,
+            `The new result goes to “${file.basename}”; the original note stays`,
+          ),
+        );
+      }
 
       // 设置处理状态
       await this.noteProcessor.setProcessingStatus(file, 'running');
@@ -274,7 +298,7 @@ export class VideoSummaryModal extends Modal {
       });
       await this.plugin.jobService.relinkExternalResult(artifactContext, result, file);
       // 设置成功状态（使用可配置值）
-      await this.noteProcessor.setProcessingStatus(
+      await this.noteProcessor.markProcessingSuccess(
         file,
         this.plugin.settings.successStatusValue ?? 'success',
       );

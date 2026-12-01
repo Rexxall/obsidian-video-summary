@@ -297,6 +297,8 @@ export interface VideoSummarySettings {
   defaultProcessingDepth: ProcessingDepth;
   /** Read the picture with agy after a note is written: off, tutorials and courses, or every video. */
   visualReader: 'off' | 'lessons' | 'always';
+  /** How a screen block is drawn in a note: one line, a film frame, or open. */
+  screenBlocks: 'row' | 'film' | 'open';
   /** The agy model for reading the screen. */
   visualModel: string;
   defaultContentType: RequestedContentType;
@@ -527,6 +529,11 @@ export interface ProcessingResult {
   video_published_at?: string;
   transcript_source?: string;
   timing_quality?: TimingQuality;
+  /**
+   * The backend sent the transcript in segments and none of them has a start time
+   * (speech-to-text without timing). Segments the plugin split from plain text do not count.
+   */
+  transcript_untimed?: boolean;
   video_segments?: VideoSegment[];
   evidence_claims?: EvidenceClaim[];
   visual_evidence?: VisualEvidence[];

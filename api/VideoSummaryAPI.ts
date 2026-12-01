@@ -48,6 +48,9 @@ import {
 } from '../core/BackendHealth';
 const CACHE_ARTIFACT_SCHEMA_VERSION = 3;
 
+/** How long a running but busy backend gets to answer the connection test. */
+const SLOW_BACKEND_TIMEOUT_MS = 15000;
+
 export interface EndpointProbeResult {
   ok: boolean;
   error?: string;
@@ -1150,36 +1153,47 @@ export class VideoSummaryAPI {
     const url = (this.webhookUrl || '').trim();
     if (!url) return { ok: false, fault: 'not-configured', checkedAt: Date.now() };
 
-    let answer: WebhookAnswer;
-    try {
-      const response = await VideoSummaryAPI.nativeRequest(
-        {
-          url,
-          method: 'POST',
-          contentType: 'application/json',
-          headers: this.buildN8nHeaders(),
-          body: JSON.stringify(this.buildConnectionTestPayload()),
-        },
-        timeoutMs,
-      );
-      answer = { status: response.status, bodyEmpty: !(response.text || '').trim() };
-    } catch (error) {
-      answer =
-        (error as Error)?.name === 'TimeoutError'
+    const ask = async (wait: number): Promise<WebhookAnswer> => {
+      try {
+        const response = await VideoSummaryAPI.nativeRequest(
+          {
+            url,
+            method: 'POST',
+            contentType: 'application/json',
+            headers: this.buildN8nHeaders(),
+            body: JSON.stringify(this.buildConnectionTestPayload()),
+          },
+          wait,
+        );
+        return { status: response.status, bodyEmpty: !(response.text || '').trim() };
+      } catch (error) {
+        return (error as Error)?.name === 'TimeoutError'
           ? { timedOut: true }
           : { networkError: errorMessage(error) };
+      }
+    };
+    let answer = await ask(timeoutMs);
+    // A backend busy with a video can take longer than the short check to answer the test.
+    // When the service itself is up, give the workflow one longer try before calling it down.
+    // Only a health page that answers 2xx is a backend that is running but busy; a custom
+    // workflow without one is not sent the test request a second time.
+    if (answer.timedOut && (await this.pingService(timeoutMs, true))) {
+      answer = await ask(Math.max(timeoutMs, SLOW_BACKEND_TIMEOUT_MS));
     }
     const serviceUp = answer.status === 404 ? await this.pingService(timeoutMs) : undefined;
     return diagnoseBackend(answer, serviceUp, Date.now());
   }
 
   /** n8n 进程还在不在：/healthz 有任何 HTTP 应答都算在。只用于处理中的掉线探测。 */
-  async pingService(timeoutMs = 4000): Promise<boolean> {
+  async pingService(timeoutMs = 4000, healthyOnly = false): Promise<boolean> {
     const origin = endpointOrigin(this.webhookUrl || '');
     if (!origin) return false;
     try {
-      await VideoSummaryAPI.nativeRequest({ url: `${origin}/healthz`, method: 'GET' }, timeoutMs);
-      return true;
+      const response = await VideoSummaryAPI.nativeRequest(
+        { url: `${origin}/healthz`, method: 'GET' },
+        timeoutMs,
+      );
+      return !healthyOnly || (response.status >= 200 && response.status < 300);
     } catch {
       return false;
     }

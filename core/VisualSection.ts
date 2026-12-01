@@ -146,7 +146,7 @@ export function framesPrompt(
     ...list,
     'For each moment, pick the one candidate that shows the described screen most fully and clearly. If no candidate shows it (for example they show a face, b-roll or another screen), pick none.',
     'For the picked image, copy word for word the screen text that matters: code, commands, menu and setting names, list items, numbers, slide text. Keep the line breaks. Leave out burned-in subtitles, watermarks and the platform logo. Where text is cut off or unreadable, copy what you can see and then write …; never fill in from common sense.',
-    `Then rewrite "what" in ${languageName(language)} so it states only what the picked image shows, in one or two sentences, and give a short "title" (at most 12 words).`,
+    `Then rewrite "what" in ${languageName(language)} as one sentence saying what this screen tells the viewer: its point, in your own words. The copied text sits next to it, so do not list its words or describe the layout. Give a short "title" (at most 12 words).`,
     'Do not use any tool to crop or zoom.',
     'Reply with one JSON object and nothing else:',
     '{"moments":[{"n":1,"file":"m01_c.jpg","title":"...","what":"...","text":"..."}]}',

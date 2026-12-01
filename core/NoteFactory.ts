@@ -15,6 +15,8 @@ import {
 } from './KnowledgeMarkdown';
 
 import { isRecord, type JsonRecord } from '../utils/json';
+import { tr } from '../utils/i18n';
+import { dropTimestamps } from './NoteStyle';
 export interface NoteFactoryOptions {
   outputFolder: string;
   successStatusValue: string;
@@ -100,7 +102,11 @@ export class NoteFactory {
       (entry.result.learning?.questions?.length || 0);
     if (learningItems > 0) fm.video_review_due = new Date(entry.timestamp).toISOString();
     const frontmatter = serializeScalarFrontmatter(fm);
-    const body = writeManagedKnowledgeMarkdown('', entry.result, entry.input.url).trim();
+    const body = writeManagedKnowledgeMarkdown(
+      '',
+      withoutGuessedTimes(entry.result),
+      entry.input.url,
+    ).trim();
 
     try {
       return await this.app.vault.create(
@@ -161,25 +167,44 @@ export class NoteFactory {
 }
 
 /** 把结果拼成可插入当前笔记的 Markdown 片段 */
-export function buildInsertionContent(result: ProcessingResult): string {
-  const lines: string[] = ['---', '## Webhook 结果'];
+export function buildInsertionContent(input: ProcessingResult): string {
+  const result = withoutGuessedTimes(input);
+  const lines: string[] = ['---', tr('## 处理结果', '## Result')];
   if (result.video_title) {
-    lines.push(`- **标题**: ${escapeUntrustedMarkdownInline(result.video_title)}`);
+    lines.push(
+      `- **${tr('标题', 'Title')}**: ${escapeUntrustedMarkdownInline(result.video_title)}`,
+    );
   }
   if (result.video_author) {
-    lines.push(`- **作者**: ${escapeUntrustedMarkdownInline(result.video_author)}`);
+    lines.push(
+      `- **${tr('作者', 'Author')}**: ${escapeUntrustedMarkdownInline(result.video_author)}`,
+    );
   }
   if (result.video_duration) {
-    lines.push(`- **时长**: ${escapeUntrustedMarkdownInline(result.video_duration)}`);
+    lines.push(
+      `- **${tr('时长', 'Duration')}**: ${escapeUntrustedMarkdownInline(result.video_duration)}`,
+    );
   }
   if (result.summary) {
-    lines.push('', '### 总结', sanitizeGeneratedMarkdownActiveResources(result.summary));
+    lines.push(
+      '',
+      tr('### 总结', '### Summary'),
+      sanitizeGeneratedMarkdownActiveResources(result.summary),
+    );
   }
   if (result.note) {
-    lines.push('', '### 大纲', sanitizeGeneratedMarkdownActiveResources(result.note));
+    lines.push(
+      '',
+      tr('### 大纲', '### Outline'),
+      sanitizeGeneratedMarkdownActiveResources(result.note),
+    );
   }
   if (result.video_transcript) {
-    lines.push('', '### 文稿', sanitizeGeneratedMarkdownActiveResources(result.video_transcript));
+    lines.push(
+      '',
+      tr('### 文稿', '### Transcript'),
+      sanitizeGeneratedMarkdownActiveResources(result.video_transcript),
+    );
   }
   if (result.video_segments?.length || result.evidence_claims?.length) {
     lines.push('', renderEvidenceMarkdown(result, result.artifact?.source_url));
@@ -246,4 +271,11 @@ function formatDateTime(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
     date.getHours(),
   )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/** A transcript the backend sent without times: the note's [mm:ss] are guesses and are left out. */
+function withoutGuessedTimes(result: ProcessingResult): ProcessingResult {
+  return result.transcript_untimed && result.note
+    ? { ...result, note: dropTimestamps(result.note) }
+    : result;
 }

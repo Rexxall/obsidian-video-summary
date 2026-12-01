@@ -1,5 +1,7 @@
 import { fileTitle } from './utils/fileTitle';
 import { ITHACA_NOTE_STYLE } from './core/NoteStyle';
+import { screenBlockMode, SCREEN_BLOCK_MODES } from './core/ScreenBlockMode';
+import { decorateScreenBlocks } from './core/ScreenBlockView';
 import { installReadingView } from './core/ReadingView';
 import { relinkVideoJobs } from './utils/NoteOutput';
 import { ExtensionBridge, bridgePairingCode, newBridgeToken } from './core/ExtensionBridge';
@@ -205,6 +207,11 @@ export default class VideoSummaryPlugin extends Plugin {
       ),
     );
 
+    this.registerMarkdownPostProcessor((el, ctx) =>
+      decorateScreenBlocks(this.app, el, ctx, () => screenBlockMode(this.settings.screenBlocks)),
+    );
+    this.applyScreenBlockStyle();
+
     // 初始化文件与笔记处理器
     this.fileProcessor = new FileProcessor(this.app, this);
     this.noteProcessor = this.createNoteProcessor();
@@ -347,6 +354,7 @@ export default class VideoSummaryPlugin extends Plugin {
     if (this.settingsCheckTimer !== null) window.clearTimeout(this.settingsCheckTimer);
     this.bridge?.stop();
     document.body.removeClass('vs-notebook-style');
+    document.body.removeClass('vs-screen-film');
     BackendHealthModal.closeAll();
     this.installer?.dispose();
     this.noteIndex?.flush();
@@ -386,45 +394,45 @@ export default class VideoSummaryPlugin extends Plugin {
     this.addCommand({
       id: 'quick',
       name: tr('快速总结当前笔记', 'Quick summary of the current note'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.quickProcessCurrentNote(editor, view, 'summary');
-      },
+      }),
     });
 
     // 新增命令：将全文作为文稿总结
     this.addCommand({
       id: 'full-text',
       name: tr('将当前笔记全文作为文稿总结', 'Summarise the whole note as a transcript'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.processFullTextAsTranscript(editor, view);
-      },
+      }),
     });
 
     // 快速提取文稿
     this.addCommand({
       id: 'transcript-quick',
       name: tr('快速提取文稿', 'Quick transcript'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.quickProcessCurrentNote(editor, view, 'transcript-only');
-      },
+      }),
     });
 
     // 只更新视频信息
     this.addCommand({
       id: 'info-update',
       name: tr('更新视频信息（不改正文）', 'Update video info (body unchanged)'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.updateVideoInfoOnly(editor, view, false);
-      },
+      }),
     });
 
     // 更新视频信息并重命名
     this.addCommand({
       id: 'info-update-rename',
       name: tr('更新视频信息并重命名', 'Update video info and rename'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.updateVideoInfoOnly(editor, view, true);
-      },
+      }),
     });
 
     // 把当前笔记里的视频链接收进侧栏添加框，确认后再批量处理
@@ -464,9 +472,9 @@ export default class VideoSummaryPlugin extends Plugin {
     this.addCommand({
       id: 'reprocess',
       name: tr('重新处理当前笔记', 'Process the current note again'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.reprocessCurrentNote(editor, view);
-      },
+      }),
     });
 
     // 处理所有待处理视频
@@ -506,9 +514,9 @@ export default class VideoSummaryPlugin extends Plugin {
     this.addCommand({
       id: 'learning-review',
       name: tr('复习当前视频的学习卡', "Review this video's learning cards"),
-      editorCallback: (_editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((_editor: Editor, view: MarkdownView) => {
         if (view.file) void this.openLearningReviewForFile(view.file);
-      },
+      }),
     });
 
     this.addCommand({
@@ -522,9 +530,9 @@ export default class VideoSummaryPlugin extends Plugin {
     this.addCommand({
       id: 'reprocess-from-artifact',
       name: tr('用本地可复现工件重新处理', 'Process again from the local reproducible artifact'),
-      editorCallback: (_editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((_editor: Editor, view: MarkdownView) => {
         if (view.file) void this.reprocessFromPersistedArtifact(view.file);
-      },
+      }),
     });
 
     this.addCommand({
@@ -542,9 +550,9 @@ export default class VideoSummaryPlugin extends Plugin {
     this.addCommand({
       id: 'mark-excluded',
       name: tr('标记为非视频笔记', 'Mark as not a video note'),
-      editorCallback: (editor: Editor, view: MarkdownView) => {
+      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.markAsExcluded(editor, view);
-      },
+      }),
     });
   }
 
@@ -740,6 +748,21 @@ export default class VideoSummaryPlugin extends Plugin {
         8000,
       );
     }
+  }
+
+  /**
+   * Note commands that also work in reading view. Finished video notes open in reading view
+   * (obsidianUIMode: preview), where an editorCallback command is hidden from the palette.
+   */
+  private onMarkdownNote(
+    run: (editor: Editor, view: MarkdownView) => void,
+  ): (checking: boolean) => boolean {
+    return (checking) => {
+      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (!view?.file) return false;
+      if (!checking) run(view.editor, view);
+      return true;
+    };
   }
 
   private async reprocessCurrentNote(editor: Editor, view: MarkdownView) {
@@ -2754,6 +2777,14 @@ export default class VideoSummaryPlugin extends Plugin {
     document.body.toggleClass('vs-notebook-style', this.settings.notebookStyle === true);
   }
 
+  /** Folded screen blocks are drawn as film frames when this class is on body. */
+  applyScreenBlockStyle(): void {
+    document.body.toggleClass(
+      'vs-screen-film',
+      screenBlockMode(this.settings.screenBlocks) === 'film',
+    );
+  }
+
   /** Start, restart or stop the extension's local endpoint to match the settings. */
   async startExtensionBridge(): Promise<void> {
     if (!Platform.isDesktopApp) return;
@@ -4168,6 +4199,24 @@ class VideoSummarySettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           }),
       );
+    const screenLabels = {
+      row: tr('收成一行，点开再看', 'One line; opens on a click'),
+      film: tr('胶片格，点开再看', 'Film frames; open on a click'),
+      open: tr('直接展开', 'Open'),
+    };
+    const screenBlocksSetting = new Setting(section)
+      .setName(tr('笔记里的画面', 'Frames in the note'))
+      .addDropdown((dropdown) => {
+        for (const mode of SCREEN_BLOCK_MODES) dropdown.addOption(mode, screenLabels[mode]);
+        dropdown
+          .setValue(screenBlockMode(this.plugin.settings.screenBlocks))
+          .onChange(async (value) => {
+            this.plugin.settings.screenBlocks = screenBlockMode(value);
+            this.plugin.applyScreenBlockStyle();
+            await this.plugin.saveSettings();
+          });
+      });
+    screenBlocksSetting.settingEl.hide();
     visualSetting.settingEl.hide();
     void this.plugin.visualReader.missing().then((missing) => {
       const state = visualSettingState(this.plugin.settings.visualReader, missing);
@@ -4184,6 +4233,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
             ),
       );
       visualSetting.settingEl.show();
+      screenBlocksSetting.settingEl.show();
     });
 
     new Setting(section)
@@ -4247,8 +4297,8 @@ class VideoSummarySettingTab extends PluginSettingTab {
       .setName(tr('处理模型', 'Model'))
       .setDesc(
         tr(
-          `由后端 .env 里的 VS_CHAT_MODEL 决定，所有总结步骤共用一个模型。上次检查：${this.plugin.settings.aiModel || '还没检查'}。换模型时改 .env，再运行一次启动脚本。`,
-          `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${this.plugin.settings.aiModel || 'not checked yet'}. To change it, edit .env and run the start script again.`,
+          `由后端 .env 里的 VS_CHAT_MODEL 决定，所有总结步骤共用一个模型。上次检查：${this.plugin.settings.aiModel || '还没检查'}。换模型：插件装的后端在本页顶部的“模型”里改；其他后端改 .env，再运行一次启动脚本。`,
+          `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${!this.plugin.settings.aiModel ? 'not checked yet' : this.plugin.settings.aiModel === BACKEND_DEFAULT_MODEL_LABEL ? 'the backend default model' : this.plugin.settings.aiModel}. To change it: for a backend this plugin installed, use Model at the top of this page; otherwise edit .env and run the start script again.`,
         ),
       );
 
@@ -4870,25 +4920,6 @@ class VideoSummarySettingTab extends PluginSettingTab {
     // 快速操作按钮组
     const quickActionsContainer = cacheSubsection.createDiv({ cls: 'cache-quick-actions' });
 
-    // 测试缓存
-    const testBtn = quickActionsContainer.createEl('button', {
-      text: tr('🧪 添加测试', '🧪 Add test entry'),
-      cls: 'cache-quick-btn',
-    });
-    testBtn.onclick = async () => {
-      try {
-        await this.addTestCacheData();
-      } catch (error) {
-        new Notice(
-          tr(
-            `❌ 添加测试数据失败: ${errorMessage(error)}`,
-            `❌ Could not add test data: ${errorMessage(error)}`,
-          ),
-          5000,
-        );
-      }
-    };
-
     // 清理过期
     const cleanupBtn = quickActionsContainer.createEl('button', {
       text: tr('清理过期', 'Remove expired'),
@@ -5045,10 +5076,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
         emptyMessage.createEl('p', { text: tr('📭 暂无缓存内容', '📭 The cache is empty') });
         emptyMessage.createEl('p', {
           cls: 'cache-empty-tip',
-          text: tr(
-            '提示：处理视频后会自动添加到缓存，或者点击“添加测试”按钮添加测试数据',
-            'Processed videos are added automatically, or press "Add test entry" for sample data',
-          ),
+          text: tr('处理过的视频会自动存进缓存', 'Processed videos are added automatically'),
         });
       }
 
@@ -5194,42 +5222,6 @@ class VideoSummarySettingTab extends PluginSettingTab {
     const sizes = ['B', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  }
-
-  /**
-   * 添加测试缓存数据
-   */
-  private async addTestCacheData() {
-    try {
-      // 使用新的缓存系统添加测试数据
-      const testResult = {
-        summary: '这是一个测试视频摘要，用于验证缓存功能是否正常工作。',
-        video_transcript: '这是一个测试视频文稿，包含了完整的视频内容转录。',
-        video_title: '测试视频标题',
-        processed_at: new Date().toISOString(),
-      };
-
-      await this.plugin.api.setCacheItem(
-        'https://example.com/video-test.mp4',
-        'summary',
-        'zh',
-        testResult,
-      );
-
-      new Notice(tr('✅ 已添加测试缓存项', '✅ Test cache entry added'), 3000);
-
-      // 读取一次统计，确保写入后的缓存索引仍可解析。
-      this.plugin.api.getCacheStats();
-    } catch (error) {
-      console.error('添加测试缓存数据失败:', error);
-      new Notice(
-        tr(
-          `❌ 添加测试缓存数据失败: ${errorMessage(error)}`,
-          `❌ Could not add test cache data: ${errorMessage(error)}`,
-        ),
-        5000,
-      );
-    }
   }
 
   /**

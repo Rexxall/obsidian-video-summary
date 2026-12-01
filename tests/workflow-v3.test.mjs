@@ -165,6 +165,19 @@ test('timed transcripts are sent once, with segment ids on each line', () => {
   assert.equal(prompt.split('So in college,').length - 1, 1);
 });
 
+test('segments without a start are not shown to the writer as 0:00', () => {
+  const prompt = buildNotePrompt({
+    transcript: 'First. Second.',
+    segments: [
+      { id: 'seg-1', start: null, text: 'First.' },
+      { id: 'seg-2', text: 'Second.' },
+    ],
+  });
+  assert.match(prompt, /^\(seg-1\) First\.$/m);
+  assert.doesNotMatch(prompt, /\[00:00\]/);
+  assert.match(prompt, /no times, so write no \[mm:ss\]/);
+});
+
 test('the prompt keeps the content types, the no-frames limit and verbatim quotes', () => {
   const prompt = buildNotePrompt({ transcript: 'x', language: 'zh' });
   assert.match(

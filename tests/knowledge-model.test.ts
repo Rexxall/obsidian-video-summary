@@ -374,3 +374,22 @@ void test('an out-of-range claim timestamp never binds to an unrelated nearest s
   assert.deepEqual(result.evidence_claims?.[0].evidence, []);
   assert.equal(result.evidence_claims?.[0].review_state, 'needs-review');
 });
+
+void test('only segments the backend sent without times mark a transcript as untimed', () => {
+  const sent = normalizeRichProcessingResult(
+    { note: 'x' },
+    {
+      video_transcript: 'one two',
+      video_segments: [{ text: 'one', start: null }, { text: 'two' }],
+    },
+  );
+  assert.equal(sent.transcript_untimed, true);
+  // A custom workflow that returns plain text: the plugin splits it, but no times were promised.
+  const plain = normalizeRichProcessingResult({ note: 'x' }, { video_transcript: 'one two' });
+  assert.equal(plain.transcript_untimed, false);
+  const timed = normalizeRichProcessingResult(
+    { note: 'x' },
+    { video_segments: [{ text: 'one', start: 3 }] },
+  );
+  assert.equal(timed.transcript_untimed, false);
+});
