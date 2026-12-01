@@ -163,15 +163,21 @@ export class NoteFactory {
 
 /** 把结果拼成可插入当前笔记的 Markdown 片段 */
 export function buildInsertionContent(result: ProcessingResult): string {
-  const lines: string[] = ['---', '## Webhook 结果'];
+  const lines: string[] = ['---', tr('## 处理结果', '## Result')];
   if (result.video_title) {
-    lines.push(`- **标题**: ${escapeUntrustedMarkdownInline(result.video_title)}`);
+    lines.push(
+      `- **${tr('标题', 'Title')}**: ${escapeUntrustedMarkdownInline(result.video_title)}`,
+    );
   }
   if (result.video_author) {
-    lines.push(`- **作者**: ${escapeUntrustedMarkdownInline(result.video_author)}`);
+    lines.push(
+      `- **${tr('作者', 'Author')}**: ${escapeUntrustedMarkdownInline(result.video_author)}`,
+    );
   }
   if (result.video_duration) {
-    lines.push(`- **时长**: ${escapeUntrustedMarkdownInline(result.video_duration)}`);
+    lines.push(
+      `- **${tr('时长', 'Duration')}**: ${escapeUntrustedMarkdownInline(result.video_duration)}`,
+    );
   }
   if (result.summary) {
     lines.push(

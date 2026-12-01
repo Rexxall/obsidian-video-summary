@@ -503,7 +503,9 @@ function removeLegacyPlaceholder(body: string, kind: ManagedBlockKind): string {
 function formatDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const remainder = Math.round(seconds % 60);
-  return minutes > 0 ? `${minutes} 分 ${remainder} 秒` : `${remainder} 秒`;
+  return minutes > 0
+    ? tr(`${minutes} 分 ${remainder} 秒`, `${minutes} min ${remainder} s`)
+    : tr(`${remainder} 秒`, `${remainder} s`);
 }
 
 function escapeInline(value: string): string {
