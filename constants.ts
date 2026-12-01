@@ -137,6 +137,7 @@ export const DEFAULT_SETTINGS: VideoSummarySettings = {
   outputFolder: '',
   noteCssClass: '',
   readingViewForVideoNotes: true,
+  playTimestampsInObsidian: true,
   serifNumbers: true,
   defaultNoteProperties: '',
   articleTags: '',

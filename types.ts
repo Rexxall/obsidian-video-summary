@@ -321,6 +321,8 @@ export interface VideoSummarySettings {
   noteCssClass: string;
   /** Finished video notes open in reading view. */
   readingViewForVideoNotes: boolean;
+  /** A time link in a video note plays that second in the read-along player instead of the browser. */
+  playTimestampsInObsidian: boolean;
   /** Signature layer shared by the plugins: the one number of the panel in serif italic. */
   serifNumbers: boolean;
   /** 处理成功时补进笔记的属性，一行一个“名称: 值” */

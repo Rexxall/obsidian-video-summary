@@ -16,6 +16,8 @@ import { asRecord } from '../../utils/json';
 import { tr } from '../../utils/i18n';
 interface PlayerController {
   seek(seconds: number): void;
+  /** The player was created at the requested second (embedded players), so no seek is needed. */
+  startsAtRequest?: boolean;
   onTimeChange(listener: (seconds: number) => void): () => void;
   destroy(): void;
 }
@@ -27,11 +29,15 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
   const sourceUrl = job.input.url || job.result?.artifact?.source_url || '';
   const reader = container.createDiv({ cls: 'vs-reader' });
   const playerHost = reader.createDiv({ cls: 'vs-reader-player' });
-  const player = createPlayer(playerHost, ctx, job, sourceUrl);
+  const requested = ctx.state.readerSeekSeconds;
+  const initialSeek =
+    typeof requested === 'number' && Number.isFinite(requested) ? requested : undefined;
+  ctx.state.readerSeekSeconds = undefined;
+  // Embedded players are told where to start when they load; a seek sent before the player inside
+  // the frame is ready would be lost.
+  const player = createPlayer(playerHost, ctx, job, sourceUrl, initialSeek);
   ctx.registerPanelCleanup(() => player.destroy());
-  const initialSeek = ctx.state.readerSeekSeconds;
-  if (typeof initialSeek === 'number' && Number.isFinite(initialSeek)) {
-    ctx.state.readerSeekSeconds = undefined;
+  if (initialSeek !== undefined && !player.startsAtRequest) {
     window.setTimeout(() => player.seek(initialSeek), 0);
   }
 
@@ -282,15 +288,16 @@ function createPlayer(
   ctx: ViewContext,
   job: Job,
   sourceUrl: string,
+  startAt?: number,
 ): PlayerController {
   const localSource = resolveLocalSource(ctx, job.input.localFile);
   if (localSource) return createHtmlPlayer(container, localSource);
 
   const youtubeId = extractYouTubeId(sourceUrl);
-  if (youtubeId) return createYouTubePlayer(container, youtubeId);
+  if (youtubeId) return createYouTubePlayer(container, youtubeId, startAt);
 
   const bilibiliId = extractBilibiliId(sourceUrl);
-  if (bilibiliId) return createBilibiliPlayer(container, bilibiliId);
+  if (bilibiliId) return createBilibiliPlayer(container, bilibiliId, startAt);
 
   const fallback = container.createDiv({ cls: 'vs-reader-player-fallback' });
   const icon = fallback.createDiv({ cls: 'vs-reader-player-icon' });
@@ -345,15 +352,21 @@ function createHtmlPlayer(container: HTMLElement, source: string): PlayerControl
   };
 }
 
-function createYouTubePlayer(container: HTMLElement, videoId: string): PlayerController {
+function createYouTubePlayer(
+  container: HTMLElement,
+  videoId: string,
+  startAt?: number,
+): PlayerController {
   const frameId = `vs-reader-${Date.now().toString(36)}`;
+  const start =
+    startAt !== undefined ? `&start=${Math.max(0, Math.floor(startAt))}&autoplay=1` : '';
   const iframe = container.createEl('iframe', {
     cls: 'vs-reader-iframe',
     attr: {
       id: frameId,
       src: `https://www.youtube.com/embed/${encodeURIComponent(
         videoId,
-      )}?enablejsapi=1&playsinline=1&rel=0`,
+      )}?enablejsapi=1&playsinline=1&rel=0${start}`,
       title: tr('YouTube 视频', 'YouTube video'),
       allow: 'accelerometer; autoplay; encrypted-media; picture-in-picture',
       allowfullscreen: 'true',
@@ -380,7 +393,10 @@ function createYouTubePlayer(container: HTMLElement, videoId: string): PlayerCon
   iframe.addEventListener('load', () => {
     iframe.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: frameId }), '*');
   });
+  if (startAt !== undefined)
+    window.setTimeout(() => listeners.forEach((listener) => listener(startAt)), 0);
   return {
+    startsAtRequest: startAt !== undefined,
     seek(seconds) {
       iframe.contentWindow?.postMessage(
         JSON.stringify({ event: 'command', func: 'seekTo', args: [seconds, true], id: frameId }),
@@ -404,7 +420,11 @@ function createYouTubePlayer(container: HTMLElement, videoId: string): PlayerCon
   };
 }
 
-function createBilibiliPlayer(container: HTMLElement, bvid: string): PlayerController {
+function createBilibiliPlayer(
+  container: HTMLElement,
+  bvid: string,
+  startAt?: number,
+): PlayerController {
   const iframe = container.createEl('iframe', {
     cls: 'vs-reader-iframe',
     attr: {
@@ -426,8 +446,9 @@ function createBilibiliPlayer(container: HTMLElement, bvid: string): PlayerContr
       bvid,
     )}&page=1&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
   };
-  loadAt(0);
+  loadAt(startAt ?? 0);
   return {
+    startsAtRequest: startAt !== undefined,
     seek(seconds) {
       loadAt(seconds);
       listeners.forEach((listener) => listener(seconds));

@@ -1,5 +1,6 @@
 import { fileTitle } from './utils/fileTitle';
 import { ITHACA_NOTE_STYLE } from './core/NoteStyle';
+import { timestampForNote } from './core/TimestampLinks';
 import { screenBlockMode, SCREEN_BLOCK_MODES } from './core/ScreenBlockMode';
 import { decorateScreenBlocks } from './core/ScreenBlockView';
 import { installReadingView } from './core/ReadingView';
@@ -209,6 +210,14 @@ export default class VideoSummaryPlugin extends Plugin {
 
     this.registerMarkdownPostProcessor((el, ctx) =>
       decorateScreenBlocks(this.app, el, ctx, () => screenBlockMode(this.settings.screenBlocks)),
+    );
+    // A time link in a video note plays that second in the read-along beside the note; Cmd/Ctrl-click
+    // (or a note without a stored record) still opens the browser.
+    this.registerDomEvent(
+      document,
+      'click',
+      (event: MouseEvent) => void this.playTimestampLink(event),
+      { capture: true },
     );
     this.applyScreenBlockStyle();
 
@@ -2549,6 +2558,33 @@ export default class VideoSummaryPlugin extends Plugin {
     }
   }
 
+  private async playTimestampLink(event: MouseEvent): Promise<void> {
+    if (this.settings.playTimestampsInObsidian === false) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    const anchor = event.target instanceof Element ? event.target.closest('a') : null;
+    const href = anchor?.getAttribute('href') || '';
+    if (!anchor || !/^https?:/.test(href)) return;
+    const leaf = this.app.workspace
+      .getLeavesOfType('markdown')
+      .find((candidate) => candidate.view.containerEl.contains(anchor));
+    const file = leaf?.view instanceof MarkdownView ? leaf.view.file : null;
+    if (!file) return;
+    const link: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.link;
+    const seconds = timestampForNote(href, typeof link === 'string' ? link : undefined);
+    if (seconds === null) return;
+    // Stop the browser now; the record lookup below is async.
+    event.preventDefault();
+    event.stopPropagation();
+    const artifactId = await this.artifactIdForFile(file);
+    if (!artifactId) {
+      window.open(href);
+      return;
+    }
+    const view = await this.activateView();
+    view?.openArtifact(file.path, artifactId, seconds);
+  }
+
   private async artifactIdForFile(file: TFile): Promise<string | undefined> {
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
     const direct = String(frontmatter?.video_artifact_id || '').trim();
@@ -4384,6 +4420,23 @@ class VideoSummarySettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.readingViewForVideoNotes !== false)
           .onChange(async (value) => {
             this.plugin.settings.readingViewForVideoNotes = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(section)
+      .setName(tr('时间戳在 Obsidian 里播放', 'Play timestamps in Obsidian'))
+      .setDesc(
+        tr(
+          '点视频笔记里的时间，在旁边的陪读播放器里跳到那一秒；按住 Cmd/Ctrl 点仍用浏览器打开。',
+          'Clicking a time in a video note plays that second in the read-along beside it; Cmd/Ctrl-click still opens the browser.',
+        ),
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.playTimestampsInObsidian !== false)
+          .onChange(async (value) => {
+            this.plugin.settings.playTimestampsInObsidian = value;
             await this.plugin.saveSettings();
           }),
       );
