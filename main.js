@@ -3573,13 +3573,13 @@ function weightedLength(value) {
 }
 
 // core/KnowledgeMarkdown.ts
-var SOURCE_LABELS = {
-  speech: "\u53E3\u8FF0",
-  screen: "\u5C4F\u5E55",
-  comment: "\u8BC4\u8BBA",
-  user: "\u7528\u6237",
-  "ai-inference": "AI \u63A8\u65AD"
-};
+var sourceLabel = (source) => ({
+  speech: tr("\u53E3\u8FF0", "Spoken"),
+  screen: tr("\u5C4F\u5E55", "Screen"),
+  comment: tr("\u8BC4\u8BBA", "Comment"),
+  user: tr("\u7528\u6237", "You"),
+  "ai-inference": tr("AI \u63A8\u65AD", "AI inference")
+})[source];
 function upsertManagedBlock(body, kind, markdown) {
   const start = `<!-- video-summary-${kind}:start -->`;
   const end = `<!-- video-summary-${kind}:end -->`;
@@ -3705,27 +3705,37 @@ function renderEvidenceMarkdown(result, sourceUrl = "", limits = {}) {
   const segments = result.video_segments || [];
   const segmentById = new Map(segments.map((segment) => [segment.id, segment]));
   const visual = (result.visual_evidence || []).slice(0, limits.visual ?? 12);
-  const lines = ["## \u8BC1\u636E\u5730\u56FE"];
+  const lines = [tr("## \u8BC1\u636E\u5730\u56FE", "## Evidence map")];
   const allowTimestamps = result.timing_quality !== "none";
   if (result.timing_quality === "none") {
     lines.push(
       "",
-      "> [!warning] \u5F53\u524D\u6587\u7A3F\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u8F74",
-      "> \u6587\u672C\u4ECD\u53EF\u6838\u5BF9\uFF0C\u4F46\u63D2\u4EF6\u4E0D\u4F1A\u4F2A\u9020\u53EF\u70B9\u51FB\u7684\u65F6\u95F4\u6233\u3002"
+      tr(
+        "> [!warning] \u5F53\u524D\u6587\u7A3F\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u8F74",
+        "> [!warning] This transcript has no reliable timing"
+      ),
+      tr(
+        "> \u6587\u672C\u4ECD\u53EF\u6838\u5BF9\uFF0C\u4F46\u63D2\u4EF6\u4E0D\u4F1A\u4F2A\u9020\u53EF\u70B9\u51FB\u7684\u65F6\u95F4\u6233\u3002",
+        "> The text can still be checked, but the plugin does not make up clickable times."
+      )
     );
   } else if (result.timing_quality === "estimated") {
-    lines.push("", "> [!warning] \u90E8\u5206\u65F6\u95F4\u70B9\u4E3A\u4F30\u7B97\u503C", "> \u5F15\u7528\u524D\u8BF7\u56DE\u770B\u539F\u89C6\u9891\u786E\u8BA4\u3002");
+    lines.push(
+      "",
+      tr("> [!warning] \u90E8\u5206\u65F6\u95F4\u70B9\u4E3A\u4F30\u7B97\u503C", "> [!warning] Some times are estimates"),
+      tr("> \u5F15\u7528\u524D\u8BF7\u56DE\u770B\u539F\u89C6\u9891\u786E\u8BA4\u3002", "> Check the video before quoting them.")
+    );
   }
   const warnings = result.artifact?.warnings || [];
   if (warnings.length > 0) {
-    lines.push("", "> [!info] \u5904\u7406\u9650\u5236");
+    lines.push("", tr("> [!info] \u5904\u7406\u9650\u5236", "> [!info] Limits of this run"));
     warnings.slice(0, 5).forEach((warning) => lines.push(`> - ${escapeInline(warning)}`));
   }
   if (claims.length > 0) {
-    lines.push("", "### \u5173\u952E\u4E3B\u5F20");
+    lines.push("", tr("### \u5173\u952E\u4E3B\u5F20", "### Key claims"));
     claims.forEach((claim) => renderClaim(lines, claim, segmentById, sourceUrl, allowTimestamps));
   } else if (segments.length > 0) {
-    lines.push("", "### \u53EF\u6838\u5BF9\u7247\u6BB5");
+    lines.push("", tr("### \u53EF\u6838\u5BF9\u7247\u6BB5", "### Checkable passages"));
     segments.slice(0, limits.segments ?? 40).forEach((segment) => {
       const prefix = segmentLink(segment, sourceUrl, allowTimestamps);
       lines.push(`- ${prefix} ${escapeInline(segment.text)} ^${segment.id}`);
@@ -3733,10 +3743,16 @@ function renderEvidenceMarkdown(result, sourceUrl = "", limits = {}) {
       if (meta) lines.push(`  - ${meta}`);
     });
   } else {
-    lines.push("", "> [!info] \u8FD9\u6B21\u7ED3\u679C\u6CA1\u6709\u8FD4\u56DE\u7ED3\u6784\u5316\u8BC1\u636E\u3002");
+    lines.push(
+      "",
+      tr(
+        "> [!info] \u8FD9\u6B21\u7ED3\u679C\u6CA1\u6709\u8FD4\u56DE\u7ED3\u6784\u5316\u8BC1\u636E\u3002",
+        "> [!info] This result came without structured evidence."
+      )
+    );
   }
   if (visual.length > 0) {
-    lines.push("", "### \u753B\u9762\u8BC1\u636E");
+    lines.push("", tr("### \u753B\u9762\u8BC1\u636E", "### On screen"));
     visual.forEach(
       (item) => renderVisual(lines, item, sourceUrl, allowTimestamps, result.artifact?.media_asset_root)
     );
@@ -3747,37 +3763,43 @@ function renderAttentionMarkdown(result, sourceUrl = "") {
   const assessment = result.attention;
   if (!assessment) return "";
   const actionLabel = {
-    watch: "\u503C\u5F97\u89C2\u770B",
-    skim: "\u5EFA\u8BAE\u9009\u6BB5\u6D4F\u89C8",
-    skip: "\u53EF\u4EE5\u8DF3\u8FC7"
+    watch: tr("\u503C\u5F97\u89C2\u770B", "Worth watching"),
+    skim: tr("\u5EFA\u8BAE\u9009\u6BB5\u6D4F\u89C8", "Skim selected parts"),
+    skip: tr("\u53EF\u4EE5\u8DF3\u8FC7", "Safe to skip")
   }[assessment.action];
   const lines = [
-    "## \u89C2\u770B\u4EF7\u503C\u5224\u65AD",
+    tr("## \u89C2\u770B\u4EF7\u503C\u5224\u65AD", "## Worth watching?"),
     "",
     `> [!summary] ${actionLabel}`,
     `> ${escapeInline(assessment.rationale)}`
   ];
   const metrics = [
-    ["\u7EFC\u5408\u5206", assessment.score],
-    ["\u7F6E\u4FE1\u5EA6", assessment.confidence],
-    ["\u4FE1\u606F\u5BC6\u5EA6", assessment.information_density],
-    ["\u539F\u521B\u6027", assessment.originality],
-    ["\u53EF\u64CD\u4F5C\u6027", assessment.actionability],
-    ["\u4E0E\u5F53\u524D\u77E5\u8BC6\u5E93\u76F8\u5173\u5EA6", assessment.vault_relevance],
-    ["\u63A8\u5E7F\u5185\u5BB9\u5360\u6BD4", assessment.promotional_ratio]
+    [tr("\u7EFC\u5408\u5206", "Score"), assessment.score],
+    [tr("\u7F6E\u4FE1\u5EA6", "Confidence"), assessment.confidence],
+    [tr("\u4FE1\u606F\u5BC6\u5EA6", "Information density"), assessment.information_density],
+    [tr("\u539F\u521B\u6027", "Originality"), assessment.originality],
+    [tr("\u53EF\u64CD\u4F5C\u6027", "Actionability"), assessment.actionability],
+    [tr("\u4E0E\u5F53\u524D\u77E5\u8BC6\u5E93\u76F8\u5173\u5EA6", "Relevance to this vault"), assessment.vault_relevance],
+    [tr("\u63A8\u5E7F\u5185\u5BB9\u5360\u6BD4", "Share of promotion"), assessment.promotional_ratio]
   ].filter((item) => typeof item[1] === "number");
   if (metrics.length > 0) {
-    lines.push("", "| \u7EF4\u5EA6 | \u7ED3\u679C |", "| --- | ---: |");
+    lines.push("", tr("| \u7EF4\u5EA6 | \u7ED3\u679C |", "| Measure | Result |"), "| --- | ---: |");
     metrics.forEach(([label, value]) => lines.push(`| ${label} | ${Math.round(value * 100)}% |`));
   }
   if (assessment.estimated_useful_seconds !== void 0) {
-    lines.push("", `\u9884\u8BA1\u9AD8\u4EF7\u503C\u5185\u5BB9\uFF1A\u7EA6 ${formatDuration(assessment.estimated_useful_seconds)}`);
+    lines.push(
+      "",
+      tr(
+        `\u9884\u8BA1\u9AD8\u4EF7\u503C\u5185\u5BB9\uFF1A\u7EA6 ${formatDuration(assessment.estimated_useful_seconds)}`,
+        `Useful content: about ${formatDuration(assessment.estimated_useful_seconds)}`
+      )
+    );
   }
   const allowTimestamps = result.timing_quality !== "none";
-  appendRanges(lines, "\u5EFA\u8BAE\u89C2\u770B", assessment.must_watch, sourceUrl, allowTimestamps);
-  appendRanges(lines, "\u53EF\u4EE5\u7565\u8FC7", assessment.skippable, sourceUrl, allowTimestamps);
+  appendRanges(lines, tr("\u5EFA\u8BAE\u89C2\u770B", "Watch"), assessment.must_watch, sourceUrl, allowTimestamps);
+  appendRanges(lines, tr("\u53EF\u4EE5\u7565\u8FC7", "Skip"), assessment.skippable, sourceUrl, allowTimestamps);
   if (assessment.limitations?.length) {
-    lines.push("", "### \u5224\u65AD\u9650\u5236");
+    lines.push("", tr("### \u5224\u65AD\u9650\u5236", "### Limits of this judgement"));
     assessment.limitations.forEach((item) => lines.push(`- ${escapeInline(item)}`));
   }
   return lines.join("\n");
@@ -3785,30 +3807,35 @@ function renderAttentionMarkdown(result, sourceUrl = "") {
 function renderLearningMarkdown(result) {
   const learning = result.learning;
   if (!learning) return "";
-  const lines = ["## \u5B66\u4E60\u7EC3\u4E60"];
+  const lines = [tr("## \u5B66\u4E60\u7EC3\u4E60", "## Practice")];
   if (learning.flashcards?.length) {
-    lines.push("", "### \u95EA\u5361");
+    lines.push("", tr("### \u95EA\u5361", "### Flashcards"));
     learning.flashcards.forEach((card) => {
-      lines.push(`- **\u95EE\uFF1A${escapeInline(card.front)}** ^${sanitizeBlockId(card.id)}`);
-      lines.push(`  - \u7B54\uFF1A${escapeInline(card.back)}`);
+      lines.push(
+        `- **${tr("\u95EE\uFF1A", "Q: ")}${escapeInline(card.front)}** ^${sanitizeBlockId(card.id)}`
+      );
+      lines.push(`  - ${tr("\u7B54\uFF1A", "A: ")}${escapeInline(card.back)}`);
       if (card.evidence_segment_ids?.length) {
-        lines.push(`  - \u8BC1\u636E\uFF1A${card.evidence_segment_ids.map((id) => `#^${id}`).join("\u3001")}`);
+        lines.push(
+          `  - ${tr("\u8BC1\u636E\uFF1A", "Evidence: ")}${card.evidence_segment_ids.map((id) => `#^${id}`).join(tr("\u3001", ", "))}`
+        );
       }
     });
   }
   if (learning.questions?.length) {
-    lines.push("", "### \u81EA\u6D4B\u9898");
+    lines.push("", tr("### \u81EA\u6D4B\u9898", "### Self-test"));
     learning.questions.forEach((question, index) => {
       lines.push(`${index + 1}. ${escapeInline(question.prompt)} ^${sanitizeBlockId(question.id)}`);
       if (question.choices?.length) {
         question.choices.forEach((choice) => lines.push(`   - ${escapeInline(choice)}`));
       }
-      lines.push(`   - \u7B54\u6848\uFF1A||${escapeInline(question.answer)}||`);
-      if (question.explanation) lines.push(`   - \u89E3\u91CA\uFF1A${escapeInline(question.explanation)}`);
+      lines.push(`   - ${tr("\u7B54\u6848\uFF1A", "Answer: ")}||${escapeInline(question.answer)}||`);
+      if (question.explanation)
+        lines.push(`   - ${tr("\u89E3\u91CA\uFF1A", "Why: ")}${escapeInline(question.explanation)}`);
     });
   }
   if (learning.feynman_prompts?.length) {
-    lines.push("", "### \u8D39\u66FC\u89E3\u91CA");
+    lines.push("", tr("### \u8D39\u66FC\u89E3\u91CA", "### Explain it simply"));
     learning.feynman_prompts.forEach((prompt) => lines.push(`- [ ] ${escapeInline(prompt)}`));
   }
   return lines.join("\n");
@@ -3817,34 +3844,38 @@ function renderClaim(lines, claim, segments, sourceUrl, allowTimestamps) {
   const firstSegment = claim.evidence.map((reference) => segments.get(reference.segment_id)).find(Boolean);
   const start = allowTimestamps ? claim.start ?? firstSegment?.start ?? null : null;
   const timestampUrl2 = buildTimestampUrl(sourceUrl, start);
-  const timestamp = start === null ? "\u6587\u672C\u8BC1\u636E" : timestampUrl2 ? `[${formatTimestamp(start)}](${timestampUrl2})` : formatTimestamp(start);
-  const review = claim.review_state === "needs-review" ? " \xB7 **\u9700\u590D\u6838**" : claim.review_state === "inference" ? " \xB7 AI \u63A8\u65AD" : "";
+  const timestamp = start === null ? tr("\u6587\u672C\u8BC1\u636E", "Text evidence") : timestampUrl2 ? `[${formatTimestamp(start)}](${timestampUrl2})` : formatTimestamp(start);
+  const review = claim.review_state === "needs-review" ? tr(" \xB7 **\u9700\u590D\u6838**", " \xB7 **check this**") : claim.review_state === "inference" ? tr(" \xB7 AI \u63A8\u65AD", " \xB7 AI inference") : "";
   lines.push(`- ${timestamp} ${escapeInline(claim.claim)}${review} ^${sanitizeBlockId(claim.id)}`);
   if (claim.evidence.length === 0) {
-    lines.push("  - \u6CA1\u6709\u53EF\u9A8C\u8BC1\u7684\u6765\u6E90\u5F15\u7528");
+    lines.push(tr("  - \u6CA1\u6709\u53EF\u9A8C\u8BC1\u7684\u6765\u6E90\u5F15\u7528", "  - No source that can be checked"));
     return;
   }
   claim.evidence.forEach((reference) => {
     const segment = segments.get(reference.segment_id);
-    const label = SOURCE_LABELS[reference.source];
+    const label = sourceLabel(reference.source);
     const quote = reference.quote || segment?.text;
-    const segmentTimestamp = segment ? segmentLink(segment, sourceUrl, allowTimestamps) : "\u6765\u6E90\u7F3A\u5931";
-    lines.push(`  - ${label} \xB7 ${segmentTimestamp}${quote ? `\uFF1A${escapeInline(quote)}` : ""}`);
+    const segmentTimestamp = segment ? segmentLink(segment, sourceUrl, allowTimestamps) : tr("\u6765\u6E90\u7F3A\u5931", "Source missing");
+    lines.push(
+      `  - ${label} \xB7 ${segmentTimestamp}${quote ? `${tr("\uFF1A", ": ")}${escapeInline(quote)}` : ""}`
+    );
   });
 }
 function renderVisual(lines, item, sourceUrl, allowTimestamps, managedMediaRoot) {
   if (!allowTimestamps) {
     lines.push(
-      `- \u753B\u9762\u8BC1\u636E\uFF08\u65F6\u95F4\u672A\u5BF9\u9F50\uFF09 ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`
+      `- ${tr("\u753B\u9762\u8BC1\u636E\uFF08\u65F6\u95F4\u672A\u5BF9\u9F50\uFF09", "On screen (time not aligned)")} ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`
     );
-    if (item.ocr_text) lines.push(`  - \u5C4F\u5E55\u6587\u5B57\uFF1A${escapeInline(item.ocr_text)}`);
+    if (item.ocr_text)
+      lines.push(`  - ${tr("\u5C4F\u5E55\u6587\u5B57\uFF1A", "Text on screen: ")}${escapeInline(item.ocr_text)}`);
     appendKeyframe(lines, item, managedMediaRoot);
     return;
   }
   const timestampUrl2 = buildTimestampUrl(sourceUrl, item.start);
   const timestamp = timestampUrl2 ? `[${formatTimestamp(item.start)}](${timestampUrl2})` : formatTimestamp(item.start);
   lines.push(`- ${timestamp} ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`);
-  if (item.ocr_text) lines.push(`  - \u5C4F\u5E55\u6587\u5B57\uFF1A${escapeInline(item.ocr_text)}`);
+  if (item.ocr_text)
+    lines.push(`  - ${tr("\u5C4F\u5E55\u6587\u5B57\uFF1A", "Text on screen: ")}${escapeInline(item.ocr_text)}`);
   appendKeyframe(lines, item, managedMediaRoot);
 }
 function appendKeyframe(lines, item, managedMediaRoot) {
@@ -3854,24 +3885,28 @@ function appendKeyframe(lines, item, managedMediaRoot) {
     return;
   }
   const url = safeRemoteImageUrl(item.keyframe?.url);
-  if (url) lines.push(`  - [\u8FDC\u7A0B\u5173\u952E\u5E27\uFF08\u70B9\u51FB\u6253\u5F00\uFF09](<${escapeMarkdownDestination(url)}>)`);
+  if (url)
+    lines.push(
+      `  - [${tr("\u8FDC\u7A0B\u5173\u952E\u5E27\uFF08\u70B9\u51FB\u6253\u5F00\uFF09", "Remote keyframe (click to open)")}](<${escapeMarkdownDestination(url)}>)`
+    );
 }
 function escapeMarkdownDestination(value) {
   return value.replace(/</g, "%3C").replace(/>/g, "%3E").replace(/\r?\n/g, "");
 }
 function segmentLink(segment, sourceUrl, allowTimestamps) {
   if (!allowTimestamps || segment.start === null || segment.timing_quality === "none") {
-    return "\u6587\u672C\u8BC1\u636E";
+    return tr("\u6587\u672C\u8BC1\u636E", "Text evidence");
   }
   const url = safeExternalHttpUrl(segment.timestamp_url) || buildTimestampUrl(sourceUrl, segment.start);
   const label = formatTimestamp(segment.start);
   return url ? `[${label}](<${escapeMarkdownDestination(url)}>)` : label;
 }
 function segmentMeta(segment) {
-  const parts2 = [SOURCE_LABELS[segment.source]];
+  const parts2 = [sourceLabel(segment.source)];
   if (segment.speaker) parts2.push(segment.speaker);
-  if (segment.timing_quality === "estimated") parts2.push("\u4F30\u7B97\u65F6\u95F4");
-  if (segment.visual_text) parts2.push(`\u5C4F\u5E55\uFF1A${escapeInline(segment.visual_text)}`);
+  if (segment.timing_quality === "estimated") parts2.push(tr("\u4F30\u7B97\u65F6\u95F4", "estimated time"));
+  if (segment.visual_text)
+    parts2.push(`${tr("\u5C4F\u5E55\uFF1A", "Screen: ")}${escapeInline(segment.visual_text)}`);
   return parts2.join(" \xB7 ");
 }
 function appendRanges(lines, title, ranges, sourceUrl, allowTimestamps) {
@@ -3879,7 +3914,7 @@ function appendRanges(lines, title, ranges, sourceUrl, allowTimestamps) {
   lines.push("", `### ${title}`);
   ranges.forEach((range) => {
     if (!allowTimestamps) {
-      lines.push(`- \u65F6\u95F4\u672A\u5BF9\u9F50 \xB7 ${escapeInline(range.reason)}`);
+      lines.push(`- ${tr("\u65F6\u95F4\u672A\u5BF9\u9F50", "Time not aligned")} \xB7 ${escapeInline(range.reason)}`);
       return;
     }
     const url = buildTimestampUrl(sourceUrl, range.start);
@@ -4039,13 +4074,25 @@ function buildInsertionContent(result) {
     lines.push(`- **\u65F6\u957F**: ${escapeUntrustedMarkdownInline(result.video_duration)}`);
   }
   if (result.summary) {
-    lines.push("", "### \u603B\u7ED3", sanitizeGeneratedMarkdownActiveResources(result.summary));
+    lines.push(
+      "",
+      tr("### \u603B\u7ED3", "### Summary"),
+      sanitizeGeneratedMarkdownActiveResources(result.summary)
+    );
   }
   if (result.note) {
-    lines.push("", "### \u5927\u7EB2", sanitizeGeneratedMarkdownActiveResources(result.note));
+    lines.push(
+      "",
+      tr("### \u5927\u7EB2", "### Outline"),
+      sanitizeGeneratedMarkdownActiveResources(result.note)
+    );
   }
   if (result.video_transcript) {
-    lines.push("", "### \u6587\u7A3F", sanitizeGeneratedMarkdownActiveResources(result.video_transcript));
+    lines.push(
+      "",
+      tr("### \u6587\u7A3F", "### Transcript"),
+      sanitizeGeneratedMarkdownActiveResources(result.video_transcript)
+    );
   }
   if (result.video_segments?.length || result.evidence_claims?.length) {
     lines.push("", renderEvidenceMarkdown(result, result.artifact?.source_url));
@@ -10128,7 +10175,7 @@ var CacheManager = class {
     };
     await this.finishWrite();
   }
-  async setByFingerprint(fingerprint, result, sourceLabel = "") {
+  async setByFingerprint(fingerprint, result, sourceLabel2 = "") {
     await this.initialization;
     if (!this.enabled || !this.isInitialized) return;
     const key = fingerprint.key;
@@ -10144,7 +10191,7 @@ var CacheManager = class {
         sourceHash: fingerprint.source.source_hash,
         runHash: fingerprint.run_hash
       },
-      url: sourceLabel,
+      url: sourceLabel2,
       mode: fingerprint.run.mode,
       language: fingerprint.run.language,
       result: resultWithProvenance,
@@ -10154,7 +10201,7 @@ var CacheManager = class {
     const cacheData = JSON.stringify(cacheItem, null, 2);
     await this.vault.adapter.write(filePath, cacheData);
     this.index.items[key] = {
-      url: sourceLabel,
+      url: sourceLabel2,
       mode: fingerprint.run.mode,
       language: fingerprint.run.language,
       timestamp,
@@ -14469,7 +14516,7 @@ var NO_TRANSCRIPT2 = /无字幕|没有字幕|未找到字幕|字幕不可用|no 
 function displayTaskTitle(raw) {
   const match = raw.match(/^(文稿(?:处理)?|本地文件|YouTube视频|B站视频)_(?:\d{8}_\d{6}_)?(.+)$/);
   if (!match) return raw;
-  const sourceLabel = {
+  const sourceLabel2 = {
     \u6587\u7A3F: tr("\u6587\u7A3F", "Transcript"),
     \u6587\u7A3F\u5904\u7406: tr("\u6587\u7A3F", "Transcript"),
     \u672C\u5730\u6587\u4EF6: tr("\u672C\u5730", "Local"),
@@ -14477,7 +14524,7 @@ function displayTaskTitle(raw) {
     B\u7AD9\u89C6\u9891: tr("B\u7AD9", "Bilibili")
   };
   const title = match[2].replace(/_\d{13}$/, "").replace(/_/g, " ").trim();
-  return title ? `${sourceLabel[match[1]]} \xB7 ${title}` : raw;
+  return title ? `${sourceLabel2[match[1]]} \xB7 ${title}` : raw;
 }
 function safeCoverUrl(value) {
   if (typeof value !== "string") return void 0;
@@ -32027,7 +32074,7 @@ Suggestion: ${res.hint}`) : "";
     new import_obsidian32.Setting(section3).setName(tr("\u5904\u7406\u6A21\u578B", "Model")).setDesc(
       tr(
         `\u7531\u540E\u7AEF .env \u91CC\u7684 VS_CHAT_MODEL \u51B3\u5B9A\uFF0C\u6240\u6709\u603B\u7ED3\u6B65\u9AA4\u5171\u7528\u4E00\u4E2A\u6A21\u578B\u3002\u4E0A\u6B21\u68C0\u67E5\uFF1A${this.plugin.settings.aiModel || "\u8FD8\u6CA1\u68C0\u67E5"}\u3002\u6362\u6A21\u578B\u65F6\u6539 .env\uFF0C\u518D\u8FD0\u884C\u4E00\u6B21\u542F\u52A8\u811A\u672C\u3002`,
-        `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${this.plugin.settings.aiModel || "not checked yet"}. To change it, edit .env and run the start script again.`
+        `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${!this.plugin.settings.aiModel ? "not checked yet" : this.plugin.settings.aiModel === BACKEND_DEFAULT_MODEL_LABEL ? "the backend default model" : this.plugin.settings.aiModel}. To change it, edit .env and run the start script again.`
       )
     );
     new import_obsidian32.Setting(section3).setName(tr("\u8BF7\u6C42\u8D85\u65F6\u65F6\u95F4", "Request timeout")).addSlider(

@@ -4272,7 +4272,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
       .setDesc(
         tr(
           `由后端 .env 里的 VS_CHAT_MODEL 决定，所有总结步骤共用一个模型。上次检查：${this.plugin.settings.aiModel || '还没检查'}。换模型时改 .env，再运行一次启动脚本。`,
-          `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${this.plugin.settings.aiModel || 'not checked yet'}. To change it, edit .env and run the start script again.`,
+          `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${!this.plugin.settings.aiModel ? 'not checked yet' : this.plugin.settings.aiModel === BACKEND_DEFAULT_MODEL_LABEL ? 'the backend default model' : this.plugin.settings.aiModel}. To change it, edit .env and run the start script again.`,
         ),
       );
 
