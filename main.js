@@ -218,7 +218,7 @@ function linkTimestamps(note, url) {
   ).join("");
 }
 function dropTimestamps(note) {
-  return note.split(/(^```[\s\S]*?^```)/m).map(
+  return note.split(/(^```[\s\S]*?^```|`[^`\n]*`|\[\[[^\]\n]*\]\])/m).map(
     (part, index) => index % 2 === 1 ? part : part.replace(
       /[ \t]*\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()/g,
       ""
@@ -632,6 +632,21 @@ var VideoUtils = class {
       return value.slice(1, -1).trim();
     }
     return value;
+  }
+  /**
+   * Whether a note holds a finished result, judged the same way the library list does: the
+   * status the note says, or for older notes without the plugin's fields, the summary or
+   * transcript they already contain. `statusText` is the user's own success text.
+   */
+  static isFinishedNote(content, statusText = "success") {
+    const status = this.getProcessingStatus(content);
+    if (status === "success") return true;
+    if (status === "running" && this.hasGeneratedOutput(content)) return true;
+    const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
+    const text2 = statusText.trim();
+    return !!text2 && ["video_summary_status", "status"].some(
+      (field) => this.readYamlScalar(fm, field).value === text2
+    );
   }
   /**
    * 从内容中提取处理状态
@@ -2469,6 +2484,7 @@ function normalizeRichProcessingResult(base, payload, context = {}) {
     video_published_at: base.video_published_at || readString(payload, ["video_published_at", "published_at"]),
     transcript_source: base.transcript_source || readString(payload, ["transcript_source"]) || provenance.transcript_source,
     timing_quality: timingQuality,
+    transcript_untimed: !!rawSegments?.length && segments.length > 0 && segments.every((s) => s.start === null),
     video_segments: segments,
     evidence_claims: claims,
     visual_evidence: visualEvidence,
@@ -3929,7 +3945,7 @@ function removeLegacyPlaceholder(body, kind) {
 function formatDuration(seconds) {
   const minutes = Math.floor(seconds / 60);
   const remainder = Math.round(seconds % 60);
-  return minutes > 0 ? `${minutes} \u5206 ${remainder} \u79D2` : `${remainder} \u79D2`;
+  return minutes > 0 ? tr(`${minutes} \u5206 ${remainder} \u79D2`, `${minutes} min ${remainder} s`) : tr(`${remainder} \u79D2`, `${remainder} s`);
 }
 function escapeInline(value) {
   return sanitizeGeneratedMarkdownActiveResources(String(value || "")).replace(/\r?\n+/g, " ").replace(/\|/g, "\\|").trim();
@@ -4063,15 +4079,21 @@ ${body ? `${body}
   }
 };
 function buildInsertionContent(result) {
-  const lines = ["---", "## Webhook \u7ED3\u679C"];
+  const lines = ["---", tr("## \u5904\u7406\u7ED3\u679C", "## Result")];
   if (result.video_title) {
-    lines.push(`- **\u6807\u9898**: ${escapeUntrustedMarkdownInline(result.video_title)}`);
+    lines.push(
+      `- **${tr("\u6807\u9898", "Title")}**: ${escapeUntrustedMarkdownInline(result.video_title)}`
+    );
   }
   if (result.video_author) {
-    lines.push(`- **\u4F5C\u8005**: ${escapeUntrustedMarkdownInline(result.video_author)}`);
+    lines.push(
+      `- **${tr("\u4F5C\u8005", "Author")}**: ${escapeUntrustedMarkdownInline(result.video_author)}`
+    );
   }
   if (result.video_duration) {
-    lines.push(`- **\u65F6\u957F**: ${escapeUntrustedMarkdownInline(result.video_duration)}`);
+    lines.push(
+      `- **${tr("\u65F6\u957F", "Duration")}**: ${escapeUntrustedMarkdownInline(result.video_duration)}`
+    );
   }
   if (result.summary) {
     lines.push(
@@ -4265,6 +4287,10 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
     const { contentEl } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: tr("\u{1F4FA} \u89C6\u9891\u603B\u7ED3\u5904\u7406", "\u{1F4FA} Video Summary") });
+    const languageRow = {};
+    const updateLanguageVisibility = () => {
+      languageRow.el?.toggle(this.mode === "summary");
+    };
     new import_obsidian3.Setting(contentEl).setName(tr("\u5904\u7406\u6A21\u5F0F", "Mode")).setDesc(tr("\u9009\u62E9\u5904\u7406\u65B9\u5F0F", "How to process it")).addDropdown((dropdown) => {
       processingModes().forEach((mode) => {
         dropdown.addOption(mode.value, mode.label);
@@ -4272,6 +4298,8 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
       dropdown.setValue(this.mode);
       dropdown.onChange((value) => {
         this.mode = value;
+        languageRow.el = languageSetting.settingEl;
+        updateLanguageVisibility();
       });
     });
     const languageSetting = new import_obsidian3.Setting(contentEl).setName(tr("\u8F93\u51FA\u8BED\u8A00", "Output language")).setDesc(tr("\u751F\u6210\u603B\u7ED3\u7684\u8BED\u8A00", "Language of the summary")).addDropdown((dropdown) => {
@@ -4283,15 +4311,7 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
         this.language = value;
       });
     });
-    const updateLanguageVisibility = () => {
-      languageSetting.settingEl.toggle(this.mode === "summary");
-    };
     updateLanguageVisibility();
-    contentEl.addEventListener("change", (e) => {
-      if (e.target.name === "mode") {
-        updateLanguageVisibility();
-      }
-    });
     const videoUrlSetting = new import_obsidian3.Setting(contentEl).setName(tr("\u89C6\u9891\u94FE\u63A5", "Video link")).setDesc(
       tr(
         "\u8F93\u5165\u89C6\u9891\u94FE\u63A5\uFF08YouTube\u3001\u54D4\u54E9\u54D4\u54E9\u3001\u6296\u97F3\u3001\u6296\u97F3\u56FD\u9645\u7248\uFF09",
@@ -4339,7 +4359,7 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
             text: tr(`\u5904\u7406\u72B6\u6001: ${status}`, `Status: ${status}`)
           });
         }
-        if (status === "success" || status === (this.plugin.settings.successStatusValue ?? "success")) {
+        if (VideoUtils.isFinishedNote(content, this.plugin.settings.successStatusValue ?? "success")) {
           infoEl.createEl("p", {
             text: tr(
               "\u8FD9\u7BC7\u5DF2\u7ECF\u505A\u597D\uFF1A\u65B0\u7ED3\u679C\u5199\u8FDB\u65C1\u8FB9\u7684\u526F\u672C\uFF0C\u539F\u7B14\u8BB0\u548C\u4F60\u7684\u6539\u52A8\u4FDD\u7559\u3002",
@@ -4375,17 +4395,6 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
     let file = current;
     try {
       const content = await this.app.vault.read(file);
-      const status = this.noteProcessor.getProcessingStatus(content);
-      const done = this.plugin.settings.successStatusValue ?? "success";
-      if (status === "success" || status === done) {
-        file = await new NoteFactory(this.app).copyForRerun(current);
-        new import_obsidian3.Notice(
-          tr(
-            `\u65B0\u7ED3\u679C\u5199\u8FDB\u300C${file.basename}\u300D\uFF0C\u539F\u7B14\u8BB0\u4FDD\u7559`,
-            `The new result goes to \u201C${file.basename}\u201D; the original note stays`
-          )
-        );
-      }
       const videoInput = this.noteProcessor.buildVideoInput(content);
       if (this.videoUrlInput && this.videoUrlInput.value.trim()) {
         videoInput.url = this.videoUrlInput.value.trim();
@@ -4401,6 +4410,15 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
         return;
       }
       if (!await this.plugin.ensureBackendReady()) return;
+      if (VideoUtils.isFinishedNote(content, this.plugin.settings.successStatusValue ?? "success")) {
+        file = await new NoteFactory(this.app).copyForRerun(current);
+        new import_obsidian3.Notice(
+          tr(
+            `\u65B0\u7ED3\u679C\u5199\u8FDB\u300C${file.basename}\u300D\uFF0C\u539F\u7B14\u8BB0\u4FDD\u7559`,
+            `The new result goes to \u201C${file.basename}\u201D; the original note stays`
+          )
+        );
+      }
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.plugin.jobService.updateCourseProgressForFile(file, "processing", 10);
       const langText = this.language === "zh" ? tr("\u4E2D\u6587", "Chinese") : this.language === "en" ? tr("\u82F1\u6587", "English") : tr("\u65E5\u6587", "Japanese");
@@ -4456,7 +4474,7 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
         conflictStrategy: this.plugin.settings.renameConflictStrategy
       });
       await this.plugin.jobService.relinkExternalResult(artifactContext, result, file);
-      await this.noteProcessor.setProcessingStatus(
+      await this.noteProcessor.markProcessingSuccess(
         file,
         this.plugin.settings.successStatusValue ?? "success"
       );
@@ -11796,19 +11814,22 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       }
     };
     let answer = await ask(timeoutMs);
-    if (answer.timedOut && await this.pingService(timeoutMs)) {
+    if (answer.timedOut && await this.pingService(timeoutMs, true)) {
       answer = await ask(Math.max(timeoutMs, SLOW_BACKEND_TIMEOUT_MS));
     }
     const serviceUp = answer.status === 404 ? await this.pingService(timeoutMs) : void 0;
     return diagnoseBackend(answer, serviceUp, Date.now());
   }
   /** n8n 进程还在不在：/healthz 有任何 HTTP 应答都算在。只用于处理中的掉线探测。 */
-  async pingService(timeoutMs = 4e3) {
+  async pingService(timeoutMs = 4e3, healthyOnly = false) {
     const origin = endpointOrigin(this.webhookUrl || "");
     if (!origin) return false;
     try {
-      await _VideoSummaryAPI.nativeRequest({ url: `${origin}/healthz`, method: "GET" }, timeoutMs);
-      return true;
+      const response = await _VideoSummaryAPI.nativeRequest(
+        { url: `${origin}/healthz`, method: "GET" },
+        timeoutMs
+      );
+      return !healthyOnly || response.status >= 200 && response.status < 300;
     } catch {
       return false;
     }
@@ -13520,7 +13541,9 @@ function shortenPath(path) {
 // core/SourceHealth.ts
 var RATE_LIMIT = /\b429\b|too many requests|rate.?limit|请求过于频繁|限流|sign in to confirm|不是机器人|not a bot|wechat_verify|人机验证/;
 var BLOCKED = /抖音目前读不到|小红书目前读不到|can't be read at the moment|\[xiaohongshu\].*no video formats|wechat_(?:channels_video|no_video|silent|deleted|too_long|too_large)|视频号|没有视频|没有声音|no video could be found|has no video|已被删除|deleted or blocked/;
-var LOGIN = /b 站拒绝|bilibili refused|bilibili.*412|http error 567|cookie|登录状态|login expired|log in|需要验证|扫码|验证码|要求登录|要登录后|signed-in viewer|\[twitter\]/;
+var LOGIN = /b 站拒绝|bilibili refused|bilibili.*412|cookie|登录状态|login expired|log in|需要验证|扫码|验证码|要求登录|要登录后|signed-in viewer|\[twitter\]/;
+var BILIBILI_567 = /http error 567/;
+var BILIBILI_URL = /(?:^|\.|\/\/)(?:bilibili\.com|b23\.tv)\b/i;
 var SPEECH = /语音转写|speech.?to.?text|audio\/transcriptions|transcription failed|siliconflow|sensevoice/;
 var NO_SUBTITLES = /无字幕|没有字幕|未找到字幕|字幕不可用|no subtitles?|no captions?|subtitles? not (?:found|available)|transcript (?:not available|unavailable)|没有文稿/;
 var BACKEND = /econnrefused|enotfound|failed to fetch|fetch failed|无法连接|连接失败|cannot reach the backend/;
@@ -13541,6 +13564,9 @@ function diagnoseSource(error, options) {
   if (BLOCKED.test(text2)) return diagnosis("blocked", "blocked", true);
   if (RATE_LIMIT.test(text2)) return diagnosis("rate-limit", "rate-limit", false);
   if (LOGIN.test(text2)) return diagnosis("login", "login", false);
+  if (BILIBILI_567.test(text2) && BILIBILI_URL.test(options.url ?? "")) {
+    return diagnosis("login", "login", false);
+  }
   if (SPEECH.test(text2)) return { ...diagnosis("speech-off", "missing", true), speech: "off" };
   if (NO_SUBTITLES.test(text2)) {
     return diagnosis(
@@ -14480,7 +14506,7 @@ function renderHistoryRow(container, ctx, row) {
 }
 function renderNextStep(container, ctx, row) {
   const url = row.job?.input.url || row.record?.url || "";
-  const diagnosis = diagnoseSource(row.error || "", { isLink: !!url });
+  const diagnosis = diagnoseSource(row.error || "", { isLink: !!url, url });
   if (!diagnosis) return;
   const strip = container.createDiv({ cls: "vs-next-step" });
   if (diagnosis.problem === "backend") {
@@ -15725,10 +15751,15 @@ function nextStep(diagnosis, platform) {
 }
 function renderSourceHealth(body, ctx, job) {
   const isLink = !!job.input.url;
-  const first = diagnoseSource(job.error || "", { isLink });
+  const url = job.input.url;
+  const first = diagnoseSource(job.error || "", { isLink, url });
   if (!first) return false;
   const speechMatters = first.problem === "no-subtitles" || first.problem === "speech-off";
-  const diagnosis = speechMatters && isLink ? diagnoseSource(job.error || "", { isLink, speechConfigured: speechConfigured(ctx) }) ?? first : first;
+  const diagnosis = speechMatters && isLink ? diagnoseSource(job.error || "", {
+    isLink,
+    url,
+    speechConfigured: speechConfigured(ctx)
+  }) ?? first : first;
   const card = body.createDiv({ cls: "vs-source-health" });
   if (diagnosis.problem !== "backend") {
     const group = card.createDiv({ cls: "ap-group" });
@@ -17580,9 +17611,7 @@ ${body}`;
     }
     if (result.note) {
       const link = typeof fm.link === "string" ? fm.link : void 0;
-      const segments = result.video_segments ?? [];
-      const timed = !(result.timing_quality === "none" && segments.length > 0 && segments.every((segment) => typeof segment.start !== "number"));
-      const note = timed ? linkTimestamps(result.note, link) : dropTimestamps(result.note);
+      const note = result.transcript_untimed ? dropTimestamps(result.note) : linkTimestamps(result.note, link);
       result = {
         ...result,
         note: closeCjkBold(quietInlineQueries(separateTables(note)))
@@ -22861,9 +22890,9 @@ var JobService = class {
    * it, so the two results can be compared. Notes that never finished run in place.
    */
   async submitRerun(file, options) {
-    const status = this.noteProcessor.getProcessingStatus(await this.plugin.app.vault.read(file));
+    const content = await this.plugin.app.vault.read(file);
     const done = this.plugin.settings.successStatusValue ?? "success";
-    if (status !== "success" && status !== done) return this.submitFile(file, options);
+    if (!VideoUtils.isFinishedNote(content, done)) return this.submitFile(file, options);
     const copy = await this.noteFactory.copyForRerun(file);
     const job = await this.submitFile(copy, options);
     if (!job) {
