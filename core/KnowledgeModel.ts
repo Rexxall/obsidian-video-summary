@@ -18,6 +18,7 @@ import type {
 } from '../types';
 import { isExactHostOrSubdomain, safeExternalHttpUrl } from '../utils/SafeExternalUrl';
 import { resolveContentRoute } from './ContentRouter';
+import { tr } from '../utils/i18n';
 import { asArray, asRecord, asText, isRecord } from '../utils/json';
 
 export const VIDEO_ARTIFACT_SCHEMA_VERSION = 3;
@@ -564,10 +565,20 @@ function normalizeProvenance(
   const sourceHash = readString(raw, ['source_hash']) || stableHash(normalizeSource(sourceUrl));
   const warnings = normalizeStringArray(raw.warnings) ?? [];
   if (timingQuality === 'estimated') {
-    warnings?.push('部分时间点为估算值，引用前应回看原视频。');
+    warnings?.push(
+      tr(
+        '部分时间点为估算值，引用前应回看原视频。',
+        'Some times are estimates; check the video before quoting them.',
+      ),
+    );
   }
   if (timingQuality === 'none') {
-    warnings?.push('当前文稿没有可靠时间轴，未生成可点击证据时间点。');
+    warnings?.push(
+      tr(
+        '当前文稿没有可靠时间轴，未生成可点击证据时间点。',
+        'This transcript has no reliable timing, so no clickable evidence times were made.',
+      ),
+    );
   }
   return {
     schema_version: VIDEO_ARTIFACT_SCHEMA_VERSION,
