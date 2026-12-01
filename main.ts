@@ -4265,6 +4265,10 @@ class VideoSummarySettingTab extends PluginSettingTab {
             this.plugin.settings.screenBlocks = screenBlockMode(value);
             this.plugin.applyScreenBlockStyle();
             await this.plugin.saveSettings();
+            // Cards already on screen were folded or opened when drawn; draw them again in the new layout.
+            for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+              if (leaf.view instanceof MarkdownView) leaf.view.previewMode.rerender(true);
+            }
           });
       });
     screenBlocksSetting.settingEl.hide();

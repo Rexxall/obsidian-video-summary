@@ -235,3 +235,20 @@ void test('a second read of the screen also replaces frames the writer put in th
   assert.equal(stripped.note, note);
   assert.deepEqual(stripped.images, ['s-画面-439.jpg']);
 });
+
+void test('a screen card typed inside a code block is left alone when old cards are cleared', () => {
+  const note = [
+    'Before.',
+    '```markdown',
+    '> [!screen]- 语法示例',
+    '> ![[example.png]]',
+    '```',
+    '> [!screen]- 屏幕 old',
+    '> ![[old-画面-1.jpg]]',
+    'After.',
+  ].join('\n');
+  const { note: kept, images } = stripScreenBlocks(note);
+  assert.deepEqual(images, ['old-画面-1.jpg']);
+  assert.match(kept, /> \[!screen\]- 语法示例\n> !\[\[example\.png\]\]/);
+  assert.doesNotMatch(kept, /old-画面-1/);
+});

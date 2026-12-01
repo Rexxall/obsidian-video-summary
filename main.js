@@ -22440,7 +22440,19 @@ function stripScreenBlocks(note, writtenFrames = false) {
   const images = [];
   const keep = [];
   let inBlock = false;
+  let fence3 = "";
   for (const line of note.split("\n")) {
+    const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence3) {
+      if (marker && marker[0] === fence3[0] && marker.length >= fence3.length) fence3 = "";
+      keep.push(line);
+      continue;
+    }
+    if (marker && !inBlock) {
+      fence3 = marker;
+      keep.push(line);
+      continue;
+    }
     const written = writtenFrames ? WRITTEN_FRAME.exec(line.trim()) : null;
     if (written) {
       const name = written[1].split("/").pop() ?? "";
@@ -32235,6 +32247,9 @@ Suggestion: ${res.hint}`) : "";
         this.plugin.settings.screenBlocks = screenBlockMode(value);
         this.plugin.applyScreenBlockStyle();
         await this.plugin.saveSettings();
+        for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+          if (leaf.view instanceof import_obsidian32.MarkdownView) leaf.view.previewMode.rerender(true);
+        }
       });
     });
     screenBlocksSetting.settingEl.hide();

@@ -97,7 +97,20 @@ export function stripScreenBlocks(
   const images: string[] = [];
   const keep: string[] = [];
   let inBlock = false;
+  // A screen card written inside a code block is an example someone typed, not one of ours.
+  let fence = '';
   for (const line of note.split('\n')) {
+    const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence) {
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = '';
+      keep.push(line);
+      continue;
+    }
+    if (marker && !inBlock) {
+      fence = marker;
+      keep.push(line);
+      continue;
+    }
     const written = writtenFrames ? WRITTEN_FRAME.exec(line.trim()) : null;
     if (written) {
       const name = written[1].split('/').pop() ?? '';
