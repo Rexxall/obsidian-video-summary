@@ -15,6 +15,7 @@ import {
 } from './KnowledgeMarkdown';
 
 import { isRecord, type JsonRecord } from '../utils/json';
+import { tr } from '../utils/i18n';
 export interface NoteFactoryOptions {
   outputFolder: string;
   successStatusValue: string;
@@ -173,13 +174,25 @@ export function buildInsertionContent(result: ProcessingResult): string {
     lines.push(`- **时长**: ${escapeUntrustedMarkdownInline(result.video_duration)}`);
   }
   if (result.summary) {
-    lines.push('', '### 总结', sanitizeGeneratedMarkdownActiveResources(result.summary));
+    lines.push(
+      '',
+      tr('### 总结', '### Summary'),
+      sanitizeGeneratedMarkdownActiveResources(result.summary),
+    );
   }
   if (result.note) {
-    lines.push('', '### 大纲', sanitizeGeneratedMarkdownActiveResources(result.note));
+    lines.push(
+      '',
+      tr('### 大纲', '### Outline'),
+      sanitizeGeneratedMarkdownActiveResources(result.note),
+    );
   }
   if (result.video_transcript) {
-    lines.push('', '### 文稿', sanitizeGeneratedMarkdownActiveResources(result.video_transcript));
+    lines.push(
+      '',
+      tr('### 文稿', '### Transcript'),
+      sanitizeGeneratedMarkdownActiveResources(result.video_transcript),
+    );
   }
   if (result.video_segments?.length || result.evidence_claims?.length) {
     lines.push('', renderEvidenceMarkdown(result, result.artifact?.source_url));

@@ -19,6 +19,7 @@ import {
 import { scalarText } from '../utils/json';
 export type ManagedBlockKind = 'generated' | 'evidence' | 'attention' | 'learning';
 export type SafeFrontmatterScalar = string | number | boolean | null;
+import { tr } from '../utils/i18n';
 
 export interface ManagedKnowledgeWriteOptions {
   includeDiagnostics?: boolean;
@@ -28,13 +29,14 @@ export interface ManagedKnowledgeWriteOptions {
   updateLearning?: boolean;
 }
 
-const SOURCE_LABELS: Record<EvidenceSourceType, string> = {
-  speech: '口述',
-  screen: '屏幕',
-  comment: '评论',
-  user: '用户',
-  'ai-inference': 'AI 推断',
-};
+const sourceLabel = (source: EvidenceSourceType): string =>
+  ({
+    speech: tr('口述', 'Spoken'),
+    screen: tr('屏幕', 'Screen'),
+    comment: tr('评论', 'Comment'),
+    user: tr('用户', 'You'),
+    'ai-inference': tr('AI 推断', 'AI inference'),
+  })[source];
 
 export function upsertManagedBlock(body: string, kind: ManagedBlockKind, markdown: string): string {
   const start = `<!-- video-summary-${kind}:start -->`;
@@ -222,30 +224,40 @@ export function renderEvidenceMarkdown(
   const segments = result.video_segments || [];
   const segmentById = new Map(segments.map((segment) => [segment.id, segment]));
   const visual = (result.visual_evidence || []).slice(0, limits.visual ?? 12);
-  const lines: string[] = ['## 证据地图'];
+  const lines: string[] = [tr('## 证据地图', '## Evidence map')];
   const allowTimestamps = result.timing_quality !== 'none';
 
   if (result.timing_quality === 'none') {
     lines.push(
       '',
-      '> [!warning] 当前文稿没有可靠时间轴',
-      '> 文本仍可核对，但插件不会伪造可点击的时间戳。',
+      tr(
+        '> [!warning] 当前文稿没有可靠时间轴',
+        '> [!warning] This transcript has no reliable timing',
+      ),
+      tr(
+        '> 文本仍可核对，但插件不会伪造可点击的时间戳。',
+        '> The text can still be checked, but the plugin does not make up clickable times.',
+      ),
     );
   } else if (result.timing_quality === 'estimated') {
-    lines.push('', '> [!warning] 部分时间点为估算值', '> 引用前请回看原视频确认。');
+    lines.push(
+      '',
+      tr('> [!warning] 部分时间点为估算值', '> [!warning] Some times are estimates'),
+      tr('> 引用前请回看原视频确认。', '> Check the video before quoting them.'),
+    );
   }
 
   const warnings = result.artifact?.warnings || [];
   if (warnings.length > 0) {
-    lines.push('', '> [!info] 处理限制');
+    lines.push('', tr('> [!info] 处理限制', '> [!info] Limits of this run'));
     warnings.slice(0, 5).forEach((warning) => lines.push(`> - ${escapeInline(warning)}`));
   }
 
   if (claims.length > 0) {
-    lines.push('', '### 关键主张');
+    lines.push('', tr('### 关键主张', '### Key claims'));
     claims.forEach((claim) => renderClaim(lines, claim, segmentById, sourceUrl, allowTimestamps));
   } else if (segments.length > 0) {
-    lines.push('', '### 可核对片段');
+    lines.push('', tr('### 可核对片段', '### Checkable passages'));
     segments.slice(0, limits.segments ?? 40).forEach((segment) => {
       const prefix = segmentLink(segment, sourceUrl, allowTimestamps);
       lines.push(`- ${prefix} ${escapeInline(segment.text)} ^${segment.id}`);
@@ -253,11 +265,17 @@ export function renderEvidenceMarkdown(
       if (meta) lines.push(`  - ${meta}`);
     });
   } else {
-    lines.push('', '> [!info] 这次结果没有返回结构化证据。');
+    lines.push(
+      '',
+      tr(
+        '> [!info] 这次结果没有返回结构化证据。',
+        '> [!info] This result came without structured evidence.',
+      ),
+    );
   }
 
   if (visual.length > 0) {
-    lines.push('', '### 画面证据');
+    lines.push('', tr('### 画面证据', '### On screen'));
     visual.forEach((item) =>
       renderVisual(lines, item, sourceUrl, allowTimestamps, result.artifact?.media_asset_root),
     );
@@ -270,37 +288,43 @@ export function renderAttentionMarkdown(result: ProcessingResult, sourceUrl = ''
   const assessment = result.attention;
   if (!assessment) return '';
   const actionLabel = {
-    watch: '值得观看',
-    skim: '建议选段浏览',
-    skip: '可以跳过',
+    watch: tr('值得观看', 'Worth watching'),
+    skim: tr('建议选段浏览', 'Skim selected parts'),
+    skip: tr('可以跳过', 'Safe to skip'),
   }[assessment.action];
   const lines = [
-    '## 观看价值判断',
+    tr('## 观看价值判断', '## Worth watching?'),
     '',
     `> [!summary] ${actionLabel}`,
     `> ${escapeInline(assessment.rationale)}`,
   ];
   const metrics = [
-    ['综合分', assessment.score],
-    ['置信度', assessment.confidence],
-    ['信息密度', assessment.information_density],
-    ['原创性', assessment.originality],
-    ['可操作性', assessment.actionability],
-    ['与当前知识库相关度', assessment.vault_relevance],
-    ['推广内容占比', assessment.promotional_ratio],
+    [tr('综合分', 'Score'), assessment.score],
+    [tr('置信度', 'Confidence'), assessment.confidence],
+    [tr('信息密度', 'Information density'), assessment.information_density],
+    [tr('原创性', 'Originality'), assessment.originality],
+    [tr('可操作性', 'Actionability'), assessment.actionability],
+    [tr('与当前知识库相关度', 'Relevance to this vault'), assessment.vault_relevance],
+    [tr('推广内容占比', 'Share of promotion'), assessment.promotional_ratio],
   ].filter((item): item is [string, number] => typeof item[1] === 'number');
   if (metrics.length > 0) {
-    lines.push('', '| 维度 | 结果 |', '| --- | ---: |');
+    lines.push('', tr('| 维度 | 结果 |', '| Measure | Result |'), '| --- | ---: |');
     metrics.forEach(([label, value]) => lines.push(`| ${label} | ${Math.round(value * 100)}% |`));
   }
   if (assessment.estimated_useful_seconds !== undefined) {
-    lines.push('', `预计高价值内容：约 ${formatDuration(assessment.estimated_useful_seconds)}`);
+    lines.push(
+      '',
+      tr(
+        `预计高价值内容：约 ${formatDuration(assessment.estimated_useful_seconds)}`,
+        `Useful content: about ${formatDuration(assessment.estimated_useful_seconds)}`,
+      ),
+    );
   }
   const allowTimestamps = result.timing_quality !== 'none';
-  appendRanges(lines, '建议观看', assessment.must_watch, sourceUrl, allowTimestamps);
-  appendRanges(lines, '可以略过', assessment.skippable, sourceUrl, allowTimestamps);
+  appendRanges(lines, tr('建议观看', 'Watch'), assessment.must_watch, sourceUrl, allowTimestamps);
+  appendRanges(lines, tr('可以略过', 'Skip'), assessment.skippable, sourceUrl, allowTimestamps);
   if (assessment.limitations?.length) {
-    lines.push('', '### 判断限制');
+    lines.push('', tr('### 判断限制', '### Limits of this judgement'));
     assessment.limitations.forEach((item) => lines.push(`- ${escapeInline(item)}`));
   }
   return lines.join('\n');
@@ -309,30 +333,35 @@ export function renderAttentionMarkdown(result: ProcessingResult, sourceUrl = ''
 export function renderLearningMarkdown(result: ProcessingResult): string {
   const learning = result.learning;
   if (!learning) return '';
-  const lines: string[] = ['## 学习练习'];
+  const lines: string[] = [tr('## 学习练习', '## Practice')];
   if (learning.flashcards?.length) {
-    lines.push('', '### 闪卡');
+    lines.push('', tr('### 闪卡', '### Flashcards'));
     learning.flashcards.forEach((card) => {
-      lines.push(`- **问：${escapeInline(card.front)}** ^${sanitizeBlockId(card.id)}`);
-      lines.push(`  - 答：${escapeInline(card.back)}`);
+      lines.push(
+        `- **${tr('问：', 'Q: ')}${escapeInline(card.front)}** ^${sanitizeBlockId(card.id)}`,
+      );
+      lines.push(`  - ${tr('答：', 'A: ')}${escapeInline(card.back)}`);
       if (card.evidence_segment_ids?.length) {
-        lines.push(`  - 证据：${card.evidence_segment_ids.map((id) => `#^${id}`).join('、')}`);
+        lines.push(
+          `  - ${tr('证据：', 'Evidence: ')}${card.evidence_segment_ids.map((id) => `#^${id}`).join(tr('、', ', '))}`,
+        );
       }
     });
   }
   if (learning.questions?.length) {
-    lines.push('', '### 自测题');
+    lines.push('', tr('### 自测题', '### Self-test'));
     learning.questions.forEach((question, index) => {
       lines.push(`${index + 1}. ${escapeInline(question.prompt)} ^${sanitizeBlockId(question.id)}`);
       if (question.choices?.length) {
         question.choices.forEach((choice) => lines.push(`   - ${escapeInline(choice)}`));
       }
-      lines.push(`   - 答案：||${escapeInline(question.answer)}||`);
-      if (question.explanation) lines.push(`   - 解释：${escapeInline(question.explanation)}`);
+      lines.push(`   - ${tr('答案：', 'Answer: ')}||${escapeInline(question.answer)}||`);
+      if (question.explanation)
+        lines.push(`   - ${tr('解释：', 'Why: ')}${escapeInline(question.explanation)}`);
     });
   }
   if (learning.feynman_prompts?.length) {
-    lines.push('', '### 费曼解释');
+    lines.push('', tr('### 费曼解释', '### Explain it simply'));
     learning.feynman_prompts.forEach((prompt) => lines.push(`- [ ] ${escapeInline(prompt)}`));
   }
   return lines.join('\n');
@@ -352,29 +381,31 @@ function renderClaim(
   const timestampUrl = buildTimestampUrl(sourceUrl, start);
   const timestamp =
     start === null
-      ? '文本证据'
+      ? tr('文本证据', 'Text evidence')
       : timestampUrl
         ? `[${formatTimestamp(start)}](${timestampUrl})`
         : formatTimestamp(start);
   const review =
     claim.review_state === 'needs-review'
-      ? ' · **需复核**'
+      ? tr(' · **需复核**', ' · **check this**')
       : claim.review_state === 'inference'
-        ? ' · AI 推断'
+        ? tr(' · AI 推断', ' · AI inference')
         : '';
   lines.push(`- ${timestamp} ${escapeInline(claim.claim)}${review} ^${sanitizeBlockId(claim.id)}`);
   if (claim.evidence.length === 0) {
-    lines.push('  - 没有可验证的来源引用');
+    lines.push(tr('  - 没有可验证的来源引用', '  - No source that can be checked'));
     return;
   }
   claim.evidence.forEach((reference) => {
     const segment = segments.get(reference.segment_id);
-    const label = SOURCE_LABELS[reference.source];
+    const label = sourceLabel(reference.source);
     const quote = reference.quote || segment?.text;
     const segmentTimestamp = segment
       ? segmentLink(segment, sourceUrl, allowTimestamps)
-      : '来源缺失';
-    lines.push(`  - ${label} · ${segmentTimestamp}${quote ? `：${escapeInline(quote)}` : ''}`);
+      : tr('来源缺失', 'Source missing');
+    lines.push(
+      `  - ${label} · ${segmentTimestamp}${quote ? `${tr('：', ': ')}${escapeInline(quote)}` : ''}`,
+    );
   });
 }
 
@@ -387,9 +418,10 @@ function renderVisual(
 ) {
   if (!allowTimestamps) {
     lines.push(
-      `- 画面证据（时间未对齐） ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`,
+      `- ${tr('画面证据（时间未对齐）', 'On screen (time not aligned)')} ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`,
     );
-    if (item.ocr_text) lines.push(`  - 屏幕文字：${escapeInline(item.ocr_text)}`);
+    if (item.ocr_text)
+      lines.push(`  - ${tr('屏幕文字：', 'Text on screen: ')}${escapeInline(item.ocr_text)}`);
     appendKeyframe(lines, item, managedMediaRoot);
     return;
   }
@@ -398,7 +430,8 @@ function renderVisual(
     ? `[${formatTimestamp(item.start)}](${timestampUrl})`
     : formatTimestamp(item.start);
   lines.push(`- ${timestamp} ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`);
-  if (item.ocr_text) lines.push(`  - 屏幕文字：${escapeInline(item.ocr_text)}`);
+  if (item.ocr_text)
+    lines.push(`  - ${tr('屏幕文字：', 'Text on screen: ')}${escapeInline(item.ocr_text)}`);
   appendKeyframe(lines, item, managedMediaRoot);
 }
 
@@ -413,7 +446,10 @@ function appendKeyframe(
     return;
   }
   const url = safeRemoteImageUrl(item.keyframe?.url);
-  if (url) lines.push(`  - [远程关键帧（点击打开）](<${escapeMarkdownDestination(url)}>)`);
+  if (url)
+    lines.push(
+      `  - [${tr('远程关键帧（点击打开）', 'Remote keyframe (click to open)')}](<${escapeMarkdownDestination(url)}>)`,
+    );
 }
 
 function escapeMarkdownDestination(value: string): string {
@@ -422,7 +458,7 @@ function escapeMarkdownDestination(value: string): string {
 
 function segmentLink(segment: VideoSegment, sourceUrl: string, allowTimestamps: boolean): string {
   if (!allowTimestamps || segment.start === null || segment.timing_quality === 'none') {
-    return '文本证据';
+    return tr('文本证据', 'Text evidence');
   }
   const url =
     safeExternalHttpUrl(segment.timestamp_url) || buildTimestampUrl(sourceUrl, segment.start);
@@ -431,10 +467,11 @@ function segmentLink(segment: VideoSegment, sourceUrl: string, allowTimestamps: 
 }
 
 function segmentMeta(segment: VideoSegment): string {
-  const parts = [SOURCE_LABELS[segment.source]];
+  const parts = [sourceLabel(segment.source)];
   if (segment.speaker) parts.push(segment.speaker);
-  if (segment.timing_quality === 'estimated') parts.push('估算时间');
-  if (segment.visual_text) parts.push(`屏幕：${escapeInline(segment.visual_text)}`);
+  if (segment.timing_quality === 'estimated') parts.push(tr('估算时间', 'estimated time'));
+  if (segment.visual_text)
+    parts.push(`${tr('屏幕：', 'Screen: ')}${escapeInline(segment.visual_text)}`);
   return parts.join(' · ');
 }
 
@@ -449,7 +486,7 @@ function appendRanges(
   lines.push('', `### ${title}`);
   ranges.forEach((range) => {
     if (!allowTimestamps) {
-      lines.push(`- 时间未对齐 · ${escapeInline(range.reason)}`);
+      lines.push(`- ${tr('时间未对齐', 'Time not aligned')} · ${escapeInline(range.reason)}`);
       return;
     }
     const url = buildTimestampUrl(sourceUrl, range.start);

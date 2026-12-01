@@ -11,6 +11,7 @@ import {
   writeManagedKnowledgeMarkdown,
 } from '../core/KnowledgeMarkdown';
 import type { ProcessingResult } from '../types';
+import { setInterfaceLanguage } from '../utils/i18n';
 
 const SOURCE_URL = 'https://www.youtube.com/watch?v=markdown-contract';
 
@@ -334,3 +335,37 @@ function claimBlockIds(markdown: string): string[] {
     .map((line) => line.match(/\s\^([a-zA-Z0-9_-]+)$/)?.[1])
     .filter((value): value is string => !!value);
 }
+
+void test('evidence and watch labels follow an English interface; quotes stay as said', () => {
+  setInterfaceLanguage('en');
+  try {
+    const result = {
+      timing_quality: 'exact',
+      video_segments: [
+        { id: 'seg-1', start: 39, text: 'thirty days is the right amount', source: 'speech' },
+      ],
+      evidence_claims: [
+        {
+          id: 'claim-1',
+          claim: 'Thirty days is enough to add a habit.',
+          review_state: 'needs-review',
+          evidence: [{ segment_id: 'seg-1', source: 'speech' }],
+        },
+      ],
+      attention: { action: 'skim', rationale: 'Short and concrete.', score: 0.65 },
+    } as unknown as ProcessingResult;
+    const markdown = [
+      renderEvidenceMarkdown(result, SOURCE_URL),
+      renderAttentionMarkdown(result, SOURCE_URL),
+    ].join('\n');
+    assert.match(markdown, /## Evidence map/);
+    assert.match(markdown, /### Key claims/);
+    assert.match(markdown, /\*\*check this\*\*/);
+    assert.match(markdown, /Spoken · \[0:39\]/);
+    assert.match(markdown, /\[!summary\] Skim selected parts/);
+    assert.match(markdown, /thirty days is the right amount/);
+    assert.doesNotMatch(markdown, /[一-鿿]/);
+  } finally {
+    setInterfaceLanguage('zh');
+  }
+});
