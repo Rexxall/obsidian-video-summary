@@ -355,7 +355,8 @@ function renderRow(
       fire(async () => {
         const file = fileOf(ctx, entry);
         if (!file) return;
-        await ctx.plugin.jobService.submitFile(file, ctx.submitOptions());
+        // A finished note keeps what it says: submitRerun writes the new run to a copy.
+        await ctx.plugin.jobService.submitRerun(file, ctx.submitOptions());
         ctx.state.tab = 'jobs';
         ctx.renderPanels();
       }),
