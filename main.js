@@ -13520,7 +13520,7 @@ function shortenPath(path) {
 // core/SourceHealth.ts
 var RATE_LIMIT = /\b429\b|too many requests|rate.?limit|请求过于频繁|限流|sign in to confirm|不是机器人|not a bot|wechat_verify|人机验证/;
 var BLOCKED = /抖音目前读不到|小红书目前读不到|can't be read at the moment|\[xiaohongshu\].*no video formats|wechat_(?:channels_video|no_video|silent|deleted|too_long|too_large)|视频号|没有视频|没有声音|no video could be found|has no video|已被删除|deleted or blocked/;
-var LOGIN = /b 站拒绝|bilibili refused|bilibili.*412|cookie|登录状态|login expired|log in|需要验证|扫码|验证码|要求登录|要登录后|signed-in viewer|\[twitter\]/;
+var LOGIN = /b 站拒绝|bilibili refused|bilibili.*412|http error 567|cookie|登录状态|login expired|log in|需要验证|扫码|验证码|要求登录|要登录后|signed-in viewer|\[twitter\]/;
 var SPEECH = /语音转写|speech.?to.?text|audio\/transcriptions|transcription failed|siliconflow|sensevoice/;
 var NO_SUBTITLES = /无字幕|没有字幕|未找到字幕|字幕不可用|no subtitles?|no captions?|subtitles? not (?:found|available)|transcript (?:not available|unavailable)|没有文稿/;
 var BACKEND = /econnrefused|enotfound|failed to fetch|fetch failed|无法连接|连接失败|cannot reach the backend/;
@@ -14163,7 +14163,7 @@ function renderJobsPanel(container, ctx) {
       label: tr("\u770B\u793A\u4F8B\u7B14\u8BB0", "See an example note"),
       run: () => void ctx.plugin.openDemoNote()
     };
-    if (!ctx.plugin.isBackendConfigured()) {
+    if (!ctx.plugin.hasBackend()) {
       emptyState(
         container,
         "plug-zap",
@@ -14970,7 +14970,7 @@ function renderRow(listEl, ctx, entry, observer) {
       fire(async () => {
         const file = fileOf(ctx, entry);
         if (!file) return;
-        await ctx.plugin.jobService.submitFile(file, ctx.submitOptions());
+        await ctx.plugin.jobService.submitRerun(file, ctx.submitOptions());
         ctx.state.tab = "jobs";
         ctx.renderPanels();
       }),
@@ -32073,8 +32073,8 @@ Suggestion: ${res.hint}`) : "";
     );
     new import_obsidian32.Setting(section3).setName(tr("\u5904\u7406\u6A21\u578B", "Model")).setDesc(
       tr(
-        `\u7531\u540E\u7AEF .env \u91CC\u7684 VS_CHAT_MODEL \u51B3\u5B9A\uFF0C\u6240\u6709\u603B\u7ED3\u6B65\u9AA4\u5171\u7528\u4E00\u4E2A\u6A21\u578B\u3002\u4E0A\u6B21\u68C0\u67E5\uFF1A${this.plugin.settings.aiModel || "\u8FD8\u6CA1\u68C0\u67E5"}\u3002\u6362\u6A21\u578B\u65F6\u6539 .env\uFF0C\u518D\u8FD0\u884C\u4E00\u6B21\u542F\u52A8\u811A\u672C\u3002`,
-        `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${!this.plugin.settings.aiModel ? "not checked yet" : this.plugin.settings.aiModel === BACKEND_DEFAULT_MODEL_LABEL ? "the backend default model" : this.plugin.settings.aiModel}. To change it, edit .env and run the start script again.`
+        `\u7531\u540E\u7AEF .env \u91CC\u7684 VS_CHAT_MODEL \u51B3\u5B9A\uFF0C\u6240\u6709\u603B\u7ED3\u6B65\u9AA4\u5171\u7528\u4E00\u4E2A\u6A21\u578B\u3002\u4E0A\u6B21\u68C0\u67E5\uFF1A${this.plugin.settings.aiModel || "\u8FD8\u6CA1\u68C0\u67E5"}\u3002\u6362\u6A21\u578B\uFF1A\u63D2\u4EF6\u88C5\u7684\u540E\u7AEF\u5728\u672C\u9875\u9876\u90E8\u7684\u201C\u6A21\u578B\u201D\u91CC\u6539\uFF1B\u5176\u4ED6\u540E\u7AEF\u6539 .env\uFF0C\u518D\u8FD0\u884C\u4E00\u6B21\u542F\u52A8\u811A\u672C\u3002`,
+        `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${!this.plugin.settings.aiModel ? "not checked yet" : this.plugin.settings.aiModel === BACKEND_DEFAULT_MODEL_LABEL ? "the backend default model" : this.plugin.settings.aiModel}. To change it: for a backend this plugin installed, use Model at the top of this page; otherwise edit .env and run the start script again.`
       )
     );
     new import_obsidian32.Setting(section3).setName(tr("\u8BF7\u6C42\u8D85\u65F6\u65F6\u95F4", "Request timeout")).addSlider(
@@ -32483,23 +32483,6 @@ Suggestion: ${res.hint}`) : "";
       cls: "vs-subsection-title"
     });
     const quickActionsContainer = cacheSubsection.createDiv({ cls: "cache-quick-actions" });
-    const testBtn = quickActionsContainer.createEl("button", {
-      text: tr("\u{1F9EA} \u6DFB\u52A0\u6D4B\u8BD5", "\u{1F9EA} Add test entry"),
-      cls: "cache-quick-btn"
-    });
-    testBtn.onclick = async () => {
-      try {
-        await this.addTestCacheData();
-      } catch (error) {
-        new import_obsidian32.Notice(
-          tr(
-            `\u274C \u6DFB\u52A0\u6D4B\u8BD5\u6570\u636E\u5931\u8D25: ${errorMessage(error)}`,
-            `\u274C Could not add test data: ${errorMessage(error)}`
-          ),
-          5e3
-        );
-      }
-    };
     const cleanupBtn = quickActionsContainer.createEl("button", {
       text: tr("\u6E05\u7406\u8FC7\u671F", "Remove expired"),
       cls: "cache-quick-btn"
@@ -32633,10 +32616,7 @@ Suggestion: ${res.hint}`) : "";
         emptyMessage.createEl("p", { text: tr("\u{1F4ED} \u6682\u65E0\u7F13\u5B58\u5185\u5BB9", "\u{1F4ED} The cache is empty") });
         emptyMessage.createEl("p", {
           cls: "cache-empty-tip",
-          text: tr(
-            "\u63D0\u793A\uFF1A\u5904\u7406\u89C6\u9891\u540E\u4F1A\u81EA\u52A8\u6DFB\u52A0\u5230\u7F13\u5B58\uFF0C\u6216\u8005\u70B9\u51FB\u201C\u6DFB\u52A0\u6D4B\u8BD5\u201D\u6309\u94AE\u6DFB\u52A0\u6D4B\u8BD5\u6570\u636E",
-            'Processed videos are added automatically, or press "Add test entry" for sample data'
-          )
+          text: tr("\u5904\u7406\u8FC7\u7684\u89C6\u9891\u4F1A\u81EA\u52A8\u5B58\u8FDB\u7F13\u5B58", "Processed videos are added automatically")
         });
       }
       const actionsSection = container.createDiv({ cls: "cache-preview-actions" });
@@ -32754,36 +32734,6 @@ Suggestion: ${res.hint}`) : "";
     const sizes = ["B", "KB", "MB", "GB"];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
-  }
-  /**
-   * 添加测试缓存数据
-   */
-  async addTestCacheData() {
-    try {
-      const testResult = {
-        summary: "\u8FD9\u662F\u4E00\u4E2A\u6D4B\u8BD5\u89C6\u9891\u6458\u8981\uFF0C\u7528\u4E8E\u9A8C\u8BC1\u7F13\u5B58\u529F\u80FD\u662F\u5426\u6B63\u5E38\u5DE5\u4F5C\u3002",
-        video_transcript: "\u8FD9\u662F\u4E00\u4E2A\u6D4B\u8BD5\u89C6\u9891\u6587\u7A3F\uFF0C\u5305\u542B\u4E86\u5B8C\u6574\u7684\u89C6\u9891\u5185\u5BB9\u8F6C\u5F55\u3002",
-        video_title: "\u6D4B\u8BD5\u89C6\u9891\u6807\u9898",
-        processed_at: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      await this.plugin.api.setCacheItem(
-        "https://example.com/video-test.mp4",
-        "summary",
-        "zh",
-        testResult
-      );
-      new import_obsidian32.Notice(tr("\u2705 \u5DF2\u6DFB\u52A0\u6D4B\u8BD5\u7F13\u5B58\u9879", "\u2705 Test cache entry added"), 3e3);
-      this.plugin.api.getCacheStats();
-    } catch (error) {
-      console.error("\u6DFB\u52A0\u6D4B\u8BD5\u7F13\u5B58\u6570\u636E\u5931\u8D25:", error);
-      new import_obsidian32.Notice(
-        tr(
-          `\u274C \u6DFB\u52A0\u6D4B\u8BD5\u7F13\u5B58\u6570\u636E\u5931\u8D25: ${errorMessage(error)}`,
-          `\u274C Could not add test cache data: ${errorMessage(error)}`
-        ),
-        5e3
-      );
-    }
   }
   /**
    * 截断URL显示

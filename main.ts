@@ -4271,8 +4271,8 @@ class VideoSummarySettingTab extends PluginSettingTab {
       .setName(tr('处理模型', 'Model'))
       .setDesc(
         tr(
-          `由后端 .env 里的 VS_CHAT_MODEL 决定，所有总结步骤共用一个模型。上次检查：${this.plugin.settings.aiModel || '还没检查'}。换模型时改 .env，再运行一次启动脚本。`,
-          `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${!this.plugin.settings.aiModel ? 'not checked yet' : this.plugin.settings.aiModel === BACKEND_DEFAULT_MODEL_LABEL ? 'the backend default model' : this.plugin.settings.aiModel}. To change it, edit .env and run the start script again.`,
+          `由后端 .env 里的 VS_CHAT_MODEL 决定，所有总结步骤共用一个模型。上次检查：${this.plugin.settings.aiModel || '还没检查'}。换模型：插件装的后端在本页顶部的“模型”里改；其他后端改 .env，再运行一次启动脚本。`,
+          `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${!this.plugin.settings.aiModel ? 'not checked yet' : this.plugin.settings.aiModel === BACKEND_DEFAULT_MODEL_LABEL ? 'the backend default model' : this.plugin.settings.aiModel}. To change it: for a backend this plugin installed, use Model at the top of this page; otherwise edit .env and run the start script again.`,
         ),
       );
 
@@ -4894,25 +4894,6 @@ class VideoSummarySettingTab extends PluginSettingTab {
     // 快速操作按钮组
     const quickActionsContainer = cacheSubsection.createDiv({ cls: 'cache-quick-actions' });
 
-    // 测试缓存
-    const testBtn = quickActionsContainer.createEl('button', {
-      text: tr('🧪 添加测试', '🧪 Add test entry'),
-      cls: 'cache-quick-btn',
-    });
-    testBtn.onclick = async () => {
-      try {
-        await this.addTestCacheData();
-      } catch (error) {
-        new Notice(
-          tr(
-            `❌ 添加测试数据失败: ${errorMessage(error)}`,
-            `❌ Could not add test data: ${errorMessage(error)}`,
-          ),
-          5000,
-        );
-      }
-    };
-
     // 清理过期
     const cleanupBtn = quickActionsContainer.createEl('button', {
       text: tr('清理过期', 'Remove expired'),
@@ -5069,10 +5050,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
         emptyMessage.createEl('p', { text: tr('📭 暂无缓存内容', '📭 The cache is empty') });
         emptyMessage.createEl('p', {
           cls: 'cache-empty-tip',
-          text: tr(
-            '提示：处理视频后会自动添加到缓存，或者点击“添加测试”按钮添加测试数据',
-            'Processed videos are added automatically, or press "Add test entry" for sample data',
-          ),
+          text: tr('处理过的视频会自动存进缓存', 'Processed videos are added automatically'),
         });
       }
 
@@ -5218,42 +5196,6 @@ class VideoSummarySettingTab extends PluginSettingTab {
     const sizes = ['B', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  }
-
-  /**
-   * 添加测试缓存数据
-   */
-  private async addTestCacheData() {
-    try {
-      // 使用新的缓存系统添加测试数据
-      const testResult = {
-        summary: '这是一个测试视频摘要，用于验证缓存功能是否正常工作。',
-        video_transcript: '这是一个测试视频文稿，包含了完整的视频内容转录。',
-        video_title: '测试视频标题',
-        processed_at: new Date().toISOString(),
-      };
-
-      await this.plugin.api.setCacheItem(
-        'https://example.com/video-test.mp4',
-        'summary',
-        'zh',
-        testResult,
-      );
-
-      new Notice(tr('✅ 已添加测试缓存项', '✅ Test cache entry added'), 3000);
-
-      // 读取一次统计，确保写入后的缓存索引仍可解析。
-      this.plugin.api.getCacheStats();
-    } catch (error) {
-      console.error('添加测试缓存数据失败:', error);
-      new Notice(
-        tr(
-          `❌ 添加测试缓存数据失败: ${errorMessage(error)}`,
-          `❌ Could not add test cache data: ${errorMessage(error)}`,
-        ),
-        5000,
-      );
-    }
   }
 
   /**
