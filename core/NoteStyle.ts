@@ -246,8 +246,9 @@ export function linkTimestamps(note: string, url: string | undefined): string {
  * the space before them. Code and diagrams stay as written; links the writer made are left alone.
  */
 export function dropTimestamps(note: string): string {
+  // Code blocks, inline code and [[links]] are kept as written.
   return note
-    .split(/(^```[\s\S]*?^```)/m)
+    .split(/(^```[\s\S]*?^```|`[^`\n]*`|\[\[[^\]\n]*\]\])/m)
     .map((part, index) =>
       index % 2 === 1
         ? part

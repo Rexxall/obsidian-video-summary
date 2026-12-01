@@ -127,6 +127,8 @@ export function normalizeRichProcessingResult(
       readString(payload, ['transcript_source']) ||
       provenance.transcript_source,
     timing_quality: timingQuality,
+    transcript_untimed:
+      !!rawSegments?.length && segments.length > 0 && segments.every((s) => s.start === null),
     video_segments: segments,
     evidence_claims: claims,
     visual_evidence: visualEvidence,

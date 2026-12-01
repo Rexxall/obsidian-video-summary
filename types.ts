@@ -529,6 +529,11 @@ export interface ProcessingResult {
   video_published_at?: string;
   transcript_source?: string;
   timing_quality?: TimingQuality;
+  /**
+   * The backend sent the transcript in segments and none of them has a start time
+   * (speech-to-text without timing). Segments the plugin split from plain text do not count.
+   */
+  transcript_untimed?: boolean;
   video_segments?: VideoSegment[];
   evidence_claims?: EvidenceClaim[];
   visual_evidence?: VisualEvidence[];
