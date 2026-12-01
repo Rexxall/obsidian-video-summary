@@ -217,13 +217,31 @@ function linkTimestamps(note, url) {
     )
   ).join("");
 }
+var TIME = String.raw`\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()`;
+var LEADING_TIME = new RegExp(
+  String.raw`^(\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?)` + TIME + String.raw`\s*[:：]?\s*`
+);
+var BRACKETED_TIME = new RegExp(String.raw`[ \t]*[(（]\s*` + TIME + String.raw`\s*[)）]`, "g");
+var INLINE_TIME = new RegExp(String.raw`[ \t]*` + TIME, "g");
 function dropTimestamps(note) {
-  return note.split(/(^```[\s\S]*?^```|`[^`\n]*`|\[\[[^\]\n]*\]\])/m).map(
-    (part, index) => index % 2 === 1 ? part : part.replace(
-      /[ \t]*\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()/g,
-      ""
-    )
-  ).join("");
+  let fence3 = "";
+  return note.split("\n").map((line) => {
+    const bare = line.replace(/^\s*(?:>\s*)*/, "");
+    const marker = /^(`{3,}|~{3,})/.exec(bare)?.[1];
+    if (fence3) {
+      if (marker && marker[0] === fence3[0] && marker.length >= fence3.length && !bare.slice(marker.length).trim()) {
+        fence3 = "";
+      }
+      return line;
+    }
+    if (marker) {
+      fence3 = marker;
+      return line;
+    }
+    return line.split(/(`[^`\n]*`|\[\[[^\]\n]*\]\])/).map(
+      (part, index) => index % 2 === 1 ? part : (index === 0 ? part.replace(LEADING_TIME, "$1") : part).replace(BRACKETED_TIME, "").replace(INLINE_TIME, "")
+    ).join("");
+  }).join("\n");
 }
 function timeLinker(url) {
   const id = youTubeId(url);
@@ -2826,10 +2844,20 @@ function normalizeProvenance(payload, context, sourceUrl, timingQuality, content
   const sourceHash = readString(raw, ["source_hash"]) || stableHash(normalizeSource(sourceUrl));
   const warnings = normalizeStringArray(raw.warnings) ?? [];
   if (timingQuality === "estimated") {
-    warnings?.push("\u90E8\u5206\u65F6\u95F4\u70B9\u4E3A\u4F30\u7B97\u503C\uFF0C\u5F15\u7528\u524D\u5E94\u56DE\u770B\u539F\u89C6\u9891\u3002");
+    warnings?.push(
+      tr(
+        "\u90E8\u5206\u65F6\u95F4\u70B9\u4E3A\u4F30\u7B97\u503C\uFF0C\u5F15\u7528\u524D\u5E94\u56DE\u770B\u539F\u89C6\u9891\u3002",
+        "Some times are estimates; check the video before quoting them."
+      )
+    );
   }
   if (timingQuality === "none") {
-    warnings?.push("\u5F53\u524D\u6587\u7A3F\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u8F74\uFF0C\u672A\u751F\u6210\u53EF\u70B9\u51FB\u8BC1\u636E\u65F6\u95F4\u70B9\u3002");
+    warnings?.push(
+      tr(
+        "\u5F53\u524D\u6587\u7A3F\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u8F74\uFF0C\u672A\u751F\u6210\u53EF\u70B9\u51FB\u8BC1\u636E\u65F6\u95F4\u70B9\u3002",
+        "This transcript has no reliable timing, so no clickable evidence times were made."
+      )
+    );
   }
   return {
     schema_version: VIDEO_ARTIFACT_SCHEMA_VERSION,
@@ -4023,7 +4051,11 @@ var NoteFactory = class {
     const learningItems = (entry.result.learning?.flashcards?.length || 0) + (entry.result.learning?.questions?.length || 0);
     if (learningItems > 0) fm.video_review_due = new Date(entry.timestamp).toISOString();
     const frontmatter = serializeScalarFrontmatter(fm);
-    const body = writeManagedKnowledgeMarkdown("", entry.result, entry.input.url).trim();
+    const body = writeManagedKnowledgeMarkdown(
+      "",
+      withoutGuessedTimes(entry.result),
+      entry.input.url
+    ).trim();
     try {
       return await this.app.vault.create(
         filePath,
@@ -4078,7 +4110,8 @@ ${body ? `${body}
     return candidate;
   }
 };
-function buildInsertionContent(result) {
+function buildInsertionContent(input) {
+  const result = withoutGuessedTimes(input);
   const lines = ["---", tr("## \u5904\u7406\u7ED3\u679C", "## Result")];
   if (result.video_title) {
     lines.push(
@@ -4174,6 +4207,9 @@ function formatDateTime(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
     date.getHours()
   )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+function withoutGuessedTimes(result) {
+  return result.transcript_untimed && result.note ? { ...result, note: dropTimestamps(result.note) } : result;
 }
 
 // utils/RetryUtils.ts
@@ -13670,8 +13706,13 @@ function buildNotePrompt(input) {
     const rest = total % 60;
     return (minutes2 < 10 ? "0" : "") + minutes2 + ":" + (rest < 10 ? "0" : "") + rest;
   }
+  function hasTime(segment) {
+    const start = segment.start;
+    return start !== null && start !== void 0 && start !== "" && Number.isFinite(Number(start));
+  }
+  const timed = segments.some(hasTime);
   const transcriptText2 = segments.length ? segments.map(function(segment) {
-    const time = Number.isFinite(Number(segment.start)) ? "[" + clock3(segment.start) + "] " : "";
+    const time = hasTime(segment) ? "[" + clock3(segment.start) + "] " : "";
     return time + "(" + segment.id + ") " + segment.text;
   }).join("\n") : transcript;
   const lines = [
@@ -13682,7 +13723,7 @@ function buildNotePrompt(input) {
     "Author: " + (input.author || "(none)"),
     "Requested content type: " + contentType,
     "",
-    segments.length ? "Transcript (each line: time, segment id in parentheses, words):" : "Transcript:",
+    segments.length ? timed ? "Transcript (each line: time, segment id in parentheses, words):" : "Transcript (each line: segment id in parentheses, words; this transcript has no times, so write no [mm:ss] anywhere in the note):" : "Transcript:",
     "---",
     transcriptText2,
     "---",
@@ -17877,8 +17918,9 @@ ${fieldLine}`;
             }
           }
           if (strategy === "append-number") {
+            const taken = (p) => exists(p) && p !== file.path;
             let index = 1;
-            while (exists(`${file.parent.path}/${cleanTitle} (${index}).md`)) index++;
+            while (taken(`${file.parent.path}/${cleanTitle} (${index}).md`)) index++;
             targetPath = `${file.parent.path}/${cleanTitle} (${index}).md`;
           }
         }
@@ -17901,8 +17943,9 @@ ${fieldLine}`;
             }
           }
           if (strategy === "append-number") {
+            const taken = (p) => exists(p) && p !== file.path;
             let index = 1;
-            while (exists(`${cleanTitle} (${index}).md`)) index++;
+            while (taken(`${cleanTitle} (${index}).md`)) index++;
             targetPath = `${cleanTitle} (${index}).md`;
           }
         }
