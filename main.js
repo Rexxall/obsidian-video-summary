@@ -31214,8 +31214,8 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
     const row = containerEl.createDiv({ cls: "vs-settings-feedback" });
     const env = {
       pluginVersion: this.plugin.manifest.version,
-      obsidianVersion: import_obsidian31.apiVersion,
-      os: platformName(import_obsidian31.Platform)
+      obsidianVersion: import_obsidian32.apiVersion,
+      os: platformName(import_obsidian32.Platform)
     };
     const link = (text2, kind) => {
       const button = row.createEl("button", {
