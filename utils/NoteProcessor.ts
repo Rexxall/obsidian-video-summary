@@ -600,8 +600,10 @@ export class NoteProcessor {
             }
           }
           if (strategy === 'append-number') {
+            // The note's own name counts as free: a copy "X (1)" renamed to X stays "X (1)".
+            const taken = (p: string) => exists(p) && p !== file.path;
             let index = 1;
-            while (exists(`${file.parent.path}/${cleanTitle} (${index}).md`)) index++;
+            while (taken(`${file.parent.path}/${cleanTitle} (${index}).md`)) index++;
             targetPath = `${file.parent.path}/${cleanTitle} (${index}).md`;
           }
         }
@@ -625,8 +627,9 @@ export class NoteProcessor {
             }
           }
           if (strategy === 'append-number') {
+            const taken = (p: string) => exists(p) && p !== file.path;
             let index = 1;
-            while (exists(`${cleanTitle} (${index}).md`)) index++;
+            while (taken(`${cleanTitle} (${index}).md`)) index++;
             targetPath = `${cleanTitle} (${index}).md`;
           }
         }
