@@ -308,6 +308,43 @@ function closeCjkBold(note) {
   }).join("\n");
 }
 
+// core/TimestampLinks.ts
+function timestampForNote(href, noteVideoUrl) {
+  const seconds = secondsInLink(href);
+  if (seconds === null || !noteVideoUrl) return null;
+  const linkVideo = videoKey(href);
+  return linkVideo && linkVideo === videoKey(noteVideoUrl) ? seconds : null;
+}
+function videoKey(url) {
+  const youTube = youTubeVideoId(url);
+  if (youTube) return `youtube:${youTube}`;
+  try {
+    const parsed = new URL(url);
+    if (!/(^|\.)bilibili\.com$/.test(parsed.hostname)) return null;
+    const bvid = /^\/video\/(BV[0-9A-Za-z]+)/.exec(parsed.pathname)?.[1];
+    if (!bvid) return null;
+    const page = parsed.searchParams.get("p");
+    return `bilibili:${bvid}${page && page !== "1" ? `:p${page}` : ""}`;
+  } catch {
+    return null;
+  }
+}
+function secondsInLink(href) {
+  let value = null;
+  try {
+    const parsed = new URL(href);
+    value = parsed.searchParams.get("t") ?? parsed.searchParams.get("start");
+    if (value === null && parsed.hash) value = new URLSearchParams(parsed.hash.slice(1)).get("t");
+  } catch {
+    return null;
+  }
+  if (value === null) return null;
+  if (/^\d+(\.\d+)?s?$/.test(value)) return Math.floor(Number.parseFloat(value));
+  const parts2 = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(value);
+  if (!parts2 || !value) return null;
+  return Number(parts2[1] ?? 0) * 3600 + Number(parts2[2] ?? 0) * 60 + Number(parts2[3] ?? 0);
+}
+
 // utils/i18n.ts
 var chinese = true;
 function setInterfaceLanguage(code) {
@@ -3263,6 +3300,7 @@ var DEFAULT_SETTINGS = {
   outputFolder: "",
   noteCssClass: "",
   readingViewForVideoNotes: true,
+  playTimestampsInObsidian: true,
   serifNumbers: true,
   defaultNoteProperties: "",
   articleTags: "",
@@ -15203,11 +15241,12 @@ function renderReaderPanel(container, ctx, job) {
   const sourceUrl = job.input.url || job.result?.artifact?.source_url || "";
   const reader = container.createDiv({ cls: "vs-reader" });
   const playerHost = reader.createDiv({ cls: "vs-reader-player" });
-  const player = createPlayer(playerHost, ctx, job, sourceUrl);
+  const requested = ctx.state.readerSeekSeconds;
+  const initialSeek = typeof requested === "number" && Number.isFinite(requested) ? requested : void 0;
+  ctx.state.readerSeekSeconds = void 0;
+  const player = createPlayer(playerHost, ctx, job, sourceUrl, initialSeek);
   ctx.registerPanelCleanup(() => player.destroy());
-  const initialSeek = ctx.state.readerSeekSeconds;
-  if (typeof initialSeek === "number" && Number.isFinite(initialSeek)) {
-    ctx.state.readerSeekSeconds = void 0;
+  if (initialSeek !== void 0 && !player.startsAtRequest) {
     window.setTimeout(() => player.seek(initialSeek), 0);
   }
   const toolbar = reader.createDiv({ cls: "vs-reader-toolbar" });
@@ -15432,13 +15471,13 @@ function insertIntoRecentNote(ctx, text2) {
     )
   );
 }
-function createPlayer(container, ctx, job, sourceUrl) {
+function createPlayer(container, ctx, job, sourceUrl, startAt) {
   const localSource = resolveLocalSource(ctx, job.input.localFile);
   if (localSource) return createHtmlPlayer(container, localSource);
   const youtubeId = extractYouTubeId(sourceUrl);
-  if (youtubeId) return createYouTubePlayer(container, youtubeId);
+  if (youtubeId) return createYouTubePlayer(container, youtubeId, startAt);
   const bilibiliId = extractBilibiliId(sourceUrl);
-  if (bilibiliId) return createBilibiliPlayer(container, bilibiliId);
+  if (bilibiliId) return createBilibiliPlayer(container, bilibiliId, startAt);
   const fallback = container.createDiv({ cls: "vs-reader-player-fallback" });
   const icon = fallback.createDiv({ cls: "vs-reader-player-icon" });
   (0, import_obsidian16.setIcon)(icon, "external-link");
@@ -15490,15 +15529,16 @@ function createHtmlPlayer(container, source) {
     }
   };
 }
-function createYouTubePlayer(container, videoId) {
+function createYouTubePlayer(container, videoId, startAt) {
   const frameId = `vs-reader-${Date.now().toString(36)}`;
+  const start = startAt !== void 0 ? `&start=${Math.max(0, Math.floor(startAt))}&autoplay=1` : "";
   const iframe = container.createEl("iframe", {
     cls: "vs-reader-iframe",
     attr: {
       id: frameId,
       src: `https://www.youtube.com/embed/${encodeURIComponent(
         videoId
-      )}?enablejsapi=1&playsinline=1&rel=0`,
+      )}?enablejsapi=1&playsinline=1&rel=0${start}`,
       title: tr("YouTube \u89C6\u9891", "YouTube video"),
       allow: "accelerometer; autoplay; encrypted-media; picture-in-picture",
       allowfullscreen: "true"
@@ -15525,7 +15565,10 @@ function createYouTubePlayer(container, videoId) {
   iframe.addEventListener("load", () => {
     iframe.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: frameId }), "*");
   });
+  if (startAt !== void 0)
+    window.setTimeout(() => listeners.forEach((listener) => listener(startAt)), 0);
   return {
+    startsAtRequest: startAt !== void 0,
     seek(seconds) {
       iframe.contentWindow?.postMessage(
         JSON.stringify({ event: "command", func: "seekTo", args: [seconds, true], id: frameId }),
@@ -15548,7 +15591,7 @@ function createYouTubePlayer(container, videoId) {
     }
   };
 }
-function createBilibiliPlayer(container, bvid) {
+function createBilibiliPlayer(container, bvid, startAt) {
   const iframe = container.createEl("iframe", {
     cls: "vs-reader-iframe",
     attr: {
@@ -15570,8 +15613,9 @@ function createBilibiliPlayer(container, bvid) {
       bvid
     )}&page=1&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
   };
-  loadAt(0);
+  loadAt(startAt ?? 0);
   return {
+    startsAtRequest: startAt !== void 0,
     seek(seconds) {
       loadAt(seconds);
       listeners.forEach((listener) => listener(seconds));
@@ -28627,6 +28671,8 @@ var SETTINGS_SEARCH_TERMS = [
   "Output folder",
   "\u89C6\u9891\u7B14\u8BB0\u7528\u9605\u8BFB\u89C6\u56FE\u6253\u5F00",
   "Open video notes in reading view",
+  "\u65F6\u95F4\u6233\u5728 Obsidian \u91CC\u64AD\u653E",
+  "Play timestamps in Obsidian",
   "\u6570\u5B57\u7528\u886C\u7EBF",
   "Serif numbers",
   "\u7B14\u8BB0\u6837\u5F0F\u7C7B",
@@ -28779,6 +28825,12 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     );
     this.registerMarkdownPostProcessor(
       (el, ctx) => decorateScreenBlocks(this.app, el, ctx, () => screenBlockMode(this.settings.screenBlocks))
+    );
+    this.registerDomEvent(
+      document,
+      "click",
+      (event) => void this.playTimestampLink(event),
+      { capture: true }
     );
     this.applyScreenBlockStyle();
     this.fileProcessor = new FileProcessor(this.app, this);
@@ -30734,6 +30786,29 @@ Suggestion: ${result.hint}`) : "";
       );
     }
   }
+  async playTimestampLink(event) {
+    if (this.settings.playTimestampsInObsidian === false) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    const anchor = event.target instanceof Element ? event.target.closest("a") : null;
+    const href = anchor?.getAttribute("href") || "";
+    if (!anchor || !/^https?:/.test(href)) return;
+    const leaf = this.app.workspace.getLeavesOfType("markdown").find((candidate) => candidate.view.containerEl.contains(anchor));
+    const file = leaf?.view instanceof import_obsidian32.MarkdownView ? leaf.view.file : null;
+    if (!file) return;
+    const link = this.app.metadataCache.getFileCache(file)?.frontmatter?.link;
+    const seconds = timestampForNote(href, typeof link === "string" ? link : void 0);
+    if (seconds === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const artifactId = await this.artifactIdForFile(file);
+    if (!artifactId) {
+      window.open(href);
+      return;
+    }
+    const view = await this.activateView();
+    view?.openArtifact(file.path, artifactId, seconds);
+  }
   async artifactIdForFile(file) {
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
     const direct = String(frontmatter?.video_artifact_id || "").trim();
@@ -32247,6 +32322,17 @@ Suggestion: ${res.hint}`) : "";
     ).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.readingViewForVideoNotes !== false).onChange(async (value) => {
         this.plugin.settings.readingViewForVideoNotes = value;
+        await this.plugin.saveSettings();
+      })
+    );
+    new import_obsidian32.Setting(section3).setName(tr("\u65F6\u95F4\u6233\u5728 Obsidian \u91CC\u64AD\u653E", "Play timestamps in Obsidian")).setDesc(
+      tr(
+        "\u70B9\u89C6\u9891\u7B14\u8BB0\u91CC\u7684\u65F6\u95F4\uFF0C\u5728\u65C1\u8FB9\u7684\u966A\u8BFB\u64AD\u653E\u5668\u91CC\u8DF3\u5230\u90A3\u4E00\u79D2\uFF1B\u6309\u4F4F Cmd/Ctrl \u70B9\u4ECD\u7528\u6D4F\u89C8\u5668\u6253\u5F00\u3002",
+        "Clicking a time in a video note plays that second in the read-along beside it; Cmd/Ctrl-click still opens the browser."
+      )
+    ).addToggle(
+      (toggle) => toggle.setValue(this.plugin.settings.playTimestampsInObsidian !== false).onChange(async (value) => {
+        this.plugin.settings.playTimestampsInObsidian = value;
         await this.plugin.saveSettings();
       })
     );
