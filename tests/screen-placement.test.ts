@@ -82,7 +82,7 @@ void test('each moment lands at the end of the section whose times cover it', ()
   assert.ok(at('病理表') > at('## 三、') && at('病理表') < at('video-summary-generated:end'));
   assert.match(
     placed,
-    /> \[!screen\] 屏幕 \[4:39\]\(https:\/\/www\.youtube\.com\/watch\?v=abc&t=279s\) 总览图\n> !\[\[s-画面-439\.jpg\]\]/,
+    /> \[!screen\]- 屏幕 \[4:39\]\(https:\/\/www\.youtube\.com\/watch\?v=abc&t=279s\) 总览图\n> !\[\[s-画面-439\.jpg\]\]/,
   );
   assert.ok(placed.startsWith('---\nlink:'));
   assert.ok(placed.includes('transcript\n<!-- video-summary-transcript:end -->'));

@@ -74,8 +74,9 @@ export function screenBlock(moment: ReadMoment, sourceUrl: string | undefined): 
     const marks = fence(moment.text);
     lines.push('', `${marks}text`, ...moment.text.split('\n'), marks);
   }
+  // Folded by Obsidian itself ("-"), so a phone without the plugin shows one line per frame.
   return [
-    `${CALLOUT} ${lines[0]}`,
+    `${CALLOUT}- ${lines[0]}`,
     ...lines.slice(1).map((line) => (line ? `> ${line}` : '>')),
   ].join('\n');
 }

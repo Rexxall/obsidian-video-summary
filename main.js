@@ -425,6 +425,12 @@ function decorateScreenBlocks(app, el, ctx, mode) {
       pre.replaceWith(details);
       details.append(pre);
     }
+    const releaseNativeFold = () => {
+      callout.removeClass("is-collapsible", "is-collapsed");
+      content.style.removeProperty("display");
+      title.querySelector(":scope > .callout-fold")?.remove();
+    };
+    releaseNativeFold();
     const setFolded = (folded) => {
       callout.toggleClass("is-folded", folded);
       cell?.toggleClass("is-folded", folded);
@@ -439,6 +445,7 @@ function decorateScreenBlocks(app, el, ctx, mode) {
       event.preventDefault();
       event.stopPropagation();
       setFolded(!callout.hasClass("is-folded"));
+      window.setTimeout(releaseNativeFold, 0);
     };
     title.addEventListener("click", toggle);
     title.addEventListener("keydown", (event) => {
@@ -22411,7 +22418,7 @@ function screenBlock(moment, sourceUrl) {
     lines.push("", `${marks}text`, ...moment.text.split("\n"), marks);
   }
   return [
-    `${CALLOUT} ${lines[0]}`,
+    `${CALLOUT}- ${lines[0]}`,
     ...lines.slice(1).map((line) => line ? `> ${line}` : ">")
   ].join("\n");
 }

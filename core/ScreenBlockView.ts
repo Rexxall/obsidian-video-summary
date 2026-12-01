@@ -83,6 +83,14 @@ export function decorateScreenBlocks(
       details.append(pre);
     }
 
+    // The note folds the block with Obsidian's own marker (> [!screen]-) for readers without the
+    // plugin. Here the plugin draws and folds it, so Obsidian's fold steps aside.
+    const releaseNativeFold = () => {
+      callout.removeClass('is-collapsible', 'is-collapsed');
+      content.style.removeProperty('display');
+      title.querySelector(':scope > .callout-fold')?.remove();
+    };
+    releaseNativeFold();
     const setFolded = (folded: boolean) => {
       callout.toggleClass('is-folded', folded);
       cell?.toggleClass('is-folded', folded);
@@ -99,6 +107,8 @@ export function decorateScreenBlocks(
       event.preventDefault();
       event.stopPropagation();
       setFolded(!callout.hasClass('is-folded'));
+      // Obsidian's own fold handler may run on the same click: undo it right after.
+      window.setTimeout(releaseNativeFold, 0);
     };
     title.addEventListener('click', toggle);
     title.addEventListener('keydown', (event) => {
