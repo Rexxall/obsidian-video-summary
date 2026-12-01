@@ -74,6 +74,42 @@ test('a transcript without timing keeps no guessed times, but code and real link
   );
 });
 
+test('dropping times keeps headings, list items and every kind of code intact', () => {
+  const note = [
+    '## [00:15]: Intro',
+    '## [00:30]：中文标题',
+    '- [01:45]: a bullet',
+    '- [02:00]：中文要点',
+    '1. [02:05] a step',
+    '> - [02:10] quoted item',
+    'see this ([02:15]) and （[02:30]） here',
+    '~~~',
+    'at [03:15]',
+    '~~~',
+    '> ```text',
+    '> at [03:00]',
+    '> ```',
+  ].join('\n');
+  assert.equal(
+    dropTimestamps(note),
+    [
+      '## Intro',
+      '## 中文标题',
+      '- a bullet',
+      '- 中文要点',
+      '1. a step',
+      '> - quoted item',
+      'see this and here',
+      '~~~',
+      'at [03:15]',
+      '~~~',
+      '> ```text',
+      '> at [03:00]',
+      '> ```',
+    ].join('\n'),
+  );
+});
+
 test('two times written side by side stay apart, and a range may use a wave dash', () => {
   const url = 'https://www.youtube.com/watch?v=NNnIGh9g6fA';
   const linked = linkTimestamps('- 発言 [01:41][01:46]', url);

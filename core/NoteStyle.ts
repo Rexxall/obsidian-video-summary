@@ -241,23 +241,55 @@ export function linkTimestamps(note: string, url: string | undefined): string {
     .join('');
 }
 
+const TIME = String.raw`\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()`;
+const LEADING_TIME = new RegExp(
+  String.raw`^(\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?)` +
+    TIME +
+    String.raw`\s*[:：]?\s*`,
+);
+const BRACKETED_TIME = new RegExp(String.raw`[ \t]*[(（]\s*` + TIME + String.raw`\s*[)）]`, 'g');
+const INLINE_TIME = new RegExp(String.raw`[ \t]*` + TIME, 'g');
+
 /**
- * For a transcript without timing: times written as [12:34] or [00:26–00:52] are dropped, with
- * the space before them. Code and diagrams stay as written; links the writer made are left alone.
+ * For a transcript without timing: times written as [12:34] or [00:26–00:52] are dropped. A time
+ * that opens a heading or list item goes with the colon after it, so the line stays a heading or
+ * an item; a time in brackets goes with its brackets. Code (fenced with ``` or ~~~, also inside
+ * callouts), inline code, [[links]] and links the writer made are left alone.
  */
 export function dropTimestamps(note: string): string {
-  // Code blocks, inline code and [[links]] are kept as written.
+  let fence = '';
   return note
-    .split(/(^```[\s\S]*?^```|`[^`\n]*`|\[\[[^\]\n]*\]\])/m)
-    .map((part, index) =>
-      index % 2 === 1
-        ? part
-        : part.replace(
-            /[ \t]*\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()/g,
-            '',
-          ),
-    )
-    .join('');
+    .split('\n')
+    .map((line) => {
+      const bare = line.replace(/^\s*(?:>\s*)*/, '');
+      const marker = /^(`{3,}|~{3,})/.exec(bare)?.[1];
+      if (fence) {
+        if (
+          marker &&
+          marker[0] === fence[0] &&
+          marker.length >= fence.length &&
+          !bare.slice(marker.length).trim()
+        ) {
+          fence = '';
+        }
+        return line;
+      }
+      if (marker) {
+        fence = marker;
+        return line;
+      }
+      return line
+        .split(/(`[^`\n]*`|\[\[[^\]\n]*\]\])/)
+        .map((part, index) =>
+          index % 2 === 1
+            ? part
+            : (index === 0 ? part.replace(LEADING_TIME, '$1') : part)
+                .replace(BRACKETED_TIME, '')
+                .replace(INLINE_TIME, ''),
+        )
+        .join('');
+    })
+    .join('\n');
 }
 
 function timeLinker(url: string | undefined): ((seconds: number) => string) | null {
