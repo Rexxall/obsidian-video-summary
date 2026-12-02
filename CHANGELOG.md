@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here.
 
+## 2.16.1
+
+- First release of everything listed under 2.16.0, which was tagged but never published.
+
 ## 2.16.0
 
 - **Frames in a note fold to one line.** Each `[!screen]` block now shows as a row with a small thumbnail, the time and a title; click it to open the frame beside its one-line description, with the copied screen text behind a **Screen text, N lines** button. Click the frame to see it full width; the time still opens the video at that second. **Settings → Video Summary → Frames in the note** chooses _one line_ (default), _film frames_ (folded frames line up as a film strip) or _always open_. Notes already written change too, with nothing to regenerate; with the plugin off they stay folded as ordinary Obsidian callouts.
