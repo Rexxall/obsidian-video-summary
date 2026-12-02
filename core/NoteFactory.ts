@@ -150,6 +150,10 @@ export class NoteFactory {
     await this.app.fileManager.processFrontMatter(copy, (fm: Record<string, unknown>) => {
       fm.video_summary_status = 'pending';
       if ('status' in fm) fm.status = 'pending';
+      // The copy gets its own record and stays out of the original's course; an older note's
+      // record id would point it back at the original's record.
+      for (const key of ['video_artifact_id', 'video_course_id', 'video_course_ids'])
+        delete fm[key];
     });
     return copy;
   }

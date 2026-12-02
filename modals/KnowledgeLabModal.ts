@@ -1,4 +1,4 @@
-import { App, Modal, Notice, TFile, TFolder, normalizePath } from 'obsidian';
+import { App, Menu, Modal, Notice, TFile, TFolder, normalizePath } from 'obsidian';
 import type VideoSummaryPlugin from '../main';
 import type { VideoKnowledgeArtifact } from '../types';
 import { buildClaimLabReport, stableTextHash, upsertClaimLabMarkdown } from '../core/ClaimLab';
@@ -37,7 +37,7 @@ export class KnowledgeLabModal extends Modal {
   }
 
   onOpen(): void {
-    this.modalEl.addClass('ap', 'ap-modal');
+    this.modalEl.addClass('ap', 'ap-modal', 'vs-knowledge-lab-modal');
     this.contentEl.empty();
     this.contentEl.addClass('vs-modal', 'vs-knowledge-lab');
     this.contentEl.createEl('h2', {
@@ -245,6 +245,32 @@ export class KnowledgeLabModal extends Modal {
         cls: 'vs-memory-evidence-type',
         text: result.evidence_type,
       });
+      // The same video in several notes shows as one result; the count opens any of them.
+      if (result.note_paths.length > 1) {
+        const notes = heading.createEl('button', {
+          cls: 'vs-memory-notes',
+          text: tr(`${result.note_paths.length} 篇笔记`, `${result.note_paths.length} notes`),
+          attr: { type: 'button', title: result.note_paths.join('\n') },
+        });
+        notes.addEventListener('click', (event) => {
+          // The click must not reach the page, which would close the menu straight away.
+          event.preventDefault();
+          event.stopPropagation();
+          const menu = new Menu();
+          for (const path of result.note_paths) {
+            menu.addItem((item) =>
+              item
+                .setTitle(path.split('/').pop()?.replace(/\.md$/, '') || path)
+                .setIcon('file-text')
+                .onClick(() => {
+                  this.close();
+                  void this.app.workspace.openLinkText(path, '', false);
+                }),
+            );
+          }
+          menu.showAtMouseEvent(event);
+        });
+      }
       heading.createSpan({
         cls: 'vs-memory-score',
         text: result.score.toFixed(2),
@@ -286,7 +312,8 @@ export class KnowledgeLabModal extends Modal {
       ) {
         const source = index.getArtifact(sourceArtifactId);
         const target = index.getArtifact(result.artifact_id);
-        if (source && target) {
+        // Two notes of the same video are not a relation to review.
+        if (source && target && source.source.source_hash !== target.source.source_hash) {
           relationTargets.add(result.artifact_id);
           this.renderRelationReview(card, suggestArtifactRelation(source, target));
         }

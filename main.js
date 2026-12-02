@@ -4141,6 +4141,8 @@ ${body ? `${body}
     await this.app.fileManager.processFrontMatter(copy, (fm) => {
       fm.video_summary_status = "pending";
       if ("status" in fm) fm.status = "pending";
+      for (const key of ["video_artifact_id", "video_course_id", "video_course_ids"])
+        delete fm[key];
     });
     return copy;
   }
@@ -20005,6 +20007,41 @@ async function youTubeOEmbed(url, get) {
   }
 }
 
+// core/RecordOwnership.ts
+function decideRecordOwnership(input) {
+  const { notePath, sourceHash, candidate, linked, noteExists, propertyOwner } = input;
+  if (!notePath) return { kind: "same" };
+  if (linked && linked.artifact_id !== candidate?.artifact_id && linked.source.source_hash === sourceHash && (!linked.source.note_path || linked.source.note_path === notePath)) {
+    return { kind: "own", artifactId: linked.artifact_id };
+  }
+  const owner = candidate?.source.note_path;
+  if (owner && owner !== notePath && noteExists(owner)) return { kind: "fork" };
+  if (candidate && propertyOwner && propertyOwner !== notePath) return { kind: "fork" };
+  return { kind: "same" };
+}
+function forkArtifactId(baseId, randomHex2) {
+  const tail = randomHex2().toLowerCase().replace(/[^a-f0-9]/g, "").slice(0, 8).padEnd(8, "0");
+  return `${baseId.slice(0, 118)}-n${tail}`;
+}
+function randomHex() {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+function carriedOver(previous, forkedFrom) {
+  const highlightsFrom = previous ?? forkedFrom;
+  return {
+    highlights: highlightsFrom?.highlights ?? [],
+    highlightSegments: highlightsFrom?.segments ?? [],
+    relatedNotes: previous?.related_notes ?? [],
+    previousForCourses: previous,
+    createdAt: previous?.created_at
+  };
+}
+function isCopyArtifactId(id, baseId) {
+  return id.startsWith(`${baseId.slice(0, 118)}-n`) && /-n[0-9a-f]{8}$/.test(id) && id.length <= 128;
+}
+
 // core/ArtifactStore.ts
 var VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION = 3;
 var ARTIFACT_FILE_SUFFIX = ".json";
@@ -20424,7 +20461,9 @@ async function migrateVideoKnowledgeArtifact(raw, now = /* @__PURE__ */ new Date
       source_hash: readString3(sourceRaw.source_hash)
     })
   };
-  const artifactId = stableArtifactId(source.source_hash);
+  const videoId = stableArtifactId(source.source_hash);
+  const declaredId = readString3(working.artifact_id);
+  const artifactId = isCopyArtifactId(declaredId, videoId) ? declaredId : videoId;
   const createdAt = validIso(working.created_at) || now.toISOString();
   const updatedAt = validIso(working.updated_at) || createdAt;
   const artifact = {
@@ -23665,13 +23704,27 @@ ${buildInsertionContent(result)}`
       notePath: job.notePath,
       previous
     });
-    const { source, sourceHash, artifactId } = identity;
-    if (!previous) {
-      try {
-        previous = await this.plugin.artifactStore.load(artifactId);
-      } catch (error) {
-        if (!(error instanceof ArtifactNotFoundError)) throw error;
-      }
+    const { source, sourceHash } = identity;
+    let artifactId = identity.artifactId;
+    if (!previous) previous = await this.loadIfStored(artifactId);
+    let forkedFrom;
+    const linkedId = job.notePath ? this.plugin.noteLinks.get(job.notePath)?.artifactId : void 0;
+    const linked = linkedId && linkedId !== previous?.artifact_id ? await this.loadIfStored(linkedId).catch(() => void 0) : void 0;
+    const ownership = decideRecordOwnership({
+      notePath: job.notePath,
+      sourceHash,
+      candidate: previous,
+      linked,
+      noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof import_obsidian24.TFile,
+      propertyOwner: previous ? this.noteCarryingId(previous.artifact_id, job.notePath) : void 0
+    });
+    if (ownership.kind === "own" && linked) {
+      artifactId = ownership.artifactId;
+      previous = linked;
+    } else if (ownership.kind === "fork") {
+      forkedFrom = previous;
+      previous = void 0;
+      artifactId = await this.freeForkId(artifactId);
     }
     const localizedMedia = await new MediaAssetLocalizer(
       this.plugin.app.vault.adapter,
@@ -23702,6 +23755,7 @@ ${buildInsertionContent(result)}`
       media_asset_root: managedMediaRoot,
       warnings: uniqueStrings4([...result.artifact?.warnings || [], ...localizedMedia.warnings])
     };
+    const carried = carriedOver(previous, forkedFrom);
     const artifact = {
       schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
       artifact_id: artifactId,
@@ -23724,15 +23778,15 @@ ${buildInsertionContent(result)}`
       // `related_notes` is the reviewed state, never backend-owned output.
       // Suggestions are shown by Knowledge Lab and enter this array only via
       // ArtifactStore.updateRelatedNotes after explicit confirmation.
-      related_notes: previous?.related_notes ?? [],
+      related_notes: carried.relatedNotes,
       highlights: rebaseHighlightsForSegments(
-        previous?.highlights || [],
-        previous?.segments || [],
+        carried.highlights,
+        carried.highlightSegments,
         result.video_segments || []
       ),
-      course_ids: await this.courseIdsFor(job, previous),
+      course_ids: await this.courseIdsFor(job, carried.previousForCourses),
       provenance,
-      created_at: previous?.created_at || now,
+      created_at: carried.createdAt || now,
       updated_at: now
     };
     const saved = await this.plugin.artifactStore.save(artifact);
@@ -23767,6 +23821,31 @@ ${buildInsertionContent(result)}`
     job.input.artifactId = saved.artifact_id;
     job.input.highlightedSegmentIds = saved.highlights.map((highlight) => highlight.segment_id);
     return saved;
+  }
+  async loadIfStored(artifactId) {
+    try {
+      return await this.plugin.artifactStore.load(artifactId);
+    } catch (error) {
+      if (error instanceof ArtifactNotFoundError) return void 0;
+      throw error;
+    }
+  }
+  /** Another note whose properties still name this record (older notes carried the id). */
+  noteCarryingId(artifactId, except) {
+    for (const file of this.plugin.app.vault.getMarkdownFiles()) {
+      if (file.path === except) continue;
+      const id = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+      if (typeof id === "string" && id.trim() === artifactId) return file.path;
+    }
+    return void 0;
+  }
+  /** A copy's new id, checked against the store so two copies never share one. */
+  async freeForkId(baseId) {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const id = forkArtifactId(baseId, randomHex);
+      if (!await this.loadIfStored(id)) return id;
+    }
+    throw new Error("Could not find a free record id for the copy");
   }
   attentionContextFor(job) {
     if (!job.notePath) return void 0;
@@ -25964,7 +26043,7 @@ var CrossModalMemoryIndex = class {
     const limit = clamp2(options.limit ?? 30, 1, CROSS_MODAL_MEMORY_LIMITS.searchResults);
     return this.records.filter((record) => matchesFilters(record, filters)).map((record) => scoreRecord(record, normalizedQuery, queryTokens)).filter((result) => !!result).sort(
       (left, right) => right.score - left.score || right.generated_at.localeCompare(left.generated_at) || left.record_id.localeCompare(right.record_id)
-    ).slice(0, limit);
+    ).filter(mergeSameVideo((artifactId) => this.artifacts.get(artifactId))).slice(0, limit);
   }
   getArtifact(artifactId) {
     return this.artifacts.get(artifactId);
@@ -26214,7 +26293,8 @@ function scoreRecord(record, normalizedQuery, queryTokens) {
     score: Math.round(score * 1e3) / 1e3,
     score_explanation: components,
     generated_at: record.generated_at,
-    updated_at: record.updated_at
+    updated_at: record.updated_at,
+    note_paths: record.note_path ? [record.note_path] : []
   };
 }
 var FIELD_WEIGHTS = {
@@ -26394,6 +26474,28 @@ function clamp2(value, minimum, maximum) {
 function roundScore2(value) {
   return Math.round(Math.max(0, Math.min(1, value)) * 1e3) / 1e3;
 }
+function mergeSameVideo(artifactOf) {
+  const kept = /* @__PURE__ */ new Map();
+  return (result) => {
+    const video = artifactOf(result.artifact_id)?.source?.source_hash;
+    if (!video) return true;
+    const key = [
+      video,
+      result.evidence_type,
+      result.timestamp ?? "",
+      normalizeSearchText2(result.text)
+    ].join("\0");
+    const first = kept.get(key);
+    if (!first) {
+      kept.set(key, result);
+      return true;
+    }
+    for (const path of result.note_paths) {
+      if (!first.note_paths.includes(path)) first.note_paths.push(path);
+    }
+    return false;
+  };
+}
 
 // modals/KnowledgeLabModal.ts
 var import_obsidian30 = require("obsidian");
@@ -26406,7 +26508,7 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
     this.mode = mode;
   }
   onOpen() {
-    this.modalEl.addClass("ap", "ap-modal");
+    this.modalEl.addClass("ap", "ap-modal", "vs-knowledge-lab-modal");
     this.contentEl.empty();
     this.contentEl.addClass("vs-modal", "vs-knowledge-lab");
     this.contentEl.createEl("h2", {
@@ -26590,6 +26692,27 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
         cls: "vs-memory-evidence-type",
         text: result.evidence_type
       });
+      if (result.note_paths.length > 1) {
+        const notes = heading.createEl("button", {
+          cls: "vs-memory-notes",
+          text: tr(`${result.note_paths.length} \u7BC7\u7B14\u8BB0`, `${result.note_paths.length} notes`),
+          attr: { type: "button", title: result.note_paths.join("\n") }
+        });
+        notes.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const menu = new import_obsidian30.Menu();
+          for (const path of result.note_paths) {
+            menu.addItem(
+              (item) => item.setTitle(path.split("/").pop()?.replace(/\.md$/, "") || path).setIcon("file-text").onClick(() => {
+                this.close();
+                void this.app.workspace.openLinkText(path, "", false);
+              })
+            );
+          }
+          menu.showAtMouseEvent(event);
+        });
+      }
       heading.createSpan({
         cls: "vs-memory-score",
         text: result.score.toFixed(2),
@@ -26620,7 +26743,7 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
       if (sourceArtifactId && sourceArtifactId !== result.artifact_id && !relationTargets.has(result.artifact_id)) {
         const source = index.getArtifact(sourceArtifactId);
         const target2 = index.getArtifact(result.artifact_id);
-        if (source && target2) {
+        if (source && target2 && source.source.source_hash !== target2.source.source_hash) {
           relationTargets.add(result.artifact_id);
           this.renderRelationReview(card, suggestArtifactRelation(source, target2));
         }

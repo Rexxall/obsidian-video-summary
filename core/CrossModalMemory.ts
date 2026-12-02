@@ -79,11 +79,16 @@ export interface MemorySearchResult {
   score_explanation: MemoryScoreComponent[];
   generated_at: string;
   updated_at: string;
+  /**
+   * Every note that holds this same piece of evidence. Two notes of one video (a re-run written
+   * into a copy) each keep a record, and the search shows them as one result.
+   */
+  note_paths: string[];
 }
 
 interface MemoryRecord extends Omit<
   MemorySearchResult,
-  'snippet' | 'highlights' | 'score' | 'score_explanation'
+  'snippet' | 'highlights' | 'score' | 'score_explanation' | 'note_paths'
 > {
   normalized_text: string;
   tokens: Set<string>;
@@ -169,6 +174,7 @@ export class CrossModalMemoryIndex {
           right.generated_at.localeCompare(left.generated_at) ||
           left.record_id.localeCompare(right.record_id),
       )
+      .filter(mergeSameVideo((artifactId) => this.artifacts.get(artifactId)))
       .slice(0, limit);
   }
 
@@ -478,6 +484,7 @@ function scoreRecord(
     score_explanation: components,
     generated_at: record.generated_at,
     updated_at: record.updated_at,
+    note_paths: record.note_path ? [record.note_path] : [],
   };
 }
 
@@ -709,4 +716,33 @@ function clamp(value: number, minimum: number, maximum: number): number {
 
 function roundScore(value: number): number {
   return Math.round(Math.max(0, Math.min(1, value)) * 1000) / 1000;
+}
+
+/**
+ * Keep the first (best ranked) result of each piece of evidence that several notes of the same
+ * video hold, and list all of those notes on it. Results are already sorted best first.
+ */
+function mergeSameVideo(
+  artifactOf: (artifactId: string) => VideoKnowledgeArtifact | undefined,
+): (result: MemorySearchResult) => boolean {
+  const kept = new Map<string, MemorySearchResult>();
+  return (result) => {
+    const video = artifactOf(result.artifact_id)?.source?.source_hash;
+    if (!video) return true;
+    const key = [
+      video,
+      result.evidence_type,
+      result.timestamp ?? '',
+      normalizeSearchText(result.text),
+    ].join('\u0000');
+    const first = kept.get(key);
+    if (!first) {
+      kept.set(key, result);
+      return true;
+    }
+    for (const path of result.note_paths) {
+      if (!first.note_paths.includes(path)) first.note_paths.push(path);
+    }
+    return false;
+  };
 }

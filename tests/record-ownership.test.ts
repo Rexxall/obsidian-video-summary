@@ -1,0 +1,157 @@
+import * as assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { carriedOver, decideRecordOwnership, forkArtifactId } from '../core/RecordOwnership';
+
+const HASH = 'a1b2c3d4e5f6';
+const record = (id: string, notePath?: string, sourceHash = HASH) => ({
+  artifact_id: id,
+  source: { note_path: notePath, source_hash: sourceHash },
+});
+const exists =
+  (...paths: string[]) =>
+  (path: string) =>
+    paths.includes(path);
+
+void test('a re-run written into a copy gets its own record while the original note is still there', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk (1).md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      noteExists: exists('Inbox/Talk.md', 'Inbox/Talk (1).md'),
+    }),
+    { kind: 'fork' },
+  );
+});
+
+void test('running the original again keeps its record', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk.md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      noteExists: exists('Inbox/Talk.md', 'Inbox/Talk (1).md'),
+    }),
+    { kind: 'same' },
+  );
+});
+
+void test('a renamed note keeps its record: the old path is gone', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Renamed.md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      noteExists: exists('Inbox/Renamed.md'),
+    }),
+    { kind: 'same' },
+  );
+});
+
+void test('running a copy again saves to the copy’s own record, not a third one', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk (1).md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      linked: record('vka-base-n0011aabb', 'Inbox/Talk (1).md'),
+      noteExists: exists('Inbox/Talk.md', 'Inbox/Talk (1).md'),
+    }),
+    { kind: 'own', artifactId: 'vka-base-n0011aabb' },
+  );
+});
+
+void test('a record of another video linked to the note is not taken as its own', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk (1).md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      linked: record('vka-other', 'Inbox/Talk (1).md', 'ffffeeee0000'),
+      noteExists: exists('Inbox/Talk.md', 'Inbox/Talk (1).md'),
+    }),
+    { kind: 'fork' },
+  );
+});
+
+void test('old data a copy already took over is not moved back: the original gets a new record', () => {
+  // Before this change the copy's run moved the video's record to the copy.
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk.md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk (1).md'),
+      noteExists: exists('Inbox/Talk.md', 'Inbox/Talk (1).md'),
+    }),
+    { kind: 'fork' },
+  );
+});
+
+void test('a first run, or a run without a note, uses the video’s record', () => {
+  assert.deepEqual(
+    decideRecordOwnership({ notePath: 'Inbox/Talk.md', sourceHash: HASH, noteExists: exists() }),
+    { kind: 'same' },
+  );
+  assert.deepEqual(
+    decideRecordOwnership({
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      noteExists: exists('Inbox/Talk.md'),
+    }),
+    { kind: 'same' },
+  );
+});
+
+void test('a copy’s id keeps the video’s id, adds a short tail and stays within the store’s rules', () => {
+  const id = forkArtifactId('vka-28a1db2169bd0b3289574ea215adde6b', () => 'C0FFEE12');
+  assert.equal(id, 'vka-28a1db2169bd0b3289574ea215adde6b-nc0ffee12');
+  assert.match(id, /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/);
+  const long = forkArtifactId('v'.repeat(128), () => 'zz');
+  assert.ok(long.length <= 128);
+  assert.match(long, /-n00000000$/);
+});
+
+void test('a copy takes the original’s highlights; related notes, courses, date and progress stay', () => {
+  const original = {
+    highlights: [{ segment_id: 's1' }],
+    segments: [{ id: 's1' }],
+    related_notes: [{ path: 'Other.md' }],
+    course_ids: ['course-a'],
+    created_at: '2026-11-01T00:00:00Z',
+  };
+  const copy = carriedOver(undefined, original);
+  assert.deepEqual(copy.highlights, [{ segment_id: 's1' }]);
+  assert.deepEqual(copy.highlightSegments, [{ id: 's1' }]);
+  assert.deepEqual(copy.relatedNotes, []);
+  assert.equal(copy.previousForCourses, undefined);
+  assert.equal(copy.createdAt, undefined);
+
+  const same = carriedOver(original, undefined);
+  assert.deepEqual(same.relatedNotes, [{ path: 'Other.md' }]);
+  assert.equal(same.previousForCourses, original);
+  assert.equal(same.createdAt, '2026-11-01T00:00:00Z');
+});
+
+void test('an older note that names the record in its properties keeps it, even with a stale path', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk (1).md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Old name.md'),
+      noteExists: exists('Inbox/Talk.md', 'Inbox/Talk (1).md'),
+      propertyOwner: 'Inbox/Talk.md',
+    }),
+    { kind: 'fork' },
+  );
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk.md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Old name.md'),
+      noteExists: exists('Inbox/Talk.md'),
+      propertyOwner: undefined,
+    }),
+    { kind: 'same' },
+  );
+});

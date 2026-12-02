@@ -1,4 +1,5 @@
 import type { DataAdapter, ListedFiles } from 'obsidian';
+import { isCopyArtifactId } from './RecordOwnership';
 import type {
   RelatedNoteSuggestion,
   UserHighlight,
@@ -593,7 +594,11 @@ export async function migrateVideoKnowledgeArtifact(
       source_hash: readString(sourceRaw.source_hash),
     }),
   };
-  const artifactId = stableArtifactId(source.source_hash);
+  // A record's id comes from its video. A copy of the same video keeps the id made for it from
+  // that one (see RecordOwnership), so it stays a separate record.
+  const videoId = stableArtifactId(source.source_hash);
+  const declaredId = readString(working.artifact_id);
+  const artifactId = isCopyArtifactId(declaredId, videoId) ? declaredId : videoId;
   const createdAt = validIso(working.created_at) || now.toISOString();
   const updatedAt = validIso(working.updated_at) || createdAt;
 

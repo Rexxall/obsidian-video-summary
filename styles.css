@@ -3327,9 +3327,13 @@ body {
 }
 
 /* 跨视频记忆与论点实验室 */
+/* The dialog itself takes the width; sizing only the content let it run past the dialog's edge. */
+.modal.vs-knowledge-lab-modal {
+  width: min(920px, 92vw);
+  max-width: 92vw;
+}
 .vs-knowledge-lab {
-  width: min(920px, 86vw);
-  max-width: 920px;
+  min-width: 0;
 }
 :is(.vs-knowledge-lab-intro, .vs-memory-status, .vs-memory-meta) {
   color: var(--vs-ink-2);
@@ -3402,6 +3406,21 @@ body {
   color: var(--vs-mute);
   font-size: var(--font-ui-smaller);
 }
+.vs-memory-result-heading button.vs-memory-notes:not(.clickable-icon) {
+  height: auto;
+  padding: 1px 8px;
+  border: none;
+  border-radius: 999px;
+  background: var(--vs-hover);
+  box-shadow: none;
+  color: var(--vs-ink-2);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.vs-memory-result-heading button.vs-memory-notes:not(.clickable-icon):hover {
+  color: var(--vs-ink);
+}
 .vs-memory-score {
   color: var(--vs-accent-text);
   font-variant-numeric: tabular-nums;
@@ -3416,6 +3435,11 @@ body {
   border-radius: 2px;
   background: rgba(var(--color-yellow-rgb), 0.35);
   color: inherit;
+}
+/* Light text on a bright yellow wash fell under 4.5:1 in dark mode; a softer wash keeps it readable. */
+.theme-dark .vs-memory-snippet mark {
+  background: rgba(var(--color-yellow-rgb), 0.22);
+  color: var(--text-normal);
 }
 .vs-memory-score-details {
   margin-top: 6px;
@@ -3494,7 +3518,7 @@ body {
   color: var(--vs-ink-2);
 }
 @media (max-width: 620px) {
-  .vs-knowledge-lab {
+  .modal.vs-knowledge-lab-modal {
     width: auto;
   }
   .vs-memory-relation-source {

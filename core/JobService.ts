@@ -47,6 +47,7 @@ import { tr } from '../utils/i18n';
 import { type ReadMoment, wantsVisual, wantsVisualBefore } from './VisualSection';
 import { canReadScreen } from './VisualReader';
 import { screenNotesFor } from './ScreenPlacement';
+import { carriedOver, decideRecordOwnership, forkArtifactId, randomHex } from './RecordOwnership';
 export interface SubmitOptions {
   mode: ProcessingMode;
   language: SupportedLanguage;
@@ -933,13 +934,33 @@ export class JobService {
       notePath: job.notePath,
       previous,
     });
-    const { source, sourceHash, artifactId } = identity;
-    if (!previous) {
-      try {
-        previous = await this.plugin.artifactStore.load(artifactId);
-      } catch (error) {
-        if (!(error instanceof ArtifactNotFoundError)) throw error;
-      }
+    const { source, sourceHash } = identity;
+    let artifactId = identity.artifactId;
+    if (!previous) previous = await this.loadIfStored(artifactId);
+    // One record per note: a copy of the same video gets its own record instead of taking over
+    // the original's evidence, study cards, highlights and progress.
+    let forkedFrom: VideoKnowledgeArtifact | undefined;
+    const linkedId = job.notePath ? this.plugin.noteLinks.get(job.notePath)?.artifactId : undefined;
+    // A damaged record linked to this note must not stop the save; it is simply not this note's.
+    const linked =
+      linkedId && linkedId !== previous?.artifact_id
+        ? await this.loadIfStored(linkedId).catch(() => undefined)
+        : undefined;
+    const ownership = decideRecordOwnership({
+      notePath: job.notePath,
+      sourceHash,
+      candidate: previous,
+      linked,
+      noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof TFile,
+      propertyOwner: previous ? this.noteCarryingId(previous.artifact_id, job.notePath) : undefined,
+    });
+    if (ownership.kind === 'own' && linked) {
+      artifactId = ownership.artifactId;
+      previous = linked;
+    } else if (ownership.kind === 'fork') {
+      forkedFrom = previous;
+      previous = undefined;
+      artifactId = await this.freeForkId(artifactId);
     }
     const localizedMedia = await new MediaAssetLocalizer(
       this.plugin.app.vault.adapter,
@@ -975,6 +996,7 @@ export class JobService {
       warnings: uniqueStrings([...(result.artifact?.warnings || []), ...localizedMedia.warnings]),
     } satisfies VideoKnowledgeArtifact['provenance'];
 
+    const carried = carriedOver(previous, forkedFrom);
     const artifact: VideoKnowledgeArtifact = {
       schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
       artifact_id: artifactId,
@@ -997,15 +1019,15 @@ export class JobService {
       // `related_notes` is the reviewed state, never backend-owned output.
       // Suggestions are shown by Knowledge Lab and enter this array only via
       // ArtifactStore.updateRelatedNotes after explicit confirmation.
-      related_notes: previous?.related_notes ?? [],
+      related_notes: carried.relatedNotes,
       highlights: rebaseHighlightsForSegments(
-        previous?.highlights || [],
-        previous?.segments || [],
+        carried.highlights,
+        carried.highlightSegments,
         result.video_segments || [],
       ),
-      course_ids: await this.courseIdsFor(job, previous),
+      course_ids: await this.courseIdsFor(job, carried.previousForCourses),
       provenance,
-      created_at: previous?.created_at || now,
+      created_at: carried.createdAt || now,
       updated_at: now,
     };
     const saved = await this.plugin.artifactStore.save(artifact);
@@ -1040,6 +1062,35 @@ export class JobService {
     job.input.artifactId = saved.artifact_id;
     job.input.highlightedSegmentIds = saved.highlights.map((highlight) => highlight.segment_id);
     return saved;
+  }
+
+  private async loadIfStored(artifactId: string): Promise<VideoKnowledgeArtifact | undefined> {
+    try {
+      return await this.plugin.artifactStore.load(artifactId);
+    } catch (error) {
+      if (error instanceof ArtifactNotFoundError) return undefined;
+      throw error;
+    }
+  }
+
+  /** Another note whose properties still name this record (older notes carried the id). */
+  private noteCarryingId(artifactId: string, except?: string): string | undefined {
+    for (const file of this.plugin.app.vault.getMarkdownFiles()) {
+      if (file.path === except) continue;
+      const id: unknown =
+        this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+      if (typeof id === 'string' && id.trim() === artifactId) return file.path;
+    }
+    return undefined;
+  }
+
+  /** A copy's new id, checked against the store so two copies never share one. */
+  private async freeForkId(baseId: string): Promise<string> {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const id = forkArtifactId(baseId, randomHex);
+      if (!(await this.loadIfStored(id))) return id;
+    }
+    throw new Error('Could not find a free record id for the copy');
   }
 
   private attentionContextFor(job: ArtifactJobContext): AttentionUserContext | undefined {

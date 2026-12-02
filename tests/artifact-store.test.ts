@@ -470,3 +470,22 @@ void test('the note ↔ record map follows saves, renames and deletes, so notes 
   rebuilt.rebuild(await store.list());
   assert.equal(rebuilt.get('Notes/C.md')?.artifactId, saved.artifact_id);
 });
+
+void test('a copy of the same video keeps its own id through save and load; other ids are canonical', async () => {
+  const store = new ArtifactStore(new MemoryAdapter(), 'plugin-data/artifacts', {
+    now: () => FIXED_NOW,
+  });
+  const original = await store.save(makeArtifact());
+  const copyId = `${original.artifact_id}-n0a1b2c3d`;
+  const copy = await store.save({
+    ...makeArtifact(),
+    artifact_id: copyId,
+    source: { ...original.source, note_path: 'Videos/Example (1).md' },
+  });
+  assert.equal(copy.artifact_id, copyId);
+  assert.equal((await store.load(copyId)).source.note_path, 'Videos/Example (1).md');
+  assert.equal((await store.load(original.artifact_id)).source.note_path, 'Videos/Example.md');
+
+  const stray = await store.save({ ...makeArtifact(), artifact_id: 'something-else-entirely' });
+  assert.equal(stray.artifact_id, original.artifact_id);
+});

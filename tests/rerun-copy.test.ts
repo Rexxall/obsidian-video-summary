@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { App, TFile } from 'obsidian';
 import { NoteFactory } from '../core/NoteFactory';
 
-function fakeApp(files: Record<string, string>) {
+function fakeApp(files: Record<string, string>, seeded: Record<string, unknown> = {}) {
   const fms: Record<string, Record<string, unknown>> = {};
   const fileOf = (path: string) =>
     ({
@@ -23,7 +23,11 @@ function fakeApp(files: Record<string, string>) {
     },
     fileManager: {
       processFrontMatter: async (file: TFile, fn: (fm: Record<string, unknown>) => void) => {
-        const fm = (fms[file.path] = { video_summary_status: 'success', status: 'success' });
+        const fm = (fms[file.path] = {
+          video_summary_status: 'success',
+          status: 'success',
+          ...seeded,
+        });
         fn(fm);
       },
     },
@@ -52,4 +56,22 @@ test('a note at the vault root is copied at the root', async () => {
   const { app, fileOf } = fakeApp({ 'Talk.md': 'x' });
   const copy = await new NoteFactory(app).copyForRerun(fileOf('Talk.md'));
   assert.equal(copy.path, 'Talk (1).md');
+});
+
+test('the copy drops the original’s record id and course, so it gets its own record', async () => {
+  const { app, fms, fileOf } = fakeApp(
+    { 'Talk.md': 'x' },
+    {
+      video_artifact_id: 'vka-base',
+      video_course_id: 'course-a',
+      video_course_ids: ['course-a'],
+      tags: ['t'],
+    },
+  );
+  const copy = await new NoteFactory(app).copyForRerun(fileOf('Talk.md'));
+  assert.deepEqual(fms[copy.path], {
+    video_summary_status: 'pending',
+    status: 'pending',
+    tags: ['t'],
+  });
 });

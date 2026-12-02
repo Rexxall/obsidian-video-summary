@@ -238,3 +238,33 @@ function projectResult(result: {
     timestamp: result.timestamp,
   };
 }
+
+void test('two notes of the same video show as one result that lists both notes', () => {
+  const original = richArtifact('same-video');
+  const copy = richArtifact('same-video-copy');
+  copy.source = { ...original.source, note_path: 'Videos/same-video (1).md' };
+  const other = richArtifact('other-video');
+  const index = new CrossModalMemoryIndex();
+  index.rebuild([original, copy, other]);
+
+  const results = index.search('attention mechanism');
+  const sameVideo = results.filter((result) =>
+    ['same-video', 'same-video-copy'].includes(result.artifact_id),
+  );
+  // Each piece of evidence (here the transcript and the segment that says it) shows once,
+  // with both notes listed on it.
+  const keys = sameVideo.map(
+    (result) => `${result.evidence_type}|${result.timestamp}|${result.text}`,
+  );
+  assert.equal(new Set(keys).size, keys.length);
+  assert.ok(sameVideo.length > 0);
+  for (const result of sameVideo) {
+    assert.deepEqual([...result.note_paths].sort(), [
+      'Videos/same-video (1).md',
+      'Videos/same-video.md',
+    ]);
+  }
+  const otherResults = results.filter((result) => result.artifact_id === 'other-video');
+  assert.ok(otherResults.length > 0);
+  for (const result of otherResults) assert.deepEqual(result.note_paths, ['Videos/other-video.md']);
+});
