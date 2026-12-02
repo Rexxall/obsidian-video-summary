@@ -3214,9 +3214,10 @@ body {
 }
 
 /* 学习卡复习 */
-.vs-learning-review-modal {
-  width: min(760px, 86vw);
-  max-width: 760px;
+/* The dialog takes the width; sizing only the content let the card run past the dialog's edge. */
+.modal.vs-learning-review-dialog {
+  width: min(640px, 92vw);
+  max-width: 92vw;
 }
 .vs-learning-review-toolbar {
   display: flex;
@@ -3224,6 +3225,38 @@ body {
   gap: 7px;
   align-items: center;
   margin-bottom: 14px;
+}
+/* 到期 / 错题 / 全部: one segmented control */
+.vs-learning-review-modes {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--ap-r-pill, 999px);
+  background: var(--vs-hover);
+}
+.vs-modal .vs-learning-review-modes button:not(.clickable-icon) {
+  height: 26px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ap-r-pill, 999px);
+  background: transparent;
+  box-shadow: none;
+  color: var(--vs-ink-2);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+.vs-modal .vs-learning-review-modes button:not(.clickable-icon):hover {
+  color: var(--vs-ink);
+}
+.vs-modal .vs-learning-review-modes button.is-active:not(.clickable-icon) {
+  background: var(--background-primary);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  color: var(--vs-ink);
+  font-weight: var(--font-semibold);
+}
+.vs-learning-review-card > button.mod-cta {
+  justify-self: start;
+  min-width: 120px;
 }
 .vs-learning-review-toolbar .vs-hint {
   flex: 1 1 230px;
@@ -3310,7 +3343,7 @@ body {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content;
   gap: 8px;
-  align-items: start;
+  align-items: baseline;
   padding: 6px 8px;
   border-radius: var(--vs-radius);
   background: var(--vs-bg);
@@ -3413,8 +3446,13 @@ body {
   font-size: var(--font-ui-smaller);
 }
 .vs-memory-result-heading button.vs-memory-notes:not(.clickable-icon) {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
   height: auto;
-  padding: 1px 8px;
+  padding: 1px 6px 1px 8px;
+  white-space: nowrap;
   border: none;
   border-radius: 999px;
   background: var(--vs-hover);
@@ -3426,6 +3464,14 @@ body {
 }
 .vs-memory-result-heading button.vs-memory-notes:not(.clickable-icon):hover {
   color: var(--vs-ink);
+}
+.vs-memory-notes-caret {
+  display: inline-flex;
+  color: var(--vs-mute);
+}
+.vs-memory-notes-caret svg {
+  width: 12px;
+  height: 12px;
 }
 .vs-memory-score {
   color: var(--vs-accent-text);

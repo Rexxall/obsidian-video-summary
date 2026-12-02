@@ -176,3 +176,11 @@ void test('an older note whose link changed to another video drops the id proper
   assert.equal(target.artifactId, 'vka-b');
   assert.equal(target.replacedId, 'vka-a');
 });
+
+void test('a plain copy put at the original’s path does not take its record through the copied property', () => {
+  const records = world({ 'A.md': { link: A, property: 'vka-a', created: 222 } }, [
+    { id: 'vka-a', note: 'A.md', created: 111 },
+  ]);
+  assert.equal(records.recordIdFor('A.md'), undefined);
+  assert.equal(records.noteFor('vka-a'), undefined);
+});

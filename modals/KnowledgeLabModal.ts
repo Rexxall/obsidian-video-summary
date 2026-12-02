@@ -1,4 +1,4 @@
-import { App, Menu, Modal, Notice, TFile, TFolder, normalizePath } from 'obsidian';
+import { App, Menu, Modal, Notice, TFile, TFolder, normalizePath, setIcon } from 'obsidian';
 import type VideoSummaryPlugin from '../main';
 import type { VideoKnowledgeArtifact } from '../types';
 import { buildClaimLabReport, stableTextHash, upsertClaimLabMarkdown } from '../core/ClaimLab';
@@ -16,6 +16,7 @@ import { safeExternalHttpUrl, safeManagedVaultImagePath } from '../utils/SafeExt
 import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
 import { noteMenuEntries } from '../core/NoteMenuLabels';
+import { isCopyArtifactId } from '../core/RecordOwnership';
 export type KnowledgeLabMode = 'memory' | 'claim-lab';
 
 /**
@@ -301,10 +302,14 @@ export class KnowledgeLabModal extends Modal {
   /** "N notes" for a result several notes hold: only notes that are really there are counted. */
   private async renderNotesChip(slot: HTMLElement, result: MemorySearchResult): Promise<void> {
     // Each note that owns one of these records (NoteRecords); records without a note are left out.
+    const recordOf = new Map<string, string>();
+    const isCopy = (id?: string) => !!id && isCopyArtifactId(id, id.replace(/-n[0-9a-f]{8}$/, ''));
     const files = result.notes.map((note) => {
       const path = this.plugin.noteRecords.noteFor(note.artifact_id);
       const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
-      return file instanceof TFile ? file : null;
+      if (!(file instanceof TFile)) return null;
+      recordOf.set(file.path, note.artifact_id);
+      return file;
     });
     const notes = noteMenuEntries(files.filter((file): file is TFile => file instanceof TFile));
     if (notes.length < 2) {
@@ -313,9 +318,14 @@ export class KnowledgeLabModal extends Modal {
     }
     const chip = slot.createEl('button', {
       cls: 'vs-memory-notes',
-      text: tr(`${notes.length} 篇笔记`, `${notes.length} notes`),
-      attr: { type: 'button', title: notes.map((note) => note.file.path).join('\n') },
+      attr: {
+        type: 'button',
+        title: notes.map((note) => note.file.path).join('\n'),
+        'aria-haspopup': 'menu',
+      },
     });
+    chip.createSpan({ text: tr(`${notes.length} 篇笔记`, `${notes.length} notes`) });
+    setIcon(chip.createSpan({ cls: 'vs-memory-notes-caret' }), 'chevron-down');
     slot.replaceWith(chip);
     chip.addEventListener('click', (event) => {
       // The click must not reach the page, which would close the menu straight away.
@@ -326,14 +336,17 @@ export class KnowledgeLabModal extends Modal {
         menu.addItem((item) =>
           item
             .setTitle(note.label)
-            .setIcon('file-text')
+            // A re-run copy shows as a copy; the note it came from as a plain note.
+            .setIcon(isCopy(recordOf.get(note.file.path)) ? 'copy' : 'file-text')
             .onClick(() => {
               this.close();
               void this.app.workspace.getLeaf(false).openFile(note.file);
             }),
         );
       }
-      menu.showAtMouseEvent(event);
+      // Under the chip, so it covers no result and opens in the same place from the keyboard.
+      const anchor = chip.getBoundingClientRect();
+      menu.showAtPosition({ x: anchor.left, y: anchor.bottom + 4, overlap: false });
     });
   }
 

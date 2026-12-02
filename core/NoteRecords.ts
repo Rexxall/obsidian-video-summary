@@ -116,8 +116,9 @@ export class NoteRecords {
     const record = named ? this.world.record(named) : undefined;
     if (!named || !record || this.evidence(path, record) === 'contradicts') return undefined;
     const owner = record.source.note_path;
-    if (owner === path) return named;
-    if (!owner || this.backs(owner, record)) return undefined;
+    // At the record's own path the first pass already asked the note there; if it did not back
+    // the record up (another file put there since), the property it copied does not change that.
+    if (owner === path || !owner || this.backs(owner, record)) return undefined;
     // A note renamed outside Obsidian keeps its creation time; a plain file copy, whose original
     // was then deleted, has its own.
     if (!savedFromNote(record, this.world.noteCreated(path))) return undefined;

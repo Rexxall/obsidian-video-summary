@@ -87,10 +87,13 @@ void test('a result that could not be written waits as "ready to write", across 
     input: { url: 'https://youtu.be/x' },
     mode: 'summary' as const,
     language: 'zh' as const,
+    noteCtime: 111,
   };
   await pending.save(job, { note: 'the note' }, 'disk full');
   const [record] = await pending.list();
   assert.equal(record.result.note, 'the note');
+  // The note it is for is kept by its creation time, so a restart does not write into another file.
+  assert.equal(new JobStore().restore(record).noteCtime, 111);
   assert.equal(record.error, 'disk full');
 
   // The running job fails at the write: its result is kept on the job.

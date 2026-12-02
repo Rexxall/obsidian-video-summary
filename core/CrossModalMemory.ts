@@ -555,7 +555,13 @@ function highlightRanges(
   normalizedQuery: string,
   queryTokens: Set<string>,
 ): TextHighlightRange[] {
-  const normalized = normalizeSearchText(text);
+  // Matches are found in the normalized text (punctuation dropped, spaces folded), so each
+  // normalized character remembers where it came from; the ranges point into the text shown.
+  const { normalized, origin } = normalizeWithOrigin(text);
+  const toText = (start: number, end: number): TextHighlightRange => {
+    const last = origin[end - 1];
+    return { start: origin[start], end: last + ((text.codePointAt(last) ?? 0) > 0xffff ? 2 : 1) };
+  };
   const needles = normalized.includes(normalizedQuery)
     ? [normalizedQuery]
     : Array.from(queryTokens).sort((left, right) => right.length - left.length);
@@ -565,11 +571,36 @@ function highlightRanges(
     while (needle && ranges.length < 24) {
       const index = normalized.indexOf(needle, cursor);
       if (index < 0) break;
-      ranges.push({ start: index, end: index + needle.length });
+      ranges.push(toText(index, index + needle.length));
       cursor = index + Math.max(1, needle.length);
     }
   });
   return mergeRanges(ranges.sort((left, right) => left.start - right.start));
+}
+
+/** normalizeSearchText, character by character, with each output character's place in the input. */
+function normalizeWithOrigin(text: string): { normalized: string; origin: number[] } {
+  let normalized = '';
+  const origin: number[] = [];
+  let offset = 0;
+  for (const char of text) {
+    const folded = char
+      .normalize('NFKC')
+      .toLocaleLowerCase()
+      .replace(/[^\p{L}\p{N}_-]+/gu, ' ')
+      .replace(/\s+/g, ' ');
+    for (const out of folded) {
+      if (out === ' ' && (normalized === '' || normalized.endsWith(' '))) continue;
+      normalized += out;
+      origin.push(offset);
+    }
+    offset += char.length;
+  }
+  while (normalized.endsWith(' ')) {
+    normalized = normalized.slice(0, -1);
+    origin.pop();
+  }
+  return { normalized, origin };
 }
 
 function mergeRanges(ranges: readonly TextHighlightRange[]): TextHighlightRange[] {

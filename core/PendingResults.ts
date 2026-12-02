@@ -16,6 +16,8 @@ export interface PendingJob {
   language: SupportedLanguage;
   platform?: string;
   lite?: boolean;
+  /** Creation time of the note the result is for: a restart must not write it into another file. */
+  noteCtime?: number;
 }
 
 export interface PendingRecord {
@@ -67,6 +69,7 @@ export class PendingResults {
         language: job.language,
         platform: job.platform,
         lite: job.lite,
+        noteCtime: job.noteCtime,
       },
       result,
       ...(error ? { error } : {}),

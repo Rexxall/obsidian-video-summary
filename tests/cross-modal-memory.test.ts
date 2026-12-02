@@ -290,3 +290,14 @@ void test('evidence that differs only in symbols search ignores is not merged', 
     .sort();
   assert.deepEqual(texts, ['Threshold x < 5', 'Threshold x > 5']);
 });
+
+void test('highlights land on the matched words even after commas and folded spaces', () => {
+  const artifact = richArtifact('commas');
+  artifact.segments[0]!.text =
+    'part associated with learning,  memory, and stress control — 压力、记忆。Stress';
+  const index = new CrossModalMemoryIndex();
+  index.rebuild([artifact]);
+  const result = index.search('stress').find((hit) => hit.evidence_type === 'transcript')!;
+  const marked = result.highlights.map((range) => result.snippet.slice(range.start, range.end));
+  assert.deepEqual(marked, ['stress', 'Stress']);
+});

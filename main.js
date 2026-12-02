@@ -1109,8 +1109,7 @@ var NoteRecords = class {
     const record = named ? this.world.record(named) : void 0;
     if (!named || !record || this.evidence(path, record) === "contradicts") return void 0;
     const owner = record.source.note_path;
-    if (owner === path) return named;
-    if (!owner || this.backs(owner, record)) return void 0;
+    if (owner === path || !owner || this.backs(owner, record)) return void 0;
     if (!savedFromNote(record, this.world.noteCreated(path))) return void 0;
     const naming = this.world.notesNaming(named);
     if (naming.length !== 1 || naming[0] !== path) return void 0;
@@ -19329,7 +19328,8 @@ var PendingResults = class {
         mode: job.mode,
         language: job.language,
         platform: job.platform,
-        lite: job.lite
+        lite: job.lite,
+        noteCtime: job.noteCtime
       },
       result,
       ...error ? { error } : {}
@@ -26637,7 +26637,11 @@ function makeSnippet(text2, normalizedQuery, queryTokens) {
   return `${start > 0 ? "\u2026" : ""}${text2.slice(start, end)}${end < text2.length ? "\u2026" : ""}`;
 }
 function highlightRanges(text2, normalizedQuery, queryTokens) {
-  const normalized = normalizeSearchText2(text2);
+  const { normalized, origin } = normalizeWithOrigin(text2);
+  const toText = (start, end) => {
+    const last = origin[end - 1];
+    return { start: origin[start], end: last + ((text2.codePointAt(last) ?? 0) > 65535 ? 2 : 1) };
+  };
   const needles = normalized.includes(normalizedQuery) ? [normalizedQuery] : Array.from(queryTokens).sort((left, right) => right.length - left.length);
   const ranges = [];
   needles.forEach((needle) => {
@@ -26645,11 +26649,30 @@ function highlightRanges(text2, normalizedQuery, queryTokens) {
     while (needle && ranges.length < 24) {
       const index = normalized.indexOf(needle, cursor);
       if (index < 0) break;
-      ranges.push({ start: index, end: index + needle.length });
+      ranges.push(toText(index, index + needle.length));
       cursor = index + Math.max(1, needle.length);
     }
   });
   return mergeRanges(ranges.sort((left, right) => left.start - right.start));
+}
+function normalizeWithOrigin(text2) {
+  let normalized = "";
+  const origin = [];
+  let offset = 0;
+  for (const char of text2) {
+    const folded = char.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, " ").replace(/\s+/g, " ");
+    for (const out of folded) {
+      if (out === " " && (normalized === "" || normalized.endsWith(" "))) continue;
+      normalized += out;
+      origin.push(offset);
+    }
+    offset += char.length;
+  }
+  while (normalized.endsWith(" ")) {
+    normalized = normalized.slice(0, -1);
+    origin.pop();
+  }
+  return { normalized, origin };
 }
 function mergeRanges(ranges) {
   const output = [];
@@ -26812,10 +26835,29 @@ function noteMenuEntries(files) {
   }
   return unique.map((file) => {
     if ((counts.get(file.basename) ?? 0) < 2 || !folderOf(file))
-      return { file, label: file.basename };
+      return { file, label: shortened(file.basename) };
     const clash = (nearCounts.get(`${file.basename}\0${near(file)}`) ?? 0) > 1;
-    return { file, label: `${file.basename} \xB7 ${clash ? folderOf(file) : near(file)}` };
+    return { file, label: `${shortened(file.basename)} \xB7 ${clash ? folderOf(file) : near(file)}` };
   });
+}
+function shortened(name, width = 48) {
+  const chars = Array.from(name);
+  const wide = (char) => /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60\uffe0-\uffe6]/.test(char) ? 2 : 1;
+  const total = chars.reduce((sum, char) => sum + wide(char), 0);
+  if (total <= width) return name;
+  const take = (from, budget) => {
+    const kept = [];
+    let used = 0;
+    for (const char of from) {
+      if (used + wide(char) > budget) break;
+      kept.push(char);
+      used += wide(char);
+    }
+    return kept;
+  };
+  const head = take(chars, Math.ceil((width - 1) * 0.6));
+  const tail = take([...chars].reverse(), Math.floor((width - 1) * 0.4)).reverse();
+  return `${head.join("")}\u2026${tail.join("")}`;
 }
 
 // modals/KnowledgeLabModal.ts
@@ -27052,10 +27094,14 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
   }
   /** "N notes" for a result several notes hold: only notes that are really there are counted. */
   async renderNotesChip(slot, result) {
+    const recordOf = /* @__PURE__ */ new Map();
+    const isCopy = (id) => !!id && isCopyArtifactId(id, id.replace(/-n[0-9a-f]{8}$/, ""));
     const files = result.notes.map((note) => {
       const path = this.plugin.noteRecords.noteFor(note.artifact_id);
       const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
-      return file instanceof import_obsidian30.TFile ? file : null;
+      if (!(file instanceof import_obsidian30.TFile)) return null;
+      recordOf.set(file.path, note.artifact_id);
+      return file;
     });
     const notes = noteMenuEntries(files.filter((file) => file instanceof import_obsidian30.TFile));
     if (notes.length < 2) {
@@ -27064,9 +27110,14 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
     }
     const chip = slot.createEl("button", {
       cls: "vs-memory-notes",
-      text: tr(`${notes.length} \u7BC7\u7B14\u8BB0`, `${notes.length} notes`),
-      attr: { type: "button", title: notes.map((note) => note.file.path).join("\n") }
+      attr: {
+        type: "button",
+        title: notes.map((note) => note.file.path).join("\n"),
+        "aria-haspopup": "menu"
+      }
     });
+    chip.createSpan({ text: tr(`${notes.length} \u7BC7\u7B14\u8BB0`, `${notes.length} notes`) });
+    (0, import_obsidian30.setIcon)(chip.createSpan({ cls: "vs-memory-notes-caret" }), "chevron-down");
     slot.replaceWith(chip);
     chip.addEventListener("click", (event) => {
       event.preventDefault();
@@ -27074,13 +27125,14 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
       const menu = new import_obsidian30.Menu();
       for (const note of notes) {
         menu.addItem(
-          (item) => item.setTitle(note.label).setIcon("file-text").onClick(() => {
+          (item) => item.setTitle(note.label).setIcon(isCopy(recordOf.get(note.file.path)) ? "copy" : "file-text").onClick(() => {
             this.close();
             void this.app.workspace.getLeaf(false).openFile(note.file);
           })
         );
       }
-      menu.showAtMouseEvent(event);
+      const anchor = chip.getBoundingClientRect();
+      menu.showAtPosition({ x: anchor.left, y: anchor.bottom + 4, overlap: false });
     });
   }
   renderKeyframe(card, result) {
@@ -27866,7 +27918,7 @@ var LearningReviewModal = class extends import_obsidian31.Modal {
     this.now = options.now || (() => /* @__PURE__ */ new Date());
   }
   onOpen() {
-    this.modalEl.addClass("ap", "ap-modal");
+    this.modalEl.addClass("ap", "ap-modal", "vs-learning-review-dialog");
     this.setTitle(tr("\u89C6\u9891\u5B66\u4E60\u590D\u4E60", "Video learning review"));
     this.contentEl.addClass("vs-modal", "vs-learning-review-modal");
     this.renderLoading();
@@ -27975,7 +28027,7 @@ var LearningReviewModal = class extends import_obsidian31.Modal {
     }
   }
   renderToolbar() {
-    const toolbar = this.contentEl.createDiv({ cls: "vs-learning-review-toolbar" });
+    const toolbar = this.contentEl.createDiv({ cls: "vs-learning-review-toolbar" }).createDiv({ cls: "vs-learning-review-modes" });
     const modes = [
       ["due", tr("\u5230\u671F", "Due")],
       ["mistakes", tr("\u9519\u9898", "Mistakes")],
@@ -27984,8 +28036,8 @@ var LearningReviewModal = class extends import_obsidian31.Modal {
     modes.forEach(([mode, label]) => {
       const button = toolbar.createEl("button", {
         text: label,
-        cls: `vs-chip${this.mode === mode ? " is-active" : ""}`,
-        attr: { type: "button" }
+        cls: this.mode === mode ? "is-active" : "",
+        attr: { type: "button", "aria-pressed": String(this.mode === mode) }
       });
       button.addEventListener("click", () => {
         if (this.mode === mode) return;

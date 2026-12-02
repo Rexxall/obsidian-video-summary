@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { noteMenuEntries } from '../core/NoteMenuLabels';
+import { noteMenuEntries, shortened } from '../core/NoteMenuLabels';
 import { carriedOver, forkArtifactId } from '../core/RecordOwnership';
 
 const noteFile = (path: string) => ({
@@ -53,4 +53,13 @@ void test('menu entries add the nearest folder only when two notes share a name'
     'Lecture · B/Notes',
   ]);
   assert.deepEqual(labels(['Inbox/Talk.md', 'Inbox/Talk.md']), ['Talk']);
+});
+
+void test('a long note name is cut in the middle so the folder after it still shows', () => {
+  const name =
+    '慢性压力如何改写大脑：HPA 軸・海馬・扁桃体と前頭前野の変化（講演の全文書き起こしと要点メモ）';
+  const label = noteMenuEntries([noteFile(`Inbox/${name}.md`), noteFile(`重跑/${name}.md`)])[1]!
+    .label;
+  assert.match(label, /^慢性压力如何改写大脑.*….*要点メモ） · 重跑$/);
+  assert.equal(shortened('Short title'), 'Short title');
 });

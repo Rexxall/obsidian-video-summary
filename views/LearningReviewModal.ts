@@ -71,7 +71,7 @@ export class LearningReviewModal extends Modal {
   }
 
   onOpen(): void {
-    this.modalEl.addClass('ap', 'ap-modal');
+    this.modalEl.addClass('ap', 'ap-modal', 'vs-learning-review-dialog');
     this.setTitle(tr('视频学习复习', 'Video learning review'));
     this.contentEl.addClass('vs-modal', 'vs-learning-review-modal');
     this.renderLoading();
@@ -192,7 +192,9 @@ export class LearningReviewModal extends Modal {
   }
 
   private renderToolbar(): void {
-    const toolbar = this.contentEl.createDiv({ cls: 'vs-learning-review-toolbar' });
+    const toolbar = this.contentEl
+      .createDiv({ cls: 'vs-learning-review-toolbar' })
+      .createDiv({ cls: 'vs-learning-review-modes' });
     const modes: Array<[LearningReviewMode, string]> = [
       ['due', tr('到期', 'Due')],
       ['mistakes', tr('错题', 'Mistakes')],
@@ -201,8 +203,8 @@ export class LearningReviewModal extends Modal {
     modes.forEach(([mode, label]) => {
       const button = toolbar.createEl('button', {
         text: label,
-        cls: `vs-chip${this.mode === mode ? ' is-active' : ''}`,
-        attr: { type: 'button' },
+        cls: this.mode === mode ? 'is-active' : '',
+        attr: { type: 'button', 'aria-pressed': String(this.mode === mode) },
       });
       button.addEventListener('click', () => {
         if (this.mode === mode) return;
