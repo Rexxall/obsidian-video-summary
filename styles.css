@@ -2767,25 +2767,33 @@ body {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.video-summary-view .vs-reader-segment {
+.video-summary-view .vs-reader-transcript button.vs-reader-segment {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 20px;
   gap: 7px;
   align-items: start;
   width: 100%;
+  flex: none;
+  height: auto;
+  min-height: 0;
   padding: 6px;
+  border: none;
+  box-shadow: none;
+  background: none;
+  white-space: normal;
+  font-weight: inherit;
   border-radius: var(--vs-radius);
   color: var(--vs-ink);
   text-align: left;
 }
-.video-summary-view .vs-reader-segment:hover {
+.video-summary-view .vs-reader-transcript button.vs-reader-segment:hover {
   background: var(--vs-hover);
 }
-.video-summary-view .vs-reader-segment.is-active {
+.video-summary-view .vs-reader-transcript button.vs-reader-segment.is-active {
   background: var(--vs-accent-soft);
   box-shadow: inset 2px 0 0 var(--vs-accent);
 }
-.video-summary-view .vs-reader-segment.is-highlighted {
+.video-summary-view .vs-reader-transcript button.vs-reader-segment.is-highlighted {
   box-shadow: inset 2px 0 0 var(--vs-warn);
 }
 .video-summary-view .vs-reader-time {
@@ -2818,7 +2826,11 @@ body {
   color: var(--vs-ink-2);
   font-size: var(--font-ui-smaller);
 }
-.video-summary-view button.vs-reader-highlight {
+.video-summary-view .vs-reader-highlight {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
   width: 18px;
   height: 18px;
   padding: 0;
@@ -2827,7 +2839,7 @@ body {
   box-shadow: none;
   color: var(--vs-mute);
 }
-.video-summary-view .vs-reader-segment.is-highlighted button.vs-reader-highlight {
+.video-summary-view .vs-reader-transcript button.vs-reader-segment.is-highlighted .vs-reader-highlight {
   color: var(--vs-warn);
 }
 .video-summary-view .vs-reader-footer {
@@ -2835,7 +2847,7 @@ body {
   justify-content: center;
   min-height: 24px;
 }
-.video-summary-view.is-tiny .vs-reader-segment {
+.video-summary-view.is-tiny .vs-reader-transcript button.vs-reader-segment {
   grid-template-columns: 40px minmax(0, 1fr);
 }
 .video-summary-view.is-tiny .vs-reader-highlight {
