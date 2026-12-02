@@ -9423,7 +9423,7 @@ async function bilibiliNoteImages(app, url, notePath, cover, framesJson, frameFi
   return images;
 }
 
-// ../../../Obsidian/Projects/.plugin-dev/video-summary-plugin/node_modules/qrcode-generator/dist/qrcode.mjs
+// node_modules/qrcode-generator/dist/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
   const PAD0 = 236;
   const PAD1 = 17;
