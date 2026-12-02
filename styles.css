@@ -2839,7 +2839,10 @@ body {
   box-shadow: none;
   color: var(--vs-mute);
 }
-.video-summary-view .vs-reader-transcript button.vs-reader-segment.is-highlighted .vs-reader-highlight {
+.video-summary-view
+  .vs-reader-transcript
+  button.vs-reader-segment.is-highlighted
+  .vs-reader-highlight {
   color: var(--vs-warn);
 }
 .video-summary-view .vs-reader-footer {
@@ -6248,3 +6251,47 @@ body.vs-notebook-style
   color: var(--text-normal);
 }
 /* ---- end of rex-ai-kit ---- */
+
+/* ── Contrast floor (2026-12-02) ─────────────────────
+   Secondary text and status labels sat under 4.5:1 on tints; they move a step toward the body
+   colour. Dark mode lifts the accent, so solid accent buttons take a step darker fill there. */
+.video-summary-view,
+.vs-modal,
+.vs-settings,
+.ap {
+  --vs-ink-2: color-mix(in srgb, var(--text-muted) 72%, var(--text-normal));
+  --vs-mute: color-mix(in srgb, var(--text-muted) 72%, var(--text-normal));
+}
+.video-summary-view .vs-row-sub.is-gone,
+.video-summary-view .vs-fold-value {
+  color: var(--vs-mute);
+}
+:is(.video-summary-view, .vs-modal) .vs-pill.is-success {
+  color: color-mix(in srgb, var(--vs-ok) 26%, var(--text-normal));
+}
+:is(.video-summary-view, .vs-modal) .vs-pill.is-error {
+  color: color-mix(in srgb, var(--vs-err) 60%, var(--text-normal));
+}
+:is(.video-summary-view, .vs-modal) :is(.vs-pill.is-pending, .vs-pill.is-interrupted) {
+  color: color-mix(in srgb, var(--vs-warn) 50%, var(--text-normal));
+}
+:is(.video-summary-view, .vs-modal) :is(.vs-pill.is-running, .vs-pill.is-queued) {
+  color: color-mix(in srgb, var(--vs-info) 55%, var(--text-normal));
+}
+.theme-dark :is(.video-summary-view, .vs-modal, .vs-settings) button.vs-primary-btn,
+.theme-dark :is(.video-summary-view, .vs-modal, .vs-settings) button.mod-cta {
+  background: color-mix(in srgb, var(--interactive-accent) 80%, black);
+}
+/* Text-only buttons stay text: a theme's outline on every button would box them in. */
+:is(.video-summary-view, .vs-modal, .vs-settings)
+  :is(button.vs-link-btn, button.vs-more-btn, button.btn-text-only, button.vs-backend-line):not(
+    .clickable-icon
+  ) {
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+/* The playing line sits on an accent tint; its time takes a step toward the body colour there. */
+.video-summary-view .vs-reader-transcript button.vs-reader-segment.is-active .vs-reader-time {
+  color: color-mix(in srgb, var(--vs-accent-text) 70%, var(--text-normal));
+}
