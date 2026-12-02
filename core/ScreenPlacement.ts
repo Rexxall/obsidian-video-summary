@@ -113,11 +113,12 @@ export function stripScreenBlocks(
     }
     const written = writtenFrames ? WRITTEN_FRAME.exec(line.trim()) : null;
     if (written) {
-      const name = written[1].split('/').pop() ?? '';
+      // The link as written, folder included: the same file name may exist in another folder.
+      const link = written[1];
       try {
-        images.push(decodeURIComponent(name));
+        images.push(decodeURIComponent(link));
       } catch {
-        images.push(name);
+        images.push(link);
       }
       continue;
     }

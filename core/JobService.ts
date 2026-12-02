@@ -158,8 +158,15 @@ export class JobService {
   async submitFile(file: TFile, options: SubmitOptions): Promise<Job | null> {
     const content = await this.plugin.app.vault.read(file);
     const input = this.noteProcessor.buildVideoInput(content);
+    // A re-run copy whose run failed is still a copy when it is run again from its note.
+    const origin = this.copyOrigins.get(file.path);
+    if (origin !== undefined && !this.plugin.noteLinks.get(file.path))
+      input.copiedFromArtifactId = origin;
     return this.submitPreparedFile(file, input, options);
   }
+
+  /** Re-run copies made this session that have no record yet, and the record each came from. */
+  private copyOrigins = new Map<string, string>();
 
   /**
    * Run a note again. A finished note keeps what it says: the new run writes to a copy beside
@@ -172,6 +179,7 @@ export class JobService {
     // The copy is a new note: it gets its own record, starting from the original's highlights.
     const copiedFrom = this.recordIdOf(file);
     const copy = await this.noteFactory.copyForRerun(file);
+    this.copyOrigins.set(copy.path, copiedFrom);
     const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(copy));
     input.copiedFromArtifactId = copiedFrom;
     const job = await this.submitPreparedFile(copy, input, options);
@@ -457,10 +465,13 @@ export class JobService {
   }
 
   private async fileForArtifactId(artifactId: string): Promise<TFile | null> {
-    // Newer notes carry no id; the record knows its note.
+    // A note naming the record in its properties outranks a path whose note does not: that
+    // path may since have been taken by an unrelated note.
+    const carriers = this.notesCarryingId(artifactId);
     const known = this.plugin.noteLinks.pathFor(artifactId);
-    const knownFile = known ? this.plugin.app.vault.getAbstractFileByPath(known) : null;
-    if (knownFile instanceof TFile) return knownFile;
+    const chosen = known && (!carriers.length || carriers.includes(known)) ? known : carriers[0];
+    const chosenFile = chosen ? this.plugin.app.vault.getAbstractFileByPath(chosen) : null;
+    if (chosenFile instanceof TFile) return chosenFile;
     for (const file of this.plugin.app.vault.getMarkdownFiles()) {
       const cached = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
       let current = stringValue(cached?.video_artifact_id);
@@ -936,6 +947,7 @@ export class JobService {
     const releaseClaim = await this.acquireClaim(sourceHash);
     let saved: VideoKnowledgeArtifact;
     let forkedFrom: VideoKnowledgeArtifact | undefined;
+    let replacedId: string | undefined;
     try {
       if (!previous) previous = await this.loadIfStored(artifactId);
       // One record per note: a copy of the same video gets its own record instead of taking over
@@ -958,15 +970,17 @@ export class JobService {
         linked,
         isCopy,
         noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof TFile,
-        propertyOwner:
-          previous && !isCopy ? this.noteCarryingId(previous.artifact_id, job.notePath) : undefined,
+        carriers: previous ? this.notesCarryingId(previous.artifact_id) : [],
       });
       if (ownership.kind === 'own') {
         artifactId = ownership.artifactId;
         previous = ownership.artifactId === claimed?.artifact_id ? claimed : linked;
       } else if (ownership.kind === 'fork') {
-        // A copy starts from the note it was copied from; otherwise from the video's record.
-        forkedFrom = (isCopy ? await load(job.input.copiedFromArtifactId) : undefined) ?? previous;
+        // Only a re-run copy starts from another record: the note it was copied from, when that is
+        // the same video (the video dialog lets the link change). Any other new note starts empty.
+        const copiedFrom = isCopy ? await load(job.input.copiedFromArtifactId) : undefined;
+        forkedFrom = copiedFrom?.source.source_hash === sourceHash ? copiedFrom : undefined;
+        replacedId = previous?.artifact_id;
         previous = undefined;
         artifactId = await this.freeForkId(identity.artifactId);
       }
@@ -1043,7 +1057,7 @@ export class JobService {
     } finally {
       releaseClaim();
     }
-    if (forkedFrom) await this.dropStaleRecordId(job.notePath, forkedFrom.artifact_id);
+    if (replacedId) await this.dropStaleRecordId(job.notePath, replacedId);
     if (saved.transcript?.trim()) {
       try {
         const reproducibility = await createReproducibilityManifest({
@@ -1073,6 +1087,7 @@ export class JobService {
     result.timing_quality = saved.timing_quality;
     job.input.artifactId = saved.artifact_id;
     job.input.claimedArtifactId = saved.artifact_id;
+    if (job.notePath) this.copyOrigins.delete(job.notePath);
     job.input.highlightedSegmentIds = saved.highlights.map((highlight) => highlight.segment_id);
     return saved;
   }
@@ -1092,13 +1107,26 @@ export class JobService {
    */
   noteForRecord(artifactId: string, notePath?: string): TFile | null {
     const vault = this.plugin.app.vault;
-    for (const path of [notePath, this.plugin.noteLinks.pathFor(artifactId)]) {
+    const carriers = this.notesCarryingId(artifactId);
+    // A note counts only when nothing says it belongs to another record.
+    const belongs = (file: TFile) => {
+      const linked = this.plugin.noteLinks.get(file.path)?.artifactId;
+      if (linked && linked !== artifactId) return false;
+      if (carriers.length && !carriers.includes(file.path)) return false;
+      const named: unknown =
+        this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+      return typeof named !== 'string' || named.trim() === artifactId;
+    };
+    for (const path of [notePath, this.plugin.noteLinks.pathFor(artifactId), ...carriers]) {
       const file = path ? vault.getAbstractFileByPath(path) : null;
-      if (file instanceof TFile) return file;
+      if (file instanceof TFile && belongs(file)) return file;
     }
-    const legacy = this.noteCarryingId(artifactId);
-    const file = legacy ? vault.getAbstractFileByPath(legacy) : null;
-    return file instanceof TFile ? file : null;
+    return null;
+  }
+
+  /** Remember where a re-run copy came from, so running it again after a failure keeps that. */
+  rememberCopy(copyPath: string, copiedFrom: string): void {
+    this.copyOrigins.set(copyPath, copiedFrom);
   }
 
   /** The record a note uses ('' when it has none): its links entry, else an older property. */
@@ -1142,15 +1170,15 @@ export class JobService {
     });
   }
 
-  /** Another note whose properties still name this record (older notes carried the id). */
-  private noteCarryingId(artifactId: string, except?: string): string | undefined {
+  /** Notes whose properties still name this record (older notes carried the id). */
+  private notesCarryingId(artifactId: string): string[] {
+    const paths: string[] = [];
     for (const file of this.plugin.app.vault.getMarkdownFiles()) {
-      if (file.path === except) continue;
       const id: unknown =
         this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-      if (typeof id === 'string' && id.trim() === artifactId) return file.path;
+      if (typeof id === 'string' && id.trim() === artifactId) paths.push(file.path);
     }
-    return undefined;
+    return paths;
   }
 
   /** A copy's new id, checked against the store so two copies never share one. */

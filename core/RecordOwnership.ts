@@ -32,13 +32,13 @@ export function decideRecordOwnership(input: {
   isCopy?: boolean;
   noteExists: (path: string) => boolean;
   /**
-   * Another note whose properties still carry the candidate's id (notes written before records
-   * kept their note's path). Such a note owns the record when the record's own path is lost.
+   * Notes whose properties name the candidate's id (notes written before records kept their
+   * note's path), the note being saved included when it does.
    */
-  propertyOwner?: string;
+  carriers?: string[];
 }): RecordOwnership {
-  const { notePath, sourceHash, candidate, claimed, linked, isCopy, noteExists, propertyOwner } =
-    input;
+  const { notePath, sourceHash, candidate, claimed, linked, isCopy, noteExists } = input;
+  const carriers = input.carriers ?? [];
   if (claimed && claimed.source.source_hash === sourceHash) {
     return { kind: 'own', artifactId: claimed.artifact_id };
   }
@@ -53,13 +53,18 @@ export function decideRecordOwnership(input: {
   }
   if (!candidate) return { kind: 'same' };
   const owner = candidate.source.note_path;
-  // A copy made for a re-run is a new note: even a record whose note was deleted is not its own.
+  // A note that names the record outranks a path whose note does not: the path may since have
+  // been taken by an unrelated note.
+  if (carriers.length && !(owner && carriers.includes(owner))) {
+    return carriers.includes(notePath) && !isCopy ? { kind: 'same' } : { kind: 'fork' };
+  }
+  // A copy made for a re-run is a new note: it never takes a record that is not already its own.
   if (isCopy) return owner === notePath ? { kind: 'same' } : { kind: 'fork' };
   if (owner === notePath) return { kind: 'same' };
   if (owner && noteExists(owner)) return { kind: 'fork' };
-  // The record's path is lost or out of date: an older note naming it in its properties owns it.
-  if (propertyOwner && propertyOwner !== notePath) return { kind: 'fork' };
-  return { kind: 'same' };
+  // The record still names a note that is not there: renamed outside Obsidian, so it is reused.
+  // A deleted note clears the record's path; such a detached record belongs to no other note.
+  return owner ? { kind: 'same' } : { kind: 'fork' };
 }
 
 /** A new id for a copy: the video's id with a short random tail, within the store's id rules. */
@@ -87,9 +92,10 @@ interface CarriedRecord {
 }
 
 /**
- * What a save keeps from before. The note's own earlier record keeps everything. A copy takes
- * only the original's highlights (same video, same times); reviewed related notes, courses and
- * the creation date stay with the original, and study progress, keyed by record, starts empty.
+ * What a save keeps from before. The note's own earlier record keeps everything. A re-run copy
+ * takes only the highlights of the note it was copied from (same video, same times); reviewed
+ * related notes, courses and the creation date stay there, and study progress, keyed by record,
+ * starts empty. Any other new note of the video starts with nothing.
  */
 export function carriedOver<T extends CarriedRecord>(
   previous: T | undefined,

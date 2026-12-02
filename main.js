@@ -4503,6 +4503,7 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
       if (VideoUtils.isFinishedNote(content, this.plugin.settings.successStatusValue ?? "success")) {
         videoInput.copiedFromArtifactId = this.plugin.jobService.recordIdOf(current);
         file = await new NoteFactory(this.app).copyForRerun(current);
+        this.plugin.jobService.rememberCopy(file.path, videoInput.copiedFromArtifactId);
         new import_obsidian3.Notice(
           tr(
             `\u65B0\u7ED3\u679C\u5199\u8FDB\u300C${file.basename}\u300D\uFF0C\u539F\u7B14\u8BB0\u4FDD\u7559`,
@@ -20017,7 +20018,8 @@ async function youTubeOEmbed(url, get) {
 
 // core/RecordOwnership.ts
 function decideRecordOwnership(input) {
-  const { notePath, sourceHash, candidate, claimed, linked, isCopy, noteExists, propertyOwner } = input;
+  const { notePath, sourceHash, candidate, claimed, linked, isCopy, noteExists } = input;
+  const carriers = input.carriers ?? [];
   if (claimed && claimed.source.source_hash === sourceHash) {
     return { kind: "own", artifactId: claimed.artifact_id };
   }
@@ -20027,11 +20029,13 @@ function decideRecordOwnership(input) {
   }
   if (!candidate) return { kind: "same" };
   const owner = candidate.source.note_path;
+  if (carriers.length && !(owner && carriers.includes(owner))) {
+    return carriers.includes(notePath) && !isCopy ? { kind: "same" } : { kind: "fork" };
+  }
   if (isCopy) return owner === notePath ? { kind: "same" } : { kind: "fork" };
   if (owner === notePath) return { kind: "same" };
   if (owner && noteExists(owner)) return { kind: "fork" };
-  if (propertyOwner && propertyOwner !== notePath) return { kind: "fork" };
-  return { kind: "same" };
+  return owner ? { kind: "same" } : { kind: "fork" };
 }
 function forkArtifactId(baseId, randomHex2) {
   const tail = randomHex2().toLowerCase().replace(/[^a-f0-9]/g, "").slice(0, 8).padEnd(8, "0");
@@ -22508,11 +22512,11 @@ function stripScreenBlocks(note, writtenFrames = false) {
     }
     const written = writtenFrames ? WRITTEN_FRAME.exec(line.trim()) : null;
     if (written) {
-      const name = written[1].split("/").pop() ?? "";
+      const link = written[1];
       try {
-        images.push(decodeURIComponent(name));
+        images.push(decodeURIComponent(link));
       } catch {
-        images.push(name);
+        images.push(link);
       }
       continue;
     }
@@ -22775,22 +22779,36 @@ var VisualReader = class {
   async place(file, moments, sourceUrl, rereading = false) {
     let previous = [];
     let placed = 0;
+    let rewritten = "";
     await this.deps.app.vault.process(file, (note) => {
       const stripped = stripScreenBlocks(note, rereading);
       previous = stripped.images;
       const result = placeScreenBlocks(stripped.note, moments, sourceUrl, this.deps.model());
       placed = result.placed;
+      rewritten = result.note;
       return result.note;
     });
     const kept = new Set(moments.map((moment) => moment.image?.split("/").pop()));
-    const { metadataCache, fileManager } = this.deps.app;
-    for (const name of previous.filter((item) => !kept.has(item))) {
-      const stale = metadataCache.getFirstLinkpathDest(name, file.path);
-      if (!stale || linkedFromElsewhere(metadataCache.resolvedLinks, stale.path, file.path))
-        continue;
-      await fileManager.trashFile(stale);
+    for (const link of previous.filter((item) => !kept.has(item.split("/").pop()))) {
+      const stale = this.deps.app.metadataCache.getFirstLinkpathDest(link, file.path);
+      if (!stale || await this.stillUsed(stale, file, rewritten)) continue;
+      await this.deps.app.fileManager.trashFile(stale);
     }
     return placed;
+  }
+  /**
+   * Whether any note still shows this file. Read from the notes themselves rather than the link
+   * cache, which can lag behind a note created a moment ago (a re-run copy).
+   */
+  async stillUsed(target2, note, noteText) {
+    const { vault, metadataCache } = this.deps.app;
+    if (noteText.includes(target2.name)) return true;
+    if (linkedFromElsewhere(metadataCache.resolvedLinks, target2.path, note.path)) return true;
+    for (const other of vault.getMarkdownFiles()) {
+      if (other.path === note.path) continue;
+      if ((await vault.cachedRead(other)).includes(target2.name)) return true;
+    }
+    return false;
   }
   /**
    * Downloads the picture, finds the moments worth keeping and reads their frames; the frames
@@ -23003,6 +23021,8 @@ var JobService = class {
     this.courseProgressLocks = /* @__PURE__ */ new Map();
     /** Light-tier jobs talk to the model directly; cancelling aborts that request. */
     this.liteControllers = /* @__PURE__ */ new Map();
+    /** Re-run copies made this session that have no record yet, and the record each came from. */
+    this.copyOrigins = /* @__PURE__ */ new Map();
     this.claims = /* @__PURE__ */ new Map();
     this.plugin = plugin;
     this.store = store;
@@ -23064,6 +23084,9 @@ var JobService = class {
   async submitFile(file, options) {
     const content = await this.plugin.app.vault.read(file);
     const input = this.noteProcessor.buildVideoInput(content);
+    const origin = this.copyOrigins.get(file.path);
+    if (origin !== void 0 && !this.plugin.noteLinks.get(file.path))
+      input.copiedFromArtifactId = origin;
     return this.submitPreparedFile(file, input, options);
   }
   /**
@@ -23076,6 +23099,7 @@ var JobService = class {
     if (!VideoUtils.isFinishedNote(content, done)) return this.submitFile(file, options);
     const copiedFrom = this.recordIdOf(file);
     const copy = await this.noteFactory.copyForRerun(file);
+    this.copyOrigins.set(copy.path, copiedFrom);
     const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(copy));
     input.copiedFromArtifactId = copiedFrom;
     const job = await this.submitPreparedFile(copy, input, options);
@@ -23339,9 +23363,11 @@ ${buildInsertionContent(result)}`
     }
   }
   async fileForArtifactId(artifactId) {
+    const carriers = this.notesCarryingId(artifactId);
     const known = this.plugin.noteLinks.pathFor(artifactId);
-    const knownFile = known ? this.plugin.app.vault.getAbstractFileByPath(known) : null;
-    if (knownFile instanceof import_obsidian24.TFile) return knownFile;
+    const chosen = known && (!carriers.length || carriers.includes(known)) ? known : carriers[0];
+    const chosenFile = chosen ? this.plugin.app.vault.getAbstractFileByPath(chosen) : null;
+    if (chosenFile instanceof import_obsidian24.TFile) return chosenFile;
     for (const file of this.plugin.app.vault.getMarkdownFiles()) {
       const cached = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
       let current = stringValue(cached?.video_artifact_id);
@@ -23726,6 +23752,7 @@ ${buildInsertionContent(result)}`
     const releaseClaim = await this.acquireClaim(sourceHash);
     let saved;
     let forkedFrom;
+    let replacedId;
     try {
       if (!previous) previous = await this.loadIfStored(artifactId);
       const load = (id) => id ? this.loadIfStored(id).catch(() => void 0) : Promise.resolve(void 0);
@@ -23741,13 +23768,15 @@ ${buildInsertionContent(result)}`
         linked,
         isCopy,
         noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof import_obsidian24.TFile,
-        propertyOwner: previous && !isCopy ? this.noteCarryingId(previous.artifact_id, job.notePath) : void 0
+        carriers: previous ? this.notesCarryingId(previous.artifact_id) : []
       });
       if (ownership.kind === "own") {
         artifactId = ownership.artifactId;
         previous = ownership.artifactId === claimed?.artifact_id ? claimed : linked;
       } else if (ownership.kind === "fork") {
-        forkedFrom = (isCopy ? await load(job.input.copiedFromArtifactId) : void 0) ?? previous;
+        const copiedFrom = isCopy ? await load(job.input.copiedFromArtifactId) : void 0;
+        forkedFrom = copiedFrom?.source.source_hash === sourceHash ? copiedFrom : void 0;
+        replacedId = previous?.artifact_id;
         previous = void 0;
         artifactId = await this.freeForkId(identity.artifactId);
       }
@@ -23819,7 +23848,7 @@ ${buildInsertionContent(result)}`
     } finally {
       releaseClaim();
     }
-    if (forkedFrom) await this.dropStaleRecordId(job.notePath, forkedFrom.artifact_id);
+    if (replacedId) await this.dropStaleRecordId(job.notePath, replacedId);
     if (saved.transcript?.trim()) {
       try {
         const reproducibility = await createReproducibilityManifest({
@@ -23849,6 +23878,7 @@ ${buildInsertionContent(result)}`
     result.timing_quality = saved.timing_quality;
     job.input.artifactId = saved.artifact_id;
     job.input.claimedArtifactId = saved.artifact_id;
+    if (job.notePath) this.copyOrigins.delete(job.notePath);
     job.input.highlightedSegmentIds = saved.highlights.map((highlight) => highlight.segment_id);
     return saved;
   }
@@ -23866,13 +23896,23 @@ ${buildInsertionContent(result)}`
    */
   noteForRecord(artifactId, notePath) {
     const vault = this.plugin.app.vault;
-    for (const path of [notePath, this.plugin.noteLinks.pathFor(artifactId)]) {
-      const file2 = path ? vault.getAbstractFileByPath(path) : null;
-      if (file2 instanceof import_obsidian24.TFile) return file2;
+    const carriers = this.notesCarryingId(artifactId);
+    const belongs = (file) => {
+      const linked = this.plugin.noteLinks.get(file.path)?.artifactId;
+      if (linked && linked !== artifactId) return false;
+      if (carriers.length && !carriers.includes(file.path)) return false;
+      const named = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+      return typeof named !== "string" || named.trim() === artifactId;
+    };
+    for (const path of [notePath, this.plugin.noteLinks.pathFor(artifactId), ...carriers]) {
+      const file = path ? vault.getAbstractFileByPath(path) : null;
+      if (file instanceof import_obsidian24.TFile && belongs(file)) return file;
     }
-    const legacy = this.noteCarryingId(artifactId);
-    const file = legacy ? vault.getAbstractFileByPath(legacy) : null;
-    return file instanceof import_obsidian24.TFile ? file : null;
+    return null;
+  }
+  /** Remember where a re-run copy came from, so running it again after a failure keeps that. */
+  rememberCopy(copyPath, copiedFrom) {
+    this.copyOrigins.set(copyPath, copiedFrom);
   }
   /** The record a note uses ('' when it has none): its links entry, else an older property. */
   recordIdOf(file) {
@@ -23905,14 +23945,14 @@ ${buildInsertionContent(result)}`
       if (fm.video_artifact_id === staleId) delete fm.video_artifact_id;
     });
   }
-  /** Another note whose properties still name this record (older notes carried the id). */
-  noteCarryingId(artifactId, except) {
+  /** Notes whose properties still name this record (older notes carried the id). */
+  notesCarryingId(artifactId) {
+    const paths = [];
     for (const file of this.plugin.app.vault.getMarkdownFiles()) {
-      if (file.path === except) continue;
       const id = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-      if (typeof id === "string" && id.trim() === artifactId) return file.path;
+      if (typeof id === "string" && id.trim() === artifactId) paths.push(file.path);
     }
-    return void 0;
+    return paths;
   }
   /** A copy's new id, checked against the store so two copies never share one. */
   async freeForkId(baseId) {

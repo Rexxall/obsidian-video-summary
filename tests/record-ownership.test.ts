@@ -141,7 +141,7 @@ void test('an older note that names the record in its properties keeps it, even 
       sourceHash: HASH,
       candidate: record('vka-base', 'Inbox/Old name.md'),
       noteExists: exists('Inbox/Talk.md', 'Inbox/Talk (1).md'),
-      propertyOwner: 'Inbox/Talk.md',
+      carriers: ['Inbox/Talk.md'],
     }),
     { kind: 'fork' },
   );
@@ -151,7 +151,7 @@ void test('an older note that names the record in its properties keeps it, even 
       sourceHash: HASH,
       candidate: record('vka-base', 'Inbox/Old name.md'),
       noteExists: exists('Inbox/Talk.md'),
-      propertyOwner: undefined,
+      carriers: ['Inbox/Talk.md'],
     }),
     { kind: 'same' },
   );
@@ -223,7 +223,7 @@ void test('the note at the record’s path keeps it, even when a plain file copy
       sourceHash: HASH,
       candidate: record('vka-base', 'Inbox/Talk.md'),
       noteExists: exists('Inbox/Talk.md', 'Inbox/Talk copy.md'),
-      propertyOwner: 'Inbox/Talk copy.md',
+      carriers: ['Inbox/Talk.md', 'Inbox/Talk copy.md'],
     }),
     { kind: 'same' },
   );
@@ -233,8 +233,46 @@ void test('the note at the record’s path keeps it, even when a plain file copy
       sourceHash: HASH,
       candidate: record('vka-base', 'Inbox/Talk.md'),
       noteExists: exists('Inbox/Talk.md', 'Inbox/Talk copy.md'),
-      propertyOwner: 'Inbox/Talk.md',
+      carriers: ['Inbox/Talk.md', 'Inbox/Talk copy.md'],
     }),
     { kind: 'fork' },
   );
+});
+
+void test('a record whose note was deleted is not taken by any other note', () => {
+  // A failed copy run again from its note no longer knows it is a copy; an import makes a note.
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk (2).md',
+      sourceHash: HASH,
+      candidate: record('vka-base', undefined),
+      noteExists: exists('Inbox/Talk (1).md', 'Inbox/Talk (2).md'),
+    }),
+    { kind: 'fork' },
+  );
+});
+
+void test('a note renamed outside Obsidian keeps its record: the record still names the old path', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Renamed elsewhere.md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      noteExists: exists('Inbox/Renamed elsewhere.md'),
+    }),
+    { kind: 'same' },
+  );
+});
+
+void test('a note naming the record outranks an unrelated note now sitting at the old path', () => {
+  const decide = (notePath: string) =>
+    decideRecordOwnership({
+      notePath,
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Reused path.md'),
+      noteExists: exists('Inbox/Reused path.md', 'Inbox/Legacy owner.md'),
+      carriers: ['Inbox/Legacy owner.md'],
+    });
+  assert.deepEqual(decide('Inbox/Legacy owner.md'), { kind: 'same' });
+  assert.deepEqual(decide('Inbox/Reused path.md'), { kind: 'fork' });
 });

@@ -233,7 +233,8 @@ void test('a second read of the screen also replaces frames the writer put in th
   assert.equal(stripScreenBlocks(written).note, written);
   const stripped = stripScreenBlocks(written, true);
   assert.equal(stripped.note, note);
-  assert.deepEqual(stripped.images, ['s-画面-439.jpg']);
+  // The link keeps its folder, so the frame is found exactly, not by a same-named file elsewhere.
+  assert.deepEqual(stripped.images, ['附件/s-画面-439.jpg']);
 });
 
 void test('a screen card typed inside a code block is left alone when old cards are cleared', () => {

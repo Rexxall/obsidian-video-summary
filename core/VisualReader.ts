@@ -199,24 +199,40 @@ export class VisualReader {
   ): Promise<number> {
     let previous: string[] = [];
     let placed = 0;
+    let rewritten = '';
     await this.deps.app.vault.process(file, (note) => {
       const stripped = stripScreenBlocks(note, rereading);
       previous = stripped.images;
       const result = placeScreenBlocks(stripped.note, moments, sourceUrl, this.deps.model());
       placed = result.placed;
+      rewritten = result.note;
       return result.note;
     });
     const kept = new Set(moments.map((moment) => moment.image?.split('/').pop()));
-    const { metadataCache, fileManager } = this.deps.app;
-    for (const name of previous.filter((item) => !kept.has(item))) {
-      // Only the exact file this note embedded, and only when no other note still shows it: a
-      // re-run copy shares the original's frames, and another folder may hold the same name.
-      const stale = metadataCache.getFirstLinkpathDest(name, file.path);
-      if (!stale || linkedFromElsewhere(metadataCache.resolvedLinks, stale.path, file.path))
-        continue;
-      await fileManager.trashFile(stale);
+    for (const link of previous.filter((item) => !kept.has(item.split('/').pop()))) {
+      // Only the exact file this note embedded, and only when nothing still shows it: a re-run
+      // copy shares the original's frames, another folder may hold the same name, and the note
+      // itself may embed the frame again outside its screen cards.
+      const stale = this.deps.app.metadataCache.getFirstLinkpathDest(link, file.path);
+      if (!stale || (await this.stillUsed(stale, file, rewritten))) continue;
+      await this.deps.app.fileManager.trashFile(stale);
     }
     return placed;
+  }
+
+  /**
+   * Whether any note still shows this file. Read from the notes themselves rather than the link
+   * cache, which can lag behind a note created a moment ago (a re-run copy).
+   */
+  private async stillUsed(target: TFile, note: TFile, noteText: string): Promise<boolean> {
+    const { vault, metadataCache } = this.deps.app;
+    if (noteText.includes(target.name)) return true;
+    if (linkedFromElsewhere(metadataCache.resolvedLinks, target.path, note.path)) return true;
+    for (const other of vault.getMarkdownFiles()) {
+      if (other.path === note.path) continue;
+      if ((await vault.cachedRead(other)).includes(target.name)) return true;
+    }
+    return false;
   }
 
   /**
