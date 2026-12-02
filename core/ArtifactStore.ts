@@ -586,6 +586,12 @@ export async function migrateVideoKnowledgeArtifact(
     url: readOptionalString(sourceRaw.url),
     local_file: readOptionalString(sourceRaw.local_file),
     note_path: notePath,
+    note_created:
+      notePath &&
+      typeof sourceRaw.note_created === 'number' &&
+      Number.isFinite(sourceRaw.note_created)
+        ? sourceRaw.note_created
+        : undefined,
     // Only a record without a note can be marked as left behind by a deleted note.
     note_removed_at: notePath ? undefined : validIso(sourceRaw.note_removed_at) || undefined,
     transcript_hash: transcriptHash,

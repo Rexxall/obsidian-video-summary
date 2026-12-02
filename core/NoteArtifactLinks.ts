@@ -37,6 +37,14 @@ export class NoteArtifactLinks {
     this.markReady();
   }
 
+  /** Every known record whose note path is this path. */
+  idsAt(path: string): string[] {
+    const ids: string[] = [];
+    for (const view of this.views.values())
+      if (view.source.note_path === path) ids.push(view.artifact_id);
+    return ids;
+  }
+
   /** A known record's id and source. */
   view(id: string): RecordView | undefined {
     return this.views.get(id);

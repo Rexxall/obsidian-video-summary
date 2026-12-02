@@ -14,6 +14,11 @@ export interface Job {
   title: string;
   /** 目标笔记路径；从链接新建的任务在建好笔记后回填 */
   notePath?: string;
+  /**
+   * When the target note was created. A rename keeps it; a different note later put at the same
+   * path does not, so the result is not written into that note.
+   */
+  noteCtime?: number;
   input: VideoInput;
   mode: ProcessingMode;
   language: SupportedLanguage;
@@ -47,6 +52,7 @@ export interface JobSpec {
   language: SupportedLanguage;
   useCache: boolean;
   notePath?: string;
+  noteCtime?: number;
   platform?: string;
   /** 结果先进预览、不直接写笔记。必须在入队时就定，否则任务可能已经跑起来了 */
   awaitingWrite?: boolean;
@@ -146,6 +152,7 @@ export class JobStore {
       id: `job-${Date.now().toString(36)}-${(this.seq += 1)}`,
       title: spec.title,
       notePath: spec.notePath,
+      noteCtime: spec.noteCtime,
       input: spec.input,
       mode: spec.mode,
       language: spec.language,

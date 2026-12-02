@@ -146,6 +146,7 @@ export class JobService {
         language: options.language,
         useCache: options.useCache,
         notePath: file.path,
+        noteCtime: file.stat.ctime,
         platform: draft.platform,
         awaitingWrite: options.previewBeforeWrite,
         lite: liteFlags[runnableDrafts.indexOf(draft)],
@@ -226,6 +227,7 @@ export class JobService {
         language: options.language,
         useCache: options.useCache,
         notePath: file.path,
+        noteCtime: file.stat.ctime,
         platform: input.url ? detectPlatform(input.url) : undefined,
         awaitingWrite: options.previewBeforeWrite,
       });
@@ -940,6 +942,7 @@ export class JobService {
           records: this.plugin.noteRecords,
           load: (id) => this.loadIfStored(id).catch(() => undefined),
           freeId: (videoId) => this.freeForkId(videoId),
+          occupied: (id) => this.idStillUsed(id),
         },
         {
           notePath: job.notePath,
@@ -992,7 +995,13 @@ export class JobService {
       const artifact: VideoKnowledgeArtifact = {
         schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
         artifact_id: artifactId,
-        source: { ...source, source_hash: sourceHash },
+        source: {
+          ...source,
+          source_hash: sourceHash,
+          // The note file this record belongs to: a different note later put at its path is not it.
+          note_created: this.noteCreatedAt(job.notePath),
+          note_removed_at: undefined,
+        },
         title: result.video_title || job.title,
         author: result.video_author,
         platform: result.video_platform || job.platform,
@@ -1109,11 +1118,28 @@ export class JobService {
     });
   }
 
+  private noteCreatedAt(path: string | undefined): number | undefined {
+    const file = path ? this.plugin.app.vault.getAbstractFileByPath(path) : null;
+    return file instanceof TFile ? file.stat.ctime : undefined;
+  }
+
+  /** Whether study progress or a reproducibility manifest still use an id whose record is gone. */
+  private async idStillUsed(id: string): Promise<boolean> {
+    const progress = await this.plugin.learningStore.getArtifactProgress(id).catch(() => undefined);
+    if (progress && Object.keys(progress.items).length > 0) return true;
+    try {
+      await this.plugin.reproducibilityStore.load(id);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** A copy's new id, checked against the store so two copies never share one. */
   private async freeForkId(baseId: string): Promise<string> {
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const id = forkArtifactId(baseId, randomHex);
-      if (!(await this.loadIfStored(id))) return id;
+      if (!(await this.loadIfStored(id)) && !(await this.idStillUsed(id))) return id;
     }
     throw new Error('Could not find a free record id for the copy');
   }
@@ -1226,10 +1252,12 @@ export class JobService {
     return [...ids].sort();
   }
 
+  /** The job's note, only while it is the same note (a note put at its path since is another). */
   private fileFor(job: Job): TFile | null {
     if (!job.notePath) return null;
     const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
-    return file instanceof TFile ? file : null;
+    if (!(file instanceof TFile)) return null;
+    return job.noteCtime === undefined || file.stat.ctime === job.noteCtime ? file : null;
   }
 }
 

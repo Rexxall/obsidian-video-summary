@@ -12,7 +12,7 @@ import {
   stableSourceHash,
 } from '../core/ArtifactStore';
 import { NoteArtifactLinks } from '../core/NoteArtifactLinks';
-import { ClaimLocks, NoteRecords, chooseSaveTarget } from '../core/NoteRecords';
+import { ClaimLocks, NoteRecords, chooseSaveTarget, savedFromNote } from '../core/NoteRecords';
 import { carriedOver, forkArtifactId } from '../core/RecordOwnership';
 import type { VideoKnowledgeArtifact } from '../types';
 
@@ -90,6 +90,8 @@ function prng(seed: number) {
 interface Note {
   uid: number;
   video: string;
+  /** When the file was made (ctime): a rename keeps it, a new file at the path does not. */
+  created: number;
   /** `video_artifact_id`, as older versions wrote it (and plain copies keep). */
   property?: string;
 }
@@ -103,6 +105,7 @@ class World {
   readonly locks = new ClaimLocks();
   readonly progress = new Map<string, number>();
   private nextUid = 1;
+  private tick = 0;
   private counter = 0;
   readonly log: string[] = [];
 
@@ -110,10 +113,19 @@ class World {
   readonly owner = new Map<string, number>();
   readonly allowedTokens = new Map<string, Set<string>>();
   readonly frozen = new Map<string, string>();
+  /** The record each note made and should still read (until something takes that away by design). */
+  readonly expected = new Map<number, string>();
+  /** Paths notes left behind (deleted or moved), where another note may appear. */
+  readonly vacated: string[] = [];
+  /** Records whose files went missing; the plugin still knows them until it restarts. */
+  readonly lost = new Set<string>();
+  /** Notes renamed while the plugin was off, tied to their record only by the id property. */
+  readonly loose = new Set<number>();
 
   constructor(readonly random: () => number) {
     this.store = new ArtifactStore(this.adapter, 'data/artifacts', {
-      now: () => new Date('2026-12-02T00:00:00.000Z'),
+      // A clock that moves, as the real one does, so "newest" means something.
+      now: () => new Date(Date.UTC(2026, 11, 2) + (this.tick += 1000)),
       onSaved: (saved) => this.links.record(saved),
     });
     this.records = new NoteRecords({
@@ -124,6 +136,8 @@ class World {
       videoLink: (path) => this.notes.get(path)?.video,
       notesNaming: (id) =>
         [...this.notes.entries()].filter(([, note]) => note.property === id).map(([path]) => path),
+      recordsAt: (path) => this.links.idsAt(path),
+      noteCreated: (path) => this.notes.get(path)?.created,
       exists: (path) => this.notes.has(path),
     });
     this.links.settle();
@@ -141,7 +155,7 @@ class World {
 
   create(video = this.pick(VIDEOS)): string {
     const path = this.freePath(`${this.pick(FOLDERS)}/Note ${(this.counter += 1)}`);
-    this.notes.set(path, { uid: this.nextUid++, video });
+    this.notes.set(path, { uid: this.nextUid, created: this.nextUid++, video });
     return path;
   }
 
@@ -158,6 +172,7 @@ class World {
   async save(
     path: string,
     run: { claimedId?: string; copiedFromId?: string; previous?: VideoKnowledgeArtifact } = {},
+    marker = '',
   ) {
     const note = this.notes.get(path);
     if (!note) return;
@@ -169,6 +184,7 @@ class World {
         {
           records: this.records,
           load: (id) => this.load(id),
+          occupied: async (id) => this.progress.has(id),
           freeId: async (base) => {
             for (;;) {
               const id = forkArtifactId(base, () =>
@@ -176,14 +192,20 @@ class World {
                   .toString(16)
                   .padStart(8, '0'),
               );
-              if (!(await this.load(id))) return id;
+              if (!(await this.load(id)) && !this.progress.has(id)) return id;
             }
           },
         },
         { notePath: path, sourceHash, videoId, ...run },
       );
       const id = target.artifactId;
+      if (process.env.VS_INVARIANT_TRACE) {
+        console.log('save', path, JSON.stringify(note), id, target.previous ? 'existing' : 'new');
+      }
+      // The note saving again to its own record whose file went missing keeps its own progress.
+      const ownLost = this.expected.get(note.uid) === id && this.lost.has(id);
       this.expectWrite(id, note.uid, target.previous !== undefined, 'save');
+      this.loose.delete(note.uid);
       const carried = carriedOver(target.previous, target.forkedFrom);
       const segments = [
         {
@@ -198,10 +220,15 @@ class World {
       const saved = await this.store.save({
         schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
         artifact_id: id,
-        source: { url: note.video, note_path: path, source_hash: sourceHash },
+        source: {
+          url: note.video,
+          note_path: path,
+          note_created: note.created,
+          source_hash: sourceHash,
+        },
         title: path,
         timing_quality: 'exact',
-        transcript: `said in ${note.video}`,
+        transcript: `said in ${note.video}${marker}`,
         segments,
         claims: [],
         visual_evidence: [],
@@ -231,7 +258,13 @@ class World {
           );
         }
         this.allowedTokens.set(id, inherited);
+        // A new record starts with no study progress (not that of a lost record with its id).
+        if (!ownLost) {
+          assert.ok(!this.progress.has(id), `new record ${id} for ${path} has old progress`);
+        }
       }
+      this.expected.set(note.uid, id);
+      this.lost.delete(id);
       run.claimedId = id;
       // Writing the note back removes an older id property (when it still names a record).
       if (note.property && note.property === target.replacedId) note.property = undefined;
@@ -257,7 +290,7 @@ class World {
     const copiedFromId = this.records.recordIdFor(path) ?? '';
     const copyPath = this.freePath(path.replace(/\.md$/, ''));
     // copyForRerun: same note, without the id property (and course fields).
-    this.notes.set(copyPath, { uid: this.nextUid++, video: note.video });
+    this.notes.set(copyPath, { uid: this.nextUid, created: this.nextUid++, video: note.video });
     const run = { copiedFromId };
     await this.save(copyPath, run);
     // Sometimes the run saves again under a new name (auto-rename) before anything else.
@@ -273,18 +306,22 @@ class World {
     if (!note) return;
     this.notes.delete(from);
     this.notes.set(to, note);
+    this.forgetLostOf(note.uid, note.property);
     // relinkPersistedNotePath: records follow their note.
     for (const record of await this.store.list()) {
-      if (record.source.note_path === from) {
+      if (record.source.note_path === from && savedFromNote(record, note.created)) {
         await this.store.save({ ...record, source: { ...record.source, note_path: to } });
       }
     }
   }
 
   async remove(path: string) {
-    if (!this.notes.delete(path)) return;
+    const note = this.notes.get(path);
+    if (!note || !this.notes.delete(path)) return;
+    this.vacated.push(path);
+    this.forgetLostOf(note.uid, note.property);
     for (const record of await this.store.list()) {
-      if (record.source.note_path !== path) continue;
+      if (record.source.note_path !== path || !savedFromNote(record, note.created)) continue;
       const kept = await this.store.save({
         ...record,
         source: { ...record.source, note_path: undefined, note_removed_at: '2026-12-02T00:00:00Z' },
@@ -293,11 +330,52 @@ class World {
     }
   }
 
+  /** Renamed or moved while the plugin was off: the records do not follow. */
+  offlineRename(from: string, to: string) {
+    const note = this.notes.get(from);
+    if (!note) return;
+    this.notes.delete(from);
+    this.notes.set(to, note);
+    this.vacated.push(from);
+    // Only the id property can lead the note back to its record, and only when it names that
+    // record and no other note names it too. Otherwise, by design, the note starts a new record
+    // next time and the old one is kept.
+    if (!note.property) this.expected.delete(note.uid);
+    // With the property, whether it finds its record depends on what the property and other
+    // notes say later (plain copies naming the same record, the property edited): both answers
+    // are allowed, as long as the note reads only records it made.
+    else this.loose.add(note.uid);
+  }
+
+  /** Deleted while the plugin was off: its record is not marked, and must still stay as it is. */
+  async offlineDelete(path: string) {
+    const note = this.notes.get(path);
+    if (!note || !this.notes.delete(path)) return;
+    this.vacated.push(path);
+    for (const record of await this.store.list()) {
+      // Only its own records: one an earlier note left at this path belongs to that note.
+      if (record.source.note_path === path && savedFromNote(record, note.created))
+        this.frozen.set(record.artifact_id, this.snapshot(record));
+    }
+  }
+
+  /** A new note appears at a path another note left. */
+  reusePath() {
+    const free = this.vacated.filter((path) => !this.notes.has(path));
+    if (!free.length) return;
+    this.notes.set(this.pick(free), {
+      uid: this.nextUid,
+      created: this.nextUid++,
+      video: this.pick(VIDEOS),
+    });
+  }
+
   plainCopy(path: string) {
     const note = this.notes.get(path);
     if (!note) return;
     this.notes.set(this.freePath(path.replace(/\.md$/, '') + ' copy'), {
-      uid: this.nextUid++,
+      uid: this.nextUid,
+      created: this.nextUid++,
       video: note.video,
       property: note.property,
     });
@@ -338,28 +416,88 @@ class World {
     for (const file of [...this.adapter.files.keys()]) {
       if (file.startsWith(`data/artifacts/${id}.`)) await this.adapter.remove(file);
     }
-    // The record is gone: whoever saves that id next makes a new one.
-    this.owner.delete(id);
-    this.allowedTokens.delete(id);
+    // Until a restart the plugin still knows the record, and its note may save it again.
+    this.lost.add(id);
+    this.allowedTokens.set(id, new Set());
     this.frozen.delete(id);
   }
 
   async restart() {
     this.links = new NoteArtifactLinks();
     this.links.rebuild(await this.store.list());
+    // Lost records are forgotten now: whoever saves that id next makes a new one.
+    for (const id of [...this.lost]) this.forgetLost(id);
+  }
+
+  /** A lost record is no one's any more: its note saves to a new one. */
+  private forgetLost(id: string) {
+    const owner = this.owner.get(id);
+    if (owner !== undefined && this.expected.get(owner) === id) this.expected.delete(owner);
+    this.owner.delete(id);
+    this.lost.delete(id);
+  }
+
+  /**
+   * A note whose record file is lost is renamed or deleted: the rename finds no record to move,
+   * so the plugin no longer ties the lost record to the note (as after a restart).
+   */
+  private forgetLostOf(uid: number, property?: string) {
+    for (const id of [...this.lost]) {
+      if (this.owner.get(id) !== uid) continue;
+      // Its id property can still lead it back, depending on what other notes say.
+      if (property === id) this.loose.add(uid);
+      else this.forgetLost(id);
+    }
   }
 
   async importJson(video = this.pick(VIDEOS)) {
-    // createNoteFromJson: the note that owns the video's record, or a new note.
     const videoId = stableArtifactId(await stableSourceHash({ url: video, source_hash: '' }));
-    const target = this.records.noteFor(videoId) ?? this.create(video);
-    await this.save(target);
+    // Where it should go, worked out from what the test itself knows: the note that made the
+    // video's record, is still about that video and still reads it; otherwise a new note.
+    const ownerUid = this.owner.get(videoId);
+    const expectedPath = [...this.notes.entries()].find(
+      ([, note]) =>
+        note.uid === ownerUid &&
+        note.video === video &&
+        this.expected.get(note.uid) === videoId &&
+        (this.lost.has(videoId) || this.adapter.files.has(`data/artifacts/${videoId}.json`)),
+    )?.[0];
+    const chosen = this.records.noteFor(videoId);
+    const loose = expectedPath && this.loose.has(this.notes.get(expectedPath)!.uid);
+    if (chosen !== expectedPath && !(loose && chosen === undefined)) {
+      const record = await this.store.load(videoId).catch(() => undefined);
+      const notes = [...this.notes.entries()].map(
+        ([path, note]) => `${path} ${JSON.stringify(note)}`,
+      );
+      assert.fail(
+        `import of ${video} went to ${chosen}, not ${expectedPath}\nrecord ${JSON.stringify(record?.source)}\nlinked ${this.links.pathFor(videoId)}\n${notes.join('\n')}`,
+      );
+    }
+    const target = chosen ?? this.create(video);
+    const marker = ` import-${(this.counter += 1)}`;
+    await this.save(target, {}, marker);
+    for (const record of await this.store.list()) {
+      if (!record.transcript?.includes(marker)) continue;
+      assert.equal(
+        record.source.note_path,
+        target,
+        `import text reached ${record.source.note_path}`,
+      );
+    }
   }
 
   /** The note's link is changed to another video. */
   switchLink(path: string) {
     const note = this.notes.get(path);
-    if (note) note.video = this.pick(VIDEOS.filter((video) => video !== note.video));
+    if (!note) return;
+    note.video = this.pick(VIDEOS.filter((video) => video !== note.video));
+    this.expected.delete(note.uid);
+    // Switched back to a video it made a record of, still saved under this path: that one again.
+    for (const [id, uid] of this.owner) {
+      const view = this.links.view(id);
+      if (uid !== note.uid || this.lost.has(id) || view?.source.note_path !== path) continue;
+      if (view.source.url === note.video) this.expected.set(note.uid, id);
+    }
   }
 
   /** "Re-process from the saved inputs": read a record's inputs, then save as usual. */
@@ -372,12 +510,14 @@ class World {
   /** A note whose id property names a record that is not in the store. */
   strayProperty(path: string) {
     const note = this.notes.get(path);
-    if (note) note.property = `vka-${'0'.repeat(31)}${(this.counter += 1) % 10}`;
+    if (!note) return;
+    note.property = `vka-${'0'.repeat(31)}${(this.counter += 1) % 10}`;
   }
 
   snapshot(record: VideoKnowledgeArtifact) {
     return JSON.stringify({
-      highlights: record.highlights.map((highlight) => highlight.id).sort(),
+      note: record.source.note_path ?? null,
+      highlights: record.highlights,
       transcript: record.transcript,
       progress: this.progress.get(record.artifact_id) ?? 0,
     });
@@ -397,6 +537,17 @@ class World {
         assert.equal(recorded, note.uid, `${step}: ${path} reads ${id}, made by note ${recorded}`);
       }
     }
+    // A note that made a record and still should read it does.
+    for (const [path, note] of this.notes) {
+      const id = this.expected.get(note.uid);
+      if (!id || this.loose.has(note.uid)) continue;
+      if (!this.adapter.files.has(`data/artifacts/${id}.json`)) continue;
+      assert.equal(
+        this.records.recordIdFor(path),
+        id,
+        `${step}: ${path} no longer reads its ${id}`,
+      );
+    }
     for (const record of await this.store.list()) {
       const allowed = this.allowedTokens.get(record.artifact_id);
       if (allowed) {
@@ -407,14 +558,12 @@ class World {
           );
         }
       }
-      const frozen = this.frozen.get(record.artifact_id);
-      if (frozen) {
-        assert.equal(
-          this.snapshot(record),
-          frozen,
-          `${step}: deleted note's ${record.artifact_id} changed`,
-        );
-      }
+    }
+    // A deleted note's record stays, exactly as it was (only an explicit loss removes it).
+    for (const [id, frozen] of this.frozen) {
+      const record = await this.load(id);
+      assert.ok(record, `${step}: deleted note's ${id} disappeared`);
+      assert.equal(this.snapshot(record), frozen, `${step}: deleted note's ${id} changed`);
     }
   }
 }
@@ -423,72 +572,91 @@ async function runSeed(seed: number, steps: number): Promise<void> {
   const world = new World(prng(seed));
   const anyNote = () => (world.notes.size ? world.pick([...world.notes.keys()]) : undefined);
   for (let step = 0; step < steps; step += 1) {
-    const roll = world.random();
-    const path = anyNote();
-    let action: string;
-    if (!path || roll < 0.12) {
-      action = 'create+save';
-      await world.save(world.create());
-    } else if (roll < 0.22) {
-      action = 'save';
-      await world.save(path);
-    } else if (roll < 0.34) {
-      action = 'rerun';
-      await world.rerun(path);
-    } else if (roll < 0.42) {
-      action = 'rename';
-      await world.rename(path, world.freePath(path.replace(/\.md$/, ' renamed')));
-    } else if (roll < 0.48) {
-      action = 'move';
-      await world.rename(
-        path,
-        world.freePath(`${world.pick(FOLDERS)}/${path.split('/').pop()!.replace(/\.md$/, '')}`),
-      );
-    } else if (roll < 0.55) {
-      action = 'delete';
-      await world.remove(path);
-    } else if (roll < 0.62) {
-      action = 'plain copy';
-      world.plainCopy(path);
-    } else if (roll < 0.67) {
-      action = 'legacy property';
-      world.legacyize(path);
-    } else if (roll < 0.74) {
-      action = 'batch pair';
-      const video = world.pick(VIDEOS);
-      const first = world.create(video);
-      const second = world.create(video);
-      await Promise.all([world.save(first), world.save(second)]);
-    } else if (roll < 0.8) {
-      action = 'highlight';
-      await world.highlight(path);
-    } else if (roll < 0.86) {
-      action = 'answer';
-      await world.answer(path);
-    } else if (roll < 0.89) {
-      action = 'lose record';
-      await world.loseRecord(path);
-    } else if (roll < 0.92) {
-      action = 'restart';
-      await world.restart();
-    } else if (roll < 0.96) {
-      action = 'import';
-      await world.importJson();
-    } else if (roll < 0.97) {
-      action = 'switch link';
-      world.switchLink(path);
-    } else if (roll < 0.99) {
-      action = 'reprocess from inputs';
-      await world.reprocessFromInputs(path);
-    } else {
-      action = 'stray property';
-      world.strayProperty(path);
-    }
-    world.log.push(`${step} ${action} ${path ?? ''}`);
     try {
+      const roll = world.random();
+      const path = anyNote();
+      let action: string;
+      if (!path || roll < 0.12) {
+        action = 'create+save';
+        await world.save(world.create());
+      } else if (roll < 0.22) {
+        action = 'save';
+        await world.save(path);
+      } else if (roll < 0.34) {
+        action = 'rerun';
+        await world.rerun(path);
+      } else if (roll < 0.42) {
+        action = 'rename';
+        await world.rename(path, world.freePath(path.replace(/\.md$/, ' renamed')));
+      } else if (roll < 0.48) {
+        action = 'move';
+        await world.rename(
+          path,
+          world.freePath(`${world.pick(FOLDERS)}/${path.split('/').pop()!.replace(/\.md$/, '')}`),
+        );
+      } else if (roll < 0.55) {
+        action = 'delete';
+        await world.remove(path);
+      } else if (roll < 0.62) {
+        action = 'plain copy';
+        world.plainCopy(path);
+      } else if (roll < 0.67) {
+        action = 'legacy property';
+        world.legacyize(path);
+      } else if (roll < 0.74) {
+        action = 'batch pair';
+        const video = world.pick(VIDEOS);
+        const first = world.create(video);
+        const second = world.create(video);
+        await Promise.all([world.save(first), world.save(second)]);
+      } else if (roll < 0.8) {
+        action = 'highlight';
+        await world.highlight(path);
+      } else if (roll < 0.86) {
+        action = 'answer';
+        await world.answer(path);
+      } else if (roll < 0.89) {
+        action = 'lose record';
+        await world.loseRecord(path);
+      } else if (roll < 0.92) {
+        action = 'restart';
+        await world.restart();
+      } else if (roll < 0.96) {
+        action = 'import';
+        await world.importJson();
+      } else if (roll < 0.97) {
+        action = 'switch link';
+        world.switchLink(path);
+      } else if (roll < 0.99) {
+        action = 'reprocess from inputs';
+        await world.reprocessFromInputs(path);
+      } else if (roll < 0.995) {
+        action = 'stray property';
+        world.strayProperty(path);
+      } else {
+        action = 'reuse path';
+        world.reusePath();
+      }
+      // Things done while the plugin was off, then a restart (decided apart from the roll above).
+      const offline = world.random();
+      if (path && world.notes.has(path) && offline < 0.04) {
+        world.log.push(`  offline rename ${path}`);
+        world.offlineRename(path, world.freePath(path.replace(/\.md$/, ' moved')));
+        await world.restart();
+      } else if (path && world.notes.has(path) && offline < 0.07) {
+        world.log.push(`  offline delete ${path}`);
+        await world.offlineDelete(path);
+        await world.restart();
+      } else if (offline < 0.12) {
+        world.log.push('  reuse path');
+        world.reusePath();
+      }
+      world.log.push(`${step} ${action} ${path ?? ''}`);
       await world.check(`seed ${seed} step ${step} (${action})`);
     } catch (error) {
-      throw new Error(`${(error as Error).message}\nsteps:\n${world.log.join('\n')}`);
+      throw new Error(
+        `seed ${seed} step ${step}: ${(error as Error).message}\nsteps:\n${world.log.join('\n')}`,
+      );
     }
   }
 }
@@ -497,5 +665,6 @@ const SEEDS = Number(process.env.VS_INVARIANT_SEEDS || 200);
 const STEPS = Number(process.env.VS_INVARIANT_STEPS || 40);
 
 void test(`every note reads and writes only its own record (${SEEDS} random sequences)`, async () => {
-  for (let seed = 1; seed <= SEEDS; seed += 1) await runSeed(seed, STEPS);
+  const first = Number(process.env.VS_INVARIANT_FIRST || 1);
+  for (let seed = first; seed < first + SEEDS; seed += 1) await runSeed(seed, STEPS);
 });

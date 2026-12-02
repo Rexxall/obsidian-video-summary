@@ -1,15 +1,22 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { NoteRecords, type RecordView } from '../core/NoteRecords';
+import { NoteRecords, chooseSaveTarget, type RecordView } from '../core/NoteRecords';
 
 const A = 'https://www.youtube.com/watch?v=VideoAAAAA1';
 const B = 'https://www.youtube.com/watch?v=VideoBBBBB2';
 
 /** A small vault: notes with a link and maybe an older id property; records with their note path. */
 function world(
-  notes: Record<string, { link?: string; property?: string }>,
-  records: Array<{ id: string; note?: string; url?: string; removed?: boolean; hash?: string }>,
+  notes: Record<string, { link?: string; property?: string; created?: number }>,
+  records: Array<{
+    id: string;
+    note?: string;
+    url?: string;
+    removed?: boolean;
+    hash?: string;
+    created?: number;
+  }>,
 ) {
   const views = new Map<string, RecordView>(
     records.map((record) => [
@@ -19,6 +26,7 @@ function world(
         source: {
           url: record.url ?? A,
           note_path: record.note,
+          note_created: record.created,
           note_removed_at: record.removed ? '2026-12-02T00:00:00Z' : undefined,
           source_hash: record.hash ?? 'aaaa1111',
         },
@@ -32,6 +40,9 @@ function world(
     propertyId: (path) => notes[path]?.property,
     videoLink: (path) => notes[path]?.link,
     notesNaming: (id) => Object.keys(notes).filter((path) => notes[path]!.property === id),
+    recordsAt: (path) =>
+      records.filter((record) => record.note === path).map((record) => record.id),
+    noteCreated: (path) => notes[path]?.created,
     exists: (path) => path in notes,
   });
 }
@@ -127,4 +138,41 @@ void test('an import goes to the note owning the video’s record, else to a new
   const stray = world({ 'B.md': { link: B, property: 'vka-a' } }, []);
   assert.equal(stray.noteFor('vka-a'), undefined);
   assert.equal(stray.recordIdFor('B.md'), undefined);
+});
+
+void test('a plain copy of an older note does not take its record after the original is deleted outside Obsidian', () => {
+  // Renamed outside Obsidian: same creation time, the record follows the note.
+  const renamed = world({ 'Renamed.md': { link: A, property: 'vka-a', created: 1 } }, [
+    { id: 'vka-a', note: 'A.md', created: 1 },
+  ]);
+  assert.equal(renamed.recordIdFor('Renamed.md'), 'vka-a');
+  // A copy made later, its original then deleted: its own creation time, so not the record's note.
+  const copy = world({ 'A copy.md': { link: A, property: 'vka-a', created: 2 } }, [
+    { id: 'vka-a', note: 'A.md', created: 1 },
+  ]);
+  assert.equal(copy.recordIdFor('A copy.md'), undefined);
+  assert.equal(copy.noteFor('vka-a'), undefined);
+});
+
+void test('a new note at the path of a note deleted outside Obsidian does not own its record', () => {
+  const records = world({ 'A.md': { link: A, created: 5 } }, [
+    { id: 'vka-a', note: 'A.md', created: 1 },
+  ]);
+  assert.equal(records.recordIdFor('A.md'), undefined);
+});
+
+void test('an older note whose link changed to another video drops the id property of its old record', async () => {
+  const records = world({ 'A.md': { link: B, property: 'vka-a', created: 1 } }, [
+    { id: 'vka-a', note: 'A.md', created: 1 },
+  ]);
+  const target = await chooseSaveTarget(
+    {
+      records,
+      load: async () => undefined,
+      freeId: async () => 'vka-b-n00000001',
+    },
+    { notePath: 'A.md', sourceHash: 'bbbb2222', videoId: 'vka-b' },
+  );
+  assert.equal(target.artifactId, 'vka-b');
+  assert.equal(target.replacedId, 'vka-a');
 });

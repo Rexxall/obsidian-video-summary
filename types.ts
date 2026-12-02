@@ -254,6 +254,11 @@ export interface VideoKnowledgeArtifact {
     local_file?: string;
     note_path?: string;
     /**
+     * When the record's note file was created (its ctime). A rename keeps it; another note later
+     * put at the same path does not, so that note is not taken for the record's note.
+     */
+    note_created?: number;
+    /**
      * When the record's note was deleted. Such a record is kept, but no other note takes it over;
      * it is cleared when the record belongs to a note again.
      */

@@ -1,4 +1,4 @@
-import { NoteRecords } from './core/NoteRecords';
+import { NoteRecords, savedFromNote } from './core/NoteRecords';
 import { fileTitle } from './utils/fileTitle';
 import { ITHACA_NOTE_STYLE } from './core/NoteStyle';
 import { timestampForNote } from './core/TimestampLinks';
@@ -94,7 +94,7 @@ import { pageVideoDetails } from './core/LiteRunner';
 import { BackendHealthModal } from './views/BackendHealthModal';
 import { faultReason, statusClass, statusWord } from './views/backendText';
 import { NoteIndex } from './core/NoteIndex';
-import { ArtifactStore } from './core/ArtifactStore';
+import { ArtifactStore, canonicalSourceIdentity } from './core/ArtifactStore';
 import { CrossModalMemoryIndex } from './core/CrossModalMemory';
 import { KnowledgeLabModal } from './modals/KnowledgeLabModal';
 import { LearningProgressStore, learningItemsFromArtifact } from './core/LearningProgressStore';
@@ -180,6 +180,11 @@ export default class VideoSummaryPlugin extends Plugin {
           return typeof named === 'string' && named.trim() === id;
         })
         .map((file) => file.path),
+    recordsAt: (path) => this.noteLinks.idsAt(path),
+    noteCreated: (path) => {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      return file instanceof TFile ? file.stat.ctime : undefined;
+    },
     exists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof TFile,
   });
   /** Rebuilt from versioned sidecars after restart; never scrapes arbitrary notes. */
@@ -369,7 +374,7 @@ export default class VideoSummaryPlugin extends Plugin {
         this.historyLookupCache = null;
         if (file instanceof TFile && file.extension === 'md') {
           this.jobService.forgetCopy(file.path);
-          void this.handleVideoNoteDeleted(file.path).catch((error) => {
+          void this.handleVideoNoteDeleted(file.path, file.stat?.ctime).catch((error) => {
             console.warn('[Video Summary] 删除后的关联清理失败', error);
           });
         }
@@ -2680,7 +2685,10 @@ export default class VideoSummaryPlugin extends Plugin {
       const remembered = this.capturedEntries.get(sourceHash);
       if (remembered) {
         const rememberedFile = this.app.vault.getAbstractFileByPath(remembered.path);
-        if (rememberedFile instanceof TFile) {
+        if (
+          rememberedFile instanceof TFile &&
+          this.noteIsAbout(rememberedFile, draft.source.identity)
+        ) {
           return { created: false, entry: { ...remembered } };
         }
         this.capturedEntries.delete(sourceHash);
@@ -2718,6 +2726,14 @@ export default class VideoSummaryPlugin extends Plugin {
     }
   }
 
+  /** Whether a note's own video link is the source with this identity (a note without one is). */
+  private noteIsAbout(file: TFile, sourceIdentity: string): boolean {
+    const link = this.videoUrlOf(file);
+    if (!link || !sourceIdentity) return true;
+    const identity = canonicalSourceIdentity({ url: link });
+    return !identity || identity === sourceIdentity;
+  }
+
   private async findCapturedEntry(
     sourceHash: string,
     sourceIdentity: string,
@@ -2735,7 +2751,9 @@ export default class VideoSummaryPlugin extends Plugin {
         storedIdentity ||= frontmatterScalarValue(content, 'video_source_identity');
         storedStatus ||= frontmatterScalarValue(content, 'video_summary_status');
       }
-      if (storedHash !== sourceHash) continue;
+      // A copied note keeps the capture properties; it counts only while it is still about this
+      // source (its link may have been changed to another video).
+      if (storedHash !== sourceHash || !this.noteIsAbout(file, sourceIdentity)) continue;
       return {
         path: file.path,
         source_hash: sourceHash,
@@ -2761,22 +2779,26 @@ export default class VideoSummaryPlugin extends Plugin {
 
   private async handleVideoNoteRenamed(file: TFile, oldPath: string): Promise<void> {
     if (oldPath === file.path) return;
-    await this.relinkPersistedNotePath(oldPath, file.path);
+    await this.relinkPersistedNotePath(oldPath, file.path, file.stat?.ctime);
   }
 
-  private async handleVideoNoteDeleted(path: string): Promise<void> {
-    await this.relinkPersistedNotePath(path);
+  private async handleVideoNoteDeleted(path: string, created?: number): Promise<void> {
+    await this.relinkPersistedNotePath(path, undefined, created);
   }
 
   /**
    * Keep durable sidecars, reviewed relations, course navigation, and the live
    * memory index aligned with ordinary Obsidian rename/delete events.
    */
-  private async relinkPersistedNotePath(oldPath: string, newPath?: string): Promise<void> {
+  private async relinkPersistedNotePath(
+    oldPath: string,
+    newPath?: string,
+    created?: number,
+  ): Promise<void> {
     const artifacts = await this.artifactStore.list();
     for (const artifact of artifacts) {
       let current = artifact;
-      const movedSource = artifact.source.note_path === oldPath;
+      const movedSource = artifact.source.note_path === oldPath && savedFromNote(artifact, created);
       if (movedSource) {
         current = await this.artifactStore.save({
           ...artifact,

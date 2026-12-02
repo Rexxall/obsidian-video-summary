@@ -51,3 +51,16 @@ void test('names with parentheses are found in links that encode them', () => {
   assert.equal(mentionsName(text, 'Lecture (final)-画面-0044.png'), true);
   assert.deepEqual(linkTargets(text), ['Lecture (final)-画面-0044.png']);
 });
+
+void test('Markdown targets with nested or literal parentheses are read whole', () => {
+  const text = [
+    'A · ![a](Frame%20((nested))-%E7%94%BB%E9%9D%A2-0062.png)',
+    'B · ![b](Frame%20(proof)-画面-0049.png "title")',
+    'C · ![c](<Folder name/Frame (x).png>)',
+  ].join('\n');
+  assert.deepEqual(linkTargets(text), [
+    'Frame ((nested))-画面-0062.png',
+    'Frame (proof)-画面-0049.png',
+    'Folder name/Frame (x).png',
+  ]);
+});

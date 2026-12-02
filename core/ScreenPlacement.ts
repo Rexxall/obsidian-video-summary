@@ -323,9 +323,28 @@ export function linkTargets(text: string): string[] {
     if (target) targets.push(target);
   };
   for (const match of text.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]);
-  // A Markdown target may hold balanced parentheses, as in "Frame (proof).png".
-  for (const match of text.matchAll(/\]\((<[^>]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g)) {
-    add(match[1]);
+  // Markdown targets: read after each "](" with parentheses counted, so a name such as
+  // "Frame ((proof)).png" is read whole; a space at the top level starts the title.
+  for (let at = text.indexOf(']('); at >= 0; at = text.indexOf('](', at + 2)) {
+    let index = at + 2;
+    if (text[index] === '<') {
+      const end = text.indexOf('>', index);
+      if (end > index) add(text.slice(index + 1, end));
+      continue;
+    }
+    let depth = 0;
+    let target = '';
+    for (; index < text.length; index += 1) {
+      const char = text[index];
+      if (char === '\n' || (depth === 0 && /\s/.test(char))) break;
+      if (char === '(') depth += 1;
+      if (char === ')') {
+        if (depth === 0) break;
+        depth -= 1;
+      }
+      target += char;
+    }
+    if (target) add(target);
   }
   return targets;
 }

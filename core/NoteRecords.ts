@@ -17,6 +17,7 @@ export interface RecordView {
     url?: string;
     local_file?: string;
     note_path?: string;
+    note_created?: number;
     note_removed_at?: string;
     source_hash: string;
   };
@@ -36,6 +37,10 @@ export interface NoteRecordWorld {
   videoLink(path: string): string | undefined;
   /** Notes whose property names this record. */
   notesNaming(id: string): string[];
+  /** Every known record whose note path is this path (an old one may linger after a delete). */
+  recordsAt(path: string): string[];
+  /** When the note file at a path was created. */
+  noteCreated(path: string): number | undefined;
   exists(path: string): boolean;
 }
 
@@ -57,17 +62,33 @@ export class NoteRecords {
   constructor(private readonly world: NoteRecordWorld) {}
 
   evidence(path: string, record: RecordView): NoteEvidence {
-    const named = this.world.propertyId(path);
+    // An id property naming a record that is not there says nothing.
+    const property = this.world.propertyId(path);
+    const named = property && this.world.record(property) ? property : undefined;
     if (named && named !== record.artifact_id) return 'contradicts';
+    const link = this.evidenceOfLink(path, record);
     // A note naming the record whose link has since been changed to another video says both.
-    if (named)
-      return this.evidenceOfLink(path, record) === 'contradicts' ? 'contradicts' : 'names-it';
-    const link = this.world.videoLink(path);
-    if (!link) return 'silent';
-    const linkIdentity = canonicalSourceIdentity({ url: link });
-    const recordIdentity = canonicalSourceIdentity(record.source);
-    if (!linkIdentity || !recordIdentity) return 'silent';
-    return linkIdentity === recordIdentity ? 'link-matches' : 'contradicts';
+    if (named) return link === 'contradicts' ? 'contradicts' : 'names-it';
+    return link;
+  }
+
+  /** Whether the note at a path backs the record up: it names it, or links to its video. */
+  backs(path: string, record: RecordView): boolean {
+    if (!this.world.exists(path)) return false;
+    // The note at that path is not the one the record was saved from (deleted, and another put
+    // in its place).
+    const created = this.world.noteCreated(path);
+    if (record.source.note_created !== undefined && created !== undefined) {
+      if (record.source.note_created !== created) return false;
+    }
+    const evidence = this.evidence(path, record);
+    // A record without a web link (a local file, a pasted transcript) has nothing to link to: a
+    // note that says nothing either way still counts.
+    return (
+      evidence === 'names-it' ||
+      evidence === 'link-matches' ||
+      (evidence === 'silent' && !record.source.url)
+    );
   }
 
   /** A note's older id property, as written (whether or not the record agrees). */
@@ -78,29 +99,28 @@ export class NoteRecords {
   /** The record this note owns, if any. The one way from a note to its record. */
   recordIdFor(path: string): string | undefined {
     if (!this.world.exists(path)) return undefined;
+    // The records that name this path (the links table's pick first); the note now at the path
+    // must back one up: an old record may still name it after its note was replaced.
     const linked = this.world.linkedId(path);
-    if (linked) {
-      const record = this.world.record(linked);
-      // The links table follows the records' paths; a note at that path that names another record
-      // or video is not the record's note (the path was reused).
-      if (
-        record &&
-        record.source.note_path === path &&
-        this.evidence(path, record) !== 'contradicts'
-      ) {
-        return linked;
-      }
+    const atPath = [...new Set([linked, ...this.world.recordsAt(path)])].filter(
+      (id): id is string => !!id,
+    );
+    for (const id of atPath) {
+      const record = this.world.record(id);
+      if (record && record.source.note_path === path && this.backs(path, record)) return id;
     }
     // An older note's property, only when the record agrees it is this note's: the record names
-    // this note, or it names a note that is gone (renamed outside Obsidian) and this is the only
-    // note naming the record. A record left with no note belongs to no note.
+    // this note, or the note at the record's path does not back it (gone, or a different note
+    // since) and this is the only note naming the record. A record with no note belongs to none.
     const named = this.world.propertyId(path);
     const record = named ? this.world.record(named) : undefined;
     if (!named || !record || this.evidence(path, record) === 'contradicts') return undefined;
     const owner = record.source.note_path;
     if (owner === path) return named;
-    if (!owner || this.world.exists(owner)) return undefined;
-    if (this.world.linkedId(owner) && this.world.linkedId(owner) !== named) return undefined;
+    if (!owner || this.backs(owner, record)) return undefined;
+    // A note renamed outside Obsidian keeps its creation time; a plain file copy, whose original
+    // was then deleted, has its own.
+    if (!savedFromNote(record, this.world.noteCreated(path))) return undefined;
     const naming = this.world.notesNaming(named);
     if (naming.length !== 1 || naming[0] !== path) return undefined;
     return named;
@@ -159,12 +179,9 @@ export class NoteRecords {
     const owner = this.noteFor(videoId);
     if (owner === notePath) return { kind: 'video', artifactId: videoId };
     if (owner || isCopy) return { kind: 'new' };
-    // No note owns the video's record. One whose note was deleted (no path) stays with it; one that
-    // still names a path no note is at is the note renamed outside Obsidian, unless that path's
-    // note is someone else's.
-    const path = video.source.note_path;
-    if (!path || this.world.exists(path)) return { kind: 'new' };
-    return { kind: 'video', artifactId: videoId };
+    // No note owns the video's record: its note was deleted, renamed or replaced while the plugin
+    // was off, or is something else now. The record is kept as it is, and this note starts its own.
+    return { kind: 'new' };
   }
 
   private evidenceOfLink(path: string, record: RecordView): NoteEvidence {
@@ -175,6 +192,17 @@ export class NoteRecords {
     if (!linkIdentity || !recordIdentity) return 'silent';
     return linkIdentity === recordIdentity ? 'link-matches' : 'contradicts';
   }
+}
+
+/**
+ * Whether a record was saved from this note file (by its creation time), so a rename or delete
+ * of it moves or marks the record. A record of an earlier note deleted while the plugin was off
+ * can still name the same path; it stays as it is. Records from before creation times were kept
+ * follow the path as before.
+ */
+export function savedFromNote(record: RecordView, created: number | undefined): boolean {
+  const saved = record.source.note_created;
+  return saved === undefined || created === undefined || saved === created;
 }
 
 /** One claim per key at a time (saves of one video wait for each other; others run freely). */
@@ -213,6 +241,8 @@ export async function chooseSaveTarget<T extends StoredRecord>(
     records: NoteRecords;
     load: (id: string) => Promise<T | undefined>;
     freeId: (videoId: string) => Promise<string>;
+    /** Whether other saved data (study progress, a reproducibility manifest) still uses an id. */
+    occupied?: (id: string) => Promise<boolean>;
   },
   input: {
     notePath?: string;
@@ -233,19 +263,35 @@ export async function chooseSaveTarget<T extends StoredRecord>(
         isCopy,
       })
     : { kind: 'video', artifactId: input.videoId };
+  // An older id property naming any other record is out of date once the note saves elsewhere
+  // (its link changed to another video, or it is a copy): left, it would deny the note's new record.
+  const staleProperty = (artifactId: string) => {
+    const property = input.notePath ? deps.records.propertyIdOf(input.notePath) : undefined;
+    return property && property !== artifactId ? property : undefined;
+  };
   if (claim.kind !== 'new') {
     const previous =
       input.previous?.artifact_id === claim.artifactId
         ? input.previous
         : await deps.load(claim.artifactId);
-    return { artifactId: claim.artifactId, previous };
+    // The video's id with no record behind it, while progress or a manifest of a lost record still
+    // use it: a new note must not pick those up, so it takes a fresh id.
+    const reused = claim.kind === 'video' && !previous && (await deps.occupied?.(claim.artifactId));
+    if (!reused) {
+      return {
+        artifactId: claim.artifactId,
+        previous,
+        replacedId: staleProperty(claim.artifactId),
+      };
+    }
   }
   // Only a re-run copy starts from another record: the note it was copied from, when that is the
   // same video (the video dialog lets the link change). Any other new note starts empty.
   const copiedFrom = input.copiedFromId ? await deps.load(input.copiedFromId) : undefined;
+  const artifactId = await deps.freeId(input.videoId);
   return {
-    artifactId: await deps.freeId(input.videoId),
+    artifactId,
     forkedFrom: copiedFrom?.source.source_hash === input.sourceHash ? copiedFrom : undefined,
-    replacedId: input.notePath ? deps.records.propertyIdOf(input.notePath) : undefined,
+    replacedId: staleProperty(artifactId),
   };
 }
