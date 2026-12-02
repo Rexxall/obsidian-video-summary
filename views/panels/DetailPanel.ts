@@ -59,14 +59,10 @@ export function renderDetailPanel(container: HTMLElement, ctx: ViewContext) {
     return;
   }
   const file = ctx.plugin.resolveHistoryNote(record);
-  // The links table first; an older id property only when that record is really this note's.
   const target = historyDetailTarget(
     record,
     file?.path,
-    file
-      ? ctx.plugin.noteLinks.get(file.path)?.artifactId ||
-          ctx.plugin.jobService.trustedPropertyId(file)
-      : undefined,
+    file ? ctx.plugin.noteRecords.recordIdFor(file.path) : undefined,
   );
   if (target) {
     ctx.state.detail = target;

@@ -6,6 +6,7 @@ import {
   BatchProgress,
   VideoInput,
   ProcessingResult,
+  VideoKnowledgeArtifact,
 } from './types';
 import { LANGUAGE_OPTIONS, processingModes } from './constants';
 import { NoteProcessor } from './utils/NoteProcessor';
@@ -28,7 +29,6 @@ import { syncCourseIndexAtomic } from './core/CourseIndexWriter';
 
 import { fire } from './utils/fire';
 import { errorMessage } from './utils/errors';
-import { scalarText } from './utils/json';
 import { tr } from './utils/i18n';
 export class BatchProcessingModal extends Modal {
   private plugin: VideoSummaryPlugin;
@@ -985,11 +985,6 @@ export class BatchProcessingModal extends Modal {
       manifest.index_note_path =
         manifest.index_note_path ?? (await this.resolveCourseIndexPath(manifest));
       const reusableNotes = await this.indexReusableCourseNotes(manifest.course_id);
-      const reusableArtifacts = new Map(
-        (await this.plugin.artifactStore.list())
-          .filter((artifact) => artifact.source.note_path)
-          .map((artifact) => [artifact.source.note_path as string, artifact] as const),
-      );
       for (const itemKey of selectedItemKeys) {
         const item = manifest.items.find((candidate) => candidate.canonical_key === itemKey);
         if (!item) {
@@ -1034,17 +1029,15 @@ export class BatchProcessingModal extends Modal {
             frontmatter.video_course_position = item.recommended_position + 1;
           },
         );
-        const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
-        const frontmatterArtifactId =
-          scalarText(frontmatter?.video_artifact_id).trim() ||
-          this.plugin.noteLinks.get(file.path)?.artifactId ||
-          '';
-        let linkedArtifact = reusableArtifacts.get(file.path);
-        if (!linkedArtifact && frontmatterArtifactId) {
+        // Only the record this note owns (NoteRecords): an id property copied with the note, or a
+        // record of the same video owned by another note, must not be pulled over to this note.
+        const ownedId = this.plugin.noteRecords.recordIdFor(file.path);
+        let linkedArtifact: VideoKnowledgeArtifact | undefined;
+        if (ownedId) {
           try {
-            linkedArtifact = await this.plugin.artifactStore.load(frontmatterArtifactId);
+            linkedArtifact = await this.plugin.artifactStore.load(ownedId);
           } catch {
-            // A stale frontmatter id is not proof that a sidecar still exists.
+            // The record's file is gone; the note is processed again below.
           }
         }
         let artifactId = '';
@@ -1058,7 +1051,6 @@ export class BatchProcessingModal extends Modal {
               ).sort(),
             });
             artifactId = linkedArtifact.artifact_id;
-            reusableArtifacts.set(file.path, linkedArtifact);
             this.plugin.memoryIndex.upsert(linkedArtifact);
           } catch (error) {
             console.warn(`课程工件关联失败: ${file.path}`, error);

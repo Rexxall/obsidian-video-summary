@@ -299,28 +299,33 @@ export function linkedFromElsewhere(
   );
 }
 
-/** Whether a note's text names a file, plainly or URL-encoded (a quick filter before resolving). */
+/** Percent-escapes decoded where they form valid UTF-8; anything else is left as written. */
+function decodeEscapes(text: string): string {
+  return text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+}
+
+/** Whether a note's text names a file, however much of the name is percent-encoded. */
 export function mentionsName(text: string, name: string): boolean {
-  // The plugin's own links also encode parentheses (see linkTarget), in either letter case.
-  const forms = [name, encodeURI(name), encodeURIComponent(name), linkTarget(name)];
-  const lower = text.toLowerCase();
-  return forms.some((form) => text.includes(form) || lower.includes(form.toLowerCase()));
+  return text.includes(name) || decodeEscapes(text).includes(name);
 }
 
 /** Every link and embed target in a note: wiki links and Markdown links, decoded, without heading or size. */
 export function linkTargets(text: string): string[] {
   const targets: string[] = [];
   const add = (raw: string) => {
-    let target = raw.trim().replace(/^<|>$/g, '');
-    try {
-      target = decodeURIComponent(target);
-    } catch {
-      // A stray % is part of the name.
-    }
-    target = target.split('#')[0].trim();
+    const target = decodeEscapes(raw.trim().replace(/^<|>$/g, '')).split('#')[0].trim();
     if (target) targets.push(target);
   };
   for (const match of text.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]);
-  for (const match of text.matchAll(/\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g)) add(match[1]);
+  // A Markdown target may hold balanced parentheses, as in "Frame (proof).png".
+  for (const match of text.matchAll(/\]\((<[^>]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g)) {
+    add(match[1]);
+  }
   return targets;
 }

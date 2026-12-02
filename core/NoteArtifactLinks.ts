@@ -1,4 +1,5 @@
 import type { VideoKnowledgeArtifact } from '../types';
+import type { RecordView } from './NoteRecords';
 
 /** What the plugin used to write into a note's properties, now kept beside the note. */
 export interface NoteArtifactLink {
@@ -17,7 +18,35 @@ export interface NoteArtifactLink {
  */
 export class NoteArtifactLinks {
   private byPath = new Map<string, NoteArtifactLink>();
+  /** Every known record's id and source, kept in step with every save, for NoteRecords. */
+  private views = new Map<string, RecordView>();
   private listeners = new Set<() => void>();
+  private markReady!: () => void;
+  /** Settles once the records have been read at start-up; saves wait for it before claiming. */
+  readonly ready = new Promise<void>((resolve) => (this.markReady = resolve));
+
+  private remember(artifact: VideoKnowledgeArtifact) {
+    this.views.set(artifact.artifact_id, {
+      artifact_id: artifact.artifact_id,
+      source: { ...artifact.source },
+    });
+  }
+
+  /** Start-up reading failed: saves go ahead with what is known rather than wait forever. */
+  settle() {
+    this.markReady();
+  }
+
+  /** A known record's id and source. */
+  view(id: string): RecordView | undefined {
+    return this.views.get(id);
+  }
+
+  /** A record whose file is gone. */
+  forget(id: string) {
+    this.views.delete(id);
+    for (const [path, link] of this.byPath) if (link.artifactId === id) this.byPath.delete(path);
+  }
 
   static fromArtifact(artifact: VideoKnowledgeArtifact): NoteArtifactLink {
     return {
@@ -30,6 +59,8 @@ export class NoteArtifactLinks {
 
   rebuild(artifacts: VideoKnowledgeArtifact[]) {
     this.byPath.clear();
+    this.views.clear();
+    for (const artifact of artifacts) this.remember(artifact);
     // The newest record wins when two point at the same note.
     const sorted = [...artifacts].sort((a, b) =>
       String(a.updated_at || '').localeCompare(String(b.updated_at || '')),
@@ -38,10 +69,12 @@ export class NoteArtifactLinks {
       const path = artifact.source?.note_path;
       if (path) this.byPath.set(path, NoteArtifactLinks.fromArtifact(artifact));
     }
+    this.markReady();
     this.emit();
   }
 
   record(artifact: VideoKnowledgeArtifact) {
+    this.remember(artifact);
     const path = artifact.source?.note_path;
     if (!path) {
       // The note was deleted: the record stays, the link goes.

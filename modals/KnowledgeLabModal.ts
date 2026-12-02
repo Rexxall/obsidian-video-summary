@@ -300,11 +300,12 @@ export class KnowledgeLabModal extends Modal {
 
   /** "N notes" for a result several notes hold: only notes that are really there are counted. */
   private async renderNotesChip(slot: HTMLElement, result: MemorySearchResult): Promise<void> {
-    const files = await Promise.all(
-      result.notes.map((note) =>
-        this.plugin.jobService.noteForRecord(note.artifact_id, note.note_path),
-      ),
-    );
+    // Each note that owns one of these records (NoteRecords); records without a note are left out.
+    const files = result.notes.map((note) => {
+      const path = this.plugin.noteRecords.noteFor(note.artifact_id);
+      const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
+      return file instanceof TFile ? file : null;
+    });
     const notes = noteMenuEntries(files.filter((file): file is TFile => file instanceof TFile));
     if (notes.length < 2) {
       slot.remove();

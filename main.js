@@ -38,6 +38,1171 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
+// core/RecordOwnership.ts
+function forkArtifactId(baseId, randomHex2) {
+  const tail = randomHex2().toLowerCase().replace(/[^a-f0-9]/g, "").slice(0, 8).padEnd(8, "0");
+  return `${baseId.slice(0, 118)}-n${tail}`;
+}
+function randomHex() {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+function carriedOver(previous, forkedFrom) {
+  const highlightsFrom = previous ?? forkedFrom;
+  return {
+    highlights: highlightsFrom?.highlights ?? [],
+    highlightSegments: highlightsFrom?.segments ?? [],
+    relatedNotes: previous?.related_notes ?? [],
+    previousForCourses: previous,
+    createdAt: previous?.created_at
+  };
+}
+function isCopyArtifactId(id, baseId) {
+  return id.startsWith(`${baseId.slice(0, 118)}-n`) && /-n[0-9a-f]{8}$/.test(id) && id.length <= 128;
+}
+
+// utils/errors.ts
+function errorMessage(error) {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error) ?? String(error);
+  } catch {
+    return String(error);
+  }
+}
+
+// core/ArtifactStore.ts
+var VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION = 3;
+var ARTIFACT_FILE_SUFFIX = ".json";
+var SAFE_ARTIFACT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
+var HASH_VALUE = /^[a-f0-9]{8,128}$/;
+var TIMING_QUALITY = /* @__PURE__ */ new Set(["exact", "aligned", "estimated", "none"]);
+var ArtifactValidationError = class extends Error {
+  constructor(issues) {
+    super(
+      `Video knowledge artifact validation failed: ${issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`
+    );
+    this.name = "ArtifactValidationError";
+    this.issues = issues;
+  }
+};
+var ArtifactNotFoundError = class extends Error {
+  constructor(artifactId) {
+    super(`Video knowledge artifact not found: ${artifactId}`);
+    this.name = "ArtifactNotFoundError";
+  }
+};
+var ArtifactStore = class {
+  constructor(adapter, rootPath, options = {}) {
+    this.locks = /* @__PURE__ */ new Map();
+    this.tempSequence = 0;
+    this.adapter = adapter;
+    this.rootPath = normalizeAdapterPath(rootPath);
+    if (!this.rootPath) {
+      throw new Error("ArtifactStore rootPath must not be empty");
+    }
+    this.migrateOnLoad = options.migrateOnLoad !== false;
+    this.now = options.now || (() => /* @__PURE__ */ new Date());
+    this.onSaved = options.onSaved;
+  }
+  /**
+   * Save an artifact after canonicalizing its source identity, hashes and id.
+   * The input object is never mutated.
+   */
+  async save(input) {
+    const saved = await this.saveOnce(input);
+    try {
+      this.onSaved?.(cloneArtifact(saved));
+    } catch (error) {
+      console.warn("[ArtifactStore] onSaved listener failed", error);
+    }
+    return saved;
+  }
+  async saveOnce(input) {
+    const normalized = await normalizeForSave(input, this.now());
+    validateVideoKnowledgeArtifact(normalized);
+    const path = this.pathFor(normalized.artifact_id);
+    return this.withLock(path, async () => {
+      await this.ensureRoot();
+      if (!await this.adapter.exists(path)) {
+        await this.atomicWrite(path, serializeArtifact(normalized));
+        return cloneArtifact(normalized);
+      }
+      let saved;
+      const merge = (currentText) => {
+        const current = parseCurrentArtifact(currentText);
+        saved = mergeLatestUserOwnedState(normalized, current);
+        validateVideoKnowledgeArtifact(saved);
+        return serializeArtifact(saved);
+      };
+      if (this.adapter.process) {
+        await this.adapter.process(path, merge);
+      } else {
+        const currentText = await this.adapter.read(path);
+        await this.atomicWrite(path, merge(currentText));
+      }
+      if (!saved)
+        throw new Error(`Artifact save did not produce a result: ${normalized.artifact_id}`);
+      return cloneArtifact(saved);
+    });
+  }
+  /**
+   * Load one artifact. Old schemas are migrated and, by default, rewritten to
+   * the canonical current id only after the new sidecar has been saved safely.
+   */
+  async load(artifactId) {
+    assertArtifactId(artifactId);
+    const originalPath = this.pathFor(artifactId);
+    if (!await this.adapter.exists(originalPath)) {
+      throw new ArtifactNotFoundError(artifactId);
+    }
+    return this.withLock(originalPath, async () => {
+      const raw = await this.readJson(originalPath);
+      const migration = await migrateVideoKnowledgeArtifact(raw, this.now());
+      validateVideoKnowledgeArtifact(migration.artifact);
+      if (this.migrateOnLoad && migration.changed) {
+        const targetPath = this.pathFor(migration.artifact.artifact_id);
+        await this.ensureRoot();
+        await this.atomicWrite(targetPath, serializeArtifact(migration.artifact));
+        if (targetPath !== originalPath && await this.adapter.exists(originalPath)) {
+          await this.adapter.remove(originalPath);
+        }
+      }
+      return cloneArtifact(migration.artifact);
+    });
+  }
+  /**
+   * List valid artifacts, most recently updated first. Temporary files and
+   * unrelated JSON files are ignored.
+   */
+  async list(options = {}) {
+    if (!await this.adapter.exists(this.rootPath)) return [];
+    const listing = await this.adapter.list(this.rootPath);
+    const artifactIds = artifactIdsFromListing(listing, this.rootPath);
+    const artifacts = [];
+    for (const artifactId of artifactIds) {
+      try {
+        artifacts.push(await this.load(artifactId));
+      } catch (error) {
+        if (options.strict) throw error;
+        console.warn(`[ArtifactStore] \u8DF3\u8FC7\u635F\u574F\u7684\u5DE5\u4EF6 ${artifactId}`, error);
+      }
+    }
+    return artifacts.sort((left, right) => {
+      const byTime = Date.parse(right.updated_at) - Date.parse(left.updated_at);
+      return byTime || left.artifact_id.localeCompare(right.artifact_id);
+    });
+  }
+  /**
+   * Atomically replace or transform user highlights while preserving every
+   * other field written by a newer processor. Highlight ids and segment
+   * references are validated before the write commits.
+   */
+  async updateHighlights(artifactId, updater) {
+    assertArtifactId(artifactId);
+    const path = this.pathFor(artifactId);
+    return this.withLock(path, async () => {
+      if (!await this.adapter.exists(path)) {
+        throw new ArtifactNotFoundError(artifactId);
+      }
+      const loaded = await this.loadUnlocked(path);
+      const canonicalPath = this.pathFor(loaded.artifact_id);
+      if (canonicalPath !== path) {
+        return this.updateHighlights(loaded.artifact_id, updater);
+      }
+      let updated;
+      const apply = (currentText) => {
+        const current = parseCurrentArtifact(currentText);
+        const requested = typeof updater === "function" ? updater(cloneHighlights(current.highlights)) : updater;
+        const highlights = normalizeHighlights(requested);
+        assertHighlightReferences(highlights, current);
+        updated = {
+          ...current,
+          highlights,
+          updated_at: this.now().toISOString()
+        };
+        validateVideoKnowledgeArtifact(updated);
+        return serializeArtifact(updated);
+      };
+      if (this.adapter.process) {
+        await this.adapter.process(path, apply);
+      } else {
+        const currentText = await this.adapter.read(path);
+        await this.atomicWrite(path, apply(currentText));
+      }
+      if (!updated) {
+        throw new Error(`Artifact highlight update did not produce a result: ${artifactId}`);
+      }
+      return cloneArtifact(updated);
+    });
+  }
+  /**
+   * Atomically replace or transform reviewed cross-video relations.
+   *
+   * Search and relationship engines only produce suggestions. They must never
+   * call this method until the user has explicitly confirmed a suggestion.
+   * The atomic read-modify-write preserves highlights and any fields written by
+   * a newer processor while the review UI is open.
+   */
+  async updateRelatedNotes(artifactId, updater) {
+    assertArtifactId(artifactId);
+    const path = this.pathFor(artifactId);
+    return this.withLock(path, async () => {
+      if (!await this.adapter.exists(path)) {
+        throw new ArtifactNotFoundError(artifactId);
+      }
+      const loaded = await this.loadUnlocked(path);
+      const canonicalPath = this.pathFor(loaded.artifact_id);
+      if (canonicalPath !== path) {
+        return this.updateRelatedNotes(loaded.artifact_id, updater);
+      }
+      let updated;
+      const apply = (currentText) => {
+        const current = parseCurrentArtifact(currentText);
+        const requested = typeof updater === "function" ? updater(cloneRelatedNotes(current.related_notes)) : updater;
+        const relatedNotes = normalizeRelatedNotes(requested);
+        updated = {
+          ...current,
+          related_notes: relatedNotes,
+          updated_at: this.now().toISOString()
+        };
+        validateVideoKnowledgeArtifact(updated);
+        return serializeArtifact(updated);
+      };
+      if (this.adapter.process) {
+        await this.adapter.process(path, apply);
+      } else {
+        const currentText = await this.adapter.read(path);
+        await this.atomicWrite(path, apply(currentText));
+      }
+      if (!updated) {
+        throw new Error(`Artifact relation update did not produce a result: ${artifactId}`);
+      }
+      return cloneArtifact(updated);
+    });
+  }
+  /**
+   * Compute the canonical source hash used by artifact ids. The hash describes
+   * source identity, not the generated summary, so it survives reprocessing.
+   */
+  static sourceHash(source) {
+    return stableSourceHash(source);
+  }
+  static artifactId(sourceHash) {
+    return stableArtifactId(sourceHash);
+  }
+  async loadUnlocked(path) {
+    const raw = await this.readJson(path);
+    const migration = await migrateVideoKnowledgeArtifact(raw, this.now());
+    validateVideoKnowledgeArtifact(migration.artifact);
+    if (!this.migrateOnLoad || !migration.changed) return migration.artifact;
+    const targetPath = this.pathFor(migration.artifact.artifact_id);
+    await this.atomicWrite(targetPath, serializeArtifact(migration.artifact));
+    if (targetPath !== path && await this.adapter.exists(path)) {
+      await this.adapter.remove(path);
+    }
+    return migration.artifact;
+  }
+  async readJson(path) {
+    const text2 = await this.adapter.read(path);
+    try {
+      return JSON.parse(text2);
+    } catch (error) {
+      throw new ArtifactValidationError([
+        {
+          path: "$",
+          message: `invalid JSON (${error instanceof Error ? errorMessage(error) : String(error)})`
+        }
+      ]);
+    }
+  }
+  pathFor(artifactId) {
+    assertArtifactId(artifactId);
+    return `${this.rootPath}/${artifactId}${ARTIFACT_FILE_SUFFIX}`;
+  }
+  async ensureRoot() {
+    const parts2 = this.rootPath.split("/").filter(Boolean);
+    let current = "";
+    for (const part of parts2) {
+      current = current ? `${current}/${part}` : part;
+      if (!await this.adapter.exists(current)) {
+        try {
+          await this.adapter.mkdir(current);
+        } catch (error) {
+          if (!await this.adapter.exists(current)) throw error;
+        }
+      }
+    }
+  }
+  async atomicWrite(path, data) {
+    if (await this.adapter.exists(path)) {
+      if (this.adapter.process) {
+        await this.adapter.process(path, () => data);
+        return;
+      }
+      await this.replaceWithRename(path, data);
+      return;
+    }
+    const tempPath = this.tempPath(path);
+    try {
+      await this.adapter.write(tempPath, data);
+      await this.adapter.rename(tempPath, path);
+    } catch (error) {
+      await this.removeIfExists(tempPath);
+      if (await this.adapter.exists(path)) {
+        if (this.adapter.process) {
+          await this.adapter.process(path, () => data);
+          return;
+        }
+        await this.replaceWithRename(path, data);
+        return;
+      }
+      throw error;
+    }
+  }
+  async replaceWithRename(path, data) {
+    const tempPath = this.tempPath(path);
+    const backupPath = `${path}.bak`;
+    await this.removeIfExists(tempPath);
+    await this.removeIfExists(backupPath);
+    await this.adapter.write(tempPath, data);
+    let backedUp = false;
+    try {
+      if (await this.adapter.exists(path)) {
+        await this.adapter.rename(path, backupPath);
+        backedUp = true;
+      }
+      await this.adapter.rename(tempPath, path);
+      if (backedUp) await this.removeIfExists(backupPath);
+    } catch (error) {
+      await this.removeIfExists(tempPath);
+      if (backedUp && !await this.adapter.exists(path) && await this.adapter.exists(backupPath)) {
+        await this.adapter.rename(backupPath, path);
+      }
+      throw error;
+    }
+  }
+  tempPath(path) {
+    this.tempSequence += 1;
+    return `${path}.tmp-${Date.now().toString(36)}-${this.tempSequence.toString(36)}`;
+  }
+  async removeIfExists(path) {
+    if (await this.adapter.exists(path)) await this.adapter.remove(path);
+  }
+  async withLock(key, operation) {
+    const previous = this.locks.get(key) || Promise.resolve();
+    const current = previous.catch(() => void 0).then(operation);
+    this.locks.set(key, current);
+    try {
+      return await current;
+    } finally {
+      if (this.locks.get(key) === current) this.locks.delete(key);
+    }
+  }
+};
+async function stableSourceHash(source) {
+  const existing = String(source?.source_hash || "").trim().toLowerCase();
+  const hasStrongIdentity = Boolean(
+    String(source?.url || "").trim() || normalizeLocalPath(String(source?.local_file || "")) || HASH_VALUE.test(
+      String(source?.transcript_hash || "").trim().toLowerCase()
+    )
+  );
+  if (!hasStrongIdentity && HASH_VALUE.test(existing)) return existing;
+  const identity = canonicalSourceIdentity(source);
+  if (!identity) {
+    if (HASH_VALUE.test(existing)) return existing;
+    throw new ArtifactValidationError([
+      {
+        path: "$.source",
+        message: "requires url, local_file, note_path, or an existing source_hash"
+      }
+    ]);
+  }
+  return sha256Hex(identity);
+}
+function stableArtifactId(sourceHash) {
+  const normalized = String(sourceHash || "").trim().toLowerCase();
+  if (!HASH_VALUE.test(normalized)) {
+    throw new ArtifactValidationError([
+      { path: "$.source.source_hash", message: "must be a lowercase hexadecimal hash" }
+    ]);
+  }
+  return `vka-${normalized.slice(0, 32)}`;
+}
+function canonicalSourceIdentity(source) {
+  if (!source) return "";
+  const url = String(source.url || "").trim();
+  if (url) return canonicalUrlIdentity(url);
+  const localFile = normalizeLocalPath(String(source.local_file || ""));
+  if (localFile) return `local:${localFile}`;
+  const transcriptHash = String(source.transcript_hash || "").trim().toLowerCase();
+  if (HASH_VALUE.test(transcriptHash)) return `transcript:${transcriptHash}`;
+  const notePath = normalizeLocalPath(String(source.note_path || ""));
+  if (notePath) return `note:${notePath}`;
+  return "";
+}
+async function sha256Hex(value) {
+  const subtle = typeof crypto === "undefined" ? void 0 : crypto.subtle;
+  if (!subtle) {
+    throw new Error("Web Crypto SHA-256 is unavailable in this Obsidian runtime");
+  }
+  const bytes = new TextEncoder().encode(value);
+  const digest = await subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function migrateVideoKnowledgeArtifact(raw, now = /* @__PURE__ */ new Date()) {
+  if (!isRecord(raw)) {
+    throw new ArtifactValidationError([{ path: "$", message: "must be an object" }]);
+  }
+  const original = JSON.stringify(raw);
+  const detectedVersion = detectSchemaVersion(raw);
+  if (detectedVersion > VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION) {
+    throw new ArtifactValidationError([
+      {
+        path: "$.schema_version",
+        message: `unsupported future schema ${detectedVersion}`
+      }
+    ]);
+  }
+  let working = { ...raw };
+  if (detectedVersion <= 1) working = migrateV1ToV2(working);
+  if (detectedVersion <= 2) working = migrateV2ToV3(working);
+  const sourceRaw = isRecord(working.source) ? working.source : {
+    url: readString(working.source_url),
+    local_file: readString(working.local_file),
+    note_path: readString(working.note_path),
+    transcript_hash: readString(working.transcript_hash),
+    source_hash: readString(working.source_hash)
+  };
+  const provenanceRaw = isRecord(working.provenance) ? working.provenance : isRecord(working.artifact) ? working.artifact : {};
+  const transcript = readOptionalString(working.transcript);
+  const transcriptHash = transcript && transcript.length > 0 ? await sha256Hex(normalizeTranscriptForHash(transcript)) : readOptionalString(sourceRaw.transcript_hash) || readOptionalString(provenanceRaw.transcript_hash);
+  const notePath = readOptionalString(sourceRaw.note_path);
+  const source = {
+    url: readOptionalString(sourceRaw.url),
+    local_file: readOptionalString(sourceRaw.local_file),
+    note_path: notePath,
+    // Only a record without a note can be marked as left behind by a deleted note.
+    note_removed_at: notePath ? void 0 : validIso(sourceRaw.note_removed_at) || void 0,
+    transcript_hash: transcriptHash,
+    source_hash: await stableSourceHash({
+      url: readOptionalString(sourceRaw.url),
+      local_file: readOptionalString(sourceRaw.local_file),
+      note_path: readOptionalString(sourceRaw.note_path),
+      transcript_hash: transcriptHash,
+      source_hash: readString(sourceRaw.source_hash)
+    })
+  };
+  const videoId = stableArtifactId(source.source_hash);
+  const declaredId = readString(working.artifact_id);
+  const artifactId = isCopyArtifactId(declaredId, videoId) ? declaredId : videoId;
+  const createdAt = validIso(working.created_at) || now.toISOString();
+  const updatedAt = validIso(working.updated_at) || createdAt;
+  const artifact = {
+    schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
+    artifact_id: artifactId,
+    source,
+    title: readOptionalString(working.title),
+    author: readOptionalString(working.author),
+    platform: readOptionalString(working.platform),
+    duration: readOptionalString(working.duration),
+    cover: readOptionalString(working.cover),
+    content_type: working.content_type,
+    timing_quality: normalizeTimingQuality(working.timing_quality),
+    transcript,
+    segments: arrayOrEmpty(working.segments),
+    claims: arrayOrEmpty(working.claims),
+    visual_evidence: arrayOrEmpty(
+      working.visual_evidence
+    ),
+    attention: isRecord(working.attention) ? working.attention : void 0,
+    learning: isRecord(working.learning) ? working.learning : void 0,
+    related_notes: arrayOrEmpty(working.related_notes),
+    highlights: normalizeHighlights(
+      arrayOrEmpty(working.highlights)
+    ),
+    course_ids: uniqueStrings(working.course_ids),
+    provenance: {
+      ...provenanceRaw,
+      schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
+      artifact_id: artifactId,
+      source_url: source.url,
+      source_hash: source.source_hash,
+      transcript_hash: transcriptHash,
+      generated_at: validIso(provenanceRaw.generated_at) || createdAt
+    },
+    created_at: createdAt,
+    updated_at: updatedAt
+  };
+  stripUndefined(artifact);
+  const changed = original !== JSON.stringify(artifact);
+  return {
+    artifact,
+    migratedFrom: detectedVersion < VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION ? detectedVersion : void 0,
+    changed
+  };
+}
+function validateVideoKnowledgeArtifact(value) {
+  const issues = [];
+  if (!isRecord(value)) {
+    throw new ArtifactValidationError([{ path: "$", message: "must be an object" }]);
+  }
+  requireEqual(
+    issues,
+    "$.schema_version",
+    value.schema_version,
+    VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION
+  );
+  requireString(issues, "$.artifact_id", value.artifact_id, SAFE_ARTIFACT_ID);
+  requireRecord(issues, "$.source", value.source);
+  if (isRecord(value.source)) {
+    requireString(issues, "$.source.source_hash", value.source.source_hash, HASH_VALUE);
+    if (value.source.transcript_hash !== void 0 && !HASH_VALUE.test(readString(value.source.transcript_hash))) {
+      issues.push({
+        path: "$.source.transcript_hash",
+        message: "must be a lowercase hexadecimal hash"
+      });
+    }
+    if (!canonicalSourceIdentity(value.source) && !HASH_VALUE.test(readString(value.source.source_hash))) {
+      issues.push({
+        path: "$.source",
+        message: "requires a source locator or valid source_hash"
+      });
+    }
+  }
+  requireString(issues, "$.timing_quality", value.timing_quality);
+  if (typeof value.timing_quality === "string" && !TIMING_QUALITY.has(value.timing_quality)) {
+    issues.push({ path: "$.timing_quality", message: "has an unsupported value" });
+  }
+  requireIso(issues, "$.created_at", value.created_at);
+  requireIso(issues, "$.updated_at", value.updated_at);
+  requireArray(issues, "$.segments", value.segments);
+  requireArray(issues, "$.claims", value.claims);
+  requireArray(issues, "$.visual_evidence", value.visual_evidence);
+  requireArray(issues, "$.related_notes", value.related_notes);
+  requireArray(issues, "$.highlights", value.highlights);
+  requireArray(issues, "$.course_ids", value.course_ids);
+  requireRecord(issues, "$.provenance", value.provenance);
+  const segmentIds = validateSegments(issues, value.segments);
+  validateClaims(issues, value.claims, segmentIds);
+  validateVisualEvidence(issues, value.visual_evidence);
+  validateRelatedNotes(issues, value.related_notes);
+  validateHighlights(issues, value.highlights, segmentIds);
+  validateStringArray(issues, "$.course_ids", value.course_ids);
+  if (isRecord(value.provenance)) {
+    requireEqual(
+      issues,
+      "$.provenance.schema_version",
+      value.provenance.schema_version,
+      VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION
+    );
+    if (typeof value.provenance.source_hash === "string" && isRecord(value.source) && value.provenance.source_hash !== value.source.source_hash) {
+      issues.push({
+        path: "$.provenance.source_hash",
+        message: "must match source.source_hash"
+      });
+    }
+  }
+  if (issues.length > 0) throw new ArtifactValidationError(issues);
+}
+async function normalizeForSave(input, now) {
+  const migration = await migrateVideoKnowledgeArtifact(cloneArtifact(input), now);
+  const artifact = migration.artifact;
+  artifact.updated_at = now.toISOString();
+  if (!validIso(artifact.created_at)) artifact.created_at = artifact.updated_at;
+  if (artifact.transcript) {
+    artifact.provenance.transcript_hash = await sha256Hex(
+      normalizeTranscriptForHash(artifact.transcript)
+    );
+  }
+  artifact.provenance.artifact_id = artifact.artifact_id;
+  artifact.provenance.source_hash = artifact.source.source_hash;
+  return artifact;
+}
+function migrateV1ToV2(raw) {
+  return {
+    ...raw,
+    schema_version: 2,
+    artifact_id: raw.artifact_id || raw.id,
+    source: isRecord(raw.source) ? raw.source : {
+      url: raw.source_url || raw.video_url || raw.link,
+      local_file: raw.local_file,
+      note_path: raw.note_path,
+      source_hash: raw.source_hash
+    },
+    transcript: raw.transcript || raw.video_transcript,
+    segments: raw.segments || raw.video_segments || raw.transcript_segments || [],
+    claims: raw.claims || raw.evidence_claims || [],
+    visual_evidence: raw.visual_evidence || raw.visual_observations || raw.keyframes || [],
+    related_notes: raw.related_notes || [],
+    highlights: raw.highlights || [],
+    course_ids: raw.course_ids || [],
+    provenance: raw.provenance || raw.artifact || {}
+  };
+}
+function migrateV2ToV3(raw) {
+  return {
+    ...raw,
+    schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
+    timing_quality: raw.timing_quality || "none",
+    segments: raw.segments || [],
+    claims: raw.claims || [],
+    visual_evidence: raw.visual_evidence || [],
+    related_notes: raw.related_notes || [],
+    highlights: raw.highlights || [],
+    course_ids: raw.course_ids || [],
+    provenance: isRecord(raw.provenance) ? {
+      ...raw.provenance,
+      schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION
+    } : { schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION }
+  };
+}
+function parseCurrentArtifact(text2) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text2);
+  } catch (error) {
+    throw new ArtifactValidationError([
+      {
+        path: "$",
+        message: `invalid JSON (${error instanceof Error ? errorMessage(error) : String(error)})`
+      }
+    ]);
+  }
+  validateVideoKnowledgeArtifact(parsed);
+  return parsed;
+}
+function normalizeHighlights(highlights) {
+  const normalized = highlights.map((highlight) => ({
+    id: String(highlight?.id || "").trim(),
+    segment_id: String(highlight?.segment_id || "").trim(),
+    note: typeof highlight?.note === "string" && highlight.note.trim() ? highlight.note.trim() : void 0,
+    created_at: validIso(highlight?.created_at) || "",
+    original_segment_id: typeof highlight?.original_segment_id === "string" && highlight.original_segment_id.trim() ? highlight.original_segment_id.trim() : void 0,
+    needs_review: highlight?.needs_review === true ? true : void 0
+  }));
+  return normalized.sort((left, right) => {
+    const byDate = left.created_at.localeCompare(right.created_at);
+    return byDate || left.id.localeCompare(right.id);
+  });
+}
+function mergeLatestUserOwnedState(generated, current) {
+  return {
+    ...generated,
+    highlights: rebaseHighlightsForSegments(
+      current.highlights,
+      current.segments,
+      generated.segments
+    ),
+    related_notes: cloneRelatedNotes(current.related_notes),
+    course_ids: uniqueStrings([...current.course_ids || [], ...generated.course_ids || []]),
+    created_at: current.created_at || generated.created_at
+  };
+}
+function rebaseHighlightsForSegments(highlights, previousSegments, nextSegments) {
+  const nextById = new Map(nextSegments.map((segment) => [segment.id, segment]));
+  const previousById = new Map(previousSegments.map((segment) => [segment.id, segment]));
+  return highlights.map((highlight) => {
+    if (nextById.has(highlight.segment_id)) return { ...highlight };
+    const previous = previousById.get(highlight.segment_id);
+    const replacement = previous ? closestReplacementSegment(previous, nextSegments) : void 0;
+    return {
+      ...highlight,
+      segment_id: replacement?.id || highlight.segment_id,
+      original_segment_id: highlight.original_segment_id || highlight.segment_id,
+      needs_review: true
+    };
+  });
+}
+function closestReplacementSegment(previous, candidates) {
+  if (previous.start !== null) {
+    const timed = candidates.filter((candidate) => candidate.start !== null).map((candidate) => ({
+      candidate,
+      distance: Math.abs(candidate.start - previous.start)
+    })).sort((left, right) => left.distance - right.distance);
+    if (timed[0]?.distance <= 5) return timed[0].candidate;
+  }
+  const previousText = comparableText(previous.text);
+  if (previousText.length === 0) return void 0;
+  const textual = candidates.map((candidate) => ({
+    candidate,
+    score: textOverlap(previousText, comparableText(candidate.text))
+  })).sort((left, right) => right.score - left.score);
+  return textual[0]?.score >= 0.6 ? textual[0].candidate : void 0;
+}
+function comparableText(value) {
+  return value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").split(/\s+/).filter(Boolean);
+}
+function textOverlap(left, right) {
+  if (left.length === 0 || right.length === 0) return 0;
+  const leftSet = new Set(left);
+  const rightSet = new Set(right);
+  const intersection = [...leftSet].filter((token) => rightSet.has(token)).length;
+  return intersection / Math.max(leftSet.size, rightSet.size);
+}
+function normalizeRelatedNotes(relatedNotes) {
+  const normalized = relatedNotes.map((suggestion) => ({
+    note_path: String(suggestion?.note_path || "").trim(),
+    relation: suggestion?.relation,
+    reason: String(suggestion?.reason || "").trim(),
+    confidence: typeof suggestion?.confidence === "number" && Number.isFinite(suggestion.confidence) ? Math.max(0, Math.min(1, suggestion.confidence)) : void 0
+  }));
+  const unique = /* @__PURE__ */ new Map();
+  normalized.forEach((suggestion) => {
+    unique.set(`${suggestion.note_path}\0${suggestion.relation}`, suggestion);
+  });
+  return Array.from(unique.values()).sort(
+    (left, right) => left.note_path.localeCompare(right.note_path) || left.relation.localeCompare(right.relation)
+  );
+}
+function cloneRelatedNotes(relatedNotes) {
+  return relatedNotes.map((suggestion) => ({ ...suggestion }));
+}
+function assertHighlightReferences(highlights, artifact) {
+  const issues = [];
+  validateHighlights(issues, highlights, new Set(artifact.segments.map((segment) => segment.id)));
+  if (issues.length > 0) throw new ArtifactValidationError(issues);
+}
+function validateSegments(issues, raw) {
+  const ids = /* @__PURE__ */ new Set();
+  if (!Array.isArray(raw)) return ids;
+  raw.forEach((segment, index) => {
+    const path = `$.segments[${index}]`;
+    if (!isRecord(segment)) {
+      issues.push({ path, message: "must be an object" });
+      return;
+    }
+    requireString(issues, `${path}.id`, segment.id);
+    requireString(issues, `${path}.text`, segment.text);
+    if (typeof segment.id === "string") {
+      if (ids.has(segment.id)) issues.push({ path: `${path}.id`, message: "must be unique" });
+      ids.add(segment.id);
+    }
+    if (segment.start !== null && !isNonNegativeNumber(segment.start)) {
+      issues.push({ path: `${path}.start`, message: "must be null or a non-negative number" });
+    }
+    if (segment.end !== void 0 && segment.end !== null && (!isNonNegativeNumber(segment.end) || typeof segment.start === "number" && segment.end < segment.start)) {
+      issues.push({ path: `${path}.end`, message: "must not precede start" });
+    }
+  });
+  return ids;
+}
+function validateClaims(issues, raw, segmentIds) {
+  if (!Array.isArray(raw)) return;
+  const ids = /* @__PURE__ */ new Set();
+  raw.forEach((claim, index) => {
+    const path = `$.claims[${index}]`;
+    if (!isRecord(claim)) {
+      issues.push({ path, message: "must be an object" });
+      return;
+    }
+    requireString(issues, `${path}.id`, claim.id);
+    requireString(issues, `${path}.claim`, claim.claim);
+    requireArray(issues, `${path}.evidence`, claim.evidence);
+    if (typeof claim.id === "string") {
+      if (ids.has(claim.id)) issues.push({ path: `${path}.id`, message: "must be unique" });
+      ids.add(claim.id);
+    }
+    if (Array.isArray(claim.evidence)) {
+      claim.evidence.forEach((reference, evidenceIndex) => {
+        const evidencePath = `${path}.evidence[${evidenceIndex}]`;
+        if (!isRecord(reference)) {
+          issues.push({ path: evidencePath, message: "must be an object" });
+          return;
+        }
+        requireString(issues, `${evidencePath}.segment_id`, reference.segment_id);
+        if (typeof reference.segment_id === "string" && !segmentIds.has(reference.segment_id)) {
+          issues.push({
+            path: `${evidencePath}.segment_id`,
+            message: "must reference an existing segment"
+          });
+        }
+      });
+    }
+  });
+}
+function validateRelatedNotes(issues, raw) {
+  if (!Array.isArray(raw)) return;
+  const seen = /* @__PURE__ */ new Set();
+  const allowedRelations = /* @__PURE__ */ new Set(["supplements", "repeats", "conflicts", "updates", "related"]);
+  raw.forEach((suggestion, index) => {
+    const path = `$.related_notes[${index}]`;
+    if (!isRecord(suggestion)) {
+      issues.push({ path, message: "must be an object" });
+      return;
+    }
+    requireString(issues, `${path}.note_path`, suggestion.note_path);
+    requireString(issues, `${path}.relation`, suggestion.relation);
+    requireString(issues, `${path}.reason`, suggestion.reason);
+    if (typeof suggestion.relation === "string" && !allowedRelations.has(suggestion.relation)) {
+      issues.push({ path: `${path}.relation`, message: "has an unsupported value" });
+    }
+    if (suggestion.confidence !== void 0 && (!isNonNegativeNumber(suggestion.confidence) || suggestion.confidence > 1)) {
+      issues.push({
+        path: `${path}.confidence`,
+        message: "must be a number between 0 and 1"
+      });
+    }
+    if (typeof suggestion.note_path === "string" && typeof suggestion.relation === "string") {
+      const key = `${suggestion.note_path}\0${suggestion.relation}`;
+      if (seen.has(key)) {
+        issues.push({ path, message: "duplicates an existing note_path/relation pair" });
+      }
+      seen.add(key);
+    }
+  });
+}
+function validateVisualEvidence(issues, raw) {
+  if (!Array.isArray(raw)) return;
+  const ids = /* @__PURE__ */ new Set();
+  raw.forEach((item, index) => {
+    const path = `$.visual_evidence[${index}]`;
+    if (!isRecord(item)) {
+      issues.push({ path, message: "must be an object" });
+      return;
+    }
+    requireString(issues, `${path}.id`, item.id);
+    requireString(issues, `${path}.description`, item.description);
+    if (!isNonNegativeNumber(item.start)) {
+      issues.push({ path: `${path}.start`, message: "must be a non-negative number" });
+    }
+    if (typeof item.id === "string") {
+      if (ids.has(item.id)) issues.push({ path: `${path}.id`, message: "must be unique" });
+      ids.add(item.id);
+    }
+  });
+}
+function validateHighlights(issues, raw, segmentIds) {
+  if (!Array.isArray(raw)) return;
+  const ids = /* @__PURE__ */ new Set();
+  raw.forEach((highlight, index) => {
+    const path = `$.highlights[${index}]`;
+    if (!isRecord(highlight)) {
+      issues.push({ path, message: "must be an object" });
+      return;
+    }
+    requireString(issues, `${path}.id`, highlight.id);
+    requireString(issues, `${path}.segment_id`, highlight.segment_id);
+    requireIso(issues, `${path}.created_at`, highlight.created_at);
+    if (highlight.original_segment_id !== void 0 && (typeof highlight.original_segment_id !== "string" || !highlight.original_segment_id.trim())) {
+      issues.push({ path: `${path}.original_segment_id`, message: "must be a non-empty string" });
+    }
+    if (highlight.needs_review !== void 0 && typeof highlight.needs_review !== "boolean") {
+      issues.push({ path: `${path}.needs_review`, message: "must be a boolean" });
+    }
+    if (typeof highlight.id === "string") {
+      if (ids.has(highlight.id)) issues.push({ path: `${path}.id`, message: "must be unique" });
+      ids.add(highlight.id);
+    }
+    if (typeof highlight.segment_id === "string" && !segmentIds.has(highlight.segment_id) && highlight.needs_review !== true) {
+      issues.push({
+        path: `${path}.segment_id`,
+        message: "must reference an existing segment unless needs_review is true"
+      });
+    }
+  });
+}
+function validateStringArray(issues, path, raw) {
+  if (!Array.isArray(raw)) return;
+  const values = /* @__PURE__ */ new Set();
+  raw.forEach((item, index) => {
+    if (typeof item !== "string" || !item.trim()) {
+      issues.push({ path: `${path}[${index}]`, message: "must be a non-empty string" });
+      return;
+    }
+    if (values.has(item)) {
+      issues.push({ path: `${path}[${index}]`, message: "must be unique" });
+    }
+    values.add(item);
+  });
+}
+function canonicalUrlIdentity(value) {
+  try {
+    const url = new URL(value);
+    const originalHost = url.hostname.toLowerCase();
+    const platformHost = originalHost.replace(/^www\./, "");
+    const youtubeId = youtubeVideoId(url, platformHost);
+    if (youtubeId) return `youtube:${youtubeId}`;
+    const bilibili = bilibiliVideoId(url, platformHost);
+    if (bilibili) return bilibili;
+    url.protocol = url.protocol.toLowerCase();
+    url.hostname = originalHost;
+    url.hash = "";
+    const pairs = [];
+    url.searchParams.forEach((value2, key) => pairs.push([key, value2]));
+    const kept = pairs.filter(([key]) => !isTrackingParameter(key)).sort(([leftKey, leftValue], [rightKey, rightValue]) => {
+      const byKey = leftKey.localeCompare(rightKey);
+      return byKey || leftValue.localeCompare(rightValue);
+    });
+    url.search = "";
+    for (const [key, item] of kept) url.searchParams.append(key, item);
+    url.pathname = url.pathname.replace(/\/{2,}/g, "/").replace(/\/$/, "") || "/";
+    return `url:${url.toString()}`;
+  } catch {
+    return `url:${value.trim()}`;
+  }
+}
+function youtubeVideoId(url, host) {
+  let candidate = "";
+  if (host === "youtu.be") {
+    candidate = url.pathname.split("/").filter(Boolean)[0] || "";
+  } else if (host === "youtube.com" || host === "m.youtube.com") {
+    candidate = url.searchParams.get("v") || "";
+    if (!candidate) {
+      const parts2 = url.pathname.split("/").filter(Boolean);
+      if (["embed", "shorts", "live"].includes(parts2[0])) candidate = parts2[1] || "";
+    }
+  }
+  return /^[A-Za-z0-9_-]{6,20}$/.test(candidate) ? candidate : void 0;
+}
+function bilibiliVideoId(url, host) {
+  if (host !== "bilibili.com" && !host.endsWith(".bilibili.com")) return void 0;
+  const candidate = url.searchParams.get("bvid") || url.pathname.match(/\/video\/(BV[0-9A-Za-z]{10})(?:\/|$)/i)?.[1] || "";
+  if (!/^BV[0-9A-Za-z]{10}$/i.test(candidate)) return void 0;
+  const normalized = `BV${candidate.slice(2)}`;
+  const part = Number(url.searchParams.get("p") || 1);
+  return `bilibili:${normalized}:p${Number.isInteger(part) && part > 0 ? part : 1}`;
+}
+function isTrackingParameter(key) {
+  const normalized = key.toLowerCase();
+  return normalized.startsWith("utm_") || ["fbclid", "gclid"].includes(normalized);
+}
+function normalizeLocalPath(value) {
+  const normalized = value.trim().replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/\/\.\//g, "/").replace(/\/$/, "");
+  return normalized.replace(/^([A-Z]):/, (_match, drive) => `${drive.toLowerCase()}:`);
+}
+function normalizeAdapterPath(value) {
+  return value.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/\/{2,}/g, "/");
+}
+function normalizeTranscriptForHash(value) {
+  return value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/[ \t]+\n/g, "\n").trim();
+}
+function artifactIdsFromListing(listing, rootPath) {
+  const prefix = `${rootPath}/`;
+  return listing.files.filter((path) => path.startsWith(prefix) && path.endsWith(ARTIFACT_FILE_SUFFIX)).map((path) => path.slice(prefix.length, -ARTIFACT_FILE_SUFFIX.length)).filter((id) => SAFE_ARTIFACT_ID.test(id)).sort();
+}
+function detectSchemaVersion(raw) {
+  const value = Number(raw.schema_version);
+  if (!Number.isFinite(value) || value < 1) return 1;
+  return Math.floor(value);
+}
+function normalizeTimingQuality(raw) {
+  return typeof raw === "string" && TIMING_QUALITY.has(raw) ? raw : "none";
+}
+function serializeArtifact(artifact) {
+  return `${JSON.stringify(artifact, null, 2)}
+`;
+}
+function cloneArtifact(artifact) {
+  return JSON.parse(JSON.stringify(artifact));
+}
+function cloneHighlights(highlights) {
+  return JSON.parse(JSON.stringify(highlights));
+}
+function stripUndefined(value) {
+  if (!isRecord(value)) return;
+  for (const [key, item] of Object.entries(value)) {
+    if (item === void 0) {
+      delete value[key];
+    } else if (isRecord(item)) {
+      stripUndefined(item);
+    }
+  }
+}
+function uniqueStrings(raw) {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(new Set(raw.map((item) => String(item || "").trim()).filter(Boolean))).sort();
+}
+function arrayOrEmpty(raw) {
+  return Array.isArray(raw) ? raw : [];
+}
+function validIso(raw) {
+  if (typeof raw !== "string" || !raw.trim() || !Number.isFinite(Date.parse(raw))) {
+    return void 0;
+  }
+  return new Date(raw).toISOString();
+}
+function readOptionalString(raw) {
+  return typeof raw === "string" && raw.trim() ? raw.trim() : void 0;
+}
+function readString(raw) {
+  return typeof raw === "string" ? raw.trim() : "";
+}
+function assertArtifactId(artifactId) {
+  if (!SAFE_ARTIFACT_ID.test(artifactId)) {
+    throw new ArtifactValidationError([
+      {
+        path: "$.artifact_id",
+        message: "contains unsupported characters or has an invalid length"
+      }
+    ]);
+  }
+}
+function requireRecord(issues, path, raw) {
+  if (!isRecord(raw)) issues.push({ path, message: "must be an object" });
+}
+function requireArray(issues, path, raw) {
+  if (!Array.isArray(raw)) issues.push({ path, message: "must be an array" });
+}
+function requireString(issues, path, raw, pattern) {
+  if (typeof raw !== "string" || !raw.trim()) {
+    issues.push({ path, message: "must be a non-empty string" });
+    return;
+  }
+  if (pattern && !pattern.test(raw)) issues.push({ path, message: "has an invalid format" });
+}
+function requireIso(issues, path, raw) {
+  if (!validIso(raw)) issues.push({ path, message: "must be an ISO date-time string" });
+}
+function requireEqual(issues, path, actual, expected) {
+  if (actual !== expected) issues.push({ path, message: `must equal ${String(expected)}` });
+}
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isNonNegativeNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+// core/NoteRecords.ts
+var NoteRecords = class {
+  constructor(world) {
+    this.world = world;
+  }
+  evidence(path, record) {
+    const named = this.world.propertyId(path);
+    if (named && named !== record.artifact_id) return "contradicts";
+    if (named)
+      return this.evidenceOfLink(path, record) === "contradicts" ? "contradicts" : "names-it";
+    const link = this.world.videoLink(path);
+    if (!link) return "silent";
+    const linkIdentity = canonicalSourceIdentity({ url: link });
+    const recordIdentity = canonicalSourceIdentity(record.source);
+    if (!linkIdentity || !recordIdentity) return "silent";
+    return linkIdentity === recordIdentity ? "link-matches" : "contradicts";
+  }
+  /** A note's older id property, as written (whether or not the record agrees). */
+  propertyIdOf(path) {
+    return this.world.propertyId(path);
+  }
+  /** The record this note owns, if any. The one way from a note to its record. */
+  recordIdFor(path) {
+    if (!this.world.exists(path)) return void 0;
+    const linked = this.world.linkedId(path);
+    if (linked) {
+      const record2 = this.world.record(linked);
+      if (record2 && record2.source.note_path === path && this.evidence(path, record2) !== "contradicts") {
+        return linked;
+      }
+    }
+    const named = this.world.propertyId(path);
+    const record = named ? this.world.record(named) : void 0;
+    if (!named || !record || this.evidence(path, record) === "contradicts") return void 0;
+    const owner = record.source.note_path;
+    if (owner === path) return named;
+    if (!owner || this.world.exists(owner)) return void 0;
+    if (this.world.linkedId(owner) && this.world.linkedId(owner) !== named) return void 0;
+    const naming = this.world.notesNaming(named);
+    if (naming.length !== 1 || naming[0] !== path) return void 0;
+    return named;
+  }
+  /**
+   * The record whose saved inputs a note may re-process from: its own, or, for a plain file copy
+   * of an older note, the record its id property names when its link does not say otherwise.
+   * Reading only: the save that follows still goes where `claim` says (a copy gets its own).
+   */
+  inputRecordFor(path) {
+    const own = this.recordIdFor(path);
+    if (own) return own;
+    const named = this.world.propertyId(path);
+    const record = named ? this.world.record(named) : void 0;
+    return record && this.evidence(path, record) !== "contradicts" ? named : void 0;
+  }
+  /** The note that owns this record, if any. The one way from a record to its note. */
+  noteFor(id) {
+    const record = this.world.record(id);
+    if (!record) return void 0;
+    const candidates = [
+      record.source.note_path,
+      this.world.linkedPath(id),
+      ...this.world.notesNaming(id)
+    ];
+    for (const path of candidates) {
+      if (path && this.recordIdFor(path) === id) return path;
+    }
+    return void 0;
+  }
+  /**
+   * Where a save of a note's result goes. The one way a save picks its record.
+   *
+   * @param videoId the id the video names (the first note of a video uses it).
+   * @param claimedId the record an earlier save of the same run went to (auto-rename saves again).
+   * @param isCopy the note was just copied for a re-run: it never takes a record not yet its own.
+   */
+  claim(input) {
+    const { notePath, sourceHash, videoId, claimedId, isCopy } = input;
+    const sameVideo = (id) => !!id && this.world.record(id)?.source.source_hash === sourceHash;
+    if (claimedId && sameVideo(claimedId)) return { kind: "own", artifactId: claimedId };
+    const own = this.recordIdFor(notePath);
+    if (own && sameVideo(own)) return { kind: "own", artifactId: own };
+    const video = this.world.record(videoId);
+    if (!video) return { kind: "video", artifactId: videoId };
+    const owner = this.noteFor(videoId);
+    if (owner === notePath) return { kind: "video", artifactId: videoId };
+    if (owner || isCopy) return { kind: "new" };
+    const path = video.source.note_path;
+    if (!path || this.world.exists(path)) return { kind: "new" };
+    return { kind: "video", artifactId: videoId };
+  }
+  evidenceOfLink(path, record) {
+    const link = this.world.videoLink(path);
+    if (!link) return "silent";
+    const linkIdentity = canonicalSourceIdentity({ url: link });
+    const recordIdentity = canonicalSourceIdentity(record.source);
+    if (!linkIdentity || !recordIdentity) return "silent";
+    return linkIdentity === recordIdentity ? "link-matches" : "contradicts";
+  }
+};
+var ClaimLocks = class {
+  constructor() {
+    this.claims = /* @__PURE__ */ new Map();
+  }
+  async acquire(key) {
+    const before = this.claims.get(key) ?? Promise.resolve();
+    let release;
+    const held = new Promise((resolve) => release = resolve);
+    const chained = before.then(() => held);
+    this.claims.set(key, chained);
+    await before;
+    return () => {
+      release();
+      if (this.claims.get(key) === chained) this.claims.delete(key);
+    };
+  }
+};
+async function chooseSaveTarget(deps, input) {
+  const isCopy = input.copiedFromId !== void 0;
+  const claim = input.notePath ? deps.records.claim({
+    notePath: input.notePath,
+    sourceHash: input.sourceHash,
+    videoId: input.videoId,
+    claimedId: input.claimedId,
+    isCopy
+  }) : { kind: "video", artifactId: input.videoId };
+  if (claim.kind !== "new") {
+    const previous = input.previous?.artifact_id === claim.artifactId ? input.previous : await deps.load(claim.artifactId);
+    return { artifactId: claim.artifactId, previous };
+  }
+  const copiedFrom = input.copiedFromId ? await deps.load(input.copiedFromId) : void 0;
+  return {
+    artifactId: await deps.freeId(input.videoId),
+    forkedFrom: copiedFrom?.source.source_hash === input.sourceHash ? copiedFrom : void 0,
+    replacedId: input.notePath ? deps.records.propertyIdOf(input.notePath) : void 0
+  };
+}
+
 // utils/fileTitle.ts
 var CJK = /[぀-ヿ㐀-鿿＀-￯]/;
 function fileTitle(title) {
@@ -570,11 +1735,11 @@ var MODE_SET = new Set(MODES);
 var LANG_SET = new Set(LANGUAGES);
 
 // utils/json.ts
-function isRecord(value) {
+function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function asRecord(value) {
-  return isRecord(value) ? value : {};
+  return isRecord2(value) ? value : {};
 }
 function asArray(value) {
   return Array.isArray(value) ? value : [];
@@ -816,7 +1981,7 @@ var VideoUtils = class {
    * 基于 frontmatter 判断是否为视频笔记（无需读取正文）
    */
   static isVideoNoteFromFrontmatter(frontmatter) {
-    if (!isRecord(frontmatter)) return false;
+    if (!isRecord2(frontmatter)) return false;
     if (this.isExplicitlyNonVideoFromFrontmatter(frontmatter)) return false;
     if (this.hasExplicitVideoMarker(frontmatter)) return true;
     const linkField = frontmatter.link;
@@ -844,7 +2009,7 @@ var VideoUtils = class {
    * 明确声明为非视频的来源优先于链接/正文兜底，避免图片和文章采集笔记混入媒体库。
    */
   static isExplicitlyNonVideoFromFrontmatter(frontmatter) {
-    if (!isRecord(frontmatter)) return false;
+    if (!isRecord2(frontmatter)) return false;
     const pluginStatus = this.readPluginStatusFromFrontmatter(frontmatter);
     if (pluginStatus.present && pluginStatus.normalized === "excluded") return true;
     if (!pluginStatus.present) {
@@ -864,7 +2029,7 @@ var VideoUtils = class {
    * 基于 frontmatter 获取处理状态
    */
   static getProcessingStatusFromFrontmatter(frontmatter) {
-    if (!isRecord(frontmatter)) return "pending";
+    if (!isRecord2(frontmatter)) return "pending";
     const hasGeneratedOutput = this.hasGeneratedOutputFromFrontmatter(frontmatter);
     return this.resolveProcessingStatus((field) => {
       if (!Object.prototype.hasOwnProperty.call(frontmatter, field)) {
@@ -874,7 +2039,7 @@ var VideoUtils = class {
     }, hasGeneratedOutput);
   }
   static hasGeneratedOutputFromFrontmatter(frontmatter) {
-    if (!isRecord(frontmatter)) return false;
+    if (!isRecord2(frontmatter)) return false;
     return this.isMeaningfulOutputValue(frontmatter.summary) || this.isMeaningfulOutputValue(frontmatter.video_transcript);
   }
   static hasGeneratedOutput(content) {
@@ -893,7 +2058,7 @@ var VideoUtils = class {
     return /\.(?:mp4|mkv|mov|avi|flv|webm|mp3|m4a|wav|aac|flac|ogg)$/i.test(value.trim());
   }
   static hasLegacyMediaInputFromFrontmatter(frontmatter) {
-    if (!isRecord(frontmatter)) return false;
+    if (!isRecord2(frontmatter)) return false;
     return [
       frontmatter.local_file,
       frontmatter.localFileName,
@@ -2492,20 +3657,20 @@ var EVIDENCE_SOURCES = /* @__PURE__ */ new Set([
   "user",
   "ai-inference"
 ]);
-var TIMING_QUALITY = /* @__PURE__ */ new Set(["exact", "aligned", "estimated", "none"]);
+var TIMING_QUALITY2 = /* @__PURE__ */ new Set(["exact", "aligned", "estimated", "none"]);
 function normalizeRichProcessingResult(base, payload, context = {}) {
   const p = asRecord(payload);
-  const sourceUrl = context.sourceUrl || readString(payload, ["source_url", "video_url", "link"]);
-  const transcript = base.video_transcript || readString(payload, ["video_transcript", "transcript", "provided_transcript"]);
+  const sourceUrl = context.sourceUrl || readString2(payload, ["source_url", "video_url", "link"]);
+  const transcript = base.video_transcript || readString2(payload, ["video_transcript", "transcript", "provided_transcript"]);
   const rawSegments = readArray(payload, ["video_segments", "segments", "transcript_segments", "cues"]) || readArray(p.artifact, ["video_segments", "segments", "transcript_segments", "cues"]);
-  const fallbackQuality = normalizeTimingQuality(
+  const fallbackQuality = normalizeTimingQuality2(
     p.timing_quality || asRecord(p.artifact).timing_quality,
     "none"
   );
   const segments = normalizeSegments(rawSegments, transcript, sourceUrl, fallbackQuality);
   const timingQuality = aggregateTimingQuality(
     segments,
-    normalizeTimingQuality(p.timing_quality || asRecord(p.artifact).timing_quality, "none")
+    normalizeTimingQuality2(p.timing_quality || asRecord(p.artifact).timing_quality, "none")
   );
   const claims = normalizeClaims(
     readArray(payload, ["evidence_claims", "claims"]) || readArray(p.artifact, ["evidence_claims", "claims"]),
@@ -2521,8 +3686,8 @@ function normalizeRichProcessingResult(base, payload, context = {}) {
     backendType: p.content_type || p.resolved_content_type || asRecord(p.artifact).content_type || backendRouting?.type || backendRouting?.content_type,
     backendConfidence: backendRouting?.confidence ?? p.content_type_confidence ?? p.routing_confidence,
     backendReasons: backendRouting?.reasons ?? p.content_type_reasons ?? p.routing_reasons,
-    title: base.video_title || readString(payload, ["video_title", "title", "name"]),
-    author: base.video_author || readString(payload, ["video_author", "author", "channel", "creator", "uploader"]),
+    title: base.video_title || readString2(payload, ["video_title", "title", "name"]),
+    author: base.video_author || readString2(payload, ["video_author", "author", "channel", "creator", "uploader"]),
     transcript,
     chapters: context.chapters || p.video_chapters || p.chapters || asRecord(p.artifact).chapters
   });
@@ -2541,10 +3706,10 @@ function normalizeRichProcessingResult(base, payload, context = {}) {
   );
   return {
     ...base,
-    video_id: base.video_id || readString(payload, ["video_id", "id"]),
-    video_platform: base.video_platform || readString(payload, ["video_platform", "platform"]),
-    video_published_at: base.video_published_at || readString(payload, ["video_published_at", "published_at"]),
-    transcript_source: base.transcript_source || readString(payload, ["transcript_source"]) || provenance.transcript_source,
+    video_id: base.video_id || readString2(payload, ["video_id", "id"]),
+    video_platform: base.video_platform || readString2(payload, ["video_platform", "platform"]),
+    video_published_at: base.video_published_at || readString2(payload, ["video_published_at", "published_at"]),
+    transcript_source: base.transcript_source || readString2(payload, ["transcript_source"]) || provenance.transcript_source,
     timing_quality: timingQuality,
     transcript_untimed: !!rawSegments?.length && segments.length > 0 && segments.every((s) => s.start === null),
     video_segments: segments,
@@ -2555,7 +3720,7 @@ function normalizeRichProcessingResult(base, payload, context = {}) {
     attention,
     learning,
     artifact: provenance,
-    related_notes: normalizeRelatedNotes(p.related_notes || asRecord(p.artifact).related_notes)
+    related_notes: normalizeRelatedNotes2(p.related_notes || asRecord(p.artifact).related_notes)
   };
 }
 function normalizeSegments(rawSegments, transcript = "", sourceUrl = "", fallbackQuality = "none") {
@@ -2629,28 +3794,28 @@ function normalizeSegment(raw, index, sourceUrl, fallbackQuality) {
       timing_quality: "none"
     };
   }
-  if (!isRecord(raw)) return null;
-  const text2 = readString(raw, ["text", "transcript", "content", "quote"]);
+  if (!isRecord2(raw)) return null;
+  const text2 = readString2(raw, ["text", "transcript", "content", "quote"]);
   if (!text2) return null;
   const start = readNumber(raw, ["start", "start_seconds", "startTime", "offset"]);
   const end = readNumber(raw, ["end", "end_seconds", "endTime"]);
   const source = normalizeEvidenceSource(raw.source || raw.source_type || raw.kind, "speech");
-  const quality = normalizeTimingQuality(
+  const quality = normalizeTimingQuality2(
     raw.timing_quality,
     start === null ? "none" : fallbackQuality === "none" ? "estimated" : fallbackQuality
   );
-  const id = readString(raw, ["id", "segment_id"]) || stableSegmentId(sourceUrl, start, text2, index);
+  const id = readString2(raw, ["id", "segment_id"]) || stableSegmentId(sourceUrl, start, text2, index);
   return {
     id: sanitizeId(id),
     start,
     end,
     text: normalizeText2(text2),
-    speaker: readString(raw, ["speaker", "speaker_name", "speaker_label"]),
+    speaker: readString2(raw, ["speaker", "speaker_name", "speaker_label"]),
     source,
     timing_quality: quality,
-    timestamp_url: safeExternalHttpUrl(readString(raw, ["timestamp_url", "timestamp_link"])) || buildTimestampUrl(sourceUrl, start),
+    timestamp_url: safeExternalHttpUrl(readString2(raw, ["timestamp_url", "timestamp_link"])) || buildTimestampUrl(sourceUrl, start),
     keyframe: normalizeAsset(raw.keyframe || raw.asset || raw.image, `${id}-frame`),
-    visual_text: readString(raw, ["visual_text", "ocr_text", "screen_text"]),
+    visual_text: readString2(raw, ["visual_text", "ocr_text", "screen_text"]),
     confidence: normalizeRatio(raw.confidence)
   };
 }
@@ -2712,8 +3877,8 @@ function parseTimestampPrefixedTranscript(text2, sourceUrl) {
 function normalizeClaims(rawClaims, segments) {
   const segmentsById = new Map(segments.map((segment) => [segment.id, segment]));
   return (rawClaims || []).map((raw, index) => {
-    if (!isRecord(raw)) return null;
-    const claim = readString(raw, ["claim", "text", "summary", "title"]);
+    if (!isRecord2(raw)) return null;
+    const claim = readString2(raw, ["claim", "text", "summary", "title"]);
     if (!claim) return null;
     const explicitEvidence = Array.isArray(raw.evidence) ? raw.evidence : [];
     const legacyIds = Array.isArray(raw.segment_ids) ? raw.segment_ids : Array.isArray(raw.evidence_segment_ids) ? raw.evidence_segment_ids : [];
@@ -2771,7 +3936,7 @@ function normalizeClaims(rawClaims, segments) {
         rejectedEvidence = true;
       }
     }
-    const id = readString(raw, ["id", "claim_id"]) || `claim-${stableHash(`${claim}|${evidence.map((item) => item.segment_id).join("|")}|${index}`)}`;
+    const id = readString2(raw, ["id", "claim_id"]) || `claim-${stableHash(`${claim}|${evidence.map((item) => item.segment_id).join("|")}|${index}`)}`;
     const reviewState = rejectedEvidence || explicitEvidence.length > 0 && evidence.length === 0 ? "needs-review" : normalizeReviewState(raw.review_state, fallbackSource);
     return {
       id: sanitizeId(id),
@@ -2786,13 +3951,13 @@ function normalizeClaims(rawClaims, segments) {
 }
 function normalizeVisualEvidence(rawItems) {
   return (rawItems || []).map((raw, index) => {
-    if (!isRecord(raw)) return null;
-    const description = readString(raw, ["description", "text", "caption", "summary"]);
-    const ocrText = readString(raw, ["ocr_text", "visual_text", "screen_text"]);
+    if (!isRecord2(raw)) return null;
+    const description = readString2(raw, ["description", "text", "caption", "summary"]);
+    const ocrText = readString2(raw, ["ocr_text", "visual_text", "screen_text"]);
     if (!description && !ocrText) return null;
     const start = readNumber(raw, ["start", "start_seconds", "timestamp"]);
     if (start === null) return null;
-    const id = readString(raw, ["id", "evidence_id"]) || `visual-${stableHash(`${start}|${description}|${ocrText}|${index}`)}`;
+    const id = readString2(raw, ["id", "evidence_id"]) || `visual-${stableHash(`${start}|${description}|${ocrText}|${index}`)}`;
     return {
       id: sanitizeId(id),
       start,
@@ -2806,16 +3971,16 @@ function normalizeVisualEvidence(rawItems) {
   }).filter((item) => item !== null);
 }
 function normalizeAttention(raw) {
-  if (!isRecord(raw)) return void 0;
+  if (!isRecord2(raw)) return void 0;
   const action = oneOf(raw.action, ["watch", "skim", "skip"]);
-  const rationale = readString(raw, ["rationale", "reason", "summary"]);
+  const rationale = readString2(raw, ["rationale", "reason", "summary"]);
   if (!action || !rationale) return void 0;
   return {
     action,
     score: normalizeRatio(raw.score),
     confidence: normalizeRatio(raw.confidence),
     rationale,
-    context: readString(raw, ["context", "relevance_context"]),
+    context: readString2(raw, ["context", "relevance_context"]),
     information_density: normalizeRatio(raw.information_density),
     originality: normalizeRatio(raw.originality),
     actionability: normalizeRatio(raw.actionability),
@@ -2829,12 +3994,12 @@ function normalizeAttention(raw) {
   };
 }
 function normalizeLearning(raw) {
-  if (!isRecord(raw)) return void 0;
+  if (!isRecord2(raw)) return void 0;
   const flashcards = Array.isArray(raw.flashcards) ? asArray(raw.flashcards).map(asRecord).map((item) => {
-    const front = readString(item, ["front", "question", "prompt"]);
-    const back = readString(item, ["back", "answer"]);
+    const front = readString2(item, ["front", "question", "prompt"]);
+    const back = readString2(item, ["back", "answer"]);
     if (!front || !back) return null;
-    const providerId = readString(item, ["id"]);
+    const providerId = readString2(item, ["id"]);
     return {
       id: `card-${stableHash(`${normalizeText2(front)}|${normalizeText2(back)}`)}`,
       provider_id: providerId || void 0,
@@ -2845,20 +4010,20 @@ function normalizeLearning(raw) {
     };
   }).filter(Boolean) : void 0;
   const questions = Array.isArray(raw.questions) ? asArray(raw.questions).map(asRecord).map((item) => {
-    const prompt = readString(item, ["prompt", "question"]);
-    const rawAnswer = readString(item, ["answer", "correct_answer"]);
+    const prompt = readString2(item, ["prompt", "question"]);
+    const rawAnswer = readString2(item, ["answer", "correct_answer"]);
     const choices = normalizeStringArray(item.choices);
     const answer = resolveChoiceAnswer(rawAnswer, choices);
     if (!prompt || !answer) return null;
     const difficulty = oneOf(item.difficulty, ["easy", "medium", "hard"]);
-    const providerId = readString(item, ["id"]);
+    const providerId = readString2(item, ["id"]);
     return {
       id: `question-${stableHash(`${normalizeText2(prompt)}|${normalizeText2(answer)}`)}`,
       provider_id: providerId || void 0,
       prompt,
       choices,
       answer,
-      explanation: readString(item, ["explanation", "rationale"]),
+      explanation: readString2(item, ["explanation", "rationale"]),
       evidence_segment_ids: normalizeStringArray(item.evidence_segment_ids),
       difficulty
     };
@@ -2885,7 +4050,7 @@ function normalizeProvenance(payload, context, sourceUrl, timingQuality, content
   const raw = asRecord(
     asRecord(source.artifact).provenance || source.provenance || source.artifact
   );
-  const sourceHash = readString(raw, ["source_hash"]) || stableHash(normalizeSource(sourceUrl));
+  const sourceHash = readString2(raw, ["source_hash"]) || stableHash(normalizeSource(sourceUrl));
   const warnings = normalizeStringArray(raw.warnings) ?? [];
   if (timingQuality === "estimated") {
     warnings?.push(
@@ -2905,14 +4070,14 @@ function normalizeProvenance(payload, context, sourceUrl, timingQuality, content
   }
   return {
     schema_version: VIDEO_ARTIFACT_SCHEMA_VERSION,
-    artifact_id: readString(raw, ["artifact_id", "id"]),
+    artifact_id: readString2(raw, ["artifact_id", "id"]),
     source_url: sourceUrl || void 0,
     source_hash: sourceHash,
-    transcript_hash: readString(raw, ["transcript_hash"]),
+    transcript_hash: readString2(raw, ["transcript_hash"]),
     backend: normalizeBackend(raw.backend || context.backend),
-    model: readString(raw, ["model"]) || context.model,
-    prompt_profile: readString(raw, ["prompt_profile"]) || contentRouting.prompt_profile.id || context.promptProfile,
-    prompt_version: readString(raw, ["prompt_version"]) || context.promptVersion,
+    model: readString2(raw, ["model"]) || context.model,
+    prompt_profile: readString2(raw, ["prompt_profile"]) || contentRouting.prompt_profile.id || context.promptProfile,
+    prompt_version: readString2(raw, ["prompt_version"]) || context.promptVersion,
     processing_depth: normalizeProcessingDepth(raw.processing_depth || context.processingDepth) || context.processingDepth,
     content_routing: {
       source: contentRouting.source,
@@ -2920,8 +4085,8 @@ function normalizeProvenance(payload, context, sourceUrl, timingQuality, content
       reasons: contentRouting.reasons.map((reason) => reason.message),
       prompt_profile: contentRouting.prompt_profile.id
     },
-    generated_at: readString(raw, ["generated_at"]) || (/* @__PURE__ */ new Date()).toISOString(),
-    transcript_source: readString(raw, ["transcript_source", "source"]),
+    generated_at: readString2(raw, ["generated_at"]) || (/* @__PURE__ */ new Date()).toISOString(),
+    transcript_source: readString2(raw, ["transcript_source", "source"]),
     warnings: warnings.length > 0 ? Array.from(new Set(warnings)) : void 0
   };
 }
@@ -2930,14 +4095,14 @@ function normalizeEvidenceReference(raw, fallbackSource) {
     const segmentId2 = raw.trim();
     return segmentId2 ? { segment_id: sanitizeId(segmentId2), source: fallbackSource } : null;
   }
-  if (!isRecord(raw)) return null;
-  const segmentId = readString(raw, ["segment_id", "id"]);
+  if (!isRecord2(raw)) return null;
+  const segmentId = readString2(raw, ["segment_id", "id"]);
   if (!segmentId) return null;
   return {
     segment_id: sanitizeId(segmentId),
     source: normalizeEvidenceSource(raw.source || raw.source_type, fallbackSource),
-    quote: readString(raw, ["quote", "text"]),
-    asset_id: readString(raw, ["asset_id", "keyframe_id"])
+    quote: readString2(raw, ["quote", "text"]),
+    asset_id: readString2(raw, ["asset_id", "keyframe_id"])
   };
 }
 function normalizeAsset(raw, fallbackId) {
@@ -2947,19 +4112,19 @@ function normalizeAsset(raw, fallbackId) {
     return url2 ? { id: sanitizeId(fallbackId), url: url2 } : void 0;
   }
   if (typeof raw !== "object") return void 0;
-  const url = safeExternalHttpUrl(readString(raw, ["url", "source_url"]));
+  const url = safeExternalHttpUrl(readString2(raw, ["url", "source_url"]));
   if (!url) return void 0;
   return {
-    id: sanitizeId(readString(raw, ["id", "asset_id"]) || fallbackId),
+    id: sanitizeId(readString2(raw, ["id", "asset_id"]) || fallbackId),
     url,
-    mime_type: readString(raw, ["mime_type", "mimeType"]),
-    sha256: readString(raw, ["sha256", "hash"]),
+    mime_type: readString2(raw, ["mime_type", "mimeType"]),
+    sha256: readString2(raw, ["sha256", "hash"]),
     width: readNumber(raw, ["width"]) ?? void 0,
     height: readNumber(raw, ["height"]) ?? void 0,
     bytes: readNumber(raw, ["bytes", "size"]) ?? void 0
   };
 }
-function normalizeRelatedNotes(raw) {
+function normalizeRelatedNotes2(raw) {
   if (!Array.isArray(raw)) return void 0;
   const allowed = /* @__PURE__ */ new Set([
     "supplements",
@@ -2969,9 +4134,9 @@ function normalizeRelatedNotes(raw) {
     "related"
   ]);
   const values = raw.map((item) => {
-    if (!isRecord(item)) return null;
-    const notePath = readString(item, ["note_path", "path"]);
-    const reason = readString(item, ["reason", "rationale"]);
+    if (!isRecord2(item)) return null;
+    const notePath = readString2(item, ["note_path", "path"]);
+    const reason = readString2(item, ["reason", "rationale"]);
     const relation = allowed.has(item.relation) ? item.relation : "related";
     if (!notePath || !reason) return null;
     return {
@@ -2986,10 +4151,10 @@ function normalizeRelatedNotes(raw) {
 function normalizeAttentionRanges(raw) {
   if (!Array.isArray(raw)) return void 0;
   const values = raw.map((item) => {
-    if (!isRecord(item)) return null;
+    if (!isRecord2(item)) return null;
     const start = readNumber(item, ["start", "start_seconds"]);
     const end = readNumber(item, ["end", "end_seconds"]);
-    const reason = readString(item, ["reason", "rationale"]);
+    const reason = readString2(item, ["reason", "rationale"]);
     if (start === null || end === null || end <= start || !reason) return null;
     return { start, end, reason };
   }).filter((item) => item !== null);
@@ -3066,8 +4231,8 @@ function nearestSegment(segments, seconds) {
   }
   return best && best.distance <= MAX_ALIGNMENT_GAP_SECONDS ? best.segment : void 0;
 }
-function normalizeTimingQuality(raw, fallback) {
-  return typeof raw === "string" && TIMING_QUALITY.has(raw) ? raw : fallback;
+function normalizeTimingQuality2(raw, fallback) {
+  return typeof raw === "string" && TIMING_QUALITY2.has(raw) ? raw : fallback;
 }
 function normalizeEvidenceSource(raw, fallback) {
   const value = (asText(raw) ?? "").trim().toLowerCase();
@@ -3115,7 +4280,7 @@ function normalizeStringArray(raw) {
   return values.length > 0 ? Array.from(new Set(values)) : void 0;
 }
 function readArray(source, keys) {
-  if (!isRecord(source)) return void 0;
+  if (!isRecord2(source)) return void 0;
   for (const key of keys) {
     const value = source[key];
     if (Array.isArray(value)) return value;
@@ -3125,8 +4290,8 @@ function readArray(source, keys) {
 function objectOrUndefined(source) {
   return source && typeof source === "object" && !Array.isArray(source) ? source : void 0;
 }
-function readString(source, keys) {
-  if (!isRecord(source)) return "";
+function readString2(source, keys) {
+  if (!isRecord2(source)) return "";
   for (const key of keys) {
     const value = source[key];
     if (typeof value === "string" && value.trim()) return value.trim();
@@ -3134,7 +4299,7 @@ function readString(source, keys) {
   return "";
 }
 function readNumber(source, keys) {
-  if (!isRecord(source)) return null;
+  if (!isRecord2(source)) return null;
   for (const key of keys) {
     const raw = source[key];
     if (raw === null || raw === void 0 || typeof raw === "boolean" || typeof raw === "string" && !raw.trim()) {
@@ -4218,15 +5383,15 @@ function buildInsertionContent(input) {
 function extractVideoInputFromPayload(raw) {
   const sources = [];
   const collect = (obj) => {
-    if (!isRecord(obj)) return;
+    if (!isRecord2(obj)) return;
     sources.push(obj);
     for (const nested of [obj.metadata, obj.input, obj.artifact]) {
-      if (isRecord(nested)) sources.push(nested);
+      if (isRecord2(nested)) sources.push(nested);
     }
-    if (isRecord(obj.result)) {
+    if (isRecord2(obj.result)) {
       sources.push(obj.result);
-      if (isRecord(obj.result.input)) sources.push(obj.result.input);
-      if (isRecord(obj.result.artifact)) sources.push(obj.result.artifact);
+      if (isRecord2(obj.result.input)) sources.push(obj.result.input);
+      if (isRecord2(obj.result.artifact)) sources.push(obj.result.artifact);
     }
   };
   if (Array.isArray(raw)) raw.forEach(collect);
@@ -4342,17 +5507,6 @@ var RetryUtils = class {
     throw lastError;
   }
 };
-
-// utils/errors.ts
-function errorMessage(error) {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  try {
-    return JSON.stringify(error) ?? String(error);
-  } catch {
-    return String(error);
-  }
-}
 
 // modals/VideoSummaryModal.ts
 var VideoSummaryModal = class extends import_obsidian3.Modal {
@@ -5065,7 +6219,7 @@ function appendYouTubeItems(root, output, seen, maxItems) {
 }
 function appendBilibiliItems(records, output, seen, maxItems) {
   for (const value of records) {
-    if (output.length >= maxItems || !isRecord2(value)) break;
+    if (output.length >= maxItems || !isRecord3(value)) break;
     const bvid = stringField(value, "bvid");
     if (!bvid || !PlaylistProcessor.isValidBvid(bvid)) continue;
     const key = canonicalVideoKey("bilibili", bvid);
@@ -5127,49 +6281,49 @@ function parseJson(text2, label) {
   }
 }
 function assertBilibiliSuccess(value, action) {
-  if (!isRecord2(value)) throw new Error(`${action}\u8FD4\u56DE\u683C\u5F0F\u65E0\u6548`);
+  if (!isRecord3(value)) throw new Error(`${action}\u8FD4\u56DE\u683C\u5F0F\u65E0\u6548`);
   const code = numberField(value, "code");
   if (code !== 0) {
     throw new Error(`${action}\u5931\u8D25: ${stringField(value, "message") || `code ${String(code)}`}`);
   }
 }
-function isRecord2(value) {
+function isRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function hasOwn(value, key) {
   return Object.prototype.hasOwnProperty.call(value, key);
 }
 function recordField(value, key) {
-  if (!isRecord2(value)) return {};
+  if (!isRecord3(value)) return {};
   const result = value[key];
-  return isRecord2(result) ? result : {};
+  return isRecord3(result) ? result : {};
 }
 function arrayField(value, key) {
-  if (!isRecord2(value)) return [];
+  if (!isRecord3(value)) return [];
   const result = value[key];
   return Array.isArray(result) ? result : [];
 }
 function stringField(value, key) {
-  if (!isRecord2(value)) return "";
+  if (!isRecord3(value)) return "";
   const result = value[key];
   return typeof result === "string" ? result.trim() : "";
 }
 function numberField(value, key) {
-  if (!isRecord2(value)) return void 0;
+  if (!isRecord3(value)) return void 0;
   const result = value[key];
   return typeof result === "number" && Number.isFinite(result) ? result : void 0;
 }
 function booleanField(value, key) {
-  if (!isRecord2(value)) return void 0;
+  if (!isRecord3(value)) return void 0;
   const result = value[key];
   return typeof result === "boolean" ? result : void 0;
 }
 function textFromRenderer(value) {
-  if (!isRecord2(value)) return "";
+  if (!isRecord3(value)) return "";
   const simpleText = stringField(value, "simpleText");
   if (simpleText) return simpleText;
   const runs = arrayField(value, "runs");
-  return runs.map((run) => isRecord2(run) ? stringField(run, "text") : "").filter(Boolean).join("").trim();
+  return runs.map((run) => isRecord3(run) ? stringField(run, "text") : "").filter(Boolean).join("").trim();
 }
 function findFirstRecordAtKey(root, key) {
   return findAllRecordsAtKey(root, key)[0] ?? {};
@@ -5181,9 +6335,9 @@ function findAllRecordsAtKey(root, key) {
       for (const item of value) visit(item);
       return;
     }
-    if (!isRecord2(value)) return;
+    if (!isRecord3(value)) return;
     const candidate = value[key];
-    if (isRecord2(candidate)) results.push(candidate);
+    if (isRecord3(candidate)) results.push(candidate);
     for (const child of Object.values(value)) visit(child);
   };
   visit(root);
@@ -5197,7 +6351,7 @@ function firstStringAtKey(root, key, parentPredicate) {
       for (const item of value) visit(item, parent);
       return;
     }
-    if (!isRecord2(value)) return;
+    if (!isRecord3(value)) return;
     const candidate = value[key];
     if (typeof candidate === "string" && (!parentPredicate || (parent ? parentPredicate(parent) : parentPredicate(value)))) {
       found = candidate;
@@ -5861,8 +7015,10 @@ var NoteIndex = class {
       platform: link ? detectPlatform2(link) : void 0,
       title: typeof frontmatter?.video_title === "string" ? frontmatter.video_title : void 0,
       cover,
-      duration: readString2(frontmatter?.video_duration),
-      artifactId: readString2(frontmatter?.video_artifact_id) || this.artifactFor?.(file.path),
+      duration: readString3(frontmatter?.video_duration),
+      // The record this note owns, as NoteRecords decides (an older id property only when the
+      // record agrees; a plain copy keeps the property but not the record).
+      artifactId: this.artifactFor?.(file.path),
       ctime: file.stat.ctime,
       mtime: file.stat.mtime
     };
@@ -5879,7 +7035,7 @@ var NoteIndex = class {
       link,
       platform: link ? detectPlatform2(link) : void 0,
       cover,
-      artifactId: readFrontmatterScalar(content, "video_artifact_id") || this.artifactFor?.(file.path),
+      artifactId: this.artifactFor?.(file.path),
       ctime: file.stat.ctime,
       mtime: file.stat.mtime
     };
@@ -6008,18 +7164,10 @@ var NoteIndex = class {
     }
   }
 };
-function readString2(value) {
+function readString3(value) {
   if (typeof value === "string" && value.trim()) return value.trim();
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   return void 0;
-}
-function readFrontmatterScalar(content, key) {
-  const frontmatter = content.match(/^---\s*\n([\s\S]*?)\n---(?:\n|$)/)?.[1];
-  if (!frontmatter) return void 0;
-  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = frontmatter.match(new RegExp(`^${escapedKey}:\\s*(.+?)\\s*$`, "m"));
-  if (!match) return void 0;
-  return match[1].replace(/^['"]|['"]$/g, "").trim() || void 0;
 }
 function normalizeEntryStatus(status) {
   const normalized = VideoUtils.normalizeStatus(status);
@@ -6037,7 +7185,7 @@ function isVideoCentricFile(file) {
   return /video|youtube|b站|视频|影片|录像|录屏|时间轴/i.test(file.basename);
 }
 function readCover(frontmatter) {
-  return readString2(frontmatter?.video_cover) ?? readString2(frontmatter?.thumbnail_url) ?? readString2(frontmatter?.thumbnailUrl) ?? readString2(frontmatter?.thumbnail) ?? readString2(frontmatter?.cover) ?? readString2(frontmatter?.image);
+  return readString3(frontmatter?.video_cover) ?? readString3(frontmatter?.thumbnail_url) ?? readString3(frontmatter?.thumbnailUrl) ?? readString3(frontmatter?.thumbnail) ?? readString3(frontmatter?.cover) ?? readString3(frontmatter?.image);
 }
 function readCoverFromContent(content) {
   const wikiEmbed = content.match(/!\[\[([^\]|]+\.(?:png|jpe?g|webp|gif|avif))(?:\|[^\]]*)?\]\]/i);
@@ -6348,23 +7496,23 @@ function summarizeCourseProgress(items) {
   return summary;
 }
 function validateCourseManifest(value) {
-  if (!isRecord3(value)) throw new Error("Course manifest must be an object");
+  if (!isRecord4(value)) throw new Error("Course manifest must be an object");
   if (value.schema_version !== COURSE_MANIFEST_SCHEMA_VERSION) {
     throw new Error(`Unsupported course schema: ${String(value.schema_version)}`);
   }
   assertCourseId(value.course_id);
-  if (!isRecord3(value.source)) throw new Error("Course manifest source is required");
+  if (!isRecord4(value.source)) throw new Error("Course manifest source is required");
   if (!Array.isArray(value.items)) throw new Error("Course manifest items must be an array");
   const keys = /* @__PURE__ */ new Set();
   for (const item of value.items) {
-    if (!isRecord3(item)) throw new Error("Course item must be an object");
+    if (!isRecord4(item)) throw new Error("Course item must be an object");
     const key = requiredString(item, "canonical_key");
     if (keys.has(key)) throw new Error(`Duplicate course item: ${key}`);
     keys.add(key);
     requiredString(item, "item_id");
     requiredString(item, "canonical_url");
     requiredString(item, "title");
-    if (!isRecord3(item.progress)) throw new Error(`Course item ${key} progress is required`);
+    if (!isRecord4(item.progress)) throw new Error(`Course item ${key} progress is required`);
     const status = requiredString(item.progress, "status");
     if (!["pending", "queued", "processing", "complete", "error"].includes(status)) {
       throw new Error(`Course item ${key} has invalid progress status`);
@@ -6458,7 +7606,7 @@ function requiredString(value, key) {
   }
   return result;
 }
-function isRecord3(value) {
+function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function clone(value) {
@@ -6549,7 +7697,7 @@ function compileCourseImport(playlist, previous, options = {}) {
     ),
     progress: summarizeCourseProgress(items),
     duplicates,
-    missing_concepts: uniqueStrings(items.flatMap((item) => item.missing_concepts)),
+    missing_concepts: uniqueStrings2(items.flatMap((item) => item.missing_concepts)),
     items
   };
   return {
@@ -6704,7 +7852,7 @@ function lessonNumber(title) {
   const value = Number(match[1]);
   return Number.isFinite(value) ? value : void 0;
 }
-function uniqueStrings(values) {
+function uniqueStrings2(values) {
   return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)));
 }
 function stableCourseItemId(courseId, canonicalKey) {
@@ -7575,9 +8723,6 @@ var BatchProcessingModal = class extends import_obsidian8.Modal {
     try {
       manifest.index_note_path = manifest.index_note_path ?? await this.resolveCourseIndexPath(manifest);
       const reusableNotes = await this.indexReusableCourseNotes(manifest.course_id);
-      const reusableArtifacts = new Map(
-        (await this.plugin.artifactStore.list()).filter((artifact) => artifact.source.note_path).map((artifact) => [artifact.source.note_path, artifact])
-      );
       for (const itemKey of selectedItemKeys) {
         const item = manifest.items.find((candidate) => candidate.canonical_key === itemKey);
         if (!item) {
@@ -7614,18 +8759,17 @@ var BatchProcessingModal = class extends import_obsidian8.Modal {
         }
         await this.app.fileManager.processFrontMatter(
           file,
-          (frontmatter2) => {
-            frontmatter2.video_course_id = manifest.course_id;
-            frontmatter2.video_course_item_id = item.item_id;
-            frontmatter2.video_course_position = item.recommended_position + 1;
+          (frontmatter) => {
+            frontmatter.video_course_id = manifest.course_id;
+            frontmatter.video_course_item_id = item.item_id;
+            frontmatter.video_course_position = item.recommended_position + 1;
           }
         );
-        const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
-        const frontmatterArtifactId = scalarText(frontmatter?.video_artifact_id).trim() || this.plugin.noteLinks.get(file.path)?.artifactId || "";
-        let linkedArtifact = reusableArtifacts.get(file.path);
-        if (!linkedArtifact && frontmatterArtifactId) {
+        const ownedId = this.plugin.noteRecords.recordIdFor(file.path);
+        let linkedArtifact;
+        if (ownedId) {
           try {
-            linkedArtifact = await this.plugin.artifactStore.load(frontmatterArtifactId);
+            linkedArtifact = await this.plugin.artifactStore.load(ownedId);
           } catch {
           }
         }
@@ -7640,7 +8784,6 @@ var BatchProcessingModal = class extends import_obsidian8.Modal {
               ).sort()
             });
             artifactId = linkedArtifact.artifact_id;
-            reusableArtifacts.set(file.path, linkedArtifact);
             this.plugin.memoryIndex.upsert(linkedArtifact);
           } catch (error) {
             console.warn(`\u8BFE\u7A0B\u5DE5\u4EF6\u5173\u8054\u5931\u8D25: ${file.path}`, error);
@@ -7855,7 +8998,7 @@ var HEADERS = { "User-Agent": "Mozilla/5.0", Referer: "https://www.bilibili.com/
 async function startQrLogin() {
   const response = await (0, import_obsidian9.requestUrl)({ url: GENERATE_URL, headers: HEADERS, throw: false });
   const body = response.json;
-  const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+  const data = isRecord2(body) && isRecord2(body.data) ? body.data : null;
   if (response.status !== 200 || !data || typeof data.url !== "string") {
     throw new Error(`B \u7AD9\u6CA1\u6709\u8FD4\u56DE\u4E8C\u7EF4\u7801\uFF08HTTP ${response.status}\uFF09`);
   }
@@ -7868,7 +9011,7 @@ async function pollQrLogin(key) {
     throw: false
   });
   const body = response.json;
-  const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+  const data = isRecord2(body) && isRecord2(body.data) ? body.data : null;
   if (response.status !== 200 || !data) {
     return {
       state: "error",
@@ -9939,7 +11082,7 @@ function interpretSetupCheck(input) {
       ...pendingAfter(later)
     ];
   }
-  if (input.status < 200 || input.status >= 300 || !isRecord(input.report)) {
+  if (input.status < 200 || input.status >= 300 || !isRecord2(input.report)) {
     return [
       step("connect", "ready", tr("\u540E\u7AEF\u5728\u8FD0\u884C\u3002", "The backend is running.")),
       step(
@@ -9955,8 +11098,8 @@ function interpretSetupCheck(input) {
     ];
   }
   const report = input.report;
-  const workflow = isRecord(report.workflow) ? report.workflow : {};
-  const backend = isRecord(report.backend) ? report.backend : null;
+  const workflow = isRecord2(report.workflow) ? report.workflow : {};
+  const backend = isRecord2(report.backend) ? report.backend : null;
   const steps = [
     step("connect", "ready", tr("\u540E\u7AEF\u5728\u8FD0\u884C\u3002", "The backend is running.")),
     step("token", "ready", tr("\u8FDE\u63A5\u7801\u6B63\u786E\u3002", "The connection code is right."))
@@ -9994,7 +11137,7 @@ function interpretSetupCheck(input) {
       )
     )
   );
-  const tools = isRecord(backend.tools) ? backend.tools : {};
+  const tools = isRecord2(backend.tools) ? backend.tools : {};
   const ytDlp = text(tools.ytDlp);
   const ffmpeg = text(tools.ffmpeg);
   steps.push(
@@ -10014,7 +11157,7 @@ function interpretSetupCheck(input) {
   steps.push(
     serviceStep(
       "chat",
-      isRecord(backend.chat) ? backend.chat : {},
+      isRecord2(backend.chat) ? backend.chat : {},
       input.deep,
       "VS_CHAT_API_KEY",
       "VS_CHAT_MODEL",
@@ -10023,7 +11166,7 @@ function interpretSetupCheck(input) {
     ),
     serviceStep(
       "speech",
-      isRecord(backend.speech) ? backend.speech : {},
+      isRecord2(backend.speech) ? backend.speech : {},
       input.deep,
       "VS_SPEECH_API_KEY",
       "VS_SPEECH_MODEL",
@@ -10034,7 +11177,7 @@ function interpretSetupCheck(input) {
       )
     )
   );
-  const vision = isRecord(backend.vision) ? backend.vision : {};
+  const vision = isRecord2(backend.vision) ? backend.vision : {};
   steps.push(
     vision.configured === true ? step("vision", "ready", `${text(vision.model)} @ ${text(vision.host)}`) : step(
       "vision",
@@ -10049,8 +11192,8 @@ function interpretSetupCheck(input) {
       )
     )
   );
-  const cookies = isRecord(backend.cookies) ? backend.cookies : {};
-  const bilibili = isRecord(cookies.bilibili) ? cookies.bilibili : {};
+  const cookies = isRecord2(backend.cookies) ? backend.cookies : {};
+  const bilibili = isRecord2(cookies.bilibili) ? cookies.bilibili : {};
   steps.push(
     bilibili.loggedIn === true ? step(
       "bilibili",
@@ -10078,7 +11221,7 @@ function interpretSetupCheck(input) {
   return steps;
 }
 function reportedChatModel(report) {
-  if (!isRecord(report) || !isRecord(report.backend) || !isRecord(report.backend.chat)) return "";
+  if (!isRecord2(report) || !isRecord2(report.backend) || !isRecord2(report.backend.chat)) return "";
   return text(report.backend.chat.model);
 }
 
@@ -10567,18 +11710,18 @@ function buildArtifactFingerprint(request) {
   const canonicalUrl = canonicalSourceUrl(request.input.sourceUrl || request.input.url);
   const localPaths = collectLocalPaths(request.input);
   const normalizedTranscript = normalizeTranscript(request.input.transcript);
-  const urlHash = canonicalUrl ? sha256Hex(canonicalUrl) : null;
-  const transcriptHash = request.transcriptHash ? normalizeProvidedHash(request.transcriptHash) : normalizedTranscript ? sha256Hex(normalizedTranscript) : null;
+  const urlHash = canonicalUrl ? sha256Hex2(canonicalUrl) : null;
+  const transcriptHash = request.transcriptHash ? normalizeProvidedHash(request.transcriptHash) : normalizedTranscript ? sha256Hex2(normalizedTranscript) : null;
   const localSources = localPaths.map((path, position) => {
-    const normalizedPath = normalizeLocalPath(path);
+    const normalizedPath = normalizeLocalPath2(path);
     const providedHash = request.localFileHashes?.[path] ?? request.localFileHashes?.[normalizedPath];
     return {
       position,
-      path_hash: sha256Hex(normalizedPath),
+      path_hash: sha256Hex2(normalizedPath),
       content_hash: providedHash ? normalizeProvidedHash(providedHash) : null
     };
   });
-  const localHash = localSources.length > 0 ? sha256Hex(stableSerialize(localSources)) : null;
+  const localHash = localSources.length > 0 ? sha256Hex2(stableSerialize(localSources)) : null;
   if (!urlHash && !localHash && !transcriptHash) {
     throw new Error("Artifact fingerprint requires a URL, local file, or transcript.");
   }
@@ -10590,7 +11733,7 @@ function buildArtifactFingerprint(request) {
   const source = {
     ...sourceIdentity,
     local_sources: localSources,
-    source_hash: sha256Hex(stableSerialize(sourceIdentity))
+    source_hash: sha256Hex2(stableSerialize(sourceIdentity))
   };
   const run = {
     mode: request.mode,
@@ -10606,14 +11749,14 @@ function buildArtifactFingerprint(request) {
     learning: request.learning === true,
     prompt_version: normalizeLabel(request.promptVersion, "unversioned")
   };
-  const runHash = sha256Hex(stableSerialize(run));
+  const runHash = sha256Hex2(stableSerialize(run));
   const envelope = {
     fingerprint_version: ARTIFACT_FINGERPRINT_VERSION,
     source,
     run
   };
   const serialized = stableSerialize(envelope);
-  const digest = sha256Hex(serialized);
+  const digest = sha256Hex2(serialized);
   return {
     version: ARTIFACT_FINGERPRINT_VERSION,
     algorithm: "sha256",
@@ -10647,7 +11790,7 @@ function legacyCacheFileStem(key) {
 function stableSerialize(value) {
   return serializeStable(value, /* @__PURE__ */ new Set(), false);
 }
-function sha256Hex(value) {
+function sha256Hex2(value) {
   const bytes = new TextEncoder().encode(value);
   const paddedLength = Math.ceil((bytes.length + 9) / 64) * 64;
   const padded = new Uint8Array(paddedLength);
@@ -10717,10 +11860,10 @@ function canonicalSourceUrl(value) {
   return trimmed ? canonicalizeVideoUrl(trimmed, { keepP: true, keepTimestamp: false }).trim() : "";
 }
 function collectLocalPaths(input) {
-  const paths = [input.localFile, ...input.localFiles ?? []].filter((value) => typeof value === "string" && value.trim().length > 0).map((value) => normalizeLocalPath(value));
+  const paths = [input.localFile, ...input.localFiles ?? []].filter((value) => typeof value === "string" && value.trim().length > 0).map((value) => normalizeLocalPath2(value));
   return paths.filter((path, index) => paths.indexOf(path) === index);
 }
-function normalizeLocalPath(value) {
+function normalizeLocalPath2(value) {
   return value.trim().replace(/\\/g, "/").replace(/\/{2,}/g, "/");
 }
 function normalizeTranscript(value) {
@@ -11665,7 +12808,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     if (Array.isArray(data)) {
       const combined = {};
       for (const item of data) {
-        if (!isRecord(item)) continue;
+        if (!isRecord2(item)) continue;
         for (const [key, value] of Object.entries(item)) {
           if (value === void 0 || value === null) continue;
           if (preserveKeys.has(key)) {
@@ -11680,10 +12823,10 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       merged = combined;
     }
     const unwrapped = this.unwrapResponsePayload(merged);
-    if (isRecord(unwrapped) && unwrapped.error) {
+    if (isRecord2(unwrapped) && unwrapped.error) {
       throw new Error(asText(unwrapped.error) ?? JSON.stringify(unwrapped.error));
     }
-    if (!isRecord(unwrapped)) {
+    if (!isRecord2(unwrapped)) {
       throw new Error("\u670D\u52A1\u5668\u8FD4\u56DE\u65E0\u6548\u7684\u6570\u636E\u683C\u5F0F");
     }
     const payload = unwrapped;
@@ -11696,7 +12839,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     ];
     const pickField = (aliases) => {
       for (const source of infoSources) {
-        if (!isRecord(source)) continue;
+        if (!isRecord2(source)) continue;
         for (const key of aliases) {
           const value = source[key];
           if (typeof value === "string" && value.trim()) {
@@ -11785,13 +12928,13 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     });
   }
   unwrapResponsePayload(payload) {
-    if (!isRecord(payload)) {
+    if (!isRecord2(payload)) {
       return payload;
     }
     const candidateKeys = ["data", "result", "output", "response"];
     for (const key of candidateKeys) {
       const candidate = payload[key];
-      if (isRecord(candidate)) {
+      if (isRecord2(candidate)) {
         const hasResultField = [
           "summary",
           "note",
@@ -12035,7 +13178,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
           hint: this.getConnectionHint(error)
         };
       }
-      if (isRecord(parsed) && parsed.error) {
+      if (isRecord2(parsed) && parsed.error) {
         const error = this.redactWebhookSecret(this.errorToString(parsed.error));
         return {
           success: false,
@@ -12093,7 +13236,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         3e4
       );
       const parsed = this.tryParseJson(await response.text());
-      if (response.ok && isRecord(parsed) && parsed.ok === true) {
+      if (response.ok && isRecord2(parsed) && parsed.ok === true) {
         return {
           ok: true,
           message: tr(
@@ -12132,7 +13275,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       );
       const parsed = this.tryParseJson(await response.text());
       const first = Array.isArray(parsed) ? parsed[0] : parsed;
-      const summary = isRecord(first) ? this.readString(first.summary) || "" : "";
+      const summary = isRecord2(first) ? this.readString(first.summary) || "" : "";
       const durationMs = Date.now() - started;
       if (!response.ok) {
         return {
@@ -12175,7 +13318,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   extractWorkflowHealthInfo(payload) {
     const source = asRecord(payload);
     const candidate = source.workflow || source.videoSummaryWorkflow || asRecord(source.health).workflow;
-    if (!isRecord(candidate)) {
+    if (!isRecord2(candidate)) {
       return void 0;
     }
     const workflow = candidate;
@@ -15772,9 +16915,9 @@ function speechConfigured(ctx) {
   }
   speechCheck = { at: Date.now(), pending: true };
   void ctx.plugin.api.checkBackend(false).then((outcome) => {
-    const backend = isRecord(outcome.report) ? outcome.report.backend : void 0;
-    const speech = isRecord(backend) ? backend.speech : void 0;
-    const configured = isRecord(speech) ? speech.configured === true : void 0;
+    const backend = isRecord2(outcome.report) ? outcome.report.backend : void 0;
+    const speech = isRecord2(backend) ? backend.speech : void 0;
+    const configured = isRecord2(speech) ? speech.configured === true : void 0;
     speechCheck = { at: Date.now(), configured };
     ctx.renderPanels();
   });
@@ -15947,7 +17090,30 @@ function renderSourceHealth(body, ctx, job) {
 var NoteArtifactLinks = class _NoteArtifactLinks {
   constructor() {
     this.byPath = /* @__PURE__ */ new Map();
+    /** Every known record's id and source, kept in step with every save, for NoteRecords. */
+    this.views = /* @__PURE__ */ new Map();
     this.listeners = /* @__PURE__ */ new Set();
+    /** Settles once the records have been read at start-up; saves wait for it before claiming. */
+    this.ready = new Promise((resolve) => this.markReady = resolve);
+  }
+  remember(artifact) {
+    this.views.set(artifact.artifact_id, {
+      artifact_id: artifact.artifact_id,
+      source: { ...artifact.source }
+    });
+  }
+  /** Start-up reading failed: saves go ahead with what is known rather than wait forever. */
+  settle() {
+    this.markReady();
+  }
+  /** A known record's id and source. */
+  view(id) {
+    return this.views.get(id);
+  }
+  /** A record whose file is gone. */
+  forget(id) {
+    this.views.delete(id);
+    for (const [path, link] of this.byPath) if (link.artifactId === id) this.byPath.delete(path);
   }
   static fromArtifact(artifact) {
     return {
@@ -15959,6 +17125,8 @@ var NoteArtifactLinks = class _NoteArtifactLinks {
   }
   rebuild(artifacts) {
     this.byPath.clear();
+    this.views.clear();
+    for (const artifact of artifacts) this.remember(artifact);
     const sorted = [...artifacts].sort(
       (a, b) => String(a.updated_at || "").localeCompare(String(b.updated_at || ""))
     );
@@ -15966,9 +17134,11 @@ var NoteArtifactLinks = class _NoteArtifactLinks {
       const path = artifact.source?.note_path;
       if (path) this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
     }
+    this.markReady();
     this.emit();
   }
   record(artifact) {
+    this.remember(artifact);
     const path = artifact.source?.note_path;
     if (!path) {
       let changed = false;
@@ -16043,7 +17213,7 @@ function renderDetailPanel(container, ctx) {
   const target2 = historyDetailTarget(
     record,
     file?.path,
-    file ? ctx.plugin.noteLinks.get(file.path)?.artifactId || ctx.plugin.jobService.trustedPropertyId(file) : void 0
+    file ? ctx.plugin.noteRecords.recordIdFor(file.path) : void 0
   );
   if (target2) {
     ctx.state.detail = target2;
@@ -20014,1048 +21184,6 @@ async function youTubeOEmbed(url, get) {
   }
 }
 
-// core/RecordOwnership.ts
-function decideRecordOwnership(input) {
-  const { notePath, sourceHash, candidate, claimed, linked, isCopy, noteExists } = input;
-  const carriers = input.carriers ?? [];
-  if (claimed && claimed.source.source_hash === sourceHash) {
-    return { kind: "own", artifactId: claimed.artifact_id };
-  }
-  if (!notePath) return { kind: "same" };
-  if (linked && linked.artifact_id !== candidate?.artifact_id && linked.source.source_hash === sourceHash && (!linked.source.note_path || linked.source.note_path === notePath)) {
-    return { kind: "own", artifactId: linked.artifact_id };
-  }
-  if (!candidate) return { kind: "same" };
-  const owner = candidate.source.note_path;
-  const ownerEvidence = input.ownerEvidence ?? (owner && noteExists(owner) ? "silent" : void 0);
-  const ownerOnly = () => owner === notePath ? { kind: "same" } : { kind: "fork" };
-  if (!owner) return { kind: "fork" };
-  if (owner && (ownerEvidence === "names-it" || ownerEvidence === "link-matches"))
-    return ownerOnly();
-  if (carriers.length && !(owner && carriers.includes(owner))) {
-    return carriers.includes(notePath) && !isCopy ? { kind: "same" } : { kind: "fork" };
-  }
-  if (isCopy) return ownerOnly();
-  if (owner && ownerEvidence === "silent") return ownerOnly();
-  if (owner && ownerEvidence === "contradicts") return { kind: "fork" };
-  return owner ? { kind: "same" } : { kind: "fork" };
-}
-function forkArtifactId(baseId, randomHex2) {
-  const tail = randomHex2().toLowerCase().replace(/[^a-f0-9]/g, "").slice(0, 8).padEnd(8, "0");
-  return `${baseId.slice(0, 118)}-n${tail}`;
-}
-function randomHex() {
-  const bytes = new Uint8Array(4);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-function carriedOver(previous, forkedFrom) {
-  const highlightsFrom = previous ?? forkedFrom;
-  return {
-    highlights: highlightsFrom?.highlights ?? [],
-    highlightSegments: highlightsFrom?.segments ?? [],
-    relatedNotes: previous?.related_notes ?? [],
-    previousForCourses: previous,
-    createdAt: previous?.created_at
-  };
-}
-function isCopyArtifactId(id, baseId) {
-  return id.startsWith(`${baseId.slice(0, 118)}-n`) && /-n[0-9a-f]{8}$/.test(id) && id.length <= 128;
-}
-
-// core/ArtifactStore.ts
-var VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION = 3;
-var ARTIFACT_FILE_SUFFIX = ".json";
-var SAFE_ARTIFACT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
-var HASH_VALUE = /^[a-f0-9]{8,128}$/;
-var TIMING_QUALITY2 = /* @__PURE__ */ new Set(["exact", "aligned", "estimated", "none"]);
-var ArtifactValidationError = class extends Error {
-  constructor(issues) {
-    super(
-      `Video knowledge artifact validation failed: ${issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`
-    );
-    this.name = "ArtifactValidationError";
-    this.issues = issues;
-  }
-};
-var ArtifactNotFoundError = class extends Error {
-  constructor(artifactId) {
-    super(`Video knowledge artifact not found: ${artifactId}`);
-    this.name = "ArtifactNotFoundError";
-  }
-};
-var ArtifactStore = class {
-  constructor(adapter, rootPath, options = {}) {
-    this.locks = /* @__PURE__ */ new Map();
-    this.tempSequence = 0;
-    this.adapter = adapter;
-    this.rootPath = normalizeAdapterPath(rootPath);
-    if (!this.rootPath) {
-      throw new Error("ArtifactStore rootPath must not be empty");
-    }
-    this.migrateOnLoad = options.migrateOnLoad !== false;
-    this.now = options.now || (() => /* @__PURE__ */ new Date());
-    this.onSaved = options.onSaved;
-  }
-  /**
-   * Save an artifact after canonicalizing its source identity, hashes and id.
-   * The input object is never mutated.
-   */
-  async save(input) {
-    const saved = await this.saveOnce(input);
-    try {
-      this.onSaved?.(cloneArtifact(saved));
-    } catch (error) {
-      console.warn("[ArtifactStore] onSaved listener failed", error);
-    }
-    return saved;
-  }
-  async saveOnce(input) {
-    const normalized = await normalizeForSave(input, this.now());
-    validateVideoKnowledgeArtifact(normalized);
-    const path = this.pathFor(normalized.artifact_id);
-    return this.withLock(path, async () => {
-      await this.ensureRoot();
-      if (!await this.adapter.exists(path)) {
-        await this.atomicWrite(path, serializeArtifact(normalized));
-        return cloneArtifact(normalized);
-      }
-      let saved;
-      const merge = (currentText) => {
-        const current = parseCurrentArtifact(currentText);
-        saved = mergeLatestUserOwnedState(normalized, current);
-        validateVideoKnowledgeArtifact(saved);
-        return serializeArtifact(saved);
-      };
-      if (this.adapter.process) {
-        await this.adapter.process(path, merge);
-      } else {
-        const currentText = await this.adapter.read(path);
-        await this.atomicWrite(path, merge(currentText));
-      }
-      if (!saved)
-        throw new Error(`Artifact save did not produce a result: ${normalized.artifact_id}`);
-      return cloneArtifact(saved);
-    });
-  }
-  /**
-   * Load one artifact. Old schemas are migrated and, by default, rewritten to
-   * the canonical current id only after the new sidecar has been saved safely.
-   */
-  async load(artifactId) {
-    assertArtifactId(artifactId);
-    const originalPath = this.pathFor(artifactId);
-    if (!await this.adapter.exists(originalPath)) {
-      throw new ArtifactNotFoundError(artifactId);
-    }
-    return this.withLock(originalPath, async () => {
-      const raw = await this.readJson(originalPath);
-      const migration = await migrateVideoKnowledgeArtifact(raw, this.now());
-      validateVideoKnowledgeArtifact(migration.artifact);
-      if (this.migrateOnLoad && migration.changed) {
-        const targetPath = this.pathFor(migration.artifact.artifact_id);
-        await this.ensureRoot();
-        await this.atomicWrite(targetPath, serializeArtifact(migration.artifact));
-        if (targetPath !== originalPath && await this.adapter.exists(originalPath)) {
-          await this.adapter.remove(originalPath);
-        }
-      }
-      return cloneArtifact(migration.artifact);
-    });
-  }
-  /**
-   * List valid artifacts, most recently updated first. Temporary files and
-   * unrelated JSON files are ignored.
-   */
-  async list(options = {}) {
-    if (!await this.adapter.exists(this.rootPath)) return [];
-    const listing = await this.adapter.list(this.rootPath);
-    const artifactIds = artifactIdsFromListing(listing, this.rootPath);
-    const artifacts = [];
-    for (const artifactId of artifactIds) {
-      try {
-        artifacts.push(await this.load(artifactId));
-      } catch (error) {
-        if (options.strict) throw error;
-        console.warn(`[ArtifactStore] \u8DF3\u8FC7\u635F\u574F\u7684\u5DE5\u4EF6 ${artifactId}`, error);
-      }
-    }
-    return artifacts.sort((left, right) => {
-      const byTime = Date.parse(right.updated_at) - Date.parse(left.updated_at);
-      return byTime || left.artifact_id.localeCompare(right.artifact_id);
-    });
-  }
-  /**
-   * Atomically replace or transform user highlights while preserving every
-   * other field written by a newer processor. Highlight ids and segment
-   * references are validated before the write commits.
-   */
-  async updateHighlights(artifactId, updater) {
-    assertArtifactId(artifactId);
-    const path = this.pathFor(artifactId);
-    return this.withLock(path, async () => {
-      if (!await this.adapter.exists(path)) {
-        throw new ArtifactNotFoundError(artifactId);
-      }
-      const loaded = await this.loadUnlocked(path);
-      const canonicalPath = this.pathFor(loaded.artifact_id);
-      if (canonicalPath !== path) {
-        return this.updateHighlights(loaded.artifact_id, updater);
-      }
-      let updated;
-      const apply = (currentText) => {
-        const current = parseCurrentArtifact(currentText);
-        const requested = typeof updater === "function" ? updater(cloneHighlights(current.highlights)) : updater;
-        const highlights = normalizeHighlights(requested);
-        assertHighlightReferences(highlights, current);
-        updated = {
-          ...current,
-          highlights,
-          updated_at: this.now().toISOString()
-        };
-        validateVideoKnowledgeArtifact(updated);
-        return serializeArtifact(updated);
-      };
-      if (this.adapter.process) {
-        await this.adapter.process(path, apply);
-      } else {
-        const currentText = await this.adapter.read(path);
-        await this.atomicWrite(path, apply(currentText));
-      }
-      if (!updated) {
-        throw new Error(`Artifact highlight update did not produce a result: ${artifactId}`);
-      }
-      return cloneArtifact(updated);
-    });
-  }
-  /**
-   * Atomically replace or transform reviewed cross-video relations.
-   *
-   * Search and relationship engines only produce suggestions. They must never
-   * call this method until the user has explicitly confirmed a suggestion.
-   * The atomic read-modify-write preserves highlights and any fields written by
-   * a newer processor while the review UI is open.
-   */
-  async updateRelatedNotes(artifactId, updater) {
-    assertArtifactId(artifactId);
-    const path = this.pathFor(artifactId);
-    return this.withLock(path, async () => {
-      if (!await this.adapter.exists(path)) {
-        throw new ArtifactNotFoundError(artifactId);
-      }
-      const loaded = await this.loadUnlocked(path);
-      const canonicalPath = this.pathFor(loaded.artifact_id);
-      if (canonicalPath !== path) {
-        return this.updateRelatedNotes(loaded.artifact_id, updater);
-      }
-      let updated;
-      const apply = (currentText) => {
-        const current = parseCurrentArtifact(currentText);
-        const requested = typeof updater === "function" ? updater(cloneRelatedNotes(current.related_notes)) : updater;
-        const relatedNotes = normalizeRelatedNotes2(requested);
-        updated = {
-          ...current,
-          related_notes: relatedNotes,
-          updated_at: this.now().toISOString()
-        };
-        validateVideoKnowledgeArtifact(updated);
-        return serializeArtifact(updated);
-      };
-      if (this.adapter.process) {
-        await this.adapter.process(path, apply);
-      } else {
-        const currentText = await this.adapter.read(path);
-        await this.atomicWrite(path, apply(currentText));
-      }
-      if (!updated) {
-        throw new Error(`Artifact relation update did not produce a result: ${artifactId}`);
-      }
-      return cloneArtifact(updated);
-    });
-  }
-  /**
-   * Compute the canonical source hash used by artifact ids. The hash describes
-   * source identity, not the generated summary, so it survives reprocessing.
-   */
-  static sourceHash(source) {
-    return stableSourceHash(source);
-  }
-  static artifactId(sourceHash) {
-    return stableArtifactId(sourceHash);
-  }
-  async loadUnlocked(path) {
-    const raw = await this.readJson(path);
-    const migration = await migrateVideoKnowledgeArtifact(raw, this.now());
-    validateVideoKnowledgeArtifact(migration.artifact);
-    if (!this.migrateOnLoad || !migration.changed) return migration.artifact;
-    const targetPath = this.pathFor(migration.artifact.artifact_id);
-    await this.atomicWrite(targetPath, serializeArtifact(migration.artifact));
-    if (targetPath !== path && await this.adapter.exists(path)) {
-      await this.adapter.remove(path);
-    }
-    return migration.artifact;
-  }
-  async readJson(path) {
-    const text2 = await this.adapter.read(path);
-    try {
-      return JSON.parse(text2);
-    } catch (error) {
-      throw new ArtifactValidationError([
-        {
-          path: "$",
-          message: `invalid JSON (${error instanceof Error ? errorMessage(error) : String(error)})`
-        }
-      ]);
-    }
-  }
-  pathFor(artifactId) {
-    assertArtifactId(artifactId);
-    return `${this.rootPath}/${artifactId}${ARTIFACT_FILE_SUFFIX}`;
-  }
-  async ensureRoot() {
-    const parts2 = this.rootPath.split("/").filter(Boolean);
-    let current = "";
-    for (const part of parts2) {
-      current = current ? `${current}/${part}` : part;
-      if (!await this.adapter.exists(current)) {
-        try {
-          await this.adapter.mkdir(current);
-        } catch (error) {
-          if (!await this.adapter.exists(current)) throw error;
-        }
-      }
-    }
-  }
-  async atomicWrite(path, data) {
-    if (await this.adapter.exists(path)) {
-      if (this.adapter.process) {
-        await this.adapter.process(path, () => data);
-        return;
-      }
-      await this.replaceWithRename(path, data);
-      return;
-    }
-    const tempPath = this.tempPath(path);
-    try {
-      await this.adapter.write(tempPath, data);
-      await this.adapter.rename(tempPath, path);
-    } catch (error) {
-      await this.removeIfExists(tempPath);
-      if (await this.adapter.exists(path)) {
-        if (this.adapter.process) {
-          await this.adapter.process(path, () => data);
-          return;
-        }
-        await this.replaceWithRename(path, data);
-        return;
-      }
-      throw error;
-    }
-  }
-  async replaceWithRename(path, data) {
-    const tempPath = this.tempPath(path);
-    const backupPath = `${path}.bak`;
-    await this.removeIfExists(tempPath);
-    await this.removeIfExists(backupPath);
-    await this.adapter.write(tempPath, data);
-    let backedUp = false;
-    try {
-      if (await this.adapter.exists(path)) {
-        await this.adapter.rename(path, backupPath);
-        backedUp = true;
-      }
-      await this.adapter.rename(tempPath, path);
-      if (backedUp) await this.removeIfExists(backupPath);
-    } catch (error) {
-      await this.removeIfExists(tempPath);
-      if (backedUp && !await this.adapter.exists(path) && await this.adapter.exists(backupPath)) {
-        await this.adapter.rename(backupPath, path);
-      }
-      throw error;
-    }
-  }
-  tempPath(path) {
-    this.tempSequence += 1;
-    return `${path}.tmp-${Date.now().toString(36)}-${this.tempSequence.toString(36)}`;
-  }
-  async removeIfExists(path) {
-    if (await this.adapter.exists(path)) await this.adapter.remove(path);
-  }
-  async withLock(key, operation) {
-    const previous = this.locks.get(key) || Promise.resolve();
-    const current = previous.catch(() => void 0).then(operation);
-    this.locks.set(key, current);
-    try {
-      return await current;
-    } finally {
-      if (this.locks.get(key) === current) this.locks.delete(key);
-    }
-  }
-};
-async function stableSourceHash(source) {
-  const existing = String(source?.source_hash || "").trim().toLowerCase();
-  const hasStrongIdentity = Boolean(
-    String(source?.url || "").trim() || normalizeLocalPath2(String(source?.local_file || "")) || HASH_VALUE.test(
-      String(source?.transcript_hash || "").trim().toLowerCase()
-    )
-  );
-  if (!hasStrongIdentity && HASH_VALUE.test(existing)) return existing;
-  const identity = canonicalSourceIdentity(source);
-  if (!identity) {
-    if (HASH_VALUE.test(existing)) return existing;
-    throw new ArtifactValidationError([
-      {
-        path: "$.source",
-        message: "requires url, local_file, note_path, or an existing source_hash"
-      }
-    ]);
-  }
-  return sha256Hex2(identity);
-}
-function stableArtifactId(sourceHash) {
-  const normalized = String(sourceHash || "").trim().toLowerCase();
-  if (!HASH_VALUE.test(normalized)) {
-    throw new ArtifactValidationError([
-      { path: "$.source.source_hash", message: "must be a lowercase hexadecimal hash" }
-    ]);
-  }
-  return `vka-${normalized.slice(0, 32)}`;
-}
-function canonicalSourceIdentity(source) {
-  if (!source) return "";
-  const url = String(source.url || "").trim();
-  if (url) return canonicalUrlIdentity(url);
-  const localFile = normalizeLocalPath2(String(source.local_file || ""));
-  if (localFile) return `local:${localFile}`;
-  const transcriptHash = String(source.transcript_hash || "").trim().toLowerCase();
-  if (HASH_VALUE.test(transcriptHash)) return `transcript:${transcriptHash}`;
-  const notePath = normalizeLocalPath2(String(source.note_path || ""));
-  if (notePath) return `note:${notePath}`;
-  return "";
-}
-async function sha256Hex2(value) {
-  const subtle = typeof crypto === "undefined" ? void 0 : crypto.subtle;
-  if (!subtle) {
-    throw new Error("Web Crypto SHA-256 is unavailable in this Obsidian runtime");
-  }
-  const bytes = new TextEncoder().encode(value);
-  const digest = await subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-async function migrateVideoKnowledgeArtifact(raw, now = /* @__PURE__ */ new Date()) {
-  if (!isRecord4(raw)) {
-    throw new ArtifactValidationError([{ path: "$", message: "must be an object" }]);
-  }
-  const original = JSON.stringify(raw);
-  const detectedVersion = detectSchemaVersion(raw);
-  if (detectedVersion > VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION) {
-    throw new ArtifactValidationError([
-      {
-        path: "$.schema_version",
-        message: `unsupported future schema ${detectedVersion}`
-      }
-    ]);
-  }
-  let working = { ...raw };
-  if (detectedVersion <= 1) working = migrateV1ToV2(working);
-  if (detectedVersion <= 2) working = migrateV2ToV3(working);
-  const sourceRaw = isRecord4(working.source) ? working.source : {
-    url: readString3(working.source_url),
-    local_file: readString3(working.local_file),
-    note_path: readString3(working.note_path),
-    transcript_hash: readString3(working.transcript_hash),
-    source_hash: readString3(working.source_hash)
-  };
-  const provenanceRaw = isRecord4(working.provenance) ? working.provenance : isRecord4(working.artifact) ? working.artifact : {};
-  const transcript = readOptionalString(working.transcript);
-  const transcriptHash = transcript && transcript.length > 0 ? await sha256Hex2(normalizeTranscriptForHash(transcript)) : readOptionalString(sourceRaw.transcript_hash) || readOptionalString(provenanceRaw.transcript_hash);
-  const notePath = readOptionalString(sourceRaw.note_path);
-  const source = {
-    url: readOptionalString(sourceRaw.url),
-    local_file: readOptionalString(sourceRaw.local_file),
-    note_path: notePath,
-    // Only a record without a note can be marked as left behind by a deleted note.
-    note_removed_at: notePath ? void 0 : validIso(sourceRaw.note_removed_at) || void 0,
-    transcript_hash: transcriptHash,
-    source_hash: await stableSourceHash({
-      url: readOptionalString(sourceRaw.url),
-      local_file: readOptionalString(sourceRaw.local_file),
-      note_path: readOptionalString(sourceRaw.note_path),
-      transcript_hash: transcriptHash,
-      source_hash: readString3(sourceRaw.source_hash)
-    })
-  };
-  const videoId = stableArtifactId(source.source_hash);
-  const declaredId = readString3(working.artifact_id);
-  const artifactId = isCopyArtifactId(declaredId, videoId) ? declaredId : videoId;
-  const createdAt = validIso(working.created_at) || now.toISOString();
-  const updatedAt = validIso(working.updated_at) || createdAt;
-  const artifact = {
-    schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
-    artifact_id: artifactId,
-    source,
-    title: readOptionalString(working.title),
-    author: readOptionalString(working.author),
-    platform: readOptionalString(working.platform),
-    duration: readOptionalString(working.duration),
-    cover: readOptionalString(working.cover),
-    content_type: working.content_type,
-    timing_quality: normalizeTimingQuality2(working.timing_quality),
-    transcript,
-    segments: arrayOrEmpty(working.segments),
-    claims: arrayOrEmpty(working.claims),
-    visual_evidence: arrayOrEmpty(
-      working.visual_evidence
-    ),
-    attention: isRecord4(working.attention) ? working.attention : void 0,
-    learning: isRecord4(working.learning) ? working.learning : void 0,
-    related_notes: arrayOrEmpty(working.related_notes),
-    highlights: normalizeHighlights(
-      arrayOrEmpty(working.highlights)
-    ),
-    course_ids: uniqueStrings2(working.course_ids),
-    provenance: {
-      ...provenanceRaw,
-      schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
-      artifact_id: artifactId,
-      source_url: source.url,
-      source_hash: source.source_hash,
-      transcript_hash: transcriptHash,
-      generated_at: validIso(provenanceRaw.generated_at) || createdAt
-    },
-    created_at: createdAt,
-    updated_at: updatedAt
-  };
-  stripUndefined(artifact);
-  const changed = original !== JSON.stringify(artifact);
-  return {
-    artifact,
-    migratedFrom: detectedVersion < VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION ? detectedVersion : void 0,
-    changed
-  };
-}
-function validateVideoKnowledgeArtifact(value) {
-  const issues = [];
-  if (!isRecord4(value)) {
-    throw new ArtifactValidationError([{ path: "$", message: "must be an object" }]);
-  }
-  requireEqual(
-    issues,
-    "$.schema_version",
-    value.schema_version,
-    VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION
-  );
-  requireString(issues, "$.artifact_id", value.artifact_id, SAFE_ARTIFACT_ID);
-  requireRecord(issues, "$.source", value.source);
-  if (isRecord4(value.source)) {
-    requireString(issues, "$.source.source_hash", value.source.source_hash, HASH_VALUE);
-    if (value.source.transcript_hash !== void 0 && !HASH_VALUE.test(readString3(value.source.transcript_hash))) {
-      issues.push({
-        path: "$.source.transcript_hash",
-        message: "must be a lowercase hexadecimal hash"
-      });
-    }
-    if (!canonicalSourceIdentity(value.source) && !HASH_VALUE.test(readString3(value.source.source_hash))) {
-      issues.push({
-        path: "$.source",
-        message: "requires a source locator or valid source_hash"
-      });
-    }
-  }
-  requireString(issues, "$.timing_quality", value.timing_quality);
-  if (typeof value.timing_quality === "string" && !TIMING_QUALITY2.has(value.timing_quality)) {
-    issues.push({ path: "$.timing_quality", message: "has an unsupported value" });
-  }
-  requireIso(issues, "$.created_at", value.created_at);
-  requireIso(issues, "$.updated_at", value.updated_at);
-  requireArray(issues, "$.segments", value.segments);
-  requireArray(issues, "$.claims", value.claims);
-  requireArray(issues, "$.visual_evidence", value.visual_evidence);
-  requireArray(issues, "$.related_notes", value.related_notes);
-  requireArray(issues, "$.highlights", value.highlights);
-  requireArray(issues, "$.course_ids", value.course_ids);
-  requireRecord(issues, "$.provenance", value.provenance);
-  const segmentIds = validateSegments(issues, value.segments);
-  validateClaims(issues, value.claims, segmentIds);
-  validateVisualEvidence(issues, value.visual_evidence);
-  validateRelatedNotes(issues, value.related_notes);
-  validateHighlights(issues, value.highlights, segmentIds);
-  validateStringArray(issues, "$.course_ids", value.course_ids);
-  if (isRecord4(value.provenance)) {
-    requireEqual(
-      issues,
-      "$.provenance.schema_version",
-      value.provenance.schema_version,
-      VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION
-    );
-    if (typeof value.provenance.source_hash === "string" && isRecord4(value.source) && value.provenance.source_hash !== value.source.source_hash) {
-      issues.push({
-        path: "$.provenance.source_hash",
-        message: "must match source.source_hash"
-      });
-    }
-  }
-  if (issues.length > 0) throw new ArtifactValidationError(issues);
-}
-async function normalizeForSave(input, now) {
-  const migration = await migrateVideoKnowledgeArtifact(cloneArtifact(input), now);
-  const artifact = migration.artifact;
-  artifact.updated_at = now.toISOString();
-  if (!validIso(artifact.created_at)) artifact.created_at = artifact.updated_at;
-  if (artifact.transcript) {
-    artifact.provenance.transcript_hash = await sha256Hex2(
-      normalizeTranscriptForHash(artifact.transcript)
-    );
-  }
-  artifact.provenance.artifact_id = artifact.artifact_id;
-  artifact.provenance.source_hash = artifact.source.source_hash;
-  return artifact;
-}
-function migrateV1ToV2(raw) {
-  return {
-    ...raw,
-    schema_version: 2,
-    artifact_id: raw.artifact_id || raw.id,
-    source: isRecord4(raw.source) ? raw.source : {
-      url: raw.source_url || raw.video_url || raw.link,
-      local_file: raw.local_file,
-      note_path: raw.note_path,
-      source_hash: raw.source_hash
-    },
-    transcript: raw.transcript || raw.video_transcript,
-    segments: raw.segments || raw.video_segments || raw.transcript_segments || [],
-    claims: raw.claims || raw.evidence_claims || [],
-    visual_evidence: raw.visual_evidence || raw.visual_observations || raw.keyframes || [],
-    related_notes: raw.related_notes || [],
-    highlights: raw.highlights || [],
-    course_ids: raw.course_ids || [],
-    provenance: raw.provenance || raw.artifact || {}
-  };
-}
-function migrateV2ToV3(raw) {
-  return {
-    ...raw,
-    schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
-    timing_quality: raw.timing_quality || "none",
-    segments: raw.segments || [],
-    claims: raw.claims || [],
-    visual_evidence: raw.visual_evidence || [],
-    related_notes: raw.related_notes || [],
-    highlights: raw.highlights || [],
-    course_ids: raw.course_ids || [],
-    provenance: isRecord4(raw.provenance) ? {
-      ...raw.provenance,
-      schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION
-    } : { schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION }
-  };
-}
-function parseCurrentArtifact(text2) {
-  let parsed;
-  try {
-    parsed = JSON.parse(text2);
-  } catch (error) {
-    throw new ArtifactValidationError([
-      {
-        path: "$",
-        message: `invalid JSON (${error instanceof Error ? errorMessage(error) : String(error)})`
-      }
-    ]);
-  }
-  validateVideoKnowledgeArtifact(parsed);
-  return parsed;
-}
-function normalizeHighlights(highlights) {
-  const normalized = highlights.map((highlight) => ({
-    id: String(highlight?.id || "").trim(),
-    segment_id: String(highlight?.segment_id || "").trim(),
-    note: typeof highlight?.note === "string" && highlight.note.trim() ? highlight.note.trim() : void 0,
-    created_at: validIso(highlight?.created_at) || "",
-    original_segment_id: typeof highlight?.original_segment_id === "string" && highlight.original_segment_id.trim() ? highlight.original_segment_id.trim() : void 0,
-    needs_review: highlight?.needs_review === true ? true : void 0
-  }));
-  return normalized.sort((left, right) => {
-    const byDate = left.created_at.localeCompare(right.created_at);
-    return byDate || left.id.localeCompare(right.id);
-  });
-}
-function mergeLatestUserOwnedState(generated, current) {
-  return {
-    ...generated,
-    highlights: rebaseHighlightsForSegments(
-      current.highlights,
-      current.segments,
-      generated.segments
-    ),
-    related_notes: cloneRelatedNotes(current.related_notes),
-    course_ids: uniqueStrings2([...current.course_ids || [], ...generated.course_ids || []]),
-    created_at: current.created_at || generated.created_at
-  };
-}
-function rebaseHighlightsForSegments(highlights, previousSegments, nextSegments) {
-  const nextById = new Map(nextSegments.map((segment) => [segment.id, segment]));
-  const previousById = new Map(previousSegments.map((segment) => [segment.id, segment]));
-  return highlights.map((highlight) => {
-    if (nextById.has(highlight.segment_id)) return { ...highlight };
-    const previous = previousById.get(highlight.segment_id);
-    const replacement = previous ? closestReplacementSegment(previous, nextSegments) : void 0;
-    return {
-      ...highlight,
-      segment_id: replacement?.id || highlight.segment_id,
-      original_segment_id: highlight.original_segment_id || highlight.segment_id,
-      needs_review: true
-    };
-  });
-}
-function closestReplacementSegment(previous, candidates) {
-  if (previous.start !== null) {
-    const timed = candidates.filter((candidate) => candidate.start !== null).map((candidate) => ({
-      candidate,
-      distance: Math.abs(candidate.start - previous.start)
-    })).sort((left, right) => left.distance - right.distance);
-    if (timed[0]?.distance <= 5) return timed[0].candidate;
-  }
-  const previousText = comparableText(previous.text);
-  if (previousText.length === 0) return void 0;
-  const textual = candidates.map((candidate) => ({
-    candidate,
-    score: textOverlap(previousText, comparableText(candidate.text))
-  })).sort((left, right) => right.score - left.score);
-  return textual[0]?.score >= 0.6 ? textual[0].candidate : void 0;
-}
-function comparableText(value) {
-  return value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").split(/\s+/).filter(Boolean);
-}
-function textOverlap(left, right) {
-  if (left.length === 0 || right.length === 0) return 0;
-  const leftSet = new Set(left);
-  const rightSet = new Set(right);
-  const intersection = [...leftSet].filter((token) => rightSet.has(token)).length;
-  return intersection / Math.max(leftSet.size, rightSet.size);
-}
-function normalizeRelatedNotes2(relatedNotes) {
-  const normalized = relatedNotes.map((suggestion) => ({
-    note_path: String(suggestion?.note_path || "").trim(),
-    relation: suggestion?.relation,
-    reason: String(suggestion?.reason || "").trim(),
-    confidence: typeof suggestion?.confidence === "number" && Number.isFinite(suggestion.confidence) ? Math.max(0, Math.min(1, suggestion.confidence)) : void 0
-  }));
-  const unique = /* @__PURE__ */ new Map();
-  normalized.forEach((suggestion) => {
-    unique.set(`${suggestion.note_path}\0${suggestion.relation}`, suggestion);
-  });
-  return Array.from(unique.values()).sort(
-    (left, right) => left.note_path.localeCompare(right.note_path) || left.relation.localeCompare(right.relation)
-  );
-}
-function cloneRelatedNotes(relatedNotes) {
-  return relatedNotes.map((suggestion) => ({ ...suggestion }));
-}
-function assertHighlightReferences(highlights, artifact) {
-  const issues = [];
-  validateHighlights(issues, highlights, new Set(artifact.segments.map((segment) => segment.id)));
-  if (issues.length > 0) throw new ArtifactValidationError(issues);
-}
-function validateSegments(issues, raw) {
-  const ids = /* @__PURE__ */ new Set();
-  if (!Array.isArray(raw)) return ids;
-  raw.forEach((segment, index) => {
-    const path = `$.segments[${index}]`;
-    if (!isRecord4(segment)) {
-      issues.push({ path, message: "must be an object" });
-      return;
-    }
-    requireString(issues, `${path}.id`, segment.id);
-    requireString(issues, `${path}.text`, segment.text);
-    if (typeof segment.id === "string") {
-      if (ids.has(segment.id)) issues.push({ path: `${path}.id`, message: "must be unique" });
-      ids.add(segment.id);
-    }
-    if (segment.start !== null && !isNonNegativeNumber(segment.start)) {
-      issues.push({ path: `${path}.start`, message: "must be null or a non-negative number" });
-    }
-    if (segment.end !== void 0 && segment.end !== null && (!isNonNegativeNumber(segment.end) || typeof segment.start === "number" && segment.end < segment.start)) {
-      issues.push({ path: `${path}.end`, message: "must not precede start" });
-    }
-  });
-  return ids;
-}
-function validateClaims(issues, raw, segmentIds) {
-  if (!Array.isArray(raw)) return;
-  const ids = /* @__PURE__ */ new Set();
-  raw.forEach((claim, index) => {
-    const path = `$.claims[${index}]`;
-    if (!isRecord4(claim)) {
-      issues.push({ path, message: "must be an object" });
-      return;
-    }
-    requireString(issues, `${path}.id`, claim.id);
-    requireString(issues, `${path}.claim`, claim.claim);
-    requireArray(issues, `${path}.evidence`, claim.evidence);
-    if (typeof claim.id === "string") {
-      if (ids.has(claim.id)) issues.push({ path: `${path}.id`, message: "must be unique" });
-      ids.add(claim.id);
-    }
-    if (Array.isArray(claim.evidence)) {
-      claim.evidence.forEach((reference, evidenceIndex) => {
-        const evidencePath = `${path}.evidence[${evidenceIndex}]`;
-        if (!isRecord4(reference)) {
-          issues.push({ path: evidencePath, message: "must be an object" });
-          return;
-        }
-        requireString(issues, `${evidencePath}.segment_id`, reference.segment_id);
-        if (typeof reference.segment_id === "string" && !segmentIds.has(reference.segment_id)) {
-          issues.push({
-            path: `${evidencePath}.segment_id`,
-            message: "must reference an existing segment"
-          });
-        }
-      });
-    }
-  });
-}
-function validateRelatedNotes(issues, raw) {
-  if (!Array.isArray(raw)) return;
-  const seen = /* @__PURE__ */ new Set();
-  const allowedRelations = /* @__PURE__ */ new Set(["supplements", "repeats", "conflicts", "updates", "related"]);
-  raw.forEach((suggestion, index) => {
-    const path = `$.related_notes[${index}]`;
-    if (!isRecord4(suggestion)) {
-      issues.push({ path, message: "must be an object" });
-      return;
-    }
-    requireString(issues, `${path}.note_path`, suggestion.note_path);
-    requireString(issues, `${path}.relation`, suggestion.relation);
-    requireString(issues, `${path}.reason`, suggestion.reason);
-    if (typeof suggestion.relation === "string" && !allowedRelations.has(suggestion.relation)) {
-      issues.push({ path: `${path}.relation`, message: "has an unsupported value" });
-    }
-    if (suggestion.confidence !== void 0 && (!isNonNegativeNumber(suggestion.confidence) || suggestion.confidence > 1)) {
-      issues.push({
-        path: `${path}.confidence`,
-        message: "must be a number between 0 and 1"
-      });
-    }
-    if (typeof suggestion.note_path === "string" && typeof suggestion.relation === "string") {
-      const key = `${suggestion.note_path}\0${suggestion.relation}`;
-      if (seen.has(key)) {
-        issues.push({ path, message: "duplicates an existing note_path/relation pair" });
-      }
-      seen.add(key);
-    }
-  });
-}
-function validateVisualEvidence(issues, raw) {
-  if (!Array.isArray(raw)) return;
-  const ids = /* @__PURE__ */ new Set();
-  raw.forEach((item, index) => {
-    const path = `$.visual_evidence[${index}]`;
-    if (!isRecord4(item)) {
-      issues.push({ path, message: "must be an object" });
-      return;
-    }
-    requireString(issues, `${path}.id`, item.id);
-    requireString(issues, `${path}.description`, item.description);
-    if (!isNonNegativeNumber(item.start)) {
-      issues.push({ path: `${path}.start`, message: "must be a non-negative number" });
-    }
-    if (typeof item.id === "string") {
-      if (ids.has(item.id)) issues.push({ path: `${path}.id`, message: "must be unique" });
-      ids.add(item.id);
-    }
-  });
-}
-function validateHighlights(issues, raw, segmentIds) {
-  if (!Array.isArray(raw)) return;
-  const ids = /* @__PURE__ */ new Set();
-  raw.forEach((highlight, index) => {
-    const path = `$.highlights[${index}]`;
-    if (!isRecord4(highlight)) {
-      issues.push({ path, message: "must be an object" });
-      return;
-    }
-    requireString(issues, `${path}.id`, highlight.id);
-    requireString(issues, `${path}.segment_id`, highlight.segment_id);
-    requireIso(issues, `${path}.created_at`, highlight.created_at);
-    if (highlight.original_segment_id !== void 0 && (typeof highlight.original_segment_id !== "string" || !highlight.original_segment_id.trim())) {
-      issues.push({ path: `${path}.original_segment_id`, message: "must be a non-empty string" });
-    }
-    if (highlight.needs_review !== void 0 && typeof highlight.needs_review !== "boolean") {
-      issues.push({ path: `${path}.needs_review`, message: "must be a boolean" });
-    }
-    if (typeof highlight.id === "string") {
-      if (ids.has(highlight.id)) issues.push({ path: `${path}.id`, message: "must be unique" });
-      ids.add(highlight.id);
-    }
-    if (typeof highlight.segment_id === "string" && !segmentIds.has(highlight.segment_id) && highlight.needs_review !== true) {
-      issues.push({
-        path: `${path}.segment_id`,
-        message: "must reference an existing segment unless needs_review is true"
-      });
-    }
-  });
-}
-function validateStringArray(issues, path, raw) {
-  if (!Array.isArray(raw)) return;
-  const values = /* @__PURE__ */ new Set();
-  raw.forEach((item, index) => {
-    if (typeof item !== "string" || !item.trim()) {
-      issues.push({ path: `${path}[${index}]`, message: "must be a non-empty string" });
-      return;
-    }
-    if (values.has(item)) {
-      issues.push({ path: `${path}[${index}]`, message: "must be unique" });
-    }
-    values.add(item);
-  });
-}
-function canonicalUrlIdentity(value) {
-  try {
-    const url = new URL(value);
-    const originalHost = url.hostname.toLowerCase();
-    const platformHost = originalHost.replace(/^www\./, "");
-    const youtubeId = youtubeVideoId(url, platformHost);
-    if (youtubeId) return `youtube:${youtubeId}`;
-    const bilibili = bilibiliVideoId(url, platformHost);
-    if (bilibili) return bilibili;
-    url.protocol = url.protocol.toLowerCase();
-    url.hostname = originalHost;
-    url.hash = "";
-    const pairs = [];
-    url.searchParams.forEach((value2, key) => pairs.push([key, value2]));
-    const kept = pairs.filter(([key]) => !isTrackingParameter(key)).sort(([leftKey, leftValue], [rightKey, rightValue]) => {
-      const byKey = leftKey.localeCompare(rightKey);
-      return byKey || leftValue.localeCompare(rightValue);
-    });
-    url.search = "";
-    for (const [key, item] of kept) url.searchParams.append(key, item);
-    url.pathname = url.pathname.replace(/\/{2,}/g, "/").replace(/\/$/, "") || "/";
-    return `url:${url.toString()}`;
-  } catch {
-    return `url:${value.trim()}`;
-  }
-}
-function youtubeVideoId(url, host) {
-  let candidate = "";
-  if (host === "youtu.be") {
-    candidate = url.pathname.split("/").filter(Boolean)[0] || "";
-  } else if (host === "youtube.com" || host === "m.youtube.com") {
-    candidate = url.searchParams.get("v") || "";
-    if (!candidate) {
-      const parts2 = url.pathname.split("/").filter(Boolean);
-      if (["embed", "shorts", "live"].includes(parts2[0])) candidate = parts2[1] || "";
-    }
-  }
-  return /^[A-Za-z0-9_-]{6,20}$/.test(candidate) ? candidate : void 0;
-}
-function bilibiliVideoId(url, host) {
-  if (host !== "bilibili.com" && !host.endsWith(".bilibili.com")) return void 0;
-  const candidate = url.searchParams.get("bvid") || url.pathname.match(/\/video\/(BV[0-9A-Za-z]{10})(?:\/|$)/i)?.[1] || "";
-  if (!/^BV[0-9A-Za-z]{10}$/i.test(candidate)) return void 0;
-  const normalized = `BV${candidate.slice(2)}`;
-  const part = Number(url.searchParams.get("p") || 1);
-  return `bilibili:${normalized}:p${Number.isInteger(part) && part > 0 ? part : 1}`;
-}
-function isTrackingParameter(key) {
-  const normalized = key.toLowerCase();
-  return normalized.startsWith("utm_") || ["fbclid", "gclid"].includes(normalized);
-}
-function normalizeLocalPath2(value) {
-  const normalized = value.trim().replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/\/\.\//g, "/").replace(/\/$/, "");
-  return normalized.replace(/^([A-Z]):/, (_match, drive) => `${drive.toLowerCase()}:`);
-}
-function normalizeAdapterPath(value) {
-  return value.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/\/{2,}/g, "/");
-}
-function normalizeTranscriptForHash(value) {
-  return value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/[ \t]+\n/g, "\n").trim();
-}
-function artifactIdsFromListing(listing, rootPath) {
-  const prefix = `${rootPath}/`;
-  return listing.files.filter((path) => path.startsWith(prefix) && path.endsWith(ARTIFACT_FILE_SUFFIX)).map((path) => path.slice(prefix.length, -ARTIFACT_FILE_SUFFIX.length)).filter((id) => SAFE_ARTIFACT_ID.test(id)).sort();
-}
-function detectSchemaVersion(raw) {
-  const value = Number(raw.schema_version);
-  if (!Number.isFinite(value) || value < 1) return 1;
-  return Math.floor(value);
-}
-function normalizeTimingQuality2(raw) {
-  return typeof raw === "string" && TIMING_QUALITY2.has(raw) ? raw : "none";
-}
-function serializeArtifact(artifact) {
-  return `${JSON.stringify(artifact, null, 2)}
-`;
-}
-function cloneArtifact(artifact) {
-  return JSON.parse(JSON.stringify(artifact));
-}
-function cloneHighlights(highlights) {
-  return JSON.parse(JSON.stringify(highlights));
-}
-function stripUndefined(value) {
-  if (!isRecord4(value)) return;
-  for (const [key, item] of Object.entries(value)) {
-    if (item === void 0) {
-      delete value[key];
-    } else if (isRecord4(item)) {
-      stripUndefined(item);
-    }
-  }
-}
-function uniqueStrings2(raw) {
-  if (!Array.isArray(raw)) return [];
-  return Array.from(new Set(raw.map((item) => String(item || "").trim()).filter(Boolean))).sort();
-}
-function arrayOrEmpty(raw) {
-  return Array.isArray(raw) ? raw : [];
-}
-function validIso(raw) {
-  if (typeof raw !== "string" || !raw.trim() || !Number.isFinite(Date.parse(raw))) {
-    return void 0;
-  }
-  return new Date(raw).toISOString();
-}
-function readOptionalString(raw) {
-  return typeof raw === "string" && raw.trim() ? raw.trim() : void 0;
-}
-function readString3(raw) {
-  return typeof raw === "string" ? raw.trim() : "";
-}
-function assertArtifactId(artifactId) {
-  if (!SAFE_ARTIFACT_ID.test(artifactId)) {
-    throw new ArtifactValidationError([
-      {
-        path: "$.artifact_id",
-        message: "contains unsupported characters or has an invalid length"
-      }
-    ]);
-  }
-}
-function requireRecord(issues, path, raw) {
-  if (!isRecord4(raw)) issues.push({ path, message: "must be an object" });
-}
-function requireArray(issues, path, raw) {
-  if (!Array.isArray(raw)) issues.push({ path, message: "must be an array" });
-}
-function requireString(issues, path, raw, pattern) {
-  if (typeof raw !== "string" || !raw.trim()) {
-    issues.push({ path, message: "must be a non-empty string" });
-    return;
-  }
-  if (pattern && !pattern.test(raw)) issues.push({ path, message: "has an invalid format" });
-}
-function requireIso(issues, path, raw) {
-  if (!validIso(raw)) issues.push({ path, message: "must be an ISO date-time string" });
-}
-function requireEqual(issues, path, actual, expected) {
-  if (actual !== expected) issues.push({ path, message: `must equal ${String(expected)}` });
-}
-function isRecord4(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function isNonNegativeNumber(value) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
 // core/AttentionEngine.ts
 var ATTENTION_ENGINE_POLICY = {
   formulaVersion: "attention-v1",
@@ -22043,8 +22171,8 @@ async function createReproducibilityManifest(input) {
     evidence_claims: clone2(input.evidence_claims || []),
     visual_evidence: clone2(input.visual_evidence || [])
   };
-  const transcriptHash = await sha256Hex2(raw.transcript);
-  const evidenceHash = await sha256Hex2(
+  const transcriptHash = await sha256Hex(raw.transcript);
+  const evidenceHash = await sha256Hex(
     stableStringify({
       segments: raw.segments,
       evidence_claims: raw.evidence_claims,
@@ -22080,11 +22208,11 @@ async function createReproducibilityManifest(input) {
 }
 async function restoreReprocessPayload(manifest) {
   validateManifestShape(manifest);
-  const transcriptHash = await sha256Hex2(manifest.raw.transcript);
+  const transcriptHash = await sha256Hex(manifest.raw.transcript);
   if (transcriptHash !== manifest.transcript_hash) {
     throw new ReproducibilityManifestError("transcript_hash mismatch; raw transcript was changed");
   }
-  const evidenceHash = await sha256Hex2(
+  const evidenceHash = await sha256Hex(
     stableStringify({
       segments: manifest.raw.segments,
       evidence_claims: manifest.raw.evidence_claims,
@@ -22259,7 +22387,7 @@ function stripUntrustedPersistedMediaAssetPaths(result, previous, managedMediaRo
 }
 async function resolveArtifactPersistenceIdentity(input) {
   const { jobInput, result, notePath, previous } = input;
-  const transcriptHash = result.video_transcript ? await sha256Hex2(normalizeTranscriptForHash(result.video_transcript)) : result.artifact?.transcript_hash;
+  const transcriptHash = result.video_transcript ? await sha256Hex(normalizeTranscriptForHash(result.video_transcript)) : result.artifact?.transcript_hash;
   if (jobInput.skipSourceFetch && previous) {
     const source2 = {
       ...previous.source,
@@ -22652,24 +22780,28 @@ function linkedFromElsewhere(resolvedLinks, path, except) {
     ([source, targets]) => source !== except && (targets[path] ?? 0) > 0
   );
 }
+function decodeEscapes(text2) {
+  return text2.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+}
 function mentionsName(text2, name) {
-  const forms = [name, encodeURI(name), encodeURIComponent(name), linkTarget(name)];
-  const lower = text2.toLowerCase();
-  return forms.some((form) => text2.includes(form) || lower.includes(form.toLowerCase()));
+  return text2.includes(name) || decodeEscapes(text2).includes(name);
 }
 function linkTargets(text2) {
   const targets = [];
   const add = (raw) => {
-    let target2 = raw.trim().replace(/^<|>$/g, "");
-    try {
-      target2 = decodeURIComponent(target2);
-    } catch {
-    }
-    target2 = target2.split("#")[0].trim();
+    const target2 = decodeEscapes(raw.trim().replace(/^<|>$/g, "")).split("#")[0].trim();
     if (target2) targets.push(target2);
   };
   for (const match of text2.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]);
-  for (const match of text2.matchAll(/\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g)) add(match[1]);
+  for (const match of text2.matchAll(/\]\((<[^>]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g)) {
+    add(match[1]);
+  }
   return targets;
 }
 
@@ -23052,7 +23184,7 @@ var JobService = class {
     this.liteControllers = /* @__PURE__ */ new Map();
     /** Re-run copies made this session that have no record yet, and the record each came from. */
     this.copyOrigins = /* @__PURE__ */ new Map();
-    this.claims = /* @__PURE__ */ new Map();
+    this.claimLocks = new ClaimLocks();
     this.plugin = plugin;
     this.store = store;
     const dir = plugin.manifest.dir ?? `${plugin.app.vault.configDir}/plugins/${plugin.manifest.id}`;
@@ -23114,7 +23246,7 @@ var JobService = class {
     const content = await this.plugin.app.vault.read(file);
     const input = this.noteProcessor.buildVideoInput(content);
     const origin = this.copyOrigins.get(file.path);
-    if (origin !== void 0 && !this.plugin.noteLinks.get(file.path))
+    if (origin !== void 0 && !this.plugin.noteRecords.recordIdFor(file.path))
       input.copiedFromArtifactId = origin;
     return this.submitPreparedFile(file, input, options);
   }
@@ -23326,7 +23458,10 @@ ${buildInsertionContent(result)}`
     }
     try {
       const videoId = hasPreNoteArtifactIdentity(input, result) ? (await resolveArtifactPersistenceIdentity({ jobInput: input, result })).artifactId : result.artifact?.artifact_id;
-      const existingFile = videoId ? await this.fileForArtifactId(videoId) : null;
+      await this.plugin.noteLinks.ready;
+      const ownerPath = videoId ? this.plugin.noteRecords.noteFor(videoId) : void 0;
+      const owner = ownerPath ? this.plugin.app.vault.getAbstractFileByPath(ownerPath) : null;
+      const existingFile = owner instanceof import_obsidian24.TFile ? owner : null;
       const file = existingFile || await this.noteFactory.createNoteFromResult(
         {
           result,
@@ -23390,36 +23525,6 @@ ${buildInsertionContent(result)}`
       );
       return null;
     }
-  }
-  async fileForArtifactId(artifactId) {
-    const record = await this.loadIfStored(artifactId).catch(() => void 0);
-    if (record) {
-      if (!record.source.note_path) return null;
-      const atPath = this.plugin.app.vault.getAbstractFileByPath(record.source.note_path);
-      const pathEvidence = atPath instanceof import_obsidian24.TFile ? await this.noteEvidence(atPath, record) : void 0;
-      if (atPath instanceof import_obsidian24.TFile && (pathEvidence === "names-it" || pathEvidence === "link-matches")) {
-        return atPath;
-      }
-      for (const path of this.notesCarryingId(artifactId)) {
-        const carrier = this.plugin.app.vault.getAbstractFileByPath(path);
-        if (carrier instanceof import_obsidian24.TFile && !await this.linkContradicts(carrier, record)) {
-          return carrier;
-        }
-      }
-      return atPath instanceof import_obsidian24.TFile && pathEvidence === "silent" ? atPath : null;
-    }
-    for (const file of this.plugin.app.vault.getMarkdownFiles()) {
-      const cached = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
-      let current = stringValue(cached?.video_artifact_id);
-      if (!current) {
-        current = frontmatterScalar(
-          await this.plugin.app.vault.cachedRead(file),
-          "video_artifact_id"
-        );
-      }
-      if (current === artifactId) return file;
-    }
-    return null;
   }
   /**
    * 兼容仍保留专用交互的命令入口。它们可以继续自行控制提示/重命名，
@@ -23789,38 +23894,31 @@ ${buildInsertionContent(result)}`
     });
     const { source, sourceHash } = identity;
     let artifactId = identity.artifactId;
-    const releaseClaim = await this.acquireClaim(sourceHash);
+    const releaseClaim = await this.claimLocks.acquire(sourceHash);
     let saved;
     let forkedFrom;
     let replacedId;
     try {
-      if (!previous) previous = await this.loadIfStored(artifactId);
-      const load = (id) => id ? this.loadIfStored(id).catch(() => void 0) : Promise.resolve(void 0);
-      const claimed = await load(job.input.claimedArtifactId);
-      const linkedId = job.notePath ? this.plugin.noteLinks.get(job.notePath)?.artifactId : void 0;
-      const linked = linkedId && linkedId !== previous?.artifact_id ? await load(linkedId) : void 0;
-      const isCopy = job.input.copiedFromArtifactId !== void 0;
-      const ownership = decideRecordOwnership({
-        notePath: job.notePath,
-        sourceHash,
-        candidate: previous,
-        claimed,
-        linked,
-        isCopy,
-        noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof import_obsidian24.TFile,
-        carriers: previous ? this.notesCarryingId(previous.artifact_id) : [],
-        ownerEvidence: previous ? await this.ownerEvidence(previous) : void 0
-      });
-      if (ownership.kind === "own") {
-        artifactId = ownership.artifactId;
-        previous = ownership.artifactId === claimed?.artifact_id ? claimed : linked;
-      } else if (ownership.kind === "fork") {
-        const copiedFrom = isCopy ? await load(job.input.copiedFromArtifactId) : void 0;
-        forkedFrom = copiedFrom?.source.source_hash === sourceHash ? copiedFrom : void 0;
-        replacedId = previous?.artifact_id;
-        previous = void 0;
-        artifactId = await this.freeForkId(identity.artifactId);
-      }
+      await this.plugin.noteLinks.ready;
+      const target2 = await chooseSaveTarget(
+        {
+          records: this.plugin.noteRecords,
+          load: (id) => this.loadIfStored(id).catch(() => void 0),
+          freeId: (videoId) => this.freeForkId(videoId)
+        },
+        {
+          notePath: job.notePath,
+          sourceHash,
+          videoId: identity.artifactId,
+          claimedId: job.input.claimedArtifactId,
+          copiedFromId: job.input.copiedFromArtifactId,
+          previous
+        }
+      );
+      artifactId = target2.artifactId;
+      previous = target2.previous;
+      forkedFrom = target2.forkedFrom;
+      replacedId = target2.replacedId;
       const localizedMedia = await new MediaAssetLocalizer(
         this.plugin.app.vault.adapter,
         managedMediaRoot
@@ -23931,46 +24029,6 @@ ${buildInsertionContent(result)}`
       throw error;
     }
   }
-  /**
-   * The note that holds a record, checked to exist: the record's own path, then the links table,
-   * then an older note naming it in its properties. Null when none can be found.
-   */
-  async noteForRecord(artifactId, notePath) {
-    const vault = this.plugin.app.vault;
-    const record = this.plugin.memoryIndex.getArtifact(artifactId) ?? await this.loadIfStored(artifactId).catch(() => void 0);
-    if (!record?.source.note_path) return null;
-    const recordPath = record.source.note_path;
-    const carriers = this.notesCarryingId(artifactId);
-    const belongs = async (file) => {
-      const linked = this.plugin.noteLinks.get(file.path)?.artifactId;
-      if (linked && linked !== artifactId) return false;
-      if (carriers.length && !carriers.includes(file.path) && file.path !== recordPath)
-        return false;
-      return await this.noteEvidence(file, record) !== "contradicts";
-    };
-    const paths = [notePath, recordPath, this.plugin.noteLinks.pathFor(artifactId), ...carriers];
-    for (const path of paths) {
-      const file = path ? vault.getAbstractFileByPath(path) : null;
-      if (file instanceof import_obsidian24.TFile && await belongs(file)) return file;
-    }
-    return null;
-  }
-  /**
-   * The record a note's older id property names, when that record really is this note's: its
-   * path is this note, or it has no path and was never left by a deleted note while this note
-   * is the only one naming it. A plain copy of a note keeps the property but not the record.
-   */
-  trustedPropertyId(file) {
-    const named = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-    if (typeof named !== "string" || !named.trim()) return void 0;
-    const id = named.trim();
-    const record = this.plugin.memoryIndex.getArtifact(id);
-    if (!record) return id;
-    if (record.source.note_path) return record.source.note_path === file.path ? id : void 0;
-    if (record.source.note_removed_at) return void 0;
-    const carriers = this.notesCarryingId(id);
-    return carriers.length === 1 && carriers[0] === file.path ? id : void 0;
-  }
   /** A deleted copy's origin is forgotten, so a new note at the same path is not taken for it. */
   forgetCopy(path) {
     this.copyOrigins.delete(path);
@@ -23988,20 +24046,7 @@ ${buildInsertionContent(result)}`
   }
   /** The record a note uses ('' when it has none): its links entry, else an older property. */
   recordIdOf(file) {
-    return this.plugin.noteLinks.get(file.path)?.artifactId || this.trustedPropertyId(file) || "";
-  }
-  /** Wait for any other claim on this video, then hold it until the returned release is called. */
-  async acquireClaim(key) {
-    const before = this.claims.get(key) ?? Promise.resolve();
-    let release;
-    const held = new Promise((resolve) => release = resolve);
-    const chained = before.then(() => held);
-    this.claims.set(key, chained);
-    await before;
-    return () => {
-      release();
-      if (this.claims.get(key) === chained) this.claims.delete(key);
-    };
+    return this.plugin.noteRecords.recordIdFor(file.path) || "";
   }
   /**
    * After a note got its own record, an older id in its properties (copied from the original)
@@ -24010,44 +24055,10 @@ ${buildInsertionContent(result)}`
   async dropStaleRecordId(notePath, staleId) {
     const file = notePath ? this.plugin.app.vault.getAbstractFileByPath(notePath) : null;
     if (!(file instanceof import_obsidian24.TFile)) return;
-    const current = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-    if (typeof current !== "string" || current.trim() !== staleId) return;
+    if (this.plugin.noteRecords.propertyIdOf(file.path) !== staleId) return;
     await this.plugin.app.fileManager.processFrontMatter(file, (fm) => {
       if (fm.video_artifact_id === staleId) delete fm.video_artifact_id;
     });
-  }
-  /** What the note at a record's path says about the record (see OwnerEvidence). */
-  async ownerEvidence(record) {
-    const path = record.source.note_path;
-    const file = path ? this.plugin.app.vault.getAbstractFileByPath(path) : null;
-    return file instanceof import_obsidian24.TFile ? this.noteEvidence(file, record) : void 0;
-  }
-  async noteEvidence(file, record) {
-    const named = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-    if (typeof named === "string" && named.trim()) {
-      return named.trim() === record.artifact_id ? "names-it" : "contradicts";
-    }
-    const link = this.plugin.videoUrlOf(file);
-    if (!link) return "silent";
-    const hash = await ArtifactStore.sourceHash({ url: link, source_hash: "" }).catch(() => "");
-    if (!hash) return "silent";
-    return hash === record.source.source_hash ? "link-matches" : "contradicts";
-  }
-  /** Whether a note's video link names another video than the record's. */
-  async linkContradicts(file, record) {
-    const link = this.plugin.videoUrlOf(file);
-    if (!link) return false;
-    const hash = await ArtifactStore.sourceHash({ url: link, source_hash: "" }).catch(() => "");
-    return !!hash && hash !== record.source.source_hash;
-  }
-  /** Notes whose properties still name this record (older notes carried the id). */
-  notesCarryingId(artifactId) {
-    const paths = [];
-    for (const file of this.plugin.app.vault.getMarkdownFiles()) {
-      const id = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-      if (typeof id === "string" && id.trim() === artifactId) paths.push(file.path);
-    }
-    return paths;
   }
   /** A copy's new id, checked against the store so two copies never share one. */
   async freeForkId(baseId) {
@@ -26967,11 +26978,11 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
   }
   /** "N notes" for a result several notes hold: only notes that are really there are counted. */
   async renderNotesChip(slot, result) {
-    const files = await Promise.all(
-      result.notes.map(
-        (note) => this.plugin.jobService.noteForRecord(note.artifact_id, note.note_path)
-      )
-    );
+    const files = result.notes.map((note) => {
+      const path = this.plugin.noteRecords.noteFor(note.artifact_id);
+      const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
+      return file instanceof import_obsidian30.TFile ? file : null;
+    });
     const notes = noteMenuEntries(files.filter((file) => file instanceof import_obsidian30.TFile));
     if (notes.length < 2) {
       slot.remove();
@@ -28253,7 +28264,7 @@ async function canonicalizeCaptureSource(input) {
       throw new CaptureInboxError("\u672C\u5730\u6587\u4EF6\u5FC5\u987B\u4F7F\u7528\u7EDD\u5BF9\u8DEF\u5F84");
     }
     const identity2 = canonicalSourceIdentity({ local_file: localFile });
-    const sourceHash2 = await sha256Hex2(identity2);
+    const sourceHash2 = await sha256Hex(identity2);
     return {
       identity: identity2,
       source_hash: sourceHash2,
@@ -28274,7 +28285,7 @@ async function canonicalizeCaptureSource(input) {
     throw new CaptureInboxError("\u53EA\u5141\u8BB8 http/https \u94FE\u63A5");
   }
   const identity = canonicalSourceIdentity({ url: parsed.toString() });
-  const sourceHash = await sha256Hex2(identity);
+  const sourceHash = await sha256Hex(identity);
   const details = captureUrlDetails(identity);
   return {
     identity,
@@ -28885,7 +28896,7 @@ var LEGACY_PLUGIN_IDS = ["video-summary-plugin"];
 function salvageSettingsJson(text2) {
   try {
     const parsed = JSON.parse(text2);
-    if (isRecord(parsed)) {
+    if (isRecord2(parsed)) {
       return {
         settings: parsed,
         corrupt: false,
@@ -28921,17 +28932,17 @@ function salvageSettingsJson(text2) {
   };
 }
 function isHistoryEntry(value) {
-  return isRecord(value) && typeof value.file === "string" && typeof value.time === "string" && (value.result === "success" || value.result === "error");
+  return isRecord2(value) && typeof value.file === "string" && typeof value.time === "string" && (value.result === "success" || value.result === "error");
 }
 function isWebhookEntry(value) {
-  return isRecord(value) && typeof value.timestamp === "number" && isRecord(value.result) && isRecord(value.input);
+  return isRecord2(value) && typeof value.timestamp === "number" && isRecord2(value.result) && isRecord2(value.input);
 }
 function entries(value, keep) {
   return Array.isArray(value) ? value.filter(keep) : [];
 }
 var historyKey = (entry) => [entry.file, entry.time, entry.mode, entry.result].map(String).join("|");
 var webhookKey = (entry) => {
-  const input = isRecord(entry.input) ? entry.input : {};
+  const input = isRecord2(entry.input) ? entry.input : {};
   return `${scalarText(entry.timestamp)}|${scalarText(input.url ?? input.localFile)}`;
 };
 function mergeHistory(base, ...more) {
@@ -28972,7 +28983,7 @@ function outermostObjects(text2) {
     if (end > start) {
       try {
         const parsed = JSON.parse(text2.slice(start, end + 1));
-        if (isRecord(parsed) && (isHistoryEntry(parsed) || isWebhookEntry(parsed))) {
+        if (isRecord2(parsed) && (isHistoryEntry(parsed) || isWebhookEntry(parsed))) {
           found.push(parsed);
           index = end + 1;
           continue;
@@ -29185,6 +29196,26 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     this.bridge = null;
     /** Which stored record belongs to which note; notes no longer carry the id themselves. */
     this.noteLinks = new NoteArtifactLinks();
+    /** Which record each note owns: every lookup between notes and records goes through it. */
+    this.noteRecords = new NoteRecords({
+      record: (id) => this.noteLinks.view(id),
+      linkedId: (path) => this.noteLinks.get(path)?.artifactId,
+      linkedPath: (id) => this.noteLinks.pathFor(id),
+      propertyId: (path) => {
+        const file = this.app.vault.getAbstractFileByPath(path);
+        const named = file instanceof import_obsidian32.TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id : void 0;
+        return typeof named === "string" && named.trim() ? named.trim() : void 0;
+      },
+      videoLink: (path) => {
+        const file = this.app.vault.getAbstractFileByPath(path);
+        return file instanceof import_obsidian32.TFile ? this.videoUrlOf(file) : void 0;
+      },
+      notesNaming: (id) => this.app.vault.getMarkdownFiles().filter((file) => {
+        const named = this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+        return typeof named === "string" && named.trim() === id;
+      }).map((file) => file.path),
+      exists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian32.TFile
+    });
     this.captureLocks = /* @__PURE__ */ new Map();
     this.capturedEntries = /* @__PURE__ */ new Map();
     this.captureProcessingLocks = /* @__PURE__ */ new Map();
@@ -29275,7 +29306,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     this.noteIndex = new NoteIndex(
       this.app,
       `${pluginDir}/data/cache/platform-covers.json`,
-      (path) => this.noteLinks.get(path)?.artifactId
+      (path) => this.noteRecords.recordIdFor(path)
     );
     this.noteLinks.subscribe(() => this.noteIndex.refreshArtifactIds());
     this.noteIndex.subscribe(() => {
@@ -29298,7 +29329,10 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
         } catch (error) {
           console.warn("[Video Summary] \u8DE8\u6A21\u6001\u8BB0\u5FC6\u7D22\u5F15\u91CD\u5EFA\u5931\u8D25", error);
         }
-      }).catch((error) => console.warn("[Video Summary] \u8BFB\u53D6\u77E5\u8BC6\u8BB0\u5F55\u5931\u8D25", error));
+      }).catch((error) => {
+        this.noteLinks.settle();
+        console.warn("[Video Summary] \u8BFB\u53D6\u77E5\u8BC6\u8BB0\u5F55\u5931\u8D25", error);
+      });
     });
     this.app.workspace.onLayoutReady(() => {
       void this.ensureVideoLibraryBase(false).catch((error) => {
@@ -30542,7 +30576,7 @@ Suggestion: ${result.hint}`) : "";
     const adapter = this.app.vault.adapter;
     const read = await readJsonGuarded(adapter, this.historyFilePath);
     if (read.state === "missing") return null;
-    if (read.state === "ok" && isRecord(read.value)) {
+    if (read.state === "ok" && isRecord2(read.value)) {
       return {
         history: asArray(read.value.history),
         webhookHistory: asArray(read.value.webhookHistory)
@@ -31130,7 +31164,8 @@ Suggestion: ${result.hint}`) : "";
   }
   async reprocessFromPersistedArtifact(file) {
     try {
-      const artifactId = await this.artifactIdForFile(file);
+      await this.noteLinks.ready;
+      const artifactId = this.noteRecords.inputRecordFor(file.path);
       if (!artifactId) {
         new import_obsidian32.Notice(tr("\u5F53\u524D\u7B14\u8BB0\u6CA1\u6709\u53EF\u590D\u73B0\u5DE5\u4EF6\u3002", "This note has no reproducible artifact."), 6e3);
         return;
@@ -31222,15 +31257,8 @@ Suggestion: ${result.hint}`) : "";
     panel?.openArtifact(file.path, artifactId, seconds);
   }
   async artifactIdForFile(file) {
-    const linked = this.noteLinks.get(file.path)?.artifactId;
-    if (linked) return linked;
-    const direct = this.jobService.trustedPropertyId(file);
-    if (direct) return direct;
-    if (linked) return linked;
-    const artifact = (await this.artifactStore.list()).find(
-      (item) => item.source.note_path === file.path
-    );
-    return artifact?.artifact_id;
+    await this.noteLinks.ready;
+    return this.noteRecords.recordIdFor(file.path);
   }
   async ensureVideoLibraryBase(notify) {
     const folder = normalizeVideoSummaryBaseFolder(this.settings.outputFolder);
@@ -31314,12 +31342,10 @@ Suggestion: ${result.hint}`) : "";
         status: storedStatus
       };
     }
-    const artifact = (await this.artifactStore.list()).find(
-      (item) => item.source.source_hash === sourceHash && item.source.note_path
-    );
-    const artifactFile = artifact?.source.note_path ? this.app.vault.getAbstractFileByPath(artifact.source.note_path) : null;
-    return artifact?.source.note_path && artifactFile instanceof import_obsidian32.TFile ? {
-      path: artifact.source.note_path,
+    await this.noteLinks.ready;
+    const ownerPath = (await this.artifactStore.list()).filter((item) => item.source.source_hash === sourceHash).map((item) => this.noteRecords.noteFor(item.artifact_id)).find((path) => !!path);
+    return ownerPath ? {
+      path: ownerPath,
       source_hash: sourceHash,
       source_identity: sourceIdentity,
       status: "success"

@@ -1,3 +1,4 @@
+import { NoteRecords } from './core/NoteRecords';
 import { fileTitle } from './utils/fileTitle';
 import { ITHACA_NOTE_STYLE } from './core/NoteStyle';
 import { timestampForNote } from './core/TimestampLinks';
@@ -153,6 +154,34 @@ export default class VideoSummaryPlugin extends Plugin {
   artifactStore: ArtifactStore;
   /** Which stored record belongs to which note; notes no longer carry the id themselves. */
   readonly noteLinks = new NoteArtifactLinks();
+  /** Which record each note owns: every lookup between notes and records goes through it. */
+  readonly noteRecords = new NoteRecords({
+    record: (id) => this.noteLinks.view(id),
+    linkedId: (path) => this.noteLinks.get(path)?.artifactId,
+    linkedPath: (id) => this.noteLinks.pathFor(id),
+    propertyId: (path) => {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      const named: unknown =
+        file instanceof TFile
+          ? this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id
+          : undefined;
+      return typeof named === 'string' && named.trim() ? named.trim() : undefined;
+    },
+    videoLink: (path) => {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      return file instanceof TFile ? this.videoUrlOf(file) : undefined;
+    },
+    notesNaming: (id) =>
+      this.app.vault
+        .getMarkdownFiles()
+        .filter((file) => {
+          const named: unknown =
+            this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+          return typeof named === 'string' && named.trim() === id;
+        })
+        .map((file) => file.path),
+    exists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof TFile,
+  });
   /** Rebuilt from versioned sidecars after restart; never scrapes arbitrary notes. */
   memoryIndex: CrossModalMemoryIndex;
   learningStore: LearningProgressStore;
@@ -264,7 +293,7 @@ export default class VideoSummaryPlugin extends Plugin {
     this.noteIndex = new NoteIndex(
       this.app,
       `${pluginDir}/data/cache/platform-covers.json`,
-      (path) => this.noteLinks.get(path)?.artifactId,
+      (path) => this.noteRecords.recordIdFor(path),
     );
     this.noteLinks.subscribe(() => this.noteIndex.refreshArtifactIds());
     this.noteIndex.subscribe(() => {
@@ -292,7 +321,10 @@ export default class VideoSummaryPlugin extends Plugin {
             console.warn('[Video Summary] 跨模态记忆索引重建失败', error);
           }
         })
-        .catch((error) => console.warn('[Video Summary] 读取知识记录失败', error));
+        .catch((error) => {
+          this.noteLinks.settle();
+          console.warn('[Video Summary] 读取知识记录失败', error);
+        });
     });
     this.app.workspace.onLayoutReady(() => {
       void this.ensureVideoLibraryBase(false).catch((error) => {
@@ -2497,7 +2529,10 @@ export default class VideoSummaryPlugin extends Plugin {
 
   private async reprocessFromPersistedArtifact(file: TFile): Promise<void> {
     try {
-      const artifactId = await this.artifactIdForFile(file);
+      // Reading the saved inputs only; the result is saved to the record this note owns, or a
+      // new one for a plain copy (NoteRecords.claim).
+      await this.noteLinks.ready;
+      const artifactId = this.noteRecords.inputRecordFor(file.path);
       if (!artifactId) {
         new Notice(tr('当前笔记没有可复现工件。', 'This note has no reproducible artifact.'), 6000);
         return;
@@ -2603,17 +2638,8 @@ export default class VideoSummaryPlugin extends Plugin {
   }
 
   private async artifactIdForFile(file: TFile): Promise<string | undefined> {
-    // An older note's id property counts only when that record is really this note's: a plain
-    // copy keeps the property but must not open (or answer) the original's study cards.
-    const linked = this.noteLinks.get(file.path)?.artifactId;
-    if (linked) return linked;
-    const direct = this.jobService.trustedPropertyId(file);
-    if (direct) return direct;
-    if (linked) return linked;
-    const artifact = (await this.artifactStore.list()).find(
-      (item) => item.source.note_path === file.path,
-    );
-    return artifact?.artifact_id;
+    await this.noteLinks.ready;
+    return this.noteRecords.recordIdFor(file.path);
   }
 
   private async ensureVideoLibraryBase(notify: boolean): Promise<void> {
@@ -2717,15 +2743,15 @@ export default class VideoSummaryPlugin extends Plugin {
         status: storedStatus,
       };
     }
-    const artifact = (await this.artifactStore.list()).find(
-      (item) => item.source.source_hash === sourceHash && item.source.note_path,
-    );
-    const artifactFile = artifact?.source.note_path
-      ? this.app.vault.getAbstractFileByPath(artifact.source.note_path)
-      : null;
-    return artifact?.source.note_path && artifactFile instanceof TFile
+    // A note that owns one of this video's records (NoteRecords decides which note owns what).
+    await this.noteLinks.ready;
+    const ownerPath = (await this.artifactStore.list())
+      .filter((item) => item.source.source_hash === sourceHash)
+      .map((item) => this.noteRecords.noteFor(item.artifact_id))
+      .find((path): path is string => !!path);
+    return ownerPath
       ? {
-          path: artifact.source.note_path,
+          path: ownerPath,
           source_hash: sourceHash,
           source_identity: sourceIdentity,
           status: 'success',

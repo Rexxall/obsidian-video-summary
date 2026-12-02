@@ -399,7 +399,9 @@ export class NoteIndex {
       title: typeof frontmatter?.video_title === 'string' ? frontmatter.video_title : undefined,
       cover,
       duration: readString(frontmatter?.video_duration),
-      artifactId: readString(frontmatter?.video_artifact_id) || this.artifactFor?.(file.path),
+      // The record this note owns, as NoteRecords decides (an older id property only when the
+      // record agrees; a plain copy keeps the property but not the record).
+      artifactId: this.artifactFor?.(file.path),
       ctime: file.stat.ctime,
       mtime: file.stat.mtime,
     };
@@ -418,8 +420,7 @@ export class NoteIndex {
       link,
       platform: link ? detectPlatform(link) : undefined,
       cover,
-      artifactId:
-        readFrontmatterScalar(content, 'video_artifact_id') || this.artifactFor?.(file.path),
+      artifactId: this.artifactFor?.(file.path),
       ctime: file.stat.ctime,
       mtime: file.stat.mtime,
     };
@@ -582,15 +583,6 @@ function readString(value: unknown): string | undefined {
   if (typeof value === 'string' && value.trim()) return value.trim();
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return undefined;
-}
-
-function readFrontmatterScalar(content: string, key: string): string | undefined {
-  const frontmatter = content.match(/^---\s*\n([\s\S]*?)\n---(?:\n|$)/)?.[1];
-  if (!frontmatter) return undefined;
-  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = frontmatter.match(new RegExp(`^${escapedKey}:\\s*(.+?)\\s*$`, 'm'));
-  if (!match) return undefined;
-  return match[1].replace(/^['"]|['"]$/g, '').trim() || undefined;
 }
 
 function normalizeEntryStatus(status: string): string {

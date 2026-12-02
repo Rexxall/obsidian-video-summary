@@ -27,7 +27,6 @@ import { VideoUtils } from '../utils/VideoUtils';
 import { detectPlatform } from './NoteIndex';
 import {
   ArtifactNotFoundError,
-  ArtifactStore,
   VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
   rebaseHighlightsForSegments,
 } from './ArtifactStore';
@@ -48,13 +47,8 @@ import { tr } from '../utils/i18n';
 import { type ReadMoment, wantsVisual, wantsVisualBefore } from './VisualSection';
 import { canReadScreen } from './VisualReader';
 import { screenNotesFor } from './ScreenPlacement';
-import {
-  type OwnerEvidence,
-  carriedOver,
-  decideRecordOwnership,
-  forkArtifactId,
-  randomHex,
-} from './RecordOwnership';
+import { ClaimLocks, chooseSaveTarget } from './NoteRecords';
+import { carriedOver, forkArtifactId, randomHex } from './RecordOwnership';
 export interface SubmitOptions {
   mode: ProcessingMode;
   language: SupportedLanguage;
@@ -167,7 +161,7 @@ export class JobService {
     const input = this.noteProcessor.buildVideoInput(content);
     // A re-run copy whose run failed is still a copy when it is run again from its note.
     const origin = this.copyOrigins.get(file.path);
-    if (origin !== undefined && !this.plugin.noteLinks.get(file.path))
+    if (origin !== undefined && !this.plugin.noteRecords.recordIdFor(file.path))
       input.copiedFromArtifactId = origin;
     return this.submitPreparedFile(file, input, options);
   }
@@ -403,7 +397,11 @@ export class JobService {
       const videoId = hasPreNoteArtifactIdentity(input, result)
         ? (await resolveArtifactPersistenceIdentity({ jobInput: input, result })).artifactId
         : result.artifact?.artifact_id;
-      const existingFile = videoId ? await this.fileForArtifactId(videoId) : null;
+      // The note that owns the video's record (NoteRecords); none means a new note.
+      await this.plugin.noteLinks.ready;
+      const ownerPath = videoId ? this.plugin.noteRecords.noteFor(videoId) : undefined;
+      const owner = ownerPath ? this.plugin.app.vault.getAbstractFileByPath(ownerPath) : null;
+      const existingFile = owner instanceof TFile ? owner : null;
       const file =
         existingFile ||
         (await this.noteFactory.createNoteFromResult(
@@ -469,44 +467,6 @@ export class JobService {
       );
       return null;
     }
-  }
-
-  private async fileForArtifactId(artifactId: string): Promise<TFile | null> {
-    const record = await this.loadIfStored(artifactId).catch(() => undefined);
-    if (record) {
-      // A record with no note goes to no note: an import of the video makes a new one.
-      if (!record.source.note_path) return null;
-      // The note at the record's path when it backs the record up; else a note naming the record
-      // whose link does not say otherwise; else the path's note when it says nothing either way.
-      const atPath = this.plugin.app.vault.getAbstractFileByPath(record.source.note_path);
-      const pathEvidence =
-        atPath instanceof TFile ? await this.noteEvidence(atPath, record) : undefined;
-      if (
-        atPath instanceof TFile &&
-        (pathEvidence === 'names-it' || pathEvidence === 'link-matches')
-      ) {
-        return atPath;
-      }
-      for (const path of this.notesCarryingId(artifactId)) {
-        const carrier = this.plugin.app.vault.getAbstractFileByPath(path);
-        if (carrier instanceof TFile && !(await this.linkContradicts(carrier, record))) {
-          return carrier;
-        }
-      }
-      return atPath instanceof TFile && pathEvidence === 'silent' ? atPath : null;
-    }
-    for (const file of this.plugin.app.vault.getMarkdownFiles()) {
-      const cached = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
-      let current = stringValue(cached?.video_artifact_id);
-      if (!current) {
-        current = frontmatterScalar(
-          await this.plugin.app.vault.cachedRead(file),
-          'video_artifact_id',
-        );
-      }
-      if (current === artifactId) return file;
-    }
-    return null;
   }
 
   /**
@@ -967,47 +927,33 @@ export class JobService {
     let artifactId = identity.artifactId;
     // Claims for one video run one at a time, so two notes saved at once never both take the
     // video's record. Other videos still save in parallel.
-    const releaseClaim = await this.acquireClaim(sourceHash);
+    const releaseClaim = await this.claimLocks.acquire(sourceHash);
     let saved: VideoKnowledgeArtifact;
     let forkedFrom: VideoKnowledgeArtifact | undefined;
     let replacedId: string | undefined;
     try {
-      if (!previous) previous = await this.loadIfStored(artifactId);
-      // One record per note: a copy of the same video gets its own record instead of taking over
-      // the original's evidence, study cards, highlights and progress.
-      const load = (id: string | undefined) =>
-        id ? this.loadIfStored(id).catch(() => undefined) : Promise.resolve(undefined);
-      const claimed = await load(job.input.claimedArtifactId);
-      const linkedId = job.notePath
-        ? this.plugin.noteLinks.get(job.notePath)?.artifactId
-        : undefined;
-      // A damaged record linked to this note must not stop the save; it is simply not this note's.
-      const linked =
-        linkedId && linkedId !== previous?.artifact_id ? await load(linkedId) : undefined;
-      const isCopy = job.input.copiedFromArtifactId !== undefined;
-      const ownership = decideRecordOwnership({
-        notePath: job.notePath,
-        sourceHash,
-        candidate: previous,
-        claimed,
-        linked,
-        isCopy,
-        noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof TFile,
-        carriers: previous ? this.notesCarryingId(previous.artifact_id) : [],
-        ownerEvidence: previous ? await this.ownerEvidence(previous) : undefined,
-      });
-      if (ownership.kind === 'own') {
-        artifactId = ownership.artifactId;
-        previous = ownership.artifactId === claimed?.artifact_id ? claimed : linked;
-      } else if (ownership.kind === 'fork') {
-        // Only a re-run copy starts from another record: the note it was copied from, when that is
-        // the same video (the video dialog lets the link change). Any other new note starts empty.
-        const copiedFrom = isCopy ? await load(job.input.copiedFromArtifactId) : undefined;
-        forkedFrom = copiedFrom?.source.source_hash === sourceHash ? copiedFrom : undefined;
-        replacedId = previous?.artifact_id;
-        previous = undefined;
-        artifactId = await this.freeForkId(identity.artifactId);
-      }
+      // One record per note, decided by NoteRecords: a copy of the same video gets its own record
+      // instead of taking over the original's evidence, study cards, highlights and progress.
+      await this.plugin.noteLinks.ready;
+      const target = await chooseSaveTarget(
+        {
+          records: this.plugin.noteRecords,
+          load: (id) => this.loadIfStored(id).catch(() => undefined),
+          freeId: (videoId) => this.freeForkId(videoId),
+        },
+        {
+          notePath: job.notePath,
+          sourceHash,
+          videoId: identity.artifactId,
+          claimedId: job.input.claimedArtifactId,
+          copiedFromId: job.input.copiedFromArtifactId,
+          previous,
+        },
+      );
+      artifactId = target.artifactId;
+      previous = target.previous;
+      forkedFrom = target.forkedFrom;
+      replacedId = target.replacedId;
       const localizedMedia = await new MediaAssetLocalizer(
         this.plugin.app.vault.adapter,
         managedMediaRoot,
@@ -1125,53 +1071,6 @@ export class JobService {
     }
   }
 
-  /**
-   * The note that holds a record, checked to exist: the record's own path, then the links table,
-   * then an older note naming it in its properties. Null when none can be found.
-   */
-  async noteForRecord(artifactId: string, notePath?: string): Promise<TFile | null> {
-    const vault = this.plugin.app.vault;
-    const record =
-      this.plugin.memoryIndex.getArtifact(artifactId) ??
-      (await this.loadIfStored(artifactId).catch(() => undefined));
-    // A record with no note opens no note: an old copy naming it is not that note.
-    if (!record?.source.note_path) return null;
-    const recordPath = record.source.note_path;
-    const carriers = this.notesCarryingId(artifactId);
-    // A note counts only when nothing says it belongs to another record or video.
-    const belongs = async (file: TFile) => {
-      const linked = this.plugin.noteLinks.get(file.path)?.artifactId;
-      if (linked && linked !== artifactId) return false;
-      if (carriers.length && !carriers.includes(file.path) && file.path !== recordPath)
-        return false;
-      return (await this.noteEvidence(file, record)) !== 'contradicts';
-    };
-    const paths = [notePath, recordPath, this.plugin.noteLinks.pathFor(artifactId), ...carriers];
-    for (const path of paths) {
-      const file = path ? vault.getAbstractFileByPath(path) : null;
-      if (file instanceof TFile && (await belongs(file))) return file;
-    }
-    return null;
-  }
-
-  /**
-   * The record a note's older id property names, when that record really is this note's: its
-   * path is this note, or it has no path and was never left by a deleted note while this note
-   * is the only one naming it. A plain copy of a note keeps the property but not the record.
-   */
-  trustedPropertyId(file: TFile): string | undefined {
-    const named: unknown =
-      this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-    if (typeof named !== 'string' || !named.trim()) return undefined;
-    const id = named.trim();
-    const record = this.plugin.memoryIndex.getArtifact(id);
-    if (!record) return id;
-    if (record.source.note_path) return record.source.note_path === file.path ? id : undefined;
-    if (record.source.note_removed_at) return undefined;
-    const carriers = this.notesCarryingId(id);
-    return carriers.length === 1 && carriers[0] === file.path ? id : undefined;
-  }
-
   /** A deleted copy's origin is forgotten, so a new note at the same path is not taken for it. */
   forgetCopy(path: string): void {
     this.copyOrigins.delete(path);
@@ -1192,24 +1091,10 @@ export class JobService {
 
   /** The record a note uses ('' when it has none): its links entry, else an older property. */
   recordIdOf(file: TFile): string {
-    return this.plugin.noteLinks.get(file.path)?.artifactId || this.trustedPropertyId(file) || '';
+    return this.plugin.noteRecords.recordIdFor(file.path) || '';
   }
 
-  private claims = new Map<string, Promise<void>>();
-
-  /** Wait for any other claim on this video, then hold it until the returned release is called. */
-  private async acquireClaim(key: string): Promise<() => void> {
-    const before = this.claims.get(key) ?? Promise.resolve();
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    const chained = before.then(() => held);
-    this.claims.set(key, chained);
-    await before;
-    return () => {
-      release();
-      if (this.claims.get(key) === chained) this.claims.delete(key);
-    };
-  }
+  private claimLocks = new ClaimLocks();
 
   /**
    * After a note got its own record, an older id in its properties (copied from the original)
@@ -1218,51 +1103,10 @@ export class JobService {
   private async dropStaleRecordId(notePath: string | undefined, staleId: string): Promise<void> {
     const file = notePath ? this.plugin.app.vault.getAbstractFileByPath(notePath) : null;
     if (!(file instanceof TFile)) return;
-    const current: unknown =
-      this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-    if (typeof current !== 'string' || current.trim() !== staleId) return;
+    if (this.plugin.noteRecords.propertyIdOf(file.path) !== staleId) return;
     await this.plugin.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
       if (fm.video_artifact_id === staleId) delete fm.video_artifact_id;
     });
-  }
-
-  /** What the note at a record's path says about the record (see OwnerEvidence). */
-  private async ownerEvidence(record: VideoKnowledgeArtifact): Promise<OwnerEvidence | undefined> {
-    const path = record.source.note_path;
-    const file = path ? this.plugin.app.vault.getAbstractFileByPath(path) : null;
-    return file instanceof TFile ? this.noteEvidence(file, record) : undefined;
-  }
-
-  private async noteEvidence(file: TFile, record: VideoKnowledgeArtifact): Promise<OwnerEvidence> {
-    const named: unknown =
-      this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-    if (typeof named === 'string' && named.trim()) {
-      return named.trim() === record.artifact_id ? 'names-it' : 'contradicts';
-    }
-    const link = this.plugin.videoUrlOf(file);
-    if (!link) return 'silent';
-    const hash = await ArtifactStore.sourceHash({ url: link, source_hash: '' }).catch(() => '');
-    if (!hash) return 'silent';
-    return hash === record.source.source_hash ? 'link-matches' : 'contradicts';
-  }
-
-  /** Whether a note's video link names another video than the record's. */
-  private async linkContradicts(file: TFile, record: VideoKnowledgeArtifact): Promise<boolean> {
-    const link = this.plugin.videoUrlOf(file);
-    if (!link) return false;
-    const hash = await ArtifactStore.sourceHash({ url: link, source_hash: '' }).catch(() => '');
-    return !!hash && hash !== record.source.source_hash;
-  }
-
-  /** Notes whose properties still name this record (older notes carried the id). */
-  private notesCarryingId(artifactId: string): string[] {
-    const paths: string[] = [];
-    for (const file of this.plugin.app.vault.getMarkdownFiles()) {
-      const id: unknown =
-        this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-      if (typeof id === 'string' && id.trim() === artifactId) paths.push(file.path);
-    }
-    return paths;
   }
 
   /** A copy's new id, checked against the store so two copies never share one. */
