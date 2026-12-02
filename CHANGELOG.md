@@ -2,14 +2,23 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 2.16.0
 
-- **Frames in a note fold to one line.** Each `[!screen]` block now shows as a row with a small thumbnail, the time and a title; click it to open the frame beside its one-line description, with the copied screen text behind a **Screen text, N lines** button. Click the frame to see it full width; the time still opens the video at that second. **Settings → Video Summary → Frames in the note** chooses _one line_ (default), _film frames_ (folded frames line up as a film strip) or _always open_. Notes already written change too, with nothing to regenerate; with the plugin off they are ordinary callouts.
+- **Frames in a note fold to one line.** Each `[!screen]` block now shows as a row with a small thumbnail, the time and a title; click it to open the frame beside its one-line description, with the copied screen text behind a **Screen text, N lines** button. Click the frame to see it full width; the time still opens the video at that second. **Settings → Video Summary → Frames in the note** chooses _one line_ (default), _film frames_ (folded frames line up as a film strip) or _always open_. Notes already written change too, with nothing to regenerate; with the plugin off they stay folded as ordinary Obsidian callouts.
 - **Frames the note writer placed in the text fold the same way** in reading view, and a second **Read the screen** replaces them with screen blocks instead of adding a second copy.
 - **The description under a frame says what the screen is for** in one sentence, instead of reading out the text that is copied right below it.
 - **Screen rows stay readable in themes that ink callouts for paper** (dark mode included), and sit close together in the editor.
 - **Screen text such as `= same thing` no longer shows a Dataview error.** Inline code that starts with `=` is kept from running as a Dataview query.
 - **Bold that ends on a bracket before Chinese or Japanese text closes in the editor too,** e.g. `**外向性（extroversion）**得分` no longer leaves `**` showing and the rest of the paragraph bold.
+- **Times in a note play beside it.** Clicking a time in a video note, in reading view or Live Preview, plays that second in the read-along next to the note; Cmd/Ctrl-click still opens the browser. Multi-part Bilibili videos open the right part, and a note whose record is gone opens the browser. Turn it off under **Settings → Video Summary → Play timestamps in Obsidian**.
+- **Run a finished note again from the library row too.** The copy gets its own record and keeps the original's highlights; courses and progress stay on the original, and a copy renamed to the video title keeps its number.
+- **Notes stay tied to their records** through renames, moves, copies, deletions and notes synced from another device. A note that lost its record can be joined to it again with **Reconnect this note to its video record**.
+- **Videos without timing get no guessed times.** When the transcript has no times, the note is written without them, and headings, lists, code and links are left intact.
+- **Bilibili's HTTP 567 says to sign in to Bilibili**, and only for Bilibili links.
+- **A slow or busy backend gets one longer try** before the plugin calls it down, and a backend without a token counts as connected.
+- **More of the interface follows its language:** durations, the inserted result heading, timing warnings and the evidence, watch and practice labels.
+- **Easier to read in any theme.** Secondary text and status labels reach 4.5:1 contrast, primary buttons are darker in dark mode, dialogs keep their own text colour, and the read-along wraps long transcript lines.
+- **In the knowledge lab,** the notes list opens inside the result card, highlights sit on the matched words, and the review dialog fits the window.
 - **Report a problem** and **Suggest a feature** at the bottom of the settings open the plugin's GitHub issue form with the plugin version, Obsidian version and operating system filled in. Nothing from your vault, settings or keys goes into the link.
 - Issue forms for setup trouble, bugs and feature requests.
 
