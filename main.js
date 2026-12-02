@@ -4040,6 +4040,14 @@ function isSafeFrontmatterScalar(value) {
 }
 
 // core/NoteFactory.ts
+var COPY_DROPS = [
+  "video_artifact_id",
+  "video_course_id",
+  "video_course_ids",
+  "video_course_item_id",
+  "video_course_position",
+  "video_review_due"
+];
 var NoteFactory = class {
   constructor(app) {
     this.app = app;
@@ -4141,8 +4149,7 @@ ${body ? `${body}
     await this.app.fileManager.processFrontMatter(copy, (fm) => {
       fm.video_summary_status = "pending";
       if ("status" in fm) fm.status = "pending";
-      for (const key of ["video_artifact_id", "video_course_id", "video_course_ids"])
-        delete fm[key];
+      for (const key of COPY_DROPS) delete fm[key];
     });
     return copy;
   }
@@ -4494,6 +4501,7 @@ var VideoSummaryModal = class extends import_obsidian3.Modal {
       }
       if (!await this.plugin.ensureBackendReady()) return;
       if (VideoUtils.isFinishedNote(content, this.plugin.settings.successStatusValue ?? "success")) {
+        videoInput.copiedFromArtifactId = this.plugin.jobService.recordIdOf(current);
         file = await new NoteFactory(this.app).copyForRerun(current);
         new import_obsidian3.Notice(
           tr(
@@ -20009,14 +20017,20 @@ async function youTubeOEmbed(url, get) {
 
 // core/RecordOwnership.ts
 function decideRecordOwnership(input) {
-  const { notePath, sourceHash, candidate, linked, noteExists, propertyOwner } = input;
+  const { notePath, sourceHash, candidate, claimed, linked, isCopy, noteExists, propertyOwner } = input;
+  if (claimed && claimed.source.source_hash === sourceHash) {
+    return { kind: "own", artifactId: claimed.artifact_id };
+  }
   if (!notePath) return { kind: "same" };
   if (linked && linked.artifact_id !== candidate?.artifact_id && linked.source.source_hash === sourceHash && (!linked.source.note_path || linked.source.note_path === notePath)) {
     return { kind: "own", artifactId: linked.artifact_id };
   }
-  const owner = candidate?.source.note_path;
-  if (owner && owner !== notePath && noteExists(owner)) return { kind: "fork" };
-  if (candidate && propertyOwner && propertyOwner !== notePath) return { kind: "fork" };
+  if (!candidate) return { kind: "same" };
+  const owner = candidate.source.note_path;
+  if (isCopy) return owner === notePath ? { kind: "same" } : { kind: "fork" };
+  if (owner === notePath) return { kind: "same" };
+  if (owner && noteExists(owner)) return { kind: "fork" };
+  if (propertyOwner && propertyOwner !== notePath) return { kind: "fork" };
   return { kind: "same" };
 }
 function forkArtifactId(baseId, randomHex2) {
@@ -22623,6 +22637,11 @@ function placeScreenBlocks(note, moments, sourceUrl, model) {
     placed: todo.length
   };
 }
+function linkedFromElsewhere(resolvedLinks, path, except) {
+  return Object.entries(resolvedLinks).some(
+    ([source, targets]) => source !== except && (targets[path] ?? 0) > 0
+  );
+}
 
 // core/VisualReader.ts
 var DOWNLOADABLE = /* @__PURE__ */ new Set(["youtube", "bilibili", "douyin", "tiktok", "x"]);
@@ -22764,9 +22783,12 @@ var VisualReader = class {
       return result.note;
     });
     const kept = new Set(moments.map((moment) => moment.image?.split("/").pop()));
+    const { metadataCache, fileManager } = this.deps.app;
     for (const name of previous.filter((item) => !kept.has(item))) {
-      const stale = this.deps.app.vault.getFiles().find((item) => item.name === name);
-      if (stale) await this.deps.app.fileManager.trashFile(stale);
+      const stale = metadataCache.getFirstLinkpathDest(name, file.path);
+      if (!stale || linkedFromElsewhere(metadataCache.resolvedLinks, stale.path, file.path))
+        continue;
+      await fileManager.trashFile(stale);
     }
     return placed;
   }
@@ -22981,6 +23003,7 @@ var JobService = class {
     this.courseProgressLocks = /* @__PURE__ */ new Map();
     /** Light-tier jobs talk to the model directly; cancelling aborts that request. */
     this.liteControllers = /* @__PURE__ */ new Map();
+    this.claims = /* @__PURE__ */ new Map();
     this.plugin = plugin;
     this.store = store;
     const dir = plugin.manifest.dir ?? `${plugin.app.vault.configDir}/plugins/${plugin.manifest.id}`;
@@ -23051,8 +23074,11 @@ var JobService = class {
     const content = await this.plugin.app.vault.read(file);
     const done = this.plugin.settings.successStatusValue ?? "success";
     if (!VideoUtils.isFinishedNote(content, done)) return this.submitFile(file, options);
+    const copiedFrom = this.recordIdOf(file);
     const copy = await this.noteFactory.copyForRerun(file);
-    const job = await this.submitFile(copy, options);
+    const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(copy));
+    input.copiedFromArtifactId = copiedFrom;
+    const job = await this.submitPreparedFile(copy, input, options);
     if (!job) {
       await this.plugin.app.fileManager.trashFile(copy);
       return null;
@@ -23246,17 +23272,8 @@ ${buildInsertionContent(result)}`
       return null;
     }
     try {
-      if (hasPreNoteArtifactIdentity(input, result)) {
-        await this.persistArtifact(
-          {
-            title: result.video_title || "Webhook\u7ED3\u679C",
-            input,
-            platform: result.video_platform
-          },
-          result
-        );
-      }
-      const existingFile = result.artifact?.artifact_id ? await this.fileForArtifactId(result.artifact.artifact_id) : null;
+      const videoId = hasPreNoteArtifactIdentity(input, result) ? (await resolveArtifactPersistenceIdentity({ jobInput: input, result })).artifactId : result.artifact?.artifact_id;
+      const existingFile = videoId ? await this.fileForArtifactId(videoId) : null;
       const file = existingFile || await this.noteFactory.createNoteFromResult(
         {
           result,
@@ -23706,91 +23723,103 @@ ${buildInsertionContent(result)}`
     });
     const { source, sourceHash } = identity;
     let artifactId = identity.artifactId;
-    if (!previous) previous = await this.loadIfStored(artifactId);
+    const releaseClaim = await this.acquireClaim(sourceHash);
+    let saved;
     let forkedFrom;
-    const linkedId = job.notePath ? this.plugin.noteLinks.get(job.notePath)?.artifactId : void 0;
-    const linked = linkedId && linkedId !== previous?.artifact_id ? await this.loadIfStored(linkedId).catch(() => void 0) : void 0;
-    const ownership = decideRecordOwnership({
-      notePath: job.notePath,
-      sourceHash,
-      candidate: previous,
-      linked,
-      noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof import_obsidian24.TFile,
-      propertyOwner: previous ? this.noteCarryingId(previous.artifact_id, job.notePath) : void 0
-    });
-    if (ownership.kind === "own" && linked) {
-      artifactId = ownership.artifactId;
-      previous = linked;
-    } else if (ownership.kind === "fork") {
-      forkedFrom = previous;
-      previous = void 0;
-      artifactId = await this.freeForkId(artifactId);
+    try {
+      if (!previous) previous = await this.loadIfStored(artifactId);
+      const load = (id) => id ? this.loadIfStored(id).catch(() => void 0) : Promise.resolve(void 0);
+      const claimed = await load(job.input.claimedArtifactId);
+      const linkedId = job.notePath ? this.plugin.noteLinks.get(job.notePath)?.artifactId : void 0;
+      const linked = linkedId && linkedId !== previous?.artifact_id ? await load(linkedId) : void 0;
+      const isCopy = job.input.copiedFromArtifactId !== void 0;
+      const ownership = decideRecordOwnership({
+        notePath: job.notePath,
+        sourceHash,
+        candidate: previous,
+        claimed,
+        linked,
+        isCopy,
+        noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof import_obsidian24.TFile,
+        propertyOwner: previous && !isCopy ? this.noteCarryingId(previous.artifact_id, job.notePath) : void 0
+      });
+      if (ownership.kind === "own") {
+        artifactId = ownership.artifactId;
+        previous = ownership.artifactId === claimed?.artifact_id ? claimed : linked;
+      } else if (ownership.kind === "fork") {
+        forkedFrom = (isCopy ? await load(job.input.copiedFromArtifactId) : void 0) ?? previous;
+        previous = void 0;
+        artifactId = await this.freeForkId(identity.artifactId);
+      }
+      const localizedMedia = await new MediaAssetLocalizer(
+        this.plugin.app.vault.adapter,
+        managedMediaRoot
+      ).localizeResult(result, artifactId);
+      result.video_segments = localizedMedia.result.video_segments;
+      result.visual_evidence = localizedMedia.result.visual_evidence;
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const provenance = {
+        ...result.artifact || {},
+        schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
+        artifact_id: artifactId,
+        source_url: source.url,
+        source_hash: sourceHash,
+        backend: "n8n",
+        model: this.plugin.settings.aiModel,
+        prompt_profile: contentRouting.prompt_profile.id,
+        prompt_version: result.artifact?.prompt_version || "video-knowledge-v3",
+        processing_depth: result.artifact?.processing_depth || job.input.processingDepth || this.plugin.settings.defaultProcessingDepth,
+        content_routing: {
+          source: contentRouting.source,
+          confidence: contentRouting.confidence,
+          reasons: contentRouting.reasons.map((reason) => reason.message),
+          prompt_profile: contentRouting.prompt_profile.id
+        },
+        generated_at: result.artifact?.generated_at || now,
+        transcript_source: result.transcript_source || result.artifact?.transcript_source,
+        media_asset_root: managedMediaRoot,
+        warnings: uniqueStrings4([...result.artifact?.warnings || [], ...localizedMedia.warnings])
+      };
+      const carried = carriedOver(previous, forkedFrom);
+      const artifact = {
+        schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
+        artifact_id: artifactId,
+        source: { ...source, source_hash: sourceHash },
+        title: result.video_title || job.title,
+        author: result.video_author,
+        platform: result.video_platform || job.platform,
+        duration: result.video_duration,
+        cover: result.video_cover,
+        content_type: result.content_type,
+        timing_quality: result.timing_quality || "none",
+        transcript: result.video_transcript,
+        segments: result.video_segments || [],
+        claims: result.evidence_claims || [],
+        visual_evidence: result.visual_evidence || [],
+        attention: result.attention,
+        learning: result.learning,
+        // Reviewed cross-video relations are user-owned state, like highlights.
+        // A backend omitting this optional field must not erase prior approvals.
+        // `related_notes` is the reviewed state, never backend-owned output.
+        // Suggestions are shown by Knowledge Lab and enter this array only via
+        // ArtifactStore.updateRelatedNotes after explicit confirmation.
+        related_notes: carried.relatedNotes,
+        highlights: rebaseHighlightsForSegments(
+          carried.highlights,
+          carried.highlightSegments,
+          result.video_segments || []
+        ),
+        course_ids: await this.courseIdsFor(job, carried.previousForCourses),
+        provenance,
+        created_at: carried.createdAt || now,
+        updated_at: now
+      };
+      saved = await this.plugin.artifactStore.save(artifact);
+      this.plugin.memoryIndex.upsert(saved);
+    } finally {
+      releaseClaim();
     }
-    const localizedMedia = await new MediaAssetLocalizer(
-      this.plugin.app.vault.adapter,
-      managedMediaRoot
-    ).localizeResult(result, artifactId);
-    result.video_segments = localizedMedia.result.video_segments;
-    result.visual_evidence = localizedMedia.result.visual_evidence;
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const provenance = {
-      ...result.artifact || {},
-      schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
-      artifact_id: artifactId,
-      source_url: source.url,
-      source_hash: sourceHash,
-      backend: "n8n",
-      model: this.plugin.settings.aiModel,
-      prompt_profile: contentRouting.prompt_profile.id,
-      prompt_version: result.artifact?.prompt_version || "video-knowledge-v3",
-      processing_depth: result.artifact?.processing_depth || job.input.processingDepth || this.plugin.settings.defaultProcessingDepth,
-      content_routing: {
-        source: contentRouting.source,
-        confidence: contentRouting.confidence,
-        reasons: contentRouting.reasons.map((reason) => reason.message),
-        prompt_profile: contentRouting.prompt_profile.id
-      },
-      generated_at: result.artifact?.generated_at || now,
-      transcript_source: result.transcript_source || result.artifact?.transcript_source,
-      media_asset_root: managedMediaRoot,
-      warnings: uniqueStrings4([...result.artifact?.warnings || [], ...localizedMedia.warnings])
-    };
-    const carried = carriedOver(previous, forkedFrom);
-    const artifact = {
-      schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
-      artifact_id: artifactId,
-      source: { ...source, source_hash: sourceHash },
-      title: result.video_title || job.title,
-      author: result.video_author,
-      platform: result.video_platform || job.platform,
-      duration: result.video_duration,
-      cover: result.video_cover,
-      content_type: result.content_type,
-      timing_quality: result.timing_quality || "none",
-      transcript: result.video_transcript,
-      segments: result.video_segments || [],
-      claims: result.evidence_claims || [],
-      visual_evidence: result.visual_evidence || [],
-      attention: result.attention,
-      learning: result.learning,
-      // Reviewed cross-video relations are user-owned state, like highlights.
-      // A backend omitting this optional field must not erase prior approvals.
-      // `related_notes` is the reviewed state, never backend-owned output.
-      // Suggestions are shown by Knowledge Lab and enter this array only via
-      // ArtifactStore.updateRelatedNotes after explicit confirmation.
-      related_notes: carried.relatedNotes,
-      highlights: rebaseHighlightsForSegments(
-        carried.highlights,
-        carried.highlightSegments,
-        result.video_segments || []
-      ),
-      course_ids: await this.courseIdsFor(job, carried.previousForCourses),
-      provenance,
-      created_at: carried.createdAt || now,
-      updated_at: now
-    };
-    const saved = await this.plugin.artifactStore.save(artifact);
-    this.plugin.memoryIndex.upsert(saved);
+    if (forkedFrom) await this.dropStaleRecordId(job.notePath, forkedFrom.artifact_id);
     if (saved.transcript?.trim()) {
       try {
         const reproducibility = await createReproducibilityManifest({
@@ -23819,6 +23848,7 @@ ${buildInsertionContent(result)}`
     };
     result.timing_quality = saved.timing_quality;
     job.input.artifactId = saved.artifact_id;
+    job.input.claimedArtifactId = saved.artifact_id;
     job.input.highlightedSegmentIds = saved.highlights.map((highlight) => highlight.segment_id);
     return saved;
   }
@@ -23829,6 +23859,51 @@ ${buildInsertionContent(result)}`
       if (error instanceof ArtifactNotFoundError) return void 0;
       throw error;
     }
+  }
+  /**
+   * The note that holds a record, checked to exist: the record's own path, then the links table,
+   * then an older note naming it in its properties. Null when none can be found.
+   */
+  noteForRecord(artifactId, notePath) {
+    const vault = this.plugin.app.vault;
+    for (const path of [notePath, this.plugin.noteLinks.pathFor(artifactId)]) {
+      const file2 = path ? vault.getAbstractFileByPath(path) : null;
+      if (file2 instanceof import_obsidian24.TFile) return file2;
+    }
+    const legacy = this.noteCarryingId(artifactId);
+    const file = legacy ? vault.getAbstractFileByPath(legacy) : null;
+    return file instanceof import_obsidian24.TFile ? file : null;
+  }
+  /** The record a note uses ('' when it has none): its links entry, else an older property. */
+  recordIdOf(file) {
+    const frontmatterId = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+    return this.plugin.noteLinks.get(file.path)?.artifactId || (typeof frontmatterId === "string" ? frontmatterId.trim() : "");
+  }
+  /** Wait for any other claim on this video, then hold it until the returned release is called. */
+  async acquireClaim(key) {
+    const before = this.claims.get(key) ?? Promise.resolve();
+    let release;
+    const held = new Promise((resolve) => release = resolve);
+    const chained = before.then(() => held);
+    this.claims.set(key, chained);
+    await before;
+    return () => {
+      release();
+      if (this.claims.get(key) === chained) this.claims.delete(key);
+    };
+  }
+  /**
+   * After a note got its own record, an older id in its properties (copied from the original)
+   * would still point readers at the original's record.
+   */
+  async dropStaleRecordId(notePath, staleId) {
+    const file = notePath ? this.plugin.app.vault.getAbstractFileByPath(notePath) : null;
+    if (!(file instanceof import_obsidian24.TFile)) return;
+    const current = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+    if (typeof current !== "string" || current.trim() !== staleId) return;
+    await this.plugin.app.fileManager.processFrontMatter(file, (fm) => {
+      if (fm.video_artifact_id === staleId) delete fm.video_artifact_id;
+    });
   }
   /** Another note whose properties still name this record (older notes carried the id). */
   noteCarryingId(artifactId, except) {
@@ -26294,7 +26369,7 @@ function scoreRecord(record, normalizedQuery, queryTokens) {
     score_explanation: components,
     generated_at: record.generated_at,
     updated_at: record.updated_at,
-    note_paths: record.note_path ? [record.note_path] : []
+    notes: [{ artifact_id: record.artifact_id, note_path: record.note_path }]
   };
 }
 var FIELD_WEIGHTS = {
@@ -26483,15 +26558,16 @@ function mergeSameVideo(artifactOf) {
       video,
       result.evidence_type,
       result.timestamp ?? "",
-      normalizeSearchText2(result.text)
+      result.text.replace(/\s+/g, " ").trim()
     ].join("\0");
     const first = kept.get(key);
     if (!first) {
       kept.set(key, result);
       return true;
     }
-    for (const path of result.note_paths) {
-      if (!first.note_paths.includes(path)) first.note_paths.push(path);
+    for (const note of result.notes) {
+      if (!first.notes.some((known) => known.artifact_id === note.artifact_id))
+        first.notes.push(note);
     }
     return false;
   };
@@ -26499,6 +26575,30 @@ function mergeSameVideo(artifactOf) {
 
 // modals/KnowledgeLabModal.ts
 var import_obsidian30 = require("obsidian");
+
+// core/NoteMenuLabels.ts
+function noteMenuEntries(files) {
+  const unique = files.filter(
+    (file, index) => files.findIndex((other) => other.path === file.path) === index
+  );
+  const counts = /* @__PURE__ */ new Map();
+  for (const file of unique) counts.set(file.basename, (counts.get(file.basename) ?? 0) + 1);
+  const folderOf = (file) => file.parent && file.parent.path !== "/" ? file.parent.path : "";
+  const near = (file) => folderOf(file).split("/").pop() || "";
+  const nearCounts = /* @__PURE__ */ new Map();
+  for (const file of unique) {
+    const key = `${file.basename}\0${near(file)}`;
+    nearCounts.set(key, (nearCounts.get(key) ?? 0) + 1);
+  }
+  return unique.map((file) => {
+    if ((counts.get(file.basename) ?? 0) < 2 || !folderOf(file))
+      return { file, label: file.basename };
+    const clash = (nearCounts.get(`${file.basename}\0${near(file)}`) ?? 0) > 1;
+    return { file, label: `${file.basename} \xB7 ${clash ? folderOf(file) : near(file)}` };
+  });
+}
+
+// modals/KnowledgeLabModal.ts
 var KnowledgeLabModal = class extends import_obsidian30.Modal {
   constructor(app, plugin, mode) {
     super(app);
@@ -26692,21 +26792,24 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
         cls: "vs-memory-evidence-type",
         text: result.evidence_type
       });
-      if (result.note_paths.length > 1) {
-        const notes = heading.createEl("button", {
+      const notes = noteMenuEntries(
+        result.notes.map((note) => this.plugin.jobService.noteForRecord(note.artifact_id, note.note_path)).filter((file) => file instanceof import_obsidian30.TFile)
+      );
+      if (notes.length > 1) {
+        const chip = heading.createEl("button", {
           cls: "vs-memory-notes",
-          text: tr(`${result.note_paths.length} \u7BC7\u7B14\u8BB0`, `${result.note_paths.length} notes`),
-          attr: { type: "button", title: result.note_paths.join("\n") }
+          text: tr(`${notes.length} \u7BC7\u7B14\u8BB0`, `${notes.length} notes`),
+          attr: { type: "button", title: notes.map((note) => note.file.path).join("\n") }
         });
-        notes.addEventListener("click", (event) => {
+        chip.addEventListener("click", (event) => {
           event.preventDefault();
           event.stopPropagation();
           const menu = new import_obsidian30.Menu();
-          for (const path of result.note_paths) {
+          for (const note of notes) {
             menu.addItem(
-              (item) => item.setTitle(path.split("/").pop()?.replace(/\.md$/, "") || path).setIcon("file-text").onClick(() => {
+              (item) => item.setTitle(note.label).setIcon("file-text").onClick(() => {
                 this.close();
-                void this.app.workspace.openLinkText(path, "", false);
+                void this.app.workspace.getLeaf(false).openFile(note.file);
               })
             );
           }

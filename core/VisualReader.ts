@@ -6,7 +6,7 @@ import { locateContainer } from './BackendLauncher';
 import { endpointPort, isLocalEndpoint } from './BackendHealth';
 import { formatTimestamp } from './KnowledgeModel';
 import { detectPlatform } from './Platform';
-import { placeScreenBlocks, stripScreenBlocks } from './ScreenPlacement';
+import { linkedFromElsewhere, placeScreenBlocks, stripScreenBlocks } from './ScreenPlacement';
 import {
   type ReadMoment,
   CANDIDATE_OFFSETS,
@@ -207,9 +207,14 @@ export class VisualReader {
       return result.note;
     });
     const kept = new Set(moments.map((moment) => moment.image?.split('/').pop()));
+    const { metadataCache, fileManager } = this.deps.app;
     for (const name of previous.filter((item) => !kept.has(item))) {
-      const stale = this.deps.app.vault.getFiles().find((item) => item.name === name);
-      if (stale) await this.deps.app.fileManager.trashFile(stale);
+      // Only the exact file this note embedded, and only when no other note still shows it: a
+      // re-run copy shares the original's frames, and another folder may hold the same name.
+      const stale = metadataCache.getFirstLinkpathDest(name, file.path);
+      if (!stale || linkedFromElsewhere(metadataCache.resolvedLinks, stale.path, file.path))
+        continue;
+      await fileManager.trashFile(stale);
     }
     return placed;
   }

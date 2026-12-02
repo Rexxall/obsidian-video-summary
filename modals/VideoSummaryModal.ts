@@ -222,6 +222,8 @@ export class VideoSummaryModal extends Modal {
       if (
         VideoUtils.isFinishedNote(content, this.plugin.settings.successStatusValue ?? 'success')
       ) {
+        // The copy gets its own record, starting from the original's highlights.
+        videoInput.copiedFromArtifactId = this.plugin.jobService.recordIdOf(current);
         file = await new NoteFactory(this.app).copyForRerun(current);
         new Notice(
           tr(

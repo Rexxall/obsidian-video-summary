@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { noteMenuEntries } from '../core/NoteMenuLabels';
 import { carriedOver, decideRecordOwnership, forkArtifactId } from '../core/RecordOwnership';
 
 const HASH = 'a1b2c3d4e5f6';
@@ -153,5 +154,87 @@ void test('an older note that names the record in its properties keeps it, even 
       propertyOwner: undefined,
     }),
     { kind: 'same' },
+  );
+});
+
+const noteFile = (path: string) => ({
+  path,
+  basename: path.split('/').pop()!.replace(/\.md$/, ''),
+  parent: { path: path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '/' },
+});
+
+void test('menu entries add the nearest folder only when two notes share a name', () => {
+  const labels = (paths: string[]) =>
+    noteMenuEntries(paths.map(noteFile)).map((entry) => entry.label);
+  assert.deepEqual(labels(['Inbox/Talk.md', 'Inbox/Talk (1).md']), ['Talk', 'Talk (1)']);
+  assert.deepEqual(labels(['North/Lecture.md', 'South/Lecture.md']), [
+    'Lecture · North',
+    'Lecture · South',
+  ]);
+  assert.deepEqual(labels(['A/Notes/Lecture.md', 'B/Notes/Lecture.md']), [
+    'Lecture · A/Notes',
+    'Lecture · B/Notes',
+  ]);
+  assert.deepEqual(labels(['Inbox/Talk.md', 'Inbox/Talk.md']), ['Talk']);
+});
+
+void test('a save later in the same run (auto-rename) keeps the record the run already claimed', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/New Saved Title.md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      claimed: record('vka-base-n0011aabb', 'Inbox/Talk (2).md'),
+      noteExists: exists('Inbox/Talk.md', 'Inbox/New Saved Title.md'),
+    }),
+    { kind: 'own', artifactId: 'vka-base-n0011aabb' },
+  );
+});
+
+void test('a re-run copy never takes the video’s record, even when its note was deleted', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk (2).md',
+      sourceHash: HASH,
+      candidate: record('vka-base', undefined),
+      isCopy: true,
+      noteExists: exists('Inbox/Talk (1).md', 'Inbox/Talk (2).md'),
+    }),
+    { kind: 'fork' },
+  );
+  // A note saved again in place, whose record lost its path when the original was deleted, keeps
+  // using its own record through the links table.
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk (1).md',
+      sourceHash: HASH,
+      candidate: record('vka-base', undefined),
+      linked: record('vka-base-n0011aabb', 'Inbox/Talk (1).md'),
+      noteExists: exists('Inbox/Talk (1).md'),
+    }),
+    { kind: 'own', artifactId: 'vka-base-n0011aabb' },
+  );
+});
+
+void test('the note at the record’s path keeps it, even when a plain file copy names it too', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk.md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      noteExists: exists('Inbox/Talk.md', 'Inbox/Talk copy.md'),
+      propertyOwner: 'Inbox/Talk copy.md',
+    }),
+    { kind: 'same' },
+  );
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk copy.md',
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      noteExists: exists('Inbox/Talk.md', 'Inbox/Talk copy.md'),
+      propertyOwner: 'Inbox/Talk.md',
+    }),
+    { kind: 'fork' },
   );
 });

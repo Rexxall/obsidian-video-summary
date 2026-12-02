@@ -169,8 +169,12 @@ export class JobService {
     const content = await this.plugin.app.vault.read(file);
     const done = this.plugin.settings.successStatusValue ?? 'success';
     if (!VideoUtils.isFinishedNote(content, done)) return this.submitFile(file, options);
+    // The copy is a new note: it gets its own record, starting from the original's highlights.
+    const copiedFrom = this.recordIdOf(file);
     const copy = await this.noteFactory.copyForRerun(file);
-    const job = await this.submitFile(copy, options);
+    const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(copy));
+    input.copiedFromArtifactId = copiedFrom;
+    const job = await this.submitPreparedFile(copy, input, options);
     if (!job) {
       await this.plugin.app.fileManager.trashFile(copy);
       return null;
@@ -379,21 +383,12 @@ export class JobService {
     }
 
     try {
-      // Persist once before note creation so frontmatter receives artifact_id,
-      // then persist again with the final note path to keep the sidecar linked.
-      if (hasPreNoteArtifactIdentity(input, result)) {
-        await this.persistArtifact(
-          {
-            title: result.video_title || 'Webhook结果',
-            input,
-            platform: result.video_platform,
-          },
-          result,
-        );
-      }
-      const existingFile = result.artifact?.artifact_id
-        ? await this.fileForArtifactId(result.artifact.artifact_id)
-        : null;
+      // Find the note this video already has before saving anything: saving first, without a
+      // note, would detach the record from its note and hand it to a new one.
+      const videoId = hasPreNoteArtifactIdentity(input, result)
+        ? (await resolveArtifactPersistenceIdentity({ jobInput: input, result })).artifactId
+        : result.artifact?.artifact_id;
+      const existingFile = videoId ? await this.fileForArtifactId(videoId) : null;
       const file =
         existingFile ||
         (await this.noteFactory.createNoteFromResult(
@@ -936,102 +931,119 @@ export class JobService {
     });
     const { source, sourceHash } = identity;
     let artifactId = identity.artifactId;
-    if (!previous) previous = await this.loadIfStored(artifactId);
-    // One record per note: a copy of the same video gets its own record instead of taking over
-    // the original's evidence, study cards, highlights and progress.
+    // Claims for one video run one at a time, so two notes saved at once never both take the
+    // video's record. Other videos still save in parallel.
+    const releaseClaim = await this.acquireClaim(sourceHash);
+    let saved: VideoKnowledgeArtifact;
     let forkedFrom: VideoKnowledgeArtifact | undefined;
-    const linkedId = job.notePath ? this.plugin.noteLinks.get(job.notePath)?.artifactId : undefined;
-    // A damaged record linked to this note must not stop the save; it is simply not this note's.
-    const linked =
-      linkedId && linkedId !== previous?.artifact_id
-        ? await this.loadIfStored(linkedId).catch(() => undefined)
+    try {
+      if (!previous) previous = await this.loadIfStored(artifactId);
+      // One record per note: a copy of the same video gets its own record instead of taking over
+      // the original's evidence, study cards, highlights and progress.
+      const load = (id: string | undefined) =>
+        id ? this.loadIfStored(id).catch(() => undefined) : Promise.resolve(undefined);
+      const claimed = await load(job.input.claimedArtifactId);
+      const linkedId = job.notePath
+        ? this.plugin.noteLinks.get(job.notePath)?.artifactId
         : undefined;
-    const ownership = decideRecordOwnership({
-      notePath: job.notePath,
-      sourceHash,
-      candidate: previous,
-      linked,
-      noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof TFile,
-      propertyOwner: previous ? this.noteCarryingId(previous.artifact_id, job.notePath) : undefined,
-    });
-    if (ownership.kind === 'own' && linked) {
-      artifactId = ownership.artifactId;
-      previous = linked;
-    } else if (ownership.kind === 'fork') {
-      forkedFrom = previous;
-      previous = undefined;
-      artifactId = await this.freeForkId(artifactId);
-    }
-    const localizedMedia = await new MediaAssetLocalizer(
-      this.plugin.app.vault.adapter,
-      managedMediaRoot,
-    ).localizeResult(result, artifactId);
-    result.video_segments = localizedMedia.result.video_segments;
-    result.visual_evidence = localizedMedia.result.visual_evidence;
+      // A damaged record linked to this note must not stop the save; it is simply not this note's.
+      const linked =
+        linkedId && linkedId !== previous?.artifact_id ? await load(linkedId) : undefined;
+      const isCopy = job.input.copiedFromArtifactId !== undefined;
+      const ownership = decideRecordOwnership({
+        notePath: job.notePath,
+        sourceHash,
+        candidate: previous,
+        claimed,
+        linked,
+        isCopy,
+        noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof TFile,
+        propertyOwner:
+          previous && !isCopy ? this.noteCarryingId(previous.artifact_id, job.notePath) : undefined,
+      });
+      if (ownership.kind === 'own') {
+        artifactId = ownership.artifactId;
+        previous = ownership.artifactId === claimed?.artifact_id ? claimed : linked;
+      } else if (ownership.kind === 'fork') {
+        // A copy starts from the note it was copied from; otherwise from the video's record.
+        forkedFrom = (isCopy ? await load(job.input.copiedFromArtifactId) : undefined) ?? previous;
+        previous = undefined;
+        artifactId = await this.freeForkId(identity.artifactId);
+      }
+      const localizedMedia = await new MediaAssetLocalizer(
+        this.plugin.app.vault.adapter,
+        managedMediaRoot,
+      ).localizeResult(result, artifactId);
+      result.video_segments = localizedMedia.result.video_segments;
+      result.visual_evidence = localizedMedia.result.visual_evidence;
 
-    const now = new Date().toISOString();
-    const provenance = {
-      ...(result.artifact || {}),
-      schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
-      artifact_id: artifactId,
-      source_url: source.url,
-      source_hash: sourceHash,
-      backend: 'n8n' as const,
-      model: this.plugin.settings.aiModel,
-      prompt_profile: contentRouting.prompt_profile.id,
-      prompt_version: result.artifact?.prompt_version || 'video-knowledge-v3',
-      processing_depth:
-        result.artifact?.processing_depth ||
-        job.input.processingDepth ||
-        this.plugin.settings.defaultProcessingDepth,
-      content_routing: {
-        source: contentRouting.source,
-        confidence: contentRouting.confidence,
-        reasons: contentRouting.reasons.map((reason) => reason.message),
+      const now = new Date().toISOString();
+      const provenance = {
+        ...(result.artifact || {}),
+        schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
+        artifact_id: artifactId,
+        source_url: source.url,
+        source_hash: sourceHash,
+        backend: 'n8n' as const,
+        model: this.plugin.settings.aiModel,
         prompt_profile: contentRouting.prompt_profile.id,
-      },
-      generated_at: result.artifact?.generated_at || now,
-      transcript_source: result.transcript_source || result.artifact?.transcript_source,
-      media_asset_root: managedMediaRoot,
-      warnings: uniqueStrings([...(result.artifact?.warnings || []), ...localizedMedia.warnings]),
-    } satisfies VideoKnowledgeArtifact['provenance'];
+        prompt_version: result.artifact?.prompt_version || 'video-knowledge-v3',
+        processing_depth:
+          result.artifact?.processing_depth ||
+          job.input.processingDepth ||
+          this.plugin.settings.defaultProcessingDepth,
+        content_routing: {
+          source: contentRouting.source,
+          confidence: contentRouting.confidence,
+          reasons: contentRouting.reasons.map((reason) => reason.message),
+          prompt_profile: contentRouting.prompt_profile.id,
+        },
+        generated_at: result.artifact?.generated_at || now,
+        transcript_source: result.transcript_source || result.artifact?.transcript_source,
+        media_asset_root: managedMediaRoot,
+        warnings: uniqueStrings([...(result.artifact?.warnings || []), ...localizedMedia.warnings]),
+      } satisfies VideoKnowledgeArtifact['provenance'];
 
-    const carried = carriedOver(previous, forkedFrom);
-    const artifact: VideoKnowledgeArtifact = {
-      schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
-      artifact_id: artifactId,
-      source: { ...source, source_hash: sourceHash },
-      title: result.video_title || job.title,
-      author: result.video_author,
-      platform: result.video_platform || job.platform,
-      duration: result.video_duration,
-      cover: result.video_cover,
-      content_type: result.content_type,
-      timing_quality: result.timing_quality || 'none',
-      transcript: result.video_transcript,
-      segments: result.video_segments || [],
-      claims: result.evidence_claims || [],
-      visual_evidence: result.visual_evidence || [],
-      attention: result.attention,
-      learning: result.learning,
-      // Reviewed cross-video relations are user-owned state, like highlights.
-      // A backend omitting this optional field must not erase prior approvals.
-      // `related_notes` is the reviewed state, never backend-owned output.
-      // Suggestions are shown by Knowledge Lab and enter this array only via
-      // ArtifactStore.updateRelatedNotes after explicit confirmation.
-      related_notes: carried.relatedNotes,
-      highlights: rebaseHighlightsForSegments(
-        carried.highlights,
-        carried.highlightSegments,
-        result.video_segments || [],
-      ),
-      course_ids: await this.courseIdsFor(job, carried.previousForCourses),
-      provenance,
-      created_at: carried.createdAt || now,
-      updated_at: now,
-    };
-    const saved = await this.plugin.artifactStore.save(artifact);
-    this.plugin.memoryIndex.upsert(saved);
+      const carried = carriedOver(previous, forkedFrom);
+      const artifact: VideoKnowledgeArtifact = {
+        schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
+        artifact_id: artifactId,
+        source: { ...source, source_hash: sourceHash },
+        title: result.video_title || job.title,
+        author: result.video_author,
+        platform: result.video_platform || job.platform,
+        duration: result.video_duration,
+        cover: result.video_cover,
+        content_type: result.content_type,
+        timing_quality: result.timing_quality || 'none',
+        transcript: result.video_transcript,
+        segments: result.video_segments || [],
+        claims: result.evidence_claims || [],
+        visual_evidence: result.visual_evidence || [],
+        attention: result.attention,
+        learning: result.learning,
+        // Reviewed cross-video relations are user-owned state, like highlights.
+        // A backend omitting this optional field must not erase prior approvals.
+        // `related_notes` is the reviewed state, never backend-owned output.
+        // Suggestions are shown by Knowledge Lab and enter this array only via
+        // ArtifactStore.updateRelatedNotes after explicit confirmation.
+        related_notes: carried.relatedNotes,
+        highlights: rebaseHighlightsForSegments(
+          carried.highlights,
+          carried.highlightSegments,
+          result.video_segments || [],
+        ),
+        course_ids: await this.courseIdsFor(job, carried.previousForCourses),
+        provenance,
+        created_at: carried.createdAt || now,
+        updated_at: now,
+      };
+      saved = await this.plugin.artifactStore.save(artifact);
+      this.plugin.memoryIndex.upsert(saved);
+    } finally {
+      releaseClaim();
+    }
+    if (forkedFrom) await this.dropStaleRecordId(job.notePath, forkedFrom.artifact_id);
     if (saved.transcript?.trim()) {
       try {
         const reproducibility = await createReproducibilityManifest({
@@ -1060,6 +1072,7 @@ export class JobService {
     };
     result.timing_quality = saved.timing_quality;
     job.input.artifactId = saved.artifact_id;
+    job.input.claimedArtifactId = saved.artifact_id;
     job.input.highlightedSegmentIds = saved.highlights.map((highlight) => highlight.segment_id);
     return saved;
   }
@@ -1071,6 +1084,62 @@ export class JobService {
       if (error instanceof ArtifactNotFoundError) return undefined;
       throw error;
     }
+  }
+
+  /**
+   * The note that holds a record, checked to exist: the record's own path, then the links table,
+   * then an older note naming it in its properties. Null when none can be found.
+   */
+  noteForRecord(artifactId: string, notePath?: string): TFile | null {
+    const vault = this.plugin.app.vault;
+    for (const path of [notePath, this.plugin.noteLinks.pathFor(artifactId)]) {
+      const file = path ? vault.getAbstractFileByPath(path) : null;
+      if (file instanceof TFile) return file;
+    }
+    const legacy = this.noteCarryingId(artifactId);
+    const file = legacy ? vault.getAbstractFileByPath(legacy) : null;
+    return file instanceof TFile ? file : null;
+  }
+
+  /** The record a note uses ('' when it has none): its links entry, else an older property. */
+  recordIdOf(file: TFile): string {
+    const frontmatterId: unknown =
+      this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+    return (
+      this.plugin.noteLinks.get(file.path)?.artifactId ||
+      (typeof frontmatterId === 'string' ? frontmatterId.trim() : '')
+    );
+  }
+
+  private claims = new Map<string, Promise<void>>();
+
+  /** Wait for any other claim on this video, then hold it until the returned release is called. */
+  private async acquireClaim(key: string): Promise<() => void> {
+    const before = this.claims.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const chained = before.then(() => held);
+    this.claims.set(key, chained);
+    await before;
+    return () => {
+      release();
+      if (this.claims.get(key) === chained) this.claims.delete(key);
+    };
+  }
+
+  /**
+   * After a note got its own record, an older id in its properties (copied from the original)
+   * would still point readers at the original's record.
+   */
+  private async dropStaleRecordId(notePath: string | undefined, staleId: string): Promise<void> {
+    const file = notePath ? this.plugin.app.vault.getAbstractFileByPath(notePath) : null;
+    if (!(file instanceof TFile)) return;
+    const current: unknown =
+      this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+    if (typeof current !== 'string' || current.trim() !== staleId) return;
+    await this.plugin.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+      if (fm.video_artifact_id === staleId) delete fm.video_artifact_id;
+    });
   }
 
   /** Another note whose properties still name this record (older notes carried the id). */

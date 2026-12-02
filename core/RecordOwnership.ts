@@ -12,9 +12,9 @@ interface RecordLike {
 export type RecordOwnership =
   /** Save to the record the video's id names. */
   | { kind: 'same' }
-  /** This note already has its own record of this video (an earlier copy): save there. */
+  /** Save to a record this note already has (claimed earlier in this run, or an earlier copy). */
   | { kind: 'own'; artifactId: string }
-  /** The video's record belongs to another note that still exists: this note gets a new record. */
+  /** The video's record belongs to another note, or this note is a fresh copy: a new record. */
   | { kind: 'fork' };
 
 export function decideRecordOwnership(input: {
@@ -24,16 +24,24 @@ export function decideRecordOwnership(input: {
   sourceHash: string;
   /** The id the video names, and that record if it exists. */
   candidate?: RecordLike;
+  /** The record this run already saved to (an auto-rename saves again under the new name). */
+  claimed?: RecordLike;
   /** The record the links table gives for this note, when it is not the candidate. */
   linked?: RecordLike;
+  /** The note was just copied for a re-run: it never takes an existing record of the video. */
+  isCopy?: boolean;
   noteExists: (path: string) => boolean;
   /**
    * Another note whose properties still carry the candidate's id (notes written before records
-   * kept their note's path). Such a note owns the record even when the record's path is stale.
+   * kept their note's path). Such a note owns the record when the record's own path is lost.
    */
   propertyOwner?: string;
 }): RecordOwnership {
-  const { notePath, sourceHash, candidate, linked, noteExists, propertyOwner } = input;
+  const { notePath, sourceHash, candidate, claimed, linked, isCopy, noteExists, propertyOwner } =
+    input;
+  if (claimed && claimed.source.source_hash === sourceHash) {
+    return { kind: 'own', artifactId: claimed.artifact_id };
+  }
   if (!notePath) return { kind: 'same' };
   if (
     linked &&
@@ -43,10 +51,14 @@ export function decideRecordOwnership(input: {
   ) {
     return { kind: 'own', artifactId: linked.artifact_id };
   }
-  const owner = candidate?.source.note_path;
-  // A rename leaves the old path empty, so only a note that is still there keeps its record.
-  if (owner && owner !== notePath && noteExists(owner)) return { kind: 'fork' };
-  if (candidate && propertyOwner && propertyOwner !== notePath) return { kind: 'fork' };
+  if (!candidate) return { kind: 'same' };
+  const owner = candidate.source.note_path;
+  // A copy made for a re-run is a new note: even a record whose note was deleted is not its own.
+  if (isCopy) return owner === notePath ? { kind: 'same' } : { kind: 'fork' };
+  if (owner === notePath) return { kind: 'same' };
+  if (owner && noteExists(owner)) return { kind: 'fork' };
+  // The record's path is lost or out of date: an older note naming it in its properties owns it.
+  if (propertyOwner && propertyOwner !== notePath) return { kind: 'fork' };
   return { kind: 'same' };
 }
 

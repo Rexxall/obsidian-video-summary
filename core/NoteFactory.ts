@@ -26,6 +26,16 @@ export interface NoteFactoryOptions {
  * 建笔记相关的纯操作，从旧视图的 createNoteForPart / createNoteFromWebhookResult 移出来，
  * 保留 YAML 和文件名冲突处理；待处理状态只保存在属性中，不写空白正文模板。
  */
+/** Properties a re-run copy does not take over from the original. */
+const COPY_DROPS = [
+  'video_artifact_id',
+  'video_course_id',
+  'video_course_ids',
+  'video_course_item_id',
+  'video_course_position',
+  'video_review_due',
+];
+
 export class NoteFactory {
   private app: App;
 
@@ -151,9 +161,9 @@ export class NoteFactory {
       fm.video_summary_status = 'pending';
       if ('status' in fm) fm.status = 'pending';
       // The copy gets its own record and stays out of the original's course; an older note's
-      // record id would point it back at the original's record.
-      for (const key of ['video_artifact_id', 'video_course_id', 'video_course_ids'])
-        delete fm[key];
+      // record id would point it back at the original's record. Its study progress starts empty,
+      // so the original's review date does not apply; the first write sets the copy's own.
+      for (const key of COPY_DROPS) delete fm[key];
     });
     return copy;
   }

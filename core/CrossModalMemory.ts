@@ -80,15 +80,15 @@ export interface MemorySearchResult {
   generated_at: string;
   updated_at: string;
   /**
-   * Every note that holds this same piece of evidence. Two notes of one video (a re-run written
-   * into a copy) each keep a record, and the search shows them as one result.
+   * Every note that holds this same piece of evidence, with the record it came from. Two notes
+   * of one video (a re-run written into a copy) each keep a record; the search shows one result.
    */
-  note_paths: string[];
+  notes: Array<{ artifact_id: string; note_path?: string }>;
 }
 
 interface MemoryRecord extends Omit<
   MemorySearchResult,
-  'snippet' | 'highlights' | 'score' | 'score_explanation' | 'note_paths'
+  'snippet' | 'highlights' | 'score' | 'score_explanation' | 'notes'
 > {
   normalized_text: string;
   tokens: Set<string>;
@@ -484,7 +484,7 @@ function scoreRecord(
     score_explanation: components,
     generated_at: record.generated_at,
     updated_at: record.updated_at,
-    note_paths: record.note_path ? [record.note_path] : [],
+    notes: [{ artifact_id: record.artifact_id, note_path: record.note_path }],
   };
 }
 
@@ -720,7 +720,9 @@ function roundScore(value: number): number {
 
 /**
  * Keep the first (best ranked) result of each piece of evidence that several notes of the same
- * video hold, and list all of those notes on it. Results are already sorted best first.
+ * video hold, and list all of those notes on it. Results are already sorted best first. The key
+ * keeps the evidence word for word (only spacing is folded): search folds away symbols such as
+ * < and >, and two lines that differ only there are different evidence.
  */
 function mergeSameVideo(
   artifactOf: (artifactId: string) => VideoKnowledgeArtifact | undefined,
@@ -733,15 +735,16 @@ function mergeSameVideo(
       video,
       result.evidence_type,
       result.timestamp ?? '',
-      normalizeSearchText(result.text),
+      result.text.replace(/\s+/g, ' ').trim(),
     ].join('\u0000');
     const first = kept.get(key);
     if (!first) {
       kept.set(key, result);
       return true;
     }
-    for (const path of result.note_paths) {
-      if (!first.note_paths.includes(path)) first.note_paths.push(path);
+    for (const note of result.notes) {
+      if (!first.notes.some((known) => known.artifact_id === note.artifact_id))
+        first.notes.push(note);
     }
     return false;
   };

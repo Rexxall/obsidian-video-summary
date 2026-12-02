@@ -3367,10 +3367,16 @@ body {
 }
 .vs-memory-relation-source {
   display: grid;
-  grid-template-columns: max-content minmax(180px, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 5px 10px;
   align-items: center;
   margin: 8px 0;
+}
+.vs-memory-relation-source > * {
+  min-width: 0;
+}
+.vs-memory-relation-source select {
+  max-width: 100%;
 }
 .vs-memory-relation-source span {
   grid-column: 2;
@@ -3522,7 +3528,7 @@ body {
     width: auto;
   }
   .vs-memory-relation-source {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .vs-memory-relation-source span {
     grid-column: 1;

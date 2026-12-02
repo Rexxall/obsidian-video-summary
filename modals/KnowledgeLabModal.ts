@@ -15,6 +15,7 @@ import { safeExternalHttpUrl, safeManagedVaultImagePath } from '../utils/SafeExt
 
 import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
+import { noteMenuEntries } from '../core/NoteMenuLabels';
 export type KnowledgeLabMode = 'memory' | 'claim-lab';
 
 /**
@@ -246,25 +247,30 @@ export class KnowledgeLabModal extends Modal {
         text: result.evidence_type,
       });
       // The same video in several notes shows as one result; the count opens any of them.
-      if (result.note_paths.length > 1) {
-        const notes = heading.createEl('button', {
+      const notes = noteMenuEntries(
+        result.notes
+          .map((note) => this.plugin.jobService.noteForRecord(note.artifact_id, note.note_path))
+          .filter((file): file is TFile => file instanceof TFile),
+      );
+      if (notes.length > 1) {
+        const chip = heading.createEl('button', {
           cls: 'vs-memory-notes',
-          text: tr(`${result.note_paths.length} 篇笔记`, `${result.note_paths.length} notes`),
-          attr: { type: 'button', title: result.note_paths.join('\n') },
+          text: tr(`${notes.length} 篇笔记`, `${notes.length} notes`),
+          attr: { type: 'button', title: notes.map((note) => note.file.path).join('\n') },
         });
-        notes.addEventListener('click', (event) => {
+        chip.addEventListener('click', (event) => {
           // The click must not reach the page, which would close the menu straight away.
           event.preventDefault();
           event.stopPropagation();
           const menu = new Menu();
-          for (const path of result.note_paths) {
+          for (const note of notes) {
             menu.addItem((item) =>
               item
-                .setTitle(path.split('/').pop()?.replace(/\.md$/, '') || path)
+                .setTitle(note.label)
                 .setIcon('file-text')
                 .onClick(() => {
                   this.close();
-                  void this.app.workspace.openLinkText(path, '', false);
+                  void this.app.workspace.getLeaf(false).openFile(note.file);
                 }),
             );
           }

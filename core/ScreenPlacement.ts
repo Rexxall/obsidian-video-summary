@@ -284,3 +284,14 @@ export function placeScreenBlocks(
     placed: todo.length,
   };
 }
+
+/** Whether a note other than `except` links to or embeds the file at `path`. */
+export function linkedFromElsewhere(
+  resolvedLinks: Record<string, Record<string, number>>,
+  path: string,
+  except: string,
+): boolean {
+  return Object.entries(resolvedLinks).some(
+    ([source, targets]) => source !== except && (targets[path] ?? 0) > 0,
+  );
+}

@@ -259,12 +259,34 @@ void test('two notes of the same video show as one result that lists both notes'
   assert.equal(new Set(keys).size, keys.length);
   assert.ok(sameVideo.length > 0);
   for (const result of sameVideo) {
-    assert.deepEqual([...result.note_paths].sort(), [
+    assert.deepEqual(result.notes.map((note) => note.note_path).sort(), [
       'Videos/same-video (1).md',
       'Videos/same-video.md',
     ]);
   }
   const otherResults = results.filter((result) => result.artifact_id === 'other-video');
   assert.ok(otherResults.length > 0);
-  for (const result of otherResults) assert.deepEqual(result.note_paths, ['Videos/other-video.md']);
+  for (const result of otherResults) {
+    assert.deepEqual(result.notes, [
+      { artifact_id: 'other-video', note_path: 'Videos/other-video.md' },
+    ]);
+  }
+});
+
+void test('evidence that differs only in symbols search ignores is not merged', () => {
+  const first = richArtifact('threshold-a');
+  const second = richArtifact('threshold-b');
+  second.source = { ...first.source, note_path: 'Videos/threshold-b.md' };
+  first.segments = [{ ...first.segments[0], start: 20, end: 25, text: 'Threshold x > 5' }];
+  second.segments = [{ ...second.segments[0], start: 20, end: 25, text: 'Threshold x < 5' }];
+  first.transcript = 'Threshold x > 5';
+  second.transcript = 'Threshold x < 5';
+  const index = new CrossModalMemoryIndex();
+  index.rebuild([first, second]);
+  const texts = index
+    .search('Threshold')
+    .filter((result) => result.evidence_type === 'transcript')
+    .map((result) => result.text)
+    .sort();
+  assert.deepEqual(texts, ['Threshold x < 5', 'Threshold x > 5']);
 });

@@ -496,6 +496,10 @@ export interface VideoInput {
   attentionAssessment?: boolean;
   generateLearning?: boolean;
   artifactId?: string;
+  /** A re-run copy: the record of the note it was copied from. The copy gets its own record. */
+  copiedFromArtifactId?: string;
+  /** The record this run already saved to; later saves of the same run (auto-rename) keep it. */
+  claimedArtifactId?: string;
   highlightedSegmentIds?: string[];
   /** Reprocess only persisted raw inputs; the backend must not download/transcribe. */
   skipSourceFetch?: boolean;
