@@ -1,4 +1,4 @@
-import { App, Menu, Modal, Notice, TFile, TFolder, normalizePath, setIcon } from 'obsidian';
+import { App, Modal, Notice, TFile, TFolder, normalizePath, setIcon } from 'obsidian';
 import type VideoSummaryPlugin from '../main';
 import type { VideoKnowledgeArtifact } from '../types';
 import { buildClaimLabReport, stableTextHash, upsertClaimLabMarkdown } from '../core/ClaimLab';
@@ -15,6 +15,7 @@ import { safeExternalHttpUrl, safeManagedVaultImagePath } from '../utils/SafeExt
 
 import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
+import { contentTypeLabel } from '../utils/labels';
 import { noteMenuEntries } from '../core/NoteMenuLabels';
 import { isCopyArtifactId } from '../core/RecordOwnership';
 export type KnowledgeLabMode = 'memory' | 'claim-lab';
@@ -48,19 +49,15 @@ export class KnowledgeLabModal extends Modal {
           ? tr('跨模态视频记忆搜索', 'Search video memory across media')
           : tr('多视频论点实验室', 'Multi-video claim lab'),
     });
-    this.contentEl.createEl('p', {
-      cls: 'vs-knowledge-lab-intro',
-      text:
-        this.mode === 'memory'
-          ? tr(
-              '从持久化工件重建本地索引：标题、时间段文稿、画面文字、OCR、视觉证据与主张。',
-              'Rebuilds a local index from saved artifacts: titles, timed transcript, on-screen text, OCR, visual evidence and claims.',
-            )
-          : tr(
-              '选择至少两个已持久化工件，生成保留真实证据与复核状态的可编辑 Markdown。',
-              'Pick at least two saved artifacts to build editable Markdown that keeps real evidence and review status.',
-            ),
-    });
+    if (this.mode !== 'memory') {
+      this.contentEl.createEl('p', {
+        cls: 'vs-knowledge-lab-intro',
+        text: tr(
+          '选择至少两个已持久化工件，生成保留真实证据与复核状态的可编辑 Markdown。',
+          'Pick at least two saved artifacts to build editable Markdown that keeps real evidence and review status.',
+        ),
+      });
+    }
     const loading = this.contentEl.createDiv({ cls: 'vs-knowledge-lab-loading' });
     loading.setText(tr('正在读取本地知识工件…', 'Reading local knowledge artifacts…'));
     void this.loadAndRender(loading);
@@ -124,26 +121,23 @@ export class KnowledgeLabModal extends Modal {
       '',
       ...uniqueStrings(this.artifacts.map((artifact) => artifact.platform)),
     ]);
-    const contentType = labeledSelect(filtersEl, tr('类型', 'Type'), [
-      '',
-      'course',
-      'interview',
-      'tutorial',
-      'news',
-      'meeting',
-      'review',
-      'general',
-    ]);
+    const contentType = labeledSelect(
+      filtersEl,
+      tr('类型', 'Type'),
+      ['', 'course', 'interview', 'tutorial', 'news', 'meeting', 'review', 'general'],
+      contentTypeLabel,
+    );
     const courseId = labeledInput(
       filtersEl,
       tr('课程 ID', 'Course ID'),
       tr('任意课程', 'Any course'),
     );
-    const dateField = labeledSelect(filtersEl, tr('日期字段', 'Date field'), [
-      'either',
-      'generated',
-      'updated',
-    ]);
+    const dateField = labeledSelect(
+      filtersEl,
+      tr('日期字段', 'Date field'),
+      ['either', 'generated', 'updated'],
+      dateFieldLabel,
+    );
     const dateFrom = labeledInput(filtersEl, tr('起始日期', 'From'), '', 'date');
     const dateTo = labeledInput(filtersEl, tr('结束日期', 'To'), '', 'date');
 
@@ -163,12 +157,6 @@ export class KnowledgeLabModal extends Modal {
         text: artifact.title || artifact.artifact_id,
         value: artifact.artifact_id,
       });
-    });
-    relationRow.createSpan({
-      text: tr(
-        '建议不会自动写入；每条关系都需要再次明确确认。',
-        'Suggestions are never written automatically; every relation needs your confirmation.',
-      ),
     });
 
     const status = this.contentEl.createDiv({ cls: 'vs-memory-status' });
@@ -193,10 +181,7 @@ export class KnowledgeLabModal extends Modal {
       const results = index.search(query.value, { filters, limit: 50 });
       status.setText(
         query.value.trim()
-          ? tr(
-              `找到 ${results.length} 条证据；排名可展开查看本地评分组成`,
-              `Found ${results.length} pieces of evidence; expand a rank to see its local score`,
-            )
+          ? tr(`${results.length} 条`, `${results.length} found`)
           : tr('请输入搜索词', 'Enter a search term'),
       );
       this.renderMemoryResults(resultsEl, results, index, sourceArtifact.value || undefined);
@@ -243,17 +228,22 @@ export class KnowledgeLabModal extends Modal {
       } else {
         heading.createEl('strong', { text: result.title });
       }
-      heading.createSpan({
-        cls: 'vs-memory-evidence-type',
-        text: result.evidence_type,
-      });
-      // The same video in several notes shows as one result; the count opens any of them.
-      if (result.notes.length > 1) void this.renderNotesChip(heading.createSpan(), result);
+      const evidence = evidenceTypeView(result.evidence_type);
+      setIcon(
+        heading.createSpan({
+          cls: 'vs-memory-evidence-type',
+          attr: { 'aria-label': evidence.label, title: evidence.label },
+        }),
+        evidence.icon,
+      );
       heading.createSpan({
         cls: 'vs-memory-score',
         text: result.score.toFixed(2),
         attr: { title: tr('确定性本地评分', 'Deterministic local score') },
       });
+      // The same video in several notes shows as one result; the count opens any of them.
+      // It comes last so its list can open right-aligned under it.
+      if (result.notes.length > 1) void this.renderNotesChip(heading.createSpan(), result);
 
       const snippet = card.createEl('p', { cls: 'vs-memory-snippet' });
       renderHighlightedText(snippet, result.snippet, result.highlights);
@@ -262,7 +252,7 @@ export class KnowledgeLabModal extends Modal {
         [
           result.author,
           result.platform,
-          result.content_type,
+          result.content_type ? contentTypeLabel(result.content_type) : undefined,
           result.evidence_type === 'claim' && result.claim_review_state
             ? tr(
                 `主张状态 ${result.claim_review_state}`,
@@ -311,7 +301,11 @@ export class KnowledgeLabModal extends Modal {
       recordOf.set(file.path, note.artifact_id);
       return file;
     });
-    const notes = noteMenuEntries(files.filter((file): file is TFile => file instanceof TFile));
+    // The list sits in the card, so it has room for longer names than a menu.
+    const notes = noteMenuEntries(
+      files.filter((file): file is TFile => file instanceof TFile),
+      64,
+    );
     if (notes.length < 2) {
       slot.remove();
       return;
@@ -327,26 +321,46 @@ export class KnowledgeLabModal extends Modal {
     chip.createSpan({ text: tr(`${notes.length} 篇笔记`, `${notes.length} notes`) });
     setIcon(chip.createSpan({ cls: 'vs-memory-notes-caret' }), 'chevron-down');
     slot.replaceWith(chip);
+    chip.setAttr('aria-expanded', 'false');
+    // The list opens inside the card, right under the chip: it covers no result and stays in the dialog.
+    let list: HTMLElement | null = null;
+    const close = () => {
+      list?.remove();
+      list = null;
+      chip.setAttr('aria-expanded', 'false');
+    };
     chip.addEventListener('click', (event) => {
-      // The click must not reach the page, which would close the menu straight away.
-      event.preventDefault();
-      event.stopPropagation();
-      const menu = new Menu();
-      for (const note of notes) {
-        menu.addItem((item) =>
-          item
-            .setTitle(note.label)
-            // A re-run copy shows as a copy; the note it came from as a plain note.
-            .setIcon(isCopy(recordOf.get(note.file.path)) ? 'copy' : 'file-text')
-            .onClick(() => {
-              this.close();
-              void this.app.workspace.getLeaf(false).openFile(note.file);
-            }),
-        );
+      if (list) {
+        close();
+        return;
       }
-      // Under the chip, so it covers no result and opens in the same place from the keyboard.
-      const anchor = chip.getBoundingClientRect();
-      menu.showAtPosition({ x: anchor.left, y: anchor.bottom + 4, overlap: false });
+      const card = chip.closest('.vs-memory-result');
+      const heading = chip.parentElement;
+      if (!card || !heading) return;
+      list = createDiv({ cls: 'vs-memory-notes-list', attr: { role: 'menu' } });
+      heading.after(list);
+      chip.setAttr('aria-expanded', 'true');
+      for (const note of notes) {
+        const item = list.createEl('button', {
+          cls: 'vs-memory-notes-item',
+          attr: { type: 'button', role: 'menuitem', title: note.file.path },
+        });
+        // A re-run copy shows as a copy; the note it came from as a plain note.
+        setIcon(item.createSpan(), isCopy(recordOf.get(note.file.path)) ? 'copy' : 'file-text');
+        item.createSpan({ text: note.label });
+        item.addEventListener('click', () => {
+          this.close();
+          void this.app.workspace.getLeaf(false).openFile(note.file);
+        });
+      }
+      list.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        close();
+        chip.focus();
+      });
+      // Opened from the keyboard (no pointer click), focus moves into the list.
+      if (event.detail === 0) list.querySelector<HTMLButtonElement>('button')?.focus();
     });
   }
 
@@ -589,10 +603,32 @@ function labeledInput(
   });
 }
 
+function dateFieldLabel(value: string): string {
+  return (
+    {
+      either: tr('任一日期', 'Either date'),
+      generated: tr('生成日期', 'Created'),
+      updated: tr('更新日期', 'Updated'),
+    }[value] || value
+  );
+}
+
+function evidenceTypeView(type: MemorySearchResult['evidence_type']): { icon: string; label: string } {
+  return {
+    title: { icon: 'heading', label: tr('标题', 'Title') },
+    transcript: { icon: 'quote', label: tr('文稿', 'Transcript') },
+    'visual-text': { icon: 'type', label: tr('画面文字', 'On-screen text') },
+    'visual-evidence': { icon: 'image', label: tr('画面证据', 'Visual evidence') },
+    ocr: { icon: 'scan-text', label: tr('OCR 文字', 'OCR text') },
+    claim: { icon: 'flag', label: tr('主张', 'Claim') },
+  }[type];
+}
+
 function labeledSelect(
   container: HTMLElement,
   label: string,
   values: readonly string[],
+  labelOf: (value: string) => string = (value) => value,
 ): HTMLSelectElement {
   const wrapper = container.createEl('label', { cls: 'vs-knowledge-field' });
   wrapper.createSpan({ text: label });
@@ -600,7 +636,7 @@ function labeledSelect(
   values.forEach((value) => {
     select.createEl('option', {
       value,
-      text: value || tr('全部', 'All'),
+      text: value ? labelOf(value) : tr('全部', 'All'),
     });
   });
   return select;

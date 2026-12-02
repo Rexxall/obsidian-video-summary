@@ -16926,6 +16926,19 @@ function cssEscape(value) {
   return value.replace(/["\\]/g, "\\$&");
 }
 
+// utils/labels.ts
+function contentTypeLabel(type) {
+  return {
+    course: tr("\u8BFE\u7A0B", "Lecture"),
+    interview: tr("\u8BBF\u8C08", "Interview"),
+    tutorial: tr("\u6559\u7A0B", "Tutorial"),
+    news: tr("\u65B0\u95FB", "News"),
+    meeting: tr("\u4F1A\u8BAE", "Meeting"),
+    review: tr("\u8BC4\u6D4B", "Review"),
+    general: tr("\u901A\u7528", "General")
+  }[type] || type;
+}
+
 // views/panels/SourceHealthCard.ts
 var import_obsidian17 = require("obsidian");
 var SPEECH_TTL_MS = 5 * 60 * 1e3;
@@ -17764,17 +17777,6 @@ async function queueLearningUpgrade(ctx, job) {
   ctx.state.tab = "jobs";
   ctx.closeDetail();
   new import_obsidian18.Notice(tr("\u5DF2\u63D0\u4EA4\u5B66\u4E60\u5361\u751F\u6210\u4EFB\u52A1", "Sent to generate learning cards"));
-}
-function contentTypeLabel(type) {
-  return {
-    course: tr("\u8BFE\u7A0B", "Lecture"),
-    interview: tr("\u8BBF\u8C08", "Interview"),
-    tutorial: tr("\u6559\u7A0B", "Tutorial"),
-    news: tr("\u65B0\u95FB", "News"),
-    meeting: tr("\u4F1A\u8BAE", "Meeting"),
-    review: tr("\u8BC4\u6D4B", "Review"),
-    general: tr("\u901A\u7528", "General")
-  }[type] || type;
 }
 function attentionLabel(action) {
   return {
@@ -26820,7 +26822,7 @@ function mergeSameVideo(artifactOf) {
 var import_obsidian30 = require("obsidian");
 
 // core/NoteMenuLabels.ts
-function noteMenuEntries(files) {
+function noteMenuEntries(files, width = 48) {
   const unique = files.filter(
     (file, index) => files.findIndex((other) => other.path === file.path) === index
   );
@@ -26835,9 +26837,9 @@ function noteMenuEntries(files) {
   }
   return unique.map((file) => {
     if ((counts.get(file.basename) ?? 0) < 2 || !folderOf(file))
-      return { file, label: shortened(file.basename) };
+      return { file, label: shortened(file.basename, width) };
     const clash = (nearCounts.get(`${file.basename}\0${near(file)}`) ?? 0) > 1;
-    return { file, label: `${shortened(file.basename)} \xB7 ${clash ? folderOf(file) : near(file)}` };
+    return { file, label: `${shortened(file.basename, width)} \xB7 ${clash ? folderOf(file) : near(file)}` };
   });
 }
 function shortened(name, width = 48) {
@@ -26876,16 +26878,15 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
     this.contentEl.createEl("h2", {
       text: this.mode === "memory" ? tr("\u8DE8\u6A21\u6001\u89C6\u9891\u8BB0\u5FC6\u641C\u7D22", "Search video memory across media") : tr("\u591A\u89C6\u9891\u8BBA\u70B9\u5B9E\u9A8C\u5BA4", "Multi-video claim lab")
     });
-    this.contentEl.createEl("p", {
-      cls: "vs-knowledge-lab-intro",
-      text: this.mode === "memory" ? tr(
-        "\u4ECE\u6301\u4E45\u5316\u5DE5\u4EF6\u91CD\u5EFA\u672C\u5730\u7D22\u5F15\uFF1A\u6807\u9898\u3001\u65F6\u95F4\u6BB5\u6587\u7A3F\u3001\u753B\u9762\u6587\u5B57\u3001OCR\u3001\u89C6\u89C9\u8BC1\u636E\u4E0E\u4E3B\u5F20\u3002",
-        "Rebuilds a local index from saved artifacts: titles, timed transcript, on-screen text, OCR, visual evidence and claims."
-      ) : tr(
-        "\u9009\u62E9\u81F3\u5C11\u4E24\u4E2A\u5DF2\u6301\u4E45\u5316\u5DE5\u4EF6\uFF0C\u751F\u6210\u4FDD\u7559\u771F\u5B9E\u8BC1\u636E\u4E0E\u590D\u6838\u72B6\u6001\u7684\u53EF\u7F16\u8F91 Markdown\u3002",
-        "Pick at least two saved artifacts to build editable Markdown that keeps real evidence and review status."
-      )
-    });
+    if (this.mode !== "memory") {
+      this.contentEl.createEl("p", {
+        cls: "vs-knowledge-lab-intro",
+        text: tr(
+          "\u9009\u62E9\u81F3\u5C11\u4E24\u4E2A\u5DF2\u6301\u4E45\u5316\u5DE5\u4EF6\uFF0C\u751F\u6210\u4FDD\u7559\u771F\u5B9E\u8BC1\u636E\u4E0E\u590D\u6838\u72B6\u6001\u7684\u53EF\u7F16\u8F91 Markdown\u3002",
+          "Pick at least two saved artifacts to build editable Markdown that keeps real evidence and review status."
+        )
+      });
+    }
     const loading = this.contentEl.createDiv({ cls: "vs-knowledge-lab-loading" });
     loading.setText(tr("\u6B63\u5728\u8BFB\u53D6\u672C\u5730\u77E5\u8BC6\u5DE5\u4EF6\u2026", "Reading local knowledge artifacts\u2026"));
     void this.loadAndRender(loading);
@@ -26944,26 +26945,23 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
       "",
       ...uniqueStrings5(this.artifacts.map((artifact) => artifact.platform))
     ]);
-    const contentType = labeledSelect(filtersEl, tr("\u7C7B\u578B", "Type"), [
-      "",
-      "course",
-      "interview",
-      "tutorial",
-      "news",
-      "meeting",
-      "review",
-      "general"
-    ]);
+    const contentType = labeledSelect(
+      filtersEl,
+      tr("\u7C7B\u578B", "Type"),
+      ["", "course", "interview", "tutorial", "news", "meeting", "review", "general"],
+      contentTypeLabel
+    );
     const courseId = labeledInput(
       filtersEl,
       tr("\u8BFE\u7A0B ID", "Course ID"),
       tr("\u4EFB\u610F\u8BFE\u7A0B", "Any course")
     );
-    const dateField = labeledSelect(filtersEl, tr("\u65E5\u671F\u5B57\u6BB5", "Date field"), [
-      "either",
-      "generated",
-      "updated"
-    ]);
+    const dateField = labeledSelect(
+      filtersEl,
+      tr("\u65E5\u671F\u5B57\u6BB5", "Date field"),
+      ["either", "generated", "updated"],
+      dateFieldLabel
+    );
     const dateFrom = labeledInput(filtersEl, tr("\u8D77\u59CB\u65E5\u671F", "From"), "", "date");
     const dateTo = labeledInput(filtersEl, tr("\u7ED3\u675F\u65E5\u671F", "To"), "", "date");
     const relationRow = this.contentEl.createDiv({ cls: "vs-memory-relation-source" });
@@ -26982,12 +26980,6 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
         text: artifact.title || artifact.artifact_id,
         value: artifact.artifact_id
       });
-    });
-    relationRow.createSpan({
-      text: tr(
-        "\u5EFA\u8BAE\u4E0D\u4F1A\u81EA\u52A8\u5199\u5165\uFF1B\u6BCF\u6761\u5173\u7CFB\u90FD\u9700\u8981\u518D\u6B21\u660E\u786E\u786E\u8BA4\u3002",
-        "Suggestions are never written automatically; every relation needs your confirmation."
-      )
     });
     const status = this.contentEl.createDiv({ cls: "vs-memory-status" });
     status.setText(
@@ -27009,10 +27001,7 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
       };
       const results = index.search(query.value, { filters, limit: 50 });
       status.setText(
-        query.value.trim() ? tr(
-          `\u627E\u5230 ${results.length} \u6761\u8BC1\u636E\uFF1B\u6392\u540D\u53EF\u5C55\u5F00\u67E5\u770B\u672C\u5730\u8BC4\u5206\u7EC4\u6210`,
-          `Found ${results.length} pieces of evidence; expand a rank to see its local score`
-        ) : tr("\u8BF7\u8F93\u5165\u641C\u7D22\u8BCD", "Enter a search term")
+        query.value.trim() ? tr(`${results.length} \u6761`, `${results.length} found`) : tr("\u8BF7\u8F93\u5165\u641C\u7D22\u8BCD", "Enter a search term")
       );
       this.renderMemoryResults(resultsEl, results, index, sourceArtifact.value || void 0);
     };
@@ -27050,16 +27039,20 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
       } else {
         heading.createEl("strong", { text: result.title });
       }
-      heading.createSpan({
-        cls: "vs-memory-evidence-type",
-        text: result.evidence_type
-      });
-      if (result.notes.length > 1) void this.renderNotesChip(heading.createSpan(), result);
+      const evidence = evidenceTypeView(result.evidence_type);
+      (0, import_obsidian30.setIcon)(
+        heading.createSpan({
+          cls: "vs-memory-evidence-type",
+          attr: { "aria-label": evidence.label, title: evidence.label }
+        }),
+        evidence.icon
+      );
       heading.createSpan({
         cls: "vs-memory-score",
         text: result.score.toFixed(2),
         attr: { title: tr("\u786E\u5B9A\u6027\u672C\u5730\u8BC4\u5206", "Deterministic local score") }
       });
+      if (result.notes.length > 1) void this.renderNotesChip(heading.createSpan(), result);
       const snippet = card.createEl("p", { cls: "vs-memory-snippet" });
       renderHighlightedText(snippet, result.snippet, result.highlights);
       const meta = card.createDiv({ cls: "vs-memory-meta" });
@@ -27067,7 +27060,7 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
         [
           result.author,
           result.platform,
-          result.content_type,
+          result.content_type ? contentTypeLabel(result.content_type) : void 0,
           result.evidence_type === "claim" && result.claim_review_state ? tr(
             `\u4E3B\u5F20\u72B6\u6001 ${result.claim_review_state}`,
             `Claim state ${result.claim_review_state}`
@@ -27103,7 +27096,10 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
       recordOf.set(file.path, note.artifact_id);
       return file;
     });
-    const notes = noteMenuEntries(files.filter((file) => file instanceof import_obsidian30.TFile));
+    const notes = noteMenuEntries(
+      files.filter((file) => file instanceof import_obsidian30.TFile),
+      64
+    );
     if (notes.length < 2) {
       slot.remove();
       return;
@@ -27119,20 +27115,43 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
     chip.createSpan({ text: tr(`${notes.length} \u7BC7\u7B14\u8BB0`, `${notes.length} notes`) });
     (0, import_obsidian30.setIcon)(chip.createSpan({ cls: "vs-memory-notes-caret" }), "chevron-down");
     slot.replaceWith(chip);
+    chip.setAttr("aria-expanded", "false");
+    let list2 = null;
+    const close = () => {
+      list2?.remove();
+      list2 = null;
+      chip.setAttr("aria-expanded", "false");
+    };
     chip.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      const menu = new import_obsidian30.Menu();
-      for (const note of notes) {
-        menu.addItem(
-          (item) => item.setTitle(note.label).setIcon(isCopy(recordOf.get(note.file.path)) ? "copy" : "file-text").onClick(() => {
-            this.close();
-            void this.app.workspace.getLeaf(false).openFile(note.file);
-          })
-        );
+      if (list2) {
+        close();
+        return;
       }
-      const anchor = chip.getBoundingClientRect();
-      menu.showAtPosition({ x: anchor.left, y: anchor.bottom + 4, overlap: false });
+      const card = chip.closest(".vs-memory-result");
+      const heading = chip.parentElement;
+      if (!card || !heading) return;
+      list2 = createDiv({ cls: "vs-memory-notes-list", attr: { role: "menu" } });
+      heading.after(list2);
+      chip.setAttr("aria-expanded", "true");
+      for (const note of notes) {
+        const item = list2.createEl("button", {
+          cls: "vs-memory-notes-item",
+          attr: { type: "button", role: "menuitem", title: note.file.path }
+        });
+        (0, import_obsidian30.setIcon)(item.createSpan(), isCopy(recordOf.get(note.file.path)) ? "copy" : "file-text");
+        item.createSpan({ text: note.label });
+        item.addEventListener("click", () => {
+          this.close();
+          void this.app.workspace.getLeaf(false).openFile(note.file);
+        });
+      }
+      list2.addEventListener("keydown", (event2) => {
+        if (event2.key !== "Escape") return;
+        event2.stopPropagation();
+        close();
+        chip.focus();
+      });
+      if (event.detail === 0) list2.querySelector("button")?.focus();
     });
   }
   renderKeyframe(card, result) {
@@ -27349,14 +27368,31 @@ function labeledInput(container, label, placeholder, type = "text") {
     attr: { type, placeholder, "aria-label": label }
   });
 }
-function labeledSelect(container, label, values) {
+function dateFieldLabel(value) {
+  return {
+    either: tr("\u4EFB\u4E00\u65E5\u671F", "Either date"),
+    generated: tr("\u751F\u6210\u65E5\u671F", "Created"),
+    updated: tr("\u66F4\u65B0\u65E5\u671F", "Updated")
+  }[value] || value;
+}
+function evidenceTypeView(type) {
+  return {
+    title: { icon: "heading", label: tr("\u6807\u9898", "Title") },
+    transcript: { icon: "quote", label: tr("\u6587\u7A3F", "Transcript") },
+    "visual-text": { icon: "type", label: tr("\u753B\u9762\u6587\u5B57", "On-screen text") },
+    "visual-evidence": { icon: "image", label: tr("\u753B\u9762\u8BC1\u636E", "Visual evidence") },
+    ocr: { icon: "scan-text", label: tr("OCR \u6587\u5B57", "OCR text") },
+    claim: { icon: "flag", label: tr("\u4E3B\u5F20", "Claim") }
+  }[type];
+}
+function labeledSelect(container, label, values, labelOf = (value) => value) {
   const wrapper = container.createEl("label", { cls: "vs-knowledge-field" });
   wrapper.createSpan({ text: label });
   const select = wrapper.createEl("select", { attr: { "aria-label": label } });
   values.forEach((value) => {
     select.createEl("option", {
       value,
-      text: value || tr("\u5168\u90E8", "All")
+      text: value ? labelOf(value) : tr("\u5168\u90E8", "All")
     });
   });
   return select;

@@ -10,6 +10,7 @@ interface NoteFileLike {
  */
 export function noteMenuEntries<T extends NoteFileLike>(
   files: T[],
+  width = 48,
 ): Array<{ file: T; label: string }> {
   const unique = files.filter(
     (file, index) => files.findIndex((other) => other.path === file.path) === index,
@@ -26,9 +27,9 @@ export function noteMenuEntries<T extends NoteFileLike>(
   }
   return unique.map((file) => {
     if ((counts.get(file.basename) ?? 0) < 2 || !folderOf(file))
-      return { file, label: shortened(file.basename) };
+      return { file, label: shortened(file.basename, width) };
     const clash = (nearCounts.get(`${file.basename}\u0000${near(file)}`) ?? 0) > 1;
-    return { file, label: `${shortened(file.basename)} · ${clash ? folderOf(file) : near(file)}` };
+    return { file, label: `${shortened(file.basename, width)} · ${clash ? folderOf(file) : near(file)}` };
   });
 }
 

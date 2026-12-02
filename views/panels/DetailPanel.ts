@@ -29,6 +29,7 @@ import { errorMessage } from '../../utils/errors';
 import { openPathInSystem } from '../../utils/desktop';
 import { isPlaceholderCover, smallerCover } from '../../core/CoverPlaceholder';
 import { tr } from '../../utils/i18n';
+import { contentTypeLabel } from '../../utils/labels';
 import { renderSourceHealth } from './SourceHealthCard';
 import { historyDetailTarget } from '../../core/NoteArtifactLinks';
 /** 详情层：结果预览 + 写入方式 + 失败日志。写入笔记前能先看到要写什么。 */
@@ -658,20 +659,6 @@ async function queueLearningUpgrade(ctx: ViewContext, job: Job) {
   ctx.state.tab = 'jobs';
   ctx.closeDetail();
   new Notice(tr('已提交学习卡生成任务', 'Sent to generate learning cards'));
-}
-
-function contentTypeLabel(type: string): string {
-  return (
-    {
-      course: tr('课程', 'Lecture'),
-      interview: tr('访谈', 'Interview'),
-      tutorial: tr('教程', 'Tutorial'),
-      news: tr('新闻', 'News'),
-      meeting: tr('会议', 'Meeting'),
-      review: tr('评测', 'Review'),
-      general: tr('通用', 'General'),
-    }[type] || type
-  );
 }
 
 function attentionLabel(action: 'watch' | 'skim' | 'skip'): string {
