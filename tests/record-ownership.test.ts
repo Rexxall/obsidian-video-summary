@@ -320,3 +320,16 @@ void test('a note at the record’s path that names another video does not hold 
   assert.deepEqual(decide('Inbox/Other video.md'), { kind: 'fork' });
   assert.deepEqual(decide('Inbox/New.md'), { kind: 'fork' });
 });
+
+void test('a record an older version left without a note is not taken by a copy naming it', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk copy.md',
+      sourceHash: HASH,
+      candidate: record('vka-base', undefined),
+      noteExists: exists('Inbox/Talk copy.md'),
+      carriers: ['Inbox/Talk copy.md'],
+    }),
+    { kind: 'fork' },
+  );
+});

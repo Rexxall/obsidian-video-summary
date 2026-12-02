@@ -66,8 +66,9 @@ export function decideRecordOwnership(input: {
   const ownerEvidence = input.ownerEvidence ?? (owner && noteExists(owner) ? 'silent' : undefined);
   const ownerOnly = (): RecordOwnership =>
     owner === notePath ? { kind: 'same' } : { kind: 'fork' };
-  // A deleted note's record is kept for it, and no other note takes it over.
-  if (!owner && candidate.source.note_removed_at) return { kind: 'fork' };
+  // A record with no note (its note was deleted; older versions left no mark) is kept for it,
+  // and no other note takes it over.
+  if (!owner) return { kind: 'fork' };
   // The note at the record's path backs it up: it keeps the record.
   if (owner && (ownerEvidence === 'names-it' || ownerEvidence === 'link-matches'))
     return ownerOnly();

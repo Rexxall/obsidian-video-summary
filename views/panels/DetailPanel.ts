@@ -59,15 +59,14 @@ export function renderDetailPanel(container: HTMLElement, ctx: ViewContext) {
     return;
   }
   const file = ctx.plugin.resolveHistoryNote(record);
-  const frontmatter: Record<string, unknown> | undefined = file
-    ? ctx.plugin.app.metadataCache.getFileCache(file)?.frontmatter
-    : undefined;
-  const linked =
-    typeof frontmatter?.video_artifact_id === 'string' ? frontmatter.video_artifact_id : '';
+  // The links table first; an older id property only when that record is really this note's.
   const target = historyDetailTarget(
     record,
     file?.path,
-    linked.trim() || (file ? ctx.plugin.noteLinks.get(file.path)?.artifactId : undefined),
+    file
+      ? ctx.plugin.noteLinks.get(file.path)?.artifactId ||
+          ctx.plugin.jobService.trustedPropertyId(file)
+      : undefined,
   );
   if (target) {
     ctx.state.detail = target;

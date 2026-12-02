@@ -16040,12 +16040,10 @@ function renderDetailPanel(container, ctx) {
     return;
   }
   const file = ctx.plugin.resolveHistoryNote(record);
-  const frontmatter = file ? ctx.plugin.app.metadataCache.getFileCache(file)?.frontmatter : void 0;
-  const linked = typeof frontmatter?.video_artifact_id === "string" ? frontmatter.video_artifact_id : "";
   const target2 = historyDetailTarget(
     record,
     file?.path,
-    linked.trim() || (file ? ctx.plugin.noteLinks.get(file.path)?.artifactId : void 0)
+    file ? ctx.plugin.noteLinks.get(file.path)?.artifactId || ctx.plugin.jobService.trustedPropertyId(file) : void 0
   );
   if (target2) {
     ctx.state.detail = target2;
@@ -20031,7 +20029,7 @@ function decideRecordOwnership(input) {
   const owner = candidate.source.note_path;
   const ownerEvidence = input.ownerEvidence ?? (owner && noteExists(owner) ? "silent" : void 0);
   const ownerOnly = () => owner === notePath ? { kind: "same" } : { kind: "fork" };
-  if (!owner && candidate.source.note_removed_at) return { kind: "fork" };
+  if (!owner) return { kind: "fork" };
   if (owner && (ownerEvidence === "names-it" || ownerEvidence === "link-matches"))
     return ownerOnly();
   if (carriers.length && !(owner && carriers.includes(owner))) {
@@ -22500,7 +22498,7 @@ function screenBlock(moment, sourceUrl) {
     ...lines.slice(1).map((line) => line ? `> ${line}` : ">")
   ].join("\n");
 }
-var WRITTEN_FRAME = /^!\[[^\]]*\]\(([^)\s]*-(?:%E7%94%BB%E9%9D%A2|画面)-\d+\.(?:jpe?g|png|webp))\)(?:\s*\[[^\]]*\]\([^)]*\))*\s*$/i;
+var WRITTEN_FRAME = /^!\[[^\]]*\]\(([^)\s]*-(?:%E7%94%BB%E9%9D%A2|画面)-\d+\.(?:jpe?g|png|webp))\)(?=.*\[\d{1,2}:\d{2}(?::\d{2})?\])(?:\s*\[[^\]]*\](?:\([^)]*\))?)+\s*$/i;
 function stripScreenBlocks(note, writtenFrames = false) {
   const images = [];
   const keep = [];
@@ -22655,7 +22653,9 @@ function linkedFromElsewhere(resolvedLinks, path, except) {
   );
 }
 function mentionsName(text2, name) {
-  return text2.includes(name) || text2.includes(encodeURI(name)) || text2.includes(encodeURIComponent(name));
+  const forms = [name, encodeURI(name), encodeURIComponent(name), linkTarget(name)];
+  const lower = text2.toLowerCase();
+  return forms.some((form) => text2.includes(form) || lower.includes(form.toLowerCase()));
 }
 function linkTargets(text2) {
   const targets = [];
@@ -23393,18 +23393,20 @@ ${buildInsertionContent(result)}`
   }
   async fileForArtifactId(artifactId) {
     const record = await this.loadIfStored(artifactId).catch(() => void 0);
-    if (record && !record.source.note_path && record.source.note_removed_at) return null;
-    const carriers = this.notesCarryingId(artifactId);
-    if (carriers.length) {
-      const carrier = this.plugin.app.vault.getAbstractFileByPath(carriers[0]);
-      if (carrier instanceof import_obsidian24.TFile) return carrier;
-    }
-    const known = record?.source.note_path ?? this.plugin.noteLinks.pathFor(artifactId);
-    const knownFile = known ? this.plugin.app.vault.getAbstractFileByPath(known) : null;
-    if (knownFile instanceof import_obsidian24.TFile) {
-      if (!record || await this.noteEvidence(knownFile, record) !== "contradicts")
-        return knownFile;
-      return null;
+    if (record) {
+      if (!record.source.note_path) return null;
+      const atPath = this.plugin.app.vault.getAbstractFileByPath(record.source.note_path);
+      const pathEvidence = atPath instanceof import_obsidian24.TFile ? await this.noteEvidence(atPath, record) : void 0;
+      if (atPath instanceof import_obsidian24.TFile && (pathEvidence === "names-it" || pathEvidence === "link-matches")) {
+        return atPath;
+      }
+      for (const path of this.notesCarryingId(artifactId)) {
+        const carrier = this.plugin.app.vault.getAbstractFileByPath(path);
+        if (carrier instanceof import_obsidian24.TFile && !await this.linkContradicts(carrier, record)) {
+          return carrier;
+        }
+      }
+      return atPath instanceof import_obsidian24.TFile && pathEvidence === "silent" ? atPath : null;
     }
     for (const file of this.plugin.app.vault.getMarkdownFiles()) {
       const cached = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
@@ -23933,21 +23935,41 @@ ${buildInsertionContent(result)}`
    * The note that holds a record, checked to exist: the record's own path, then the links table,
    * then an older note naming it in its properties. Null when none can be found.
    */
-  noteForRecord(artifactId, notePath) {
+  async noteForRecord(artifactId, notePath) {
     const vault = this.plugin.app.vault;
+    const record = this.plugin.memoryIndex.getArtifact(artifactId) ?? await this.loadIfStored(artifactId).catch(() => void 0);
+    if (!record?.source.note_path) return null;
+    const recordPath = record.source.note_path;
     const carriers = this.notesCarryingId(artifactId);
-    const belongs = (file) => {
+    const belongs = async (file) => {
       const linked = this.plugin.noteLinks.get(file.path)?.artifactId;
       if (linked && linked !== artifactId) return false;
-      if (carriers.length && !carriers.includes(file.path)) return false;
-      const named = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-      return typeof named !== "string" || named.trim() === artifactId;
+      if (carriers.length && !carriers.includes(file.path) && file.path !== recordPath)
+        return false;
+      return await this.noteEvidence(file, record) !== "contradicts";
     };
-    for (const path of [notePath, this.plugin.noteLinks.pathFor(artifactId), ...carriers]) {
+    const paths = [notePath, recordPath, this.plugin.noteLinks.pathFor(artifactId), ...carriers];
+    for (const path of paths) {
       const file = path ? vault.getAbstractFileByPath(path) : null;
-      if (file instanceof import_obsidian24.TFile && belongs(file)) return file;
+      if (file instanceof import_obsidian24.TFile && await belongs(file)) return file;
     }
     return null;
+  }
+  /**
+   * The record a note's older id property names, when that record really is this note's: its
+   * path is this note, or it has no path and was never left by a deleted note while this note
+   * is the only one naming it. A plain copy of a note keeps the property but not the record.
+   */
+  trustedPropertyId(file) {
+    const named = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+    if (typeof named !== "string" || !named.trim()) return void 0;
+    const id = named.trim();
+    const record = this.plugin.memoryIndex.getArtifact(id);
+    if (!record) return id;
+    if (record.source.note_path) return record.source.note_path === file.path ? id : void 0;
+    if (record.source.note_removed_at) return void 0;
+    const carriers = this.notesCarryingId(id);
+    return carriers.length === 1 && carriers[0] === file.path ? id : void 0;
   }
   /** A deleted copy's origin is forgotten, so a new note at the same path is not taken for it. */
   forgetCopy(path) {
@@ -23966,8 +23988,7 @@ ${buildInsertionContent(result)}`
   }
   /** The record a note uses ('' when it has none): its links entry, else an older property. */
   recordIdOf(file) {
-    const frontmatterId = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-    return this.plugin.noteLinks.get(file.path)?.artifactId || (typeof frontmatterId === "string" ? frontmatterId.trim() : "");
+    return this.plugin.noteLinks.get(file.path)?.artifactId || this.trustedPropertyId(file) || "";
   }
   /** Wait for any other claim on this video, then hold it until the returned release is called. */
   async acquireClaim(key) {
@@ -24011,6 +24032,13 @@ ${buildInsertionContent(result)}`
     const hash = await ArtifactStore.sourceHash({ url: link, source_hash: "" }).catch(() => "");
     if (!hash) return "silent";
     return hash === record.source.source_hash ? "link-matches" : "contradicts";
+  }
+  /** Whether a note's video link names another video than the record's. */
+  async linkContradicts(file, record) {
+    const link = this.plugin.videoUrlOf(file);
+    if (!link) return false;
+    const hash = await ArtifactStore.sourceHash({ url: link, source_hash: "" }).catch(() => "");
+    return !!hash && hash !== record.source.source_hash;
   }
   /** Notes whose properties still name this record (older notes carried the id). */
   notesCarryingId(artifactId) {
@@ -26899,30 +26927,7 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
         cls: "vs-memory-evidence-type",
         text: result.evidence_type
       });
-      const notes = noteMenuEntries(
-        result.notes.map((note) => this.plugin.jobService.noteForRecord(note.artifact_id, note.note_path)).filter((file) => file instanceof import_obsidian30.TFile)
-      );
-      if (notes.length > 1) {
-        const chip = heading.createEl("button", {
-          cls: "vs-memory-notes",
-          text: tr(`${notes.length} \u7BC7\u7B14\u8BB0`, `${notes.length} notes`),
-          attr: { type: "button", title: notes.map((note) => note.file.path).join("\n") }
-        });
-        chip.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          const menu = new import_obsidian30.Menu();
-          for (const note of notes) {
-            menu.addItem(
-              (item) => item.setTitle(note.label).setIcon("file-text").onClick(() => {
-                this.close();
-                void this.app.workspace.getLeaf(false).openFile(note.file);
-              })
-            );
-          }
-          menu.showAtMouseEvent(event);
-        });
-      }
+      if (result.notes.length > 1) void this.renderNotesChip(heading.createSpan(), result);
       heading.createSpan({
         cls: "vs-memory-score",
         text: result.score.toFixed(2),
@@ -26958,6 +26963,39 @@ var KnowledgeLabModal = class extends import_obsidian30.Modal {
           this.renderRelationReview(card, suggestArtifactRelation(source, target2));
         }
       }
+    });
+  }
+  /** "N notes" for a result several notes hold: only notes that are really there are counted. */
+  async renderNotesChip(slot, result) {
+    const files = await Promise.all(
+      result.notes.map(
+        (note) => this.plugin.jobService.noteForRecord(note.artifact_id, note.note_path)
+      )
+    );
+    const notes = noteMenuEntries(files.filter((file) => file instanceof import_obsidian30.TFile));
+    if (notes.length < 2) {
+      slot.remove();
+      return;
+    }
+    const chip = slot.createEl("button", {
+      cls: "vs-memory-notes",
+      text: tr(`${notes.length} \u7BC7\u7B14\u8BB0`, `${notes.length} notes`),
+      attr: { type: "button", title: notes.map((note) => note.file.path).join("\n") }
+    });
+    slot.replaceWith(chip);
+    chip.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const menu = new import_obsidian30.Menu();
+      for (const note of notes) {
+        menu.addItem(
+          (item) => item.setTitle(note.label).setIcon("file-text").onClick(() => {
+            this.close();
+            void this.app.workspace.getLeaf(false).openFile(note.file);
+          })
+        );
+      }
+      menu.showAtMouseEvent(event);
     });
   }
   renderKeyframe(card, result) {
@@ -31184,10 +31222,10 @@ Suggestion: ${result.hint}`) : "";
     panel?.openArtifact(file.path, artifactId, seconds);
   }
   async artifactIdForFile(file) {
-    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
-    const direct = String(frontmatter?.video_artifact_id || "").trim();
-    if (direct) return direct;
     const linked = this.noteLinks.get(file.path)?.artifactId;
+    if (linked) return linked;
+    const direct = this.jobService.trustedPropertyId(file);
+    if (direct) return direct;
     if (linked) return linked;
     const artifact = (await this.artifactStore.list()).find(
       (item) => item.source.note_path === file.path

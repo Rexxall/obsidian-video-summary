@@ -472,24 +472,28 @@ export class JobService {
   }
 
   private async fileForArtifactId(artifactId: string): Promise<TFile | null> {
-    // A note naming the record in its properties outranks a path whose note does not: that
-    // path may since have been taken by an unrelated note.
     const record = await this.loadIfStored(artifactId).catch(() => undefined);
-    // A deleted note's record goes to no note: an import of the video makes a new one.
-    if (record && !record.source.note_path && record.source.note_removed_at) return null;
-    const carriers = this.notesCarryingId(artifactId);
-    if (carriers.length) {
-      const carrier = this.plugin.app.vault.getAbstractFileByPath(carriers[0]);
-      if (carrier instanceof TFile) return carrier;
-    }
-    // Newer notes carry no id; the record knows its note, unless that note now says it belongs
-    // to another record or video.
-    const known = record?.source.note_path ?? this.plugin.noteLinks.pathFor(artifactId);
-    const knownFile = known ? this.plugin.app.vault.getAbstractFileByPath(known) : null;
-    if (knownFile instanceof TFile) {
-      if (!record || (await this.noteEvidence(knownFile, record)) !== 'contradicts')
-        return knownFile;
-      return null;
+    if (record) {
+      // A record with no note goes to no note: an import of the video makes a new one.
+      if (!record.source.note_path) return null;
+      // The note at the record's path when it backs the record up; else a note naming the record
+      // whose link does not say otherwise; else the path's note when it says nothing either way.
+      const atPath = this.plugin.app.vault.getAbstractFileByPath(record.source.note_path);
+      const pathEvidence =
+        atPath instanceof TFile ? await this.noteEvidence(atPath, record) : undefined;
+      if (
+        atPath instanceof TFile &&
+        (pathEvidence === 'names-it' || pathEvidence === 'link-matches')
+      ) {
+        return atPath;
+      }
+      for (const path of this.notesCarryingId(artifactId)) {
+        const carrier = this.plugin.app.vault.getAbstractFileByPath(path);
+        if (carrier instanceof TFile && !(await this.linkContradicts(carrier, record))) {
+          return carrier;
+        }
+      }
+      return atPath instanceof TFile && pathEvidence === 'silent' ? atPath : null;
     }
     for (const file of this.plugin.app.vault.getMarkdownFiles()) {
       const cached = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
@@ -1125,23 +1129,47 @@ export class JobService {
    * The note that holds a record, checked to exist: the record's own path, then the links table,
    * then an older note naming it in its properties. Null when none can be found.
    */
-  noteForRecord(artifactId: string, notePath?: string): TFile | null {
+  async noteForRecord(artifactId: string, notePath?: string): Promise<TFile | null> {
     const vault = this.plugin.app.vault;
+    const record =
+      this.plugin.memoryIndex.getArtifact(artifactId) ??
+      (await this.loadIfStored(artifactId).catch(() => undefined));
+    // A record with no note opens no note: an old copy naming it is not that note.
+    if (!record?.source.note_path) return null;
+    const recordPath = record.source.note_path;
     const carriers = this.notesCarryingId(artifactId);
-    // A note counts only when nothing says it belongs to another record.
-    const belongs = (file: TFile) => {
+    // A note counts only when nothing says it belongs to another record or video.
+    const belongs = async (file: TFile) => {
       const linked = this.plugin.noteLinks.get(file.path)?.artifactId;
       if (linked && linked !== artifactId) return false;
-      if (carriers.length && !carriers.includes(file.path)) return false;
-      const named: unknown =
-        this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-      return typeof named !== 'string' || named.trim() === artifactId;
+      if (carriers.length && !carriers.includes(file.path) && file.path !== recordPath)
+        return false;
+      return (await this.noteEvidence(file, record)) !== 'contradicts';
     };
-    for (const path of [notePath, this.plugin.noteLinks.pathFor(artifactId), ...carriers]) {
+    const paths = [notePath, recordPath, this.plugin.noteLinks.pathFor(artifactId), ...carriers];
+    for (const path of paths) {
       const file = path ? vault.getAbstractFileByPath(path) : null;
-      if (file instanceof TFile && belongs(file)) return file;
+      if (file instanceof TFile && (await belongs(file))) return file;
     }
     return null;
+  }
+
+  /**
+   * The record a note's older id property names, when that record really is this note's: its
+   * path is this note, or it has no path and was never left by a deleted note while this note
+   * is the only one naming it. A plain copy of a note keeps the property but not the record.
+   */
+  trustedPropertyId(file: TFile): string | undefined {
+    const named: unknown =
+      this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+    if (typeof named !== 'string' || !named.trim()) return undefined;
+    const id = named.trim();
+    const record = this.plugin.memoryIndex.getArtifact(id);
+    if (!record) return id;
+    if (record.source.note_path) return record.source.note_path === file.path ? id : undefined;
+    if (record.source.note_removed_at) return undefined;
+    const carriers = this.notesCarryingId(id);
+    return carriers.length === 1 && carriers[0] === file.path ? id : undefined;
   }
 
   /** A deleted copy's origin is forgotten, so a new note at the same path is not taken for it. */
@@ -1164,12 +1192,7 @@ export class JobService {
 
   /** The record a note uses ('' when it has none): its links entry, else an older property. */
   recordIdOf(file: TFile): string {
-    const frontmatterId: unknown =
-      this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-    return (
-      this.plugin.noteLinks.get(file.path)?.artifactId ||
-      (typeof frontmatterId === 'string' ? frontmatterId.trim() : '')
-    );
+    return this.plugin.noteLinks.get(file.path)?.artifactId || this.trustedPropertyId(file) || '';
   }
 
   private claims = new Map<string, Promise<void>>();
@@ -1221,6 +1244,14 @@ export class JobService {
     const hash = await ArtifactStore.sourceHash({ url: link, source_hash: '' }).catch(() => '');
     if (!hash) return 'silent';
     return hash === record.source.source_hash ? 'link-matches' : 'contradicts';
+  }
+
+  /** Whether a note's video link names another video than the record's. */
+  private async linkContradicts(file: TFile, record: VideoKnowledgeArtifact): Promise<boolean> {
+    const link = this.plugin.videoUrlOf(file);
+    if (!link) return false;
+    const hash = await ArtifactStore.sourceHash({ url: link, source_hash: '' }).catch(() => '');
+    return !!hash && hash !== record.source.source_hash;
   }
 
   /** Notes whose properties still name this record (older notes carried the id). */

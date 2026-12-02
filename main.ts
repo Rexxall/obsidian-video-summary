@@ -2603,10 +2603,12 @@ export default class VideoSummaryPlugin extends Plugin {
   }
 
   private async artifactIdForFile(file: TFile): Promise<string | undefined> {
-    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
-    const direct = String(frontmatter?.video_artifact_id || '').trim();
-    if (direct) return direct;
+    // An older note's id property counts only when that record is really this note's: a plain
+    // copy keeps the property but must not open (or answer) the original's study cards.
     const linked = this.noteLinks.get(file.path)?.artifactId;
+    if (linked) return linked;
+    const direct = this.jobService.trustedPropertyId(file);
+    if (direct) return direct;
     if (linked) return linked;
     const artifact = (await this.artifactStore.list()).find(
       (item) => item.source.note_path === file.path,

@@ -247,36 +247,7 @@ export class KnowledgeLabModal extends Modal {
         text: result.evidence_type,
       });
       // The same video in several notes shows as one result; the count opens any of them.
-      const notes = noteMenuEntries(
-        result.notes
-          .map((note) => this.plugin.jobService.noteForRecord(note.artifact_id, note.note_path))
-          .filter((file): file is TFile => file instanceof TFile),
-      );
-      if (notes.length > 1) {
-        const chip = heading.createEl('button', {
-          cls: 'vs-memory-notes',
-          text: tr(`${notes.length} 篇笔记`, `${notes.length} notes`),
-          attr: { type: 'button', title: notes.map((note) => note.file.path).join('\n') },
-        });
-        chip.addEventListener('click', (event) => {
-          // The click must not reach the page, which would close the menu straight away.
-          event.preventDefault();
-          event.stopPropagation();
-          const menu = new Menu();
-          for (const note of notes) {
-            menu.addItem((item) =>
-              item
-                .setTitle(note.label)
-                .setIcon('file-text')
-                .onClick(() => {
-                  this.close();
-                  void this.app.workspace.getLeaf(false).openFile(note.file);
-                }),
-            );
-          }
-          menu.showAtMouseEvent(event);
-        });
-      }
+      if (result.notes.length > 1) void this.renderNotesChip(heading.createSpan(), result);
       heading.createSpan({
         cls: 'vs-memory-score',
         text: result.score.toFixed(2),
@@ -324,6 +295,44 @@ export class KnowledgeLabModal extends Modal {
           this.renderRelationReview(card, suggestArtifactRelation(source, target));
         }
       }
+    });
+  }
+
+  /** "N notes" for a result several notes hold: only notes that are really there are counted. */
+  private async renderNotesChip(slot: HTMLElement, result: MemorySearchResult): Promise<void> {
+    const files = await Promise.all(
+      result.notes.map((note) =>
+        this.plugin.jobService.noteForRecord(note.artifact_id, note.note_path),
+      ),
+    );
+    const notes = noteMenuEntries(files.filter((file): file is TFile => file instanceof TFile));
+    if (notes.length < 2) {
+      slot.remove();
+      return;
+    }
+    const chip = slot.createEl('button', {
+      cls: 'vs-memory-notes',
+      text: tr(`${notes.length} 篇笔记`, `${notes.length} notes`),
+      attr: { type: 'button', title: notes.map((note) => note.file.path).join('\n') },
+    });
+    slot.replaceWith(chip);
+    chip.addEventListener('click', (event) => {
+      // The click must not reach the page, which would close the menu straight away.
+      event.preventDefault();
+      event.stopPropagation();
+      const menu = new Menu();
+      for (const note of notes) {
+        menu.addItem((item) =>
+          item
+            .setTitle(note.label)
+            .setIcon('file-text')
+            .onClick(() => {
+              this.close();
+              void this.app.workspace.getLeaf(false).openFile(note.file);
+            }),
+        );
+      }
+      menu.showAtMouseEvent(event);
     });
   }
 

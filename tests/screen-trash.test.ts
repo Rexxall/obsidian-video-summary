@@ -1,7 +1,12 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { linkTargets, linkedFromElsewhere, mentionsName } from '../core/ScreenPlacement';
+import {
+  linkTargets,
+  linkedFromElsewhere,
+  mentionsName,
+  stripScreenBlocks,
+} from '../core/ScreenPlacement';
 
 void test('a frame another note still embeds is not trashed when one note re-reads its screens', () => {
   const links = {
@@ -27,4 +32,22 @@ void test('links are read decoded and without size or heading, wiki and Markdown
   ]);
   assert.equal(mentionsName(text, 'Lecture slide-画面-0042.png'), true);
   assert.equal(mentionsName(text, 'Elsewhere.png'), false);
+});
+
+void test('a frame line the reader wrote without a time stays; a written frame with its time goes', () => {
+  const note = [
+    'My annotation',
+    '![Saved slide](Saved%20slide-%E7%94%BB%E9%9D%A2-0046.png)',
+    '![总览](s-%E7%94%BB%E9%9D%A2-439.jpg) [04:39](https://x?t=279)',
+    '![plain](s-画面-12.png) [00:12]',
+  ].join('\n');
+  const stripped = stripScreenBlocks(note, true);
+  assert.match(stripped.note, /Saved%20slide/);
+  assert.deepEqual(stripped.images, ['s-画面-439.jpg', 's-画面-12.png']);
+});
+
+void test('names with parentheses are found in links that encode them', () => {
+  const text = 'Slide · ![x](Lecture%20%28final%29-%E7%94%BB%E9%9D%A2-0044.png)';
+  assert.equal(mentionsName(text, 'Lecture (final)-画面-0044.png'), true);
+  assert.deepEqual(linkTargets(text), ['Lecture (final)-画面-0044.png']);
 });

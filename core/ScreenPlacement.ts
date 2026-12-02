@@ -83,8 +83,10 @@ export function screenBlock(moment: ReadMoment, sourceUrl: string | undefined): 
 
 /** Removes the blocks and the end-of-note section an earlier run wrote; returns their frames. */
 /** A line that is only a frame the note writer placed, with its times: "![caption](frame) [1:53](…)". */
+// The writer puts each frame on its own line followed by its time ([12:34], often linked). A line
+// without a time is one the reader wrote, and stays.
 const WRITTEN_FRAME =
-  /^!\[[^\]]*\]\(([^)\s]*-(?:%E7%94%BB%E9%9D%A2|画面)-\d+\.(?:jpe?g|png|webp))\)(?:\s*\[[^\]]*\]\([^)]*\))*\s*$/i;
+  /^!\[[^\]]*\]\(([^)\s]*-(?:%E7%94%BB%E9%9D%A2|画面)-\d+\.(?:jpe?g|png|webp))\)(?=.*\[\d{1,2}:\d{2}(?::\d{2})?\])(?:\s*\[[^\]]*\](?:\([^)]*\))?)+\s*$/i;
 
 /**
  * Removes the screen blocks an earlier run placed. With writtenFrames, frames the note writer put
@@ -299,9 +301,10 @@ export function linkedFromElsewhere(
 
 /** Whether a note's text names a file, plainly or URL-encoded (a quick filter before resolving). */
 export function mentionsName(text: string, name: string): boolean {
-  return (
-    text.includes(name) || text.includes(encodeURI(name)) || text.includes(encodeURIComponent(name))
-  );
+  // The plugin's own links also encode parentheses (see linkTarget), in either letter case.
+  const forms = [name, encodeURI(name), encodeURIComponent(name), linkTarget(name)];
+  const lower = text.toLowerCase();
+  return forms.some((form) => text.includes(form) || lower.includes(form.toLowerCase()));
 }
 
 /** Every link and embed target in a note: wiki links and Markdown links, decoded, without heading or size. */
