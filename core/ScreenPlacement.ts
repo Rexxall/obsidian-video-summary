@@ -314,10 +314,10 @@ export function linkTargets(text: string): string[] {
     } catch {
       // A stray % is part of the name.
     }
-    target = target.split('#')[0]!.trim();
+    target = target.split('#')[0].trim();
     if (target) targets.push(target);
   };
-  for (const match of text.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]!);
-  for (const match of text.matchAll(/\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g)) add(match[1]!);
+  for (const match of text.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]);
+  for (const match of text.matchAll(/\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g)) add(match[1]);
   return targets;
 }
