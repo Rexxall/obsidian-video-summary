@@ -581,10 +581,13 @@ export async function migrateVideoKnowledgeArtifact(
       ? await sha256Hex(normalizeTranscriptForHash(transcript))
       : readOptionalString(sourceRaw.transcript_hash) ||
         readOptionalString(provenanceRaw.transcript_hash);
+  const notePath = readOptionalString(sourceRaw.note_path);
   const source = {
     url: readOptionalString(sourceRaw.url),
     local_file: readOptionalString(sourceRaw.local_file),
-    note_path: readOptionalString(sourceRaw.note_path),
+    note_path: notePath,
+    // Only a record without a note can be marked as left behind by a deleted note.
+    note_removed_at: notePath ? undefined : validIso(sourceRaw.note_removed_at) || undefined,
     transcript_hash: transcriptHash,
     source_hash: await stableSourceHash({
       url: readOptionalString(sourceRaw.url),

@@ -296,3 +296,28 @@ export function linkedFromElsewhere(
     ([source, targets]) => source !== except && (targets[path] ?? 0) > 0,
   );
 }
+
+/** Whether a note's text names a file, plainly or URL-encoded (a quick filter before resolving). */
+export function mentionsName(text: string, name: string): boolean {
+  return (
+    text.includes(name) || text.includes(encodeURI(name)) || text.includes(encodeURIComponent(name))
+  );
+}
+
+/** Every link and embed target in a note: wiki links and Markdown links, decoded, without heading or size. */
+export function linkTargets(text: string): string[] {
+  const targets: string[] = [];
+  const add = (raw: string) => {
+    let target = raw.trim().replace(/^<|>$/g, '');
+    try {
+      target = decodeURIComponent(target);
+    } catch {
+      // A stray % is part of the name.
+    }
+    target = target.split('#')[0]!.trim();
+    if (target) targets.push(target);
+  };
+  for (const match of text.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]!);
+  for (const match of text.matchAll(/\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g)) add(match[1]!);
+  return targets;
+}

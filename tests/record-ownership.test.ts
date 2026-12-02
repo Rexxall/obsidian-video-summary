@@ -276,3 +276,47 @@ void test('a note naming the record outranks an unrelated note now sitting at th
   assert.deepEqual(decide('Inbox/Legacy owner.md'), { kind: 'same' });
   assert.deepEqual(decide('Inbox/Reused path.md'), { kind: 'fork' });
 });
+
+void test('the original keeps its record after its old id property was cleared on write', () => {
+  // The plugin clears an older note's id when it writes back; a plain file copy still names it.
+  const decide = (notePath: string) =>
+    decideRecordOwnership({
+      notePath,
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Talk.md'),
+      noteExists: exists('Inbox/Talk.md', 'Inbox/Talk copy.md'),
+      carriers: ['Inbox/Talk copy.md'],
+      ownerEvidence: 'link-matches',
+    });
+  assert.deepEqual(decide('Inbox/Talk.md'), { kind: 'same' });
+  assert.deepEqual(decide('Inbox/Talk copy.md'), { kind: 'fork' });
+});
+
+void test('a deleted note’s record is not revived by a plain copy that names it', () => {
+  assert.deepEqual(
+    decideRecordOwnership({
+      notePath: 'Inbox/Talk copy.md',
+      sourceHash: HASH,
+      candidate: {
+        artifact_id: 'vka-base',
+        source: { source_hash: HASH, note_removed_at: '2026-12-02T00:00:00Z' },
+      },
+      noteExists: exists('Inbox/Talk copy.md'),
+      carriers: ['Inbox/Talk copy.md'],
+    }),
+    { kind: 'fork' },
+  );
+});
+
+void test('a note at the record’s path that names another video does not hold the record', () => {
+  const decide = (notePath: string) =>
+    decideRecordOwnership({
+      notePath,
+      sourceHash: HASH,
+      candidate: record('vka-base', 'Inbox/Other video.md'),
+      noteExists: exists('Inbox/Other video.md', 'Inbox/New.md'),
+      ownerEvidence: 'contradicts',
+    });
+  assert.deepEqual(decide('Inbox/Other video.md'), { kind: 'fork' });
+  assert.deepEqual(decide('Inbox/New.md'), { kind: 'fork' });
+});

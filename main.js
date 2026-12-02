@@ -20029,12 +20029,17 @@ function decideRecordOwnership(input) {
   }
   if (!candidate) return { kind: "same" };
   const owner = candidate.source.note_path;
+  const ownerEvidence = input.ownerEvidence ?? (owner && noteExists(owner) ? "silent" : void 0);
+  const ownerOnly = () => owner === notePath ? { kind: "same" } : { kind: "fork" };
+  if (!owner && candidate.source.note_removed_at) return { kind: "fork" };
+  if (owner && (ownerEvidence === "names-it" || ownerEvidence === "link-matches"))
+    return ownerOnly();
   if (carriers.length && !(owner && carriers.includes(owner))) {
     return carriers.includes(notePath) && !isCopy ? { kind: "same" } : { kind: "fork" };
   }
-  if (isCopy) return owner === notePath ? { kind: "same" } : { kind: "fork" };
-  if (owner === notePath) return { kind: "same" };
-  if (owner && noteExists(owner)) return { kind: "fork" };
+  if (isCopy) return ownerOnly();
+  if (owner && ownerEvidence === "silent") return ownerOnly();
+  if (owner && ownerEvidence === "contradicts") return { kind: "fork" };
   return owner ? { kind: "same" } : { kind: "fork" };
 }
 function forkArtifactId(baseId, randomHex2) {
@@ -20466,10 +20471,13 @@ async function migrateVideoKnowledgeArtifact(raw, now = /* @__PURE__ */ new Date
   const provenanceRaw = isRecord4(working.provenance) ? working.provenance : isRecord4(working.artifact) ? working.artifact : {};
   const transcript = readOptionalString(working.transcript);
   const transcriptHash = transcript && transcript.length > 0 ? await sha256Hex2(normalizeTranscriptForHash(transcript)) : readOptionalString(sourceRaw.transcript_hash) || readOptionalString(provenanceRaw.transcript_hash);
+  const notePath = readOptionalString(sourceRaw.note_path);
   const source = {
     url: readOptionalString(sourceRaw.url),
     local_file: readOptionalString(sourceRaw.local_file),
-    note_path: readOptionalString(sourceRaw.note_path),
+    note_path: notePath,
+    // Only a record without a note can be marked as left behind by a deleted note.
+    note_removed_at: notePath ? void 0 : validIso(sourceRaw.note_removed_at) || void 0,
     transcript_hash: transcriptHash,
     source_hash: await stableSourceHash({
       url: readOptionalString(sourceRaw.url),
@@ -22646,6 +22654,24 @@ function linkedFromElsewhere(resolvedLinks, path, except) {
     ([source, targets]) => source !== except && (targets[path] ?? 0) > 0
   );
 }
+function mentionsName(text2, name) {
+  return text2.includes(name) || text2.includes(encodeURI(name)) || text2.includes(encodeURIComponent(name));
+}
+function linkTargets(text2) {
+  const targets = [];
+  const add = (raw) => {
+    let target2 = raw.trim().replace(/^<|>$/g, "");
+    try {
+      target2 = decodeURIComponent(target2);
+    } catch {
+    }
+    target2 = target2.split("#")[0].trim();
+    if (target2) targets.push(target2);
+  };
+  for (const match of text2.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]);
+  for (const match of text2.matchAll(/\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g)) add(match[1]);
+  return targets;
+}
 
 // core/VisualReader.ts
 var DOWNLOADABLE = /* @__PURE__ */ new Set(["youtube", "bilibili", "douyin", "tiktok", "x"]);
@@ -22798,15 +22824,18 @@ var VisualReader = class {
   }
   /**
    * Whether any note still shows this file. Read from the notes themselves rather than the link
-   * cache, which can lag behind a note created a moment ago (a re-run copy).
+   * cache, which can lag behind a note created a moment ago (a re-run copy); each link is
+   * resolved, so an encoded name counts and a same-named file elsewhere does not.
    */
   async stillUsed(target2, note, noteText) {
     const { vault, metadataCache } = this.deps.app;
-    if (noteText.includes(target2.name)) return true;
+    const shows = (text2, sourcePath) => mentionsName(text2, target2.name) && linkTargets(text2).some(
+      (link) => metadataCache.getFirstLinkpathDest(link, sourcePath)?.path === target2.path
+    );
+    if (shows(noteText, note.path)) return true;
     if (linkedFromElsewhere(metadataCache.resolvedLinks, target2.path, note.path)) return true;
     for (const other of vault.getMarkdownFiles()) {
-      if (other.path === note.path) continue;
-      if ((await vault.cachedRead(other)).includes(target2.name)) return true;
+      if (other.path !== note.path && shows(await vault.cachedRead(other), other.path)) return true;
     }
     return false;
   }
@@ -23363,11 +23392,20 @@ ${buildInsertionContent(result)}`
     }
   }
   async fileForArtifactId(artifactId) {
+    const record = await this.loadIfStored(artifactId).catch(() => void 0);
+    if (record && !record.source.note_path && record.source.note_removed_at) return null;
     const carriers = this.notesCarryingId(artifactId);
-    const known = this.plugin.noteLinks.pathFor(artifactId);
-    const chosen = known && (!carriers.length || carriers.includes(known)) ? known : carriers[0];
-    const chosenFile = chosen ? this.plugin.app.vault.getAbstractFileByPath(chosen) : null;
-    if (chosenFile instanceof import_obsidian24.TFile) return chosenFile;
+    if (carriers.length) {
+      const carrier = this.plugin.app.vault.getAbstractFileByPath(carriers[0]);
+      if (carrier instanceof import_obsidian24.TFile) return carrier;
+    }
+    const known = record?.source.note_path ?? this.plugin.noteLinks.pathFor(artifactId);
+    const knownFile = known ? this.plugin.app.vault.getAbstractFileByPath(known) : null;
+    if (knownFile instanceof import_obsidian24.TFile) {
+      if (!record || await this.noteEvidence(knownFile, record) !== "contradicts")
+        return knownFile;
+      return null;
+    }
     for (const file of this.plugin.app.vault.getMarkdownFiles()) {
       const cached = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
       let current = stringValue(cached?.video_artifact_id);
@@ -23768,7 +23806,8 @@ ${buildInsertionContent(result)}`
         linked,
         isCopy,
         noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof import_obsidian24.TFile,
-        carriers: previous ? this.notesCarryingId(previous.artifact_id) : []
+        carriers: previous ? this.notesCarryingId(previous.artifact_id) : [],
+        ownerEvidence: previous ? await this.ownerEvidence(previous) : void 0
       });
       if (ownership.kind === "own") {
         artifactId = ownership.artifactId;
@@ -23910,6 +23949,17 @@ ${buildInsertionContent(result)}`
     }
     return null;
   }
+  /** A deleted copy's origin is forgotten, so a new note at the same path is not taken for it. */
+  forgetCopy(path) {
+    this.copyOrigins.delete(path);
+  }
+  /** A remembered copy origin follows its note when the note is renamed. */
+  followCopyRename(oldPath, newPath) {
+    const origin = this.copyOrigins.get(oldPath);
+    if (origin === void 0) return;
+    this.copyOrigins.delete(oldPath);
+    this.copyOrigins.set(newPath, origin);
+  }
   /** Remember where a re-run copy came from, so running it again after a failure keeps that. */
   rememberCopy(copyPath, copiedFrom) {
     this.copyOrigins.set(copyPath, copiedFrom);
@@ -23944,6 +23994,23 @@ ${buildInsertionContent(result)}`
     await this.plugin.app.fileManager.processFrontMatter(file, (fm) => {
       if (fm.video_artifact_id === staleId) delete fm.video_artifact_id;
     });
+  }
+  /** What the note at a record's path says about the record (see OwnerEvidence). */
+  async ownerEvidence(record) {
+    const path = record.source.note_path;
+    const file = path ? this.plugin.app.vault.getAbstractFileByPath(path) : null;
+    return file instanceof import_obsidian24.TFile ? this.noteEvidence(file, record) : void 0;
+  }
+  async noteEvidence(file, record) {
+    const named = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+    if (typeof named === "string" && named.trim()) {
+      return named.trim() === record.artifact_id ? "names-it" : "contradicts";
+    }
+    const link = this.plugin.videoUrlOf(file);
+    if (!link) return "silent";
+    const hash = await ArtifactStore.sourceHash({ url: link, source_hash: "" }).catch(() => "");
+    if (!hash) return "silent";
+    return hash === record.source.source_hash ? "link-matches" : "contradicts";
   }
   /** Notes whose properties still name this record (older notes carried the id). */
   notesCarryingId(artifactId) {
@@ -29224,6 +29291,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
         this.noteIndex.handleDelete(file);
         this.historyLookupCache = null;
         if (file instanceof import_obsidian32.TFile && file.extension === "md") {
+          this.jobService.forgetCopy(file.path);
           void this.handleVideoNoteDeleted(file.path).catch((error) => {
             console.warn("[Video Summary] \u5220\u9664\u540E\u7684\u5173\u8054\u6E05\u7406\u5931\u8D25", error);
           });
@@ -29239,6 +29307,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
             this.queueHistorySave();
           }
           relinkVideoJobs(this.jobs, oldPath, file);
+          this.jobService.followCopyRename(oldPath, file.path);
           void this.handleVideoNoteRenamed(file, oldPath).catch((error) => {
             console.warn("[Video Summary] \u91CD\u547D\u540D\u540E\u7684\u5173\u8054\u66F4\u65B0\u5931\u8D25", error);
           });
@@ -31239,7 +31308,9 @@ Suggestion: ${result.hint}`) : "";
           ...artifact,
           source: {
             ...artifact.source,
-            note_path: newPath
+            note_path: newPath,
+            // A deleted note leaves its record behind: marked, so no other note takes it over.
+            note_removed_at: newPath ? void 0 : (/* @__PURE__ */ new Date()).toISOString()
           }
         });
         try {

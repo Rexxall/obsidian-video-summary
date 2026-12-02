@@ -489,3 +489,20 @@ void test('a copy of the same video keeps its own id through save and load; othe
   const stray = await store.save({ ...makeArtifact(), artifact_id: 'something-else-entirely' });
   assert.equal(stray.artifact_id, original.artifact_id);
 });
+
+void test('a record left by a deleted note keeps that mark until it belongs to a note again', async () => {
+  const store = new ArtifactStore(new MemoryAdapter(), 'plugin-data/artifacts', {
+    now: () => FIXED_NOW,
+  });
+  const saved = await store.save(makeArtifact());
+  const removed = await store.save({
+    ...saved,
+    source: { ...saved.source, note_path: undefined, note_removed_at: '2026-12-02T00:00:00.000Z' },
+  });
+  assert.equal(removed.source.note_removed_at, '2026-12-02T00:00:00.000Z');
+  const back = await store.save({
+    ...removed,
+    source: { ...removed.source, note_path: 'Videos/Back.md' },
+  });
+  assert.equal(back.source.note_removed_at, undefined);
+});

@@ -6,7 +6,13 @@ import { locateContainer } from './BackendLauncher';
 import { endpointPort, isLocalEndpoint } from './BackendHealth';
 import { formatTimestamp } from './KnowledgeModel';
 import { detectPlatform } from './Platform';
-import { linkedFromElsewhere, placeScreenBlocks, stripScreenBlocks } from './ScreenPlacement';
+import {
+  linkTargets,
+  linkedFromElsewhere,
+  mentionsName,
+  placeScreenBlocks,
+  stripScreenBlocks,
+} from './ScreenPlacement';
 import {
   type ReadMoment,
   CANDIDATE_OFFSETS,
@@ -222,15 +228,20 @@ export class VisualReader {
 
   /**
    * Whether any note still shows this file. Read from the notes themselves rather than the link
-   * cache, which can lag behind a note created a moment ago (a re-run copy).
+   * cache, which can lag behind a note created a moment ago (a re-run copy); each link is
+   * resolved, so an encoded name counts and a same-named file elsewhere does not.
    */
   private async stillUsed(target: TFile, note: TFile, noteText: string): Promise<boolean> {
     const { vault, metadataCache } = this.deps.app;
-    if (noteText.includes(target.name)) return true;
+    const shows = (text: string, sourcePath: string) =>
+      mentionsName(text, target.name) &&
+      linkTargets(text).some(
+        (link) => metadataCache.getFirstLinkpathDest(link, sourcePath)?.path === target.path,
+      );
+    if (shows(noteText, note.path)) return true;
     if (linkedFromElsewhere(metadataCache.resolvedLinks, target.path, note.path)) return true;
     for (const other of vault.getMarkdownFiles()) {
-      if (other.path === note.path) continue;
-      if ((await vault.cachedRead(other)).includes(target.name)) return true;
+      if (other.path !== note.path && shows(await vault.cachedRead(other), other.path)) return true;
     }
     return false;
   }

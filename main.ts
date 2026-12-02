@@ -336,6 +336,7 @@ export default class VideoSummaryPlugin extends Plugin {
         this.noteIndex.handleDelete(file);
         this.historyLookupCache = null;
         if (file instanceof TFile && file.extension === 'md') {
+          this.jobService.forgetCopy(file.path);
           void this.handleVideoNoteDeleted(file.path).catch((error) => {
             console.warn('[Video Summary] 删除后的关联清理失败', error);
           });
@@ -351,6 +352,7 @@ export default class VideoSummaryPlugin extends Plugin {
             this.queueHistorySave();
           }
           relinkVideoJobs(this.jobs, oldPath, file);
+          this.jobService.followCopyRename(oldPath, file.path);
           void this.handleVideoNoteRenamed(file, oldPath).catch((error) => {
             console.warn('[Video Summary] 重命名后的关联更新失败', error);
           });
@@ -2753,6 +2755,8 @@ export default class VideoSummaryPlugin extends Plugin {
           source: {
             ...artifact.source,
             note_path: newPath,
+            // A deleted note leaves its record behind: marked, so no other note takes it over.
+            note_removed_at: newPath ? undefined : new Date().toISOString(),
           },
         });
         try {

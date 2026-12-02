@@ -27,6 +27,7 @@ import { VideoUtils } from '../utils/VideoUtils';
 import { detectPlatform } from './NoteIndex';
 import {
   ArtifactNotFoundError,
+  ArtifactStore,
   VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
   rebaseHighlightsForSegments,
 } from './ArtifactStore';
@@ -47,7 +48,13 @@ import { tr } from '../utils/i18n';
 import { type ReadMoment, wantsVisual, wantsVisualBefore } from './VisualSection';
 import { canReadScreen } from './VisualReader';
 import { screenNotesFor } from './ScreenPlacement';
-import { carriedOver, decideRecordOwnership, forkArtifactId, randomHex } from './RecordOwnership';
+import {
+  type OwnerEvidence,
+  carriedOver,
+  decideRecordOwnership,
+  forkArtifactId,
+  randomHex,
+} from './RecordOwnership';
 export interface SubmitOptions {
   mode: ProcessingMode;
   language: SupportedLanguage;
@@ -467,11 +474,23 @@ export class JobService {
   private async fileForArtifactId(artifactId: string): Promise<TFile | null> {
     // A note naming the record in its properties outranks a path whose note does not: that
     // path may since have been taken by an unrelated note.
+    const record = await this.loadIfStored(artifactId).catch(() => undefined);
+    // A deleted note's record goes to no note: an import of the video makes a new one.
+    if (record && !record.source.note_path && record.source.note_removed_at) return null;
     const carriers = this.notesCarryingId(artifactId);
-    const known = this.plugin.noteLinks.pathFor(artifactId);
-    const chosen = known && (!carriers.length || carriers.includes(known)) ? known : carriers[0];
-    const chosenFile = chosen ? this.plugin.app.vault.getAbstractFileByPath(chosen) : null;
-    if (chosenFile instanceof TFile) return chosenFile;
+    if (carriers.length) {
+      const carrier = this.plugin.app.vault.getAbstractFileByPath(carriers[0]);
+      if (carrier instanceof TFile) return carrier;
+    }
+    // Newer notes carry no id; the record knows its note, unless that note now says it belongs
+    // to another record or video.
+    const known = record?.source.note_path ?? this.plugin.noteLinks.pathFor(artifactId);
+    const knownFile = known ? this.plugin.app.vault.getAbstractFileByPath(known) : null;
+    if (knownFile instanceof TFile) {
+      if (!record || (await this.noteEvidence(knownFile, record)) !== 'contradicts')
+        return knownFile;
+      return null;
+    }
     for (const file of this.plugin.app.vault.getMarkdownFiles()) {
       const cached = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
       let current = stringValue(cached?.video_artifact_id);
@@ -971,6 +990,7 @@ export class JobService {
         isCopy,
         noteExists: (path) => this.plugin.app.vault.getAbstractFileByPath(path) instanceof TFile,
         carriers: previous ? this.notesCarryingId(previous.artifact_id) : [],
+        ownerEvidence: previous ? await this.ownerEvidence(previous) : undefined,
       });
       if (ownership.kind === 'own') {
         artifactId = ownership.artifactId;
@@ -1124,6 +1144,19 @@ export class JobService {
     return null;
   }
 
+  /** A deleted copy's origin is forgotten, so a new note at the same path is not taken for it. */
+  forgetCopy(path: string): void {
+    this.copyOrigins.delete(path);
+  }
+
+  /** A remembered copy origin follows its note when the note is renamed. */
+  followCopyRename(oldPath: string, newPath: string): void {
+    const origin = this.copyOrigins.get(oldPath);
+    if (origin === undefined) return;
+    this.copyOrigins.delete(oldPath);
+    this.copyOrigins.set(newPath, origin);
+  }
+
   /** Remember where a re-run copy came from, so running it again after a failure keeps that. */
   rememberCopy(copyPath: string, copiedFrom: string): void {
     this.copyOrigins.set(copyPath, copiedFrom);
@@ -1168,6 +1201,26 @@ export class JobService {
     await this.plugin.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
       if (fm.video_artifact_id === staleId) delete fm.video_artifact_id;
     });
+  }
+
+  /** What the note at a record's path says about the record (see OwnerEvidence). */
+  private async ownerEvidence(record: VideoKnowledgeArtifact): Promise<OwnerEvidence | undefined> {
+    const path = record.source.note_path;
+    const file = path ? this.plugin.app.vault.getAbstractFileByPath(path) : null;
+    return file instanceof TFile ? this.noteEvidence(file, record) : undefined;
+  }
+
+  private async noteEvidence(file: TFile, record: VideoKnowledgeArtifact): Promise<OwnerEvidence> {
+    const named: unknown =
+      this.plugin.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
+    if (typeof named === 'string' && named.trim()) {
+      return named.trim() === record.artifact_id ? 'names-it' : 'contradicts';
+    }
+    const link = this.plugin.videoUrlOf(file);
+    if (!link) return 'silent';
+    const hash = await ArtifactStore.sourceHash({ url: link, source_hash: '' }).catch(() => '');
+    if (!hash) return 'silent';
+    return hash === record.source.source_hash ? 'link-matches' : 'contradicts';
   }
 
   /** Notes whose properties still name this record (older notes carried the id). */

@@ -253,6 +253,11 @@ export interface VideoKnowledgeArtifact {
     url?: string;
     local_file?: string;
     note_path?: string;
+    /**
+     * When the record's note was deleted. Such a record is kept, but no other note takes it over;
+     * it is cleared when the record belongs to a note again.
+     */
+    note_removed_at?: string;
     /** Stable identity for transcript-only inputs whose note may be renamed. */
     transcript_hash?: string;
     source_hash: string;

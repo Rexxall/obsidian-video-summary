@@ -6,8 +6,15 @@
 
 interface RecordLike {
   artifact_id: string;
-  source: { note_path?: string; source_hash: string };
+  source: { note_path?: string; note_removed_at?: string; source_hash: string };
 }
+
+/**
+ * What the note at a record's path says about it: it names the record in its properties, its
+ * video link is the record's video, it says nothing either way, or it names another record or
+ * video. Undefined when no note is at that path.
+ */
+export type OwnerEvidence = 'names-it' | 'link-matches' | 'silent' | 'contradicts';
 
 export type RecordOwnership =
   /** Save to the record the video's id names. */
@@ -36,6 +43,8 @@ export function decideRecordOwnership(input: {
    * note's path), the note being saved included when it does.
    */
   carriers?: string[];
+  /** What the note at the candidate's path says about it (see OwnerEvidence). */
+  ownerEvidence?: OwnerEvidence;
 }): RecordOwnership {
   const { notePath, sourceHash, candidate, claimed, linked, isCopy, noteExists } = input;
   const carriers = input.carriers ?? [];
@@ -53,17 +62,27 @@ export function decideRecordOwnership(input: {
   }
   if (!candidate) return { kind: 'same' };
   const owner = candidate.source.note_path;
-  // A note that names the record outranks a path whose note does not: the path may since have
-  // been taken by an unrelated note.
+  // A note at the path that was not examined counts as saying nothing either way.
+  const ownerEvidence = input.ownerEvidence ?? (owner && noteExists(owner) ? 'silent' : undefined);
+  const ownerOnly = (): RecordOwnership =>
+    owner === notePath ? { kind: 'same' } : { kind: 'fork' };
+  // A deleted note's record is kept for it, and no other note takes it over.
+  if (!owner && candidate.source.note_removed_at) return { kind: 'fork' };
+  // The note at the record's path backs it up: it keeps the record.
+  if (owner && (ownerEvidence === 'names-it' || ownerEvidence === 'link-matches'))
+    return ownerOnly();
+  // A note naming the record outranks a path whose note does not back it up.
   if (carriers.length && !(owner && carriers.includes(owner))) {
     return carriers.includes(notePath) && !isCopy ? { kind: 'same' } : { kind: 'fork' };
   }
   // A copy made for a re-run is a new note: it never takes a record that is not already its own.
-  if (isCopy) return owner === notePath ? { kind: 'same' } : { kind: 'fork' };
-  if (owner === notePath) return { kind: 'same' };
-  if (owner && noteExists(owner)) return { kind: 'fork' };
-  // The record still names a note that is not there: renamed outside Obsidian, so it is reused.
-  // A deleted note clears the record's path; such a detached record belongs to no other note.
+  if (isCopy) return ownerOnly();
+  // A note at the path that says nothing either way still holds it; one that names another
+  // record or video does not, and then nobody takes it.
+  if (owner && ownerEvidence === 'silent') return ownerOnly();
+  if (owner && ownerEvidence === 'contradicts') return { kind: 'fork' };
+  // No note at the path: renamed outside Obsidian, so the record is reused. With no path at all
+  // the record belongs to no note, and no other note takes it.
   return owner ? { kind: 'same' } : { kind: 'fork' };
 }
 
