@@ -1,4 +1,5 @@
-import { NoteRecords, savedFromNote } from './core/NoteRecords';
+import { NoteRecords } from './core/NoteRecords';
+import { bodyVideoUrl, noteSourceFrom } from './core/NoteSource';
 import { fileTitle } from './utils/fileTitle';
 import { ITHACA_NOTE_STYLE } from './core/NoteStyle';
 import { timestampForNote } from './core/TimestampLinks';
@@ -22,6 +23,7 @@ import {
   WorkspaceLeaf,
   DropdownComponent,
   getLanguage,
+  parseYaml,
   type SettingDefinitionItem,
 } from 'obsidian';
 import { setInterfaceLanguage } from './utils/i18n';
@@ -94,7 +96,11 @@ import { pageVideoDetails } from './core/LiteRunner';
 import { BackendHealthModal } from './views/BackendHealthModal';
 import { faultReason, statusClass, statusWord } from './views/backendText';
 import { NoteIndex } from './core/NoteIndex';
-import { ArtifactStore, canonicalSourceIdentity } from './core/ArtifactStore';
+import {
+  ArtifactNotFoundError,
+  ArtifactStore,
+  canonicalSourceIdentity,
+} from './core/ArtifactStore';
 import { CrossModalMemoryIndex } from './core/CrossModalMemory';
 import { KnowledgeLabModal } from './modals/KnowledgeLabModal';
 import { LearningProgressStore, learningItemsFromArtifact } from './core/LearningProgressStore';
@@ -113,6 +119,7 @@ import { CourseStore } from './core/CourseStore';
 import { DEFAULT_QUOTE_TEMPLATE } from './core/TranscriptQuote';
 import { syncCourseIndexAtomic } from './core/CourseIndexWriter';
 import { Modal } from 'obsidian';
+import { ReconnectRecordModal } from './modals/ReconnectRecordModal';
 import { feedbackUrl, platformName, type FeedbackKind } from './utils/feedback';
 
 import { fire } from './utils/fire';
@@ -157,6 +164,7 @@ export default class VideoSummaryPlugin extends Plugin {
   /** Which record each note owns: every lookup between notes and records goes through it. */
   readonly noteRecords = new NoteRecords({
     record: (id) => this.noteLinks.view(id),
+    recordIds: () => this.noteLinks.ids(),
     linkedId: (path) => this.noteLinks.get(path)?.artifactId,
     linkedPath: (id) => this.noteLinks.pathFor(id),
     propertyId: (path) => {
@@ -167,9 +175,11 @@ export default class VideoSummaryPlugin extends Plugin {
           : undefined;
       return typeof named === 'string' && named.trim() ? named.trim() : undefined;
     },
-    videoLink: (path) => {
+    noteSource: (path) => {
       const file = this.app.vault.getAbstractFileByPath(path);
-      return file instanceof TFile ? this.videoUrlOf(file) : undefined;
+      if (!(file instanceof TFile)) return undefined;
+      const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      return noteSourceFrom(frontmatter, this.bodyLinks.get(path));
     },
     notesNaming: (id) =>
       this.app.vault
@@ -185,8 +195,28 @@ export default class VideoSummaryPlugin extends Plugin {
       const file = this.app.vault.getAbstractFileByPath(path);
       return file instanceof TFile ? file.stat.ctime : undefined;
     },
+    notesCreatedAt: (created) => this.creationCounts().get(created) ?? 0,
     exists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof TFile,
   });
+  /** Video links found in notes' text (only where the properties have none), as notes change. */
+  private readonly bodyLinks = new Map<string, string>();
+  /** How many notes were created at each time; rebuilt when notes are added or removed. */
+  private creationCountCache: Map<number, number> | null = null;
+  /** Record files that could not be read at start-up; saves read them again before deciding. */
+  private readonly unreadRecords = new Set<string>();
+  /** Renames and deletes of notes are handled one at a time, in the order they happened. */
+  private noteEventQueue: Promise<void> = Promise.resolve();
+
+  private creationCounts(): Map<number, number> {
+    if (this.creationCountCache) return this.creationCountCache;
+    const counts = new Map<number, number>();
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      counts.set(file.stat.ctime, (counts.get(file.stat.ctime) ?? 0) + 1);
+    }
+    this.creationCountCache = counts;
+    return counts;
+  }
+
   /** Rebuilt from versioned sidecars after restart; never scrapes arbitrary notes. */
   memoryIndex: CrossModalMemoryIndex;
   learningStore: LearningProgressStore;
@@ -313,12 +343,28 @@ export default class VideoSummaryPlugin extends Plugin {
     // memory index; reading them twice read the same JSON files twice.
     this.app.workspace.onLayoutReady(() => {
       void this.artifactStore
-        .list()
+        .list({ onUnreadable: (id) => this.unreadRecords.add(id) })
         .then((artifacts) => {
           try {
             this.noteLinks.rebuild(artifacts);
           } catch (error) {
             console.warn('[Video Summary] 笔记与记录对应表重建失败', error);
+          }
+          // Records from versions that did not keep the note's creation time get it, once the
+          // notes' properties are read, wherever the note can be told for certain.
+          const stamp = () =>
+            void this.stampRecordCreation(artifacts).catch((error) =>
+              console.warn('[Video Summary] 补记笔记创建时间失败', error),
+            );
+          if (artifacts.some((artifact) => artifact.source.note_created === undefined)) {
+            // Now, and again once the metadata cache has read every note (a stamped record is
+            // skipped the second time).
+            stamp();
+            const ref = this.app.metadataCache.on('resolved', () => {
+              this.app.metadataCache.offref(ref);
+              stamp();
+            });
+            this.registerEvent(ref);
           }
           try {
             this.memoryIndex.rebuild(artifacts);
@@ -362,9 +408,13 @@ export default class VideoSummaryPlugin extends Plugin {
 
     // 索引增量维护：以前是每次文件变动就整块重建侧栏 DOM，现在只更新受影响的那条记录
     this.registerEvent(
-      this.app.metadataCache.on('changed', (file) => {
+      this.app.metadataCache.on('changed', (file, data, cache) => {
         if (file instanceof TFile && file.extension === 'md') {
           void this.noteIndex.refreshFile(file);
+          // A link only in the text is remembered, so the note is known by it (from this session).
+          const body = noteSourceFrom(cache?.frontmatter) ? undefined : bodyVideoUrl(data);
+          if (body) this.bodyLinks.set(file.path, body);
+          else this.bodyLinks.delete(file.path);
         }
       }),
     );
@@ -373,11 +423,16 @@ export default class VideoSummaryPlugin extends Plugin {
         this.noteIndex.handleDelete(file);
         this.historyLookupCache = null;
         if (file instanceof TFile && file.extension === 'md') {
+          this.creationCountCache = null;
+          this.bodyLinks.delete(file.path);
           this.jobService.forgetCopy(file.path);
-          void this.handleVideoNoteDeleted(file.path, file.stat?.ctime).catch((error) => {
-            console.warn('[Video Summary] 删除后的关联清理失败', error);
-          });
+          this.queueNoteEvent(() => this.handleVideoNoteDeleted(file.path, file.stat?.ctime));
         }
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on('create', (file) => {
+        if (file instanceof TFile && file.extension === 'md') this.creationCountCache = null;
       }),
     );
     this.registerEvent(
@@ -390,9 +445,10 @@ export default class VideoSummaryPlugin extends Plugin {
           }
           relinkVideoJobs(this.jobs, oldPath, file);
           this.jobService.followCopyRename(oldPath, file.path);
-          void this.handleVideoNoteRenamed(file, oldPath).catch((error) => {
-            console.warn('[Video Summary] 重命名后的关联更新失败', error);
-          });
+          const body = this.bodyLinks.get(oldPath);
+          this.bodyLinks.delete(oldPath);
+          if (body) this.bodyLinks.set(file.path, body);
+          this.queueNoteEvent(() => this.handleVideoNoteRenamed(file, oldPath));
         }
       }),
     );
@@ -565,6 +621,19 @@ export default class VideoSummaryPlugin extends Plugin {
       checkCallback: this.onMarkdownNote((_editor: Editor, view: MarkdownView) => {
         if (view.file) void this.openLearningReviewForFile(view.file);
       }),
+    });
+
+    this.addCommand({
+      id: 'reconnect-record',
+      name: tr('重新连接这篇笔记的视频记录', 'Reconnect this note to its video record'),
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || file.extension !== 'md') return false;
+        const candidates = this.noteRecords.reconnectable(file.path);
+        if (!candidates.length) return false;
+        if (!checking) void this.reconnectRecord(file, candidates);
+        return true;
+      },
     });
 
     this.addCommand({
@@ -802,6 +871,41 @@ export default class VideoSummaryPlugin extends Plugin {
    * Note commands that also work in reading view. Finished video notes open in reading view
    * (obsidianUIMode: preview), where an editorCallback command is hidden from the palette.
    */
+  /** The person picks which unclaimed record of this video the note should read again. */
+  private async reconnectRecord(file: TFile, ids: string[]): Promise<void> {
+    const records: VideoKnowledgeArtifact[] = [];
+    for (const id of ids) {
+      try {
+        records.push(await this.artifactStore.load(id));
+      } catch (error) {
+        console.warn('[Video Summary] 读取可重连的记录失败', id, error);
+      }
+    }
+    if (!records.length) return;
+    new ReconnectRecordModal(this.app, records, (record) => {
+      void (async () => {
+        // Checked again: another note may have taken it while the list was open.
+        if (!this.noteRecords.reconnectable(file.path).includes(record.artifact_id)) return;
+        const saved = await this.artifactStore.save({
+          ...record,
+          source: {
+            ...record.source,
+            note_path: file.path,
+            note_created: file.stat.ctime,
+            note_removed_at: undefined,
+          },
+        });
+        this.memoryIndex.upsert(saved);
+        new Notice(tr('已重新连接', 'Reconnected'));
+      })().catch(
+        (error) =>
+          new Notice(
+            tr(`没连上：${errorMessage(error)}`, `Could not reconnect: ${errorMessage(error)}`),
+          ),
+      );
+    }).open();
+  }
+
   private onMarkdownNote(
     run: (editor: Editor, view: MarkdownView) => void,
   ): (checking: boolean) => boolean {
@@ -2687,7 +2791,7 @@ export default class VideoSummaryPlugin extends Plugin {
         const rememberedFile = this.app.vault.getAbstractFileByPath(remembered.path);
         if (
           rememberedFile instanceof TFile &&
-          this.noteIsAbout(rememberedFile, draft.source.identity)
+          (await this.noteIsAbout(rememberedFile, draft.source.identity))
         ) {
           return { created: false, entry: { ...remembered } };
         }
@@ -2726,11 +2830,32 @@ export default class VideoSummaryPlugin extends Plugin {
     }
   }
 
-  /** Whether a note's own video link is the source with this identity (a note without one is). */
-  private noteIsAbout(file: TFile, sourceIdentity: string): boolean {
-    const link = this.videoUrlOf(file);
-    if (!link || !sourceIdentity) return true;
-    const identity = canonicalSourceIdentity({ url: link });
+  /**
+   * The video a note gives, read from the file itself (the metadata cache may not have read it
+   * yet at start-up), the way processing reads it.
+   */
+  private async readNoteSourceIdentity(file: TFile): Promise<string> {
+    const content = await this.app.vault.cachedRead(file);
+    const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    let frontmatter: unknown;
+    try {
+      frontmatter = block ? parseYaml(block[1] ?? '') : undefined;
+    } catch {
+      frontmatter = undefined;
+    }
+    const source = noteSourceFrom(
+      frontmatter && typeof frontmatter === 'object'
+        ? (frontmatter as Record<string, unknown>)
+        : undefined,
+      bodyVideoUrl(content),
+    );
+    return source ? canonicalSourceIdentity(source) : '';
+  }
+
+  /** Whether a note is about the source with this identity (a note giving no video is). */
+  private async noteIsAbout(file: TFile, sourceIdentity: string): Promise<boolean> {
+    if (!sourceIdentity) return true;
+    const identity = await this.readNoteSourceIdentity(file);
     return !identity || identity === sourceIdentity;
   }
 
@@ -2753,7 +2878,7 @@ export default class VideoSummaryPlugin extends Plugin {
       }
       // A copied note keeps the capture properties; it counts only while it is still about this
       // source (its link may have been changed to another video).
-      if (storedHash !== sourceHash || !this.noteIsAbout(file, sourceIdentity)) continue;
+      if (storedHash !== sourceHash || !(await this.noteIsAbout(file, sourceIdentity))) continue;
       return {
         path: file.path,
         source_hash: sourceHash,
@@ -2777,6 +2902,42 @@ export default class VideoSummaryPlugin extends Plugin {
       : undefined;
   }
 
+  /** Records saved before creation times were kept: stamp them with their note's, when certain. */
+  private async stampRecordCreation(artifacts: VideoKnowledgeArtifact[]): Promise<void> {
+    for (const artifact of artifacts) {
+      const created = this.noteRecords.creationToStamp(artifact.artifact_id);
+      if (created === undefined) continue;
+      await this.artifactStore.save({
+        ...artifact,
+        source: { ...artifact.source, note_created: created },
+      });
+    }
+  }
+
+  /**
+   * Reads again the record files that could not be read at start-up, before a save decides
+   * anything; throws while one still cannot be read (it may be the note's own record).
+   */
+  async recoverUnreadRecords(): Promise<void> {
+    for (const id of [...this.unreadRecords]) {
+      try {
+        const record = await this.artifactStore.load(id);
+        this.noteLinks.adopt(record);
+        this.memoryIndex.upsert(record);
+      } catch (error) {
+        if (!(error instanceof ArtifactNotFoundError)) throw error;
+      }
+      this.unreadRecords.delete(id);
+    }
+  }
+
+  /** Run after every earlier rename or delete of a note has been handled. */
+  private queueNoteEvent(handle: () => Promise<void>): void {
+    this.noteEventQueue = this.noteEventQueue
+      .then(handle)
+      .catch((error) => console.warn('[Video Summary] 重命名或删除后的关联更新失败', error));
+  }
+
   private async handleVideoNoteRenamed(file: TFile, oldPath: string): Promise<void> {
     if (oldPath === file.path) return;
     await this.relinkPersistedNotePath(oldPath, file.path, file.stat?.ctime);
@@ -2795,16 +2956,27 @@ export default class VideoSummaryPlugin extends Plugin {
     newPath?: string,
     created?: number,
   ): Promise<void> {
-    const artifacts = await this.artifactStore.list();
+    // Oldest first: each save makes the record the newest, so the note's newest record stays its
+    // link after the move.
+    const artifacts = (await this.artifactStore.list()).reverse();
+    // Decided for every record before any moves, so each decision sees the same state.
+    const moving = new Set(
+      artifacts
+        .filter((artifact) => this.noteRecords.followsFile(artifact, oldPath, created, newPath))
+        .map((artifact) => artifact.artifact_id),
+    );
     for (const artifact of artifacts) {
       let current = artifact;
-      const movedSource = artifact.source.note_path === oldPath && savedFromNote(artifact, created);
+      const movedSource = moving.has(artifact.artifact_id);
       if (movedSource) {
         current = await this.artifactStore.save({
           ...artifact,
           source: {
             ...artifact.source,
             note_path: newPath,
+            note_created: newPath
+              ? this.noteRecords.creationOnMove(artifact, created)
+              : artifact.source.note_created,
             // A deleted note leaves its record behind: marked, so no other note takes it over.
             note_removed_at: newPath ? undefined : new Date().toISOString(),
           },
@@ -2822,14 +2994,22 @@ export default class VideoSummaryPlugin extends Plugin {
         }
       }
 
-      const hasRelatedPath = current.related_notes.some((item) => item.note_path === oldPath);
+      // A confirmed relation follows the note it points to: the file it was confirmed for (by
+      // creation time), or, for relations from before times were kept, the renamed file. A delete
+      // whose file cannot be told to be the target keeps the relation for a later reconnect.
+      const touches = (relation: VideoKnowledgeArtifact['related_notes'][number]) =>
+        relation.note_path === oldPath &&
+        (relation.note_created === undefined
+          ? newPath !== undefined
+          : relation.note_created === created);
+      const hasRelatedPath = current.related_notes.some(touches);
       if (hasRelatedPath) {
         current = await this.artifactStore.updateRelatedNotes(current.artifact_id, (relations) =>
           newPath
             ? relations.map((relation) =>
-                relation.note_path === oldPath ? { ...relation, note_path: newPath } : relation,
+                touches(relation) ? { ...relation, note_path: newPath } : relation,
               )
-            : relations.filter((relation) => relation.note_path !== oldPath),
+            : relations.filter((relation) => !touches(relation)),
         );
       }
       if (movedSource || hasRelatedPath) this.memoryIndex.upsert(current);
@@ -2946,7 +3126,15 @@ export default class VideoSummaryPlugin extends Plugin {
       // The browser extension sends the captions it read from the YouTube page the person
       // is watching. Kept on the note, so the light tier can write it without a backend.
       const transcript = (params.transcript || '').trim();
-      if (transcript && rawUrl) {
+      // Only into a note whose own link is this video: a note found by a copied capture property
+      // but linking elsewhere, or not yet readable, keeps its transcript.
+      const captured = canonicalSourceIdentity({ url: rawUrl });
+      if (
+        transcript &&
+        rawUrl &&
+        captured &&
+        (await this.readNoteSourceIdentity(file)) === captured
+      ) {
         const details = pageVideoDetails(params);
         // Full-size Bilibili frames come only over the background channel (too large for a link).
         if (options.background && params.frame_images) {

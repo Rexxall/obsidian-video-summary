@@ -187,6 +187,7 @@ var ArtifactStore = class {
         artifacts.push(await this.load(artifactId));
       } catch (error) {
         if (options.strict) throw error;
+        options.onUnreadable?.(artifactId, error);
         console.warn(`[ArtifactStore] \u8DF3\u8FC7\u635F\u574F\u7684\u5DE5\u4EF6 ${artifactId}`, error);
       }
     }
@@ -746,6 +747,7 @@ function textOverlap(left, right) {
 function normalizeRelatedNotes(relatedNotes) {
   const normalized = relatedNotes.map((suggestion) => ({
     note_path: String(suggestion?.note_path || "").trim(),
+    note_created: typeof suggestion?.note_created === "number" && Number.isFinite(suggestion.note_created) ? suggestion.note_created : void 0,
     relation: suggestion?.relation,
     reason: String(suggestion?.reason || "").trim(),
     confidence: typeof suggestion?.confidence === "number" && Number.isFinite(suggestion.confidence) ? Math.max(0, Math.min(1, suggestion.confidence)) : void 0
@@ -1068,31 +1070,109 @@ function isNonNegativeNumber(value) {
 }
 
 // core/NoteRecords.ts
+var knownTime = (time) => typeof time === "number" && Number.isFinite(time) && time > 0 ? time : void 0;
 var NoteRecords = class {
   constructor(world) {
     this.world = world;
+    /** Id properties a save removed whose removal the metadata cache has not caught up with yet. */
+    this.removedProperties = /* @__PURE__ */ new Map();
+  }
+  /**
+   * Whether a file created at `created` is the file a record was saved from. `others` is how many
+   * other existing notes share that creation time.
+   */
+  identity(record, created, others) {
+    const saved = knownTime(record.source.note_created);
+    const now = knownTime(created);
+    if (saved === void 0 || now === void 0) return "unknown";
+    if (saved !== now) return "different";
+    return others > 0 ? "unknown" : "same";
+  }
+  /** The identity of the note now at a path. */
+  identityAt(path, record) {
+    const created = knownTime(this.world.noteCreated(path));
+    const others = created === void 0 ? 0 : this.world.notesCreatedAt(created) - 1;
+    return this.identity(record, created, others);
+  }
+  /**
+   * Whether a rename or delete of the note that was at `oldPath` (created at `created`) moves or
+   * marks this record. A rename is the same file by definition: the record follows unless it was
+   * another file's (its time differs), and when times cannot tell, the note must name the record or
+   * its video. A delete marks only a record known to be that file's; otherwise the record stays.
+   *
+   * @param newPath where the file is now, for a rename.
+   */
+  followsFile(record, oldPath, created, newPath) {
+    if (record.source.note_path !== oldPath) return false;
+    const time = knownTime(created);
+    const others = time === void 0 ? 0 : this.world.notesCreatedAt(time) - (newPath ? 1 : 0);
+    const identity = this.identity(record, time, others);
+    if (identity === "same") return true;
+    if (identity === "different" || !newPath) return false;
+    const ownsAnother = this.world.recordsAt(oldPath).some((id) => {
+      const other = this.world.record(id);
+      return id !== record.artifact_id && other?.source.source_hash === record.source.source_hash && this.identity(other, time, others) === "same";
+    });
+    if (ownsAnother) return false;
+    const evidence = this.evidence(newPath, record);
+    return evidence === "names-it" || evidence === "link-matches";
+  }
+  /**
+   * The creation time a record following its renamed note should keep: the file's, when the record
+   * had none yet and no other note shares it (so it can be told apart from then on).
+   */
+  creationOnMove(record, created) {
+    const known = knownTime(record.source.note_created);
+    if (known !== void 0) return known;
+    const time = knownTime(created);
+    return time !== void 0 && this.world.notesCreatedAt(time) === 1 ? time : void 0;
   }
   evidence(path, record) {
-    const property = this.world.propertyId(path);
+    const property = this.propertyIdOf(path);
     const named = property && this.world.record(property) ? property : void 0;
     if (named && named !== record.artifact_id) return "contradicts";
-    const link = this.evidenceOfLink(path, record);
+    const link = this.evidenceOfSource(path, record);
     if (named) return link === "contradicts" ? "contradicts" : "names-it";
     return link;
   }
-  /** Whether the note at a path backs the record up: it names it, or links to its video. */
+  /**
+   * Whether the note at a path backs the record up. The record's own file does, unless it now names
+   * another video; when the file cannot be told apart, the note must name the record or its video.
+   */
   backs(path, record) {
     if (!this.world.exists(path)) return false;
-    const created = this.world.noteCreated(path);
-    if (record.source.note_created !== void 0 && created !== void 0) {
-      if (record.source.note_created !== created) return false;
-    }
+    const identity = this.identityAt(path, record);
+    if (identity === "different") return false;
     const evidence = this.evidence(path, record);
-    return evidence === "names-it" || evidence === "link-matches" || evidence === "silent" && !record.source.url;
+    if (evidence === "contradicts") return false;
+    return identity === "same" || evidence === "names-it" || evidence === "link-matches";
+  }
+  /** Whether a record is known (indexed). */
+  knows(id) {
+    return this.world.record(id) !== void 0;
+  }
+  /** When the note at a path was created (undefined when unknown). */
+  createdAt(path) {
+    return this.world.noteCreated(path);
+  }
+  noteExists(path) {
+    return this.world.exists(path);
   }
   /** A note's older id property, as written (whether or not the record agrees). */
   propertyIdOf(path) {
-    return this.world.propertyId(path);
+    const property = this.world.propertyId(path);
+    const removed = this.removedProperties.get(this.removalKey(path));
+    if (removed === void 0) return property;
+    if (removed === property) return void 0;
+    this.removedProperties.delete(this.removalKey(path));
+    return property;
+  }
+  /** A save removed this note's id property; it no longer counts, even before the cache sees it. */
+  propertyRemoved(path, id) {
+    this.removedProperties.set(this.removalKey(path), id);
+  }
+  removalKey(path) {
+    return `${path}\0${this.world.noteCreated(path) ?? ""}`;
   }
   /** The record this note owns, if any. The one way from a note to its record. */
   recordIdFor(path) {
@@ -1101,29 +1181,28 @@ var NoteRecords = class {
     const atPath = [.../* @__PURE__ */ new Set([linked, ...this.world.recordsAt(path)])].filter(
       (id) => !!id
     );
-    for (const id of atPath) {
+    const backing = atPath.filter((id) => {
       const record2 = this.world.record(id);
-      if (record2 && record2.source.note_path === path && this.backs(path, record2)) return id;
-    }
-    const named = this.world.propertyId(path);
+      return !!record2 && record2.source.note_path === path && this.backs(path, record2);
+    });
+    const known = backing.find((id) => this.identityAt(path, this.world.record(id)) === "same");
+    if (known ?? backing[0]) return known ?? backing[0];
+    const named = this.propertyIdOf(path);
     const record = named ? this.world.record(named) : void 0;
     if (!named || !record || this.evidence(path, record) === "contradicts") return void 0;
     const owner = record.source.note_path;
     if (owner === path || !owner || this.backs(owner, record)) return void 0;
-    if (!savedFromNote(record, this.world.noteCreated(path))) return void 0;
-    const naming = this.world.notesNaming(named);
-    if (naming.length !== 1 || naming[0] !== path) return void 0;
-    return named;
+    return this.identityAt(path, record) === "same" ? named : void 0;
   }
   /**
    * The record whose saved inputs a note may re-process from: its own, or, for a plain file copy
-   * of an older note, the record its id property names when its link does not say otherwise.
+   * of an older note, the record its id property names when its source does not say otherwise.
    * Reading only: the save that follows still goes where `claim` says (a copy gets its own).
    */
   inputRecordFor(path) {
     const own = this.recordIdFor(path);
     if (own) return own;
-    const named = this.world.propertyId(path);
+    const named = this.propertyIdOf(path);
     const record = named ? this.world.record(named) : void 0;
     return record && this.evidence(path, record) !== "contradicts" ? named : void 0;
   }
@@ -1142,6 +1221,53 @@ var NoteRecords = class {
     return void 0;
   }
   /**
+   * The note an import of a video goes to: the owner of the video's record, else the only note that
+   * owns a record of the same video. Undefined when there is none, or several to choose from.
+   */
+  noteForVideo(videoId) {
+    const owner = this.noteFor(videoId);
+    if (owner) return owner;
+    const hash = this.world.record(videoId)?.source.source_hash;
+    if (!hash) return void 0;
+    const owners = /* @__PURE__ */ new Set();
+    for (const id of this.world.recordIds()) {
+      if (this.world.record(id)?.source.source_hash !== hash) continue;
+      const note = this.noteFor(id);
+      if (note) owners.add(note);
+    }
+    return owners.size === 1 ? [...owners][0] : void 0;
+  }
+  /**
+   * Records a note may be reconnected to by hand: of its video, owned by no note. Used when the
+   * plugin could not tell on its own (renamed while it was off, no creation time to go by).
+   */
+  reconnectable(path) {
+    if (!this.world.exists(path) || this.recordIdFor(path)) return [];
+    return this.world.recordIds().filter((id) => {
+      const record = this.world.record(id);
+      if (!record || this.noteFor(id)) return false;
+      const evidence = this.evidence(path, record);
+      return evidence === "names-it" || evidence === "link-matches";
+    });
+  }
+  /**
+   * A record without a creation time (saved by an older version) whose note is at its path and
+   * names it or its video: the time to stamp it with, so later renames and copies can be told
+   * apart. Nothing when that cannot be told.
+   */
+  creationToStamp(id) {
+    const record = this.world.record(id);
+    const path = record?.source.note_path;
+    if (!record || !path || knownTime(record.source.note_created) !== void 0) return void 0;
+    const created = knownTime(this.world.noteCreated(path));
+    if (created === void 0 || this.world.notesCreatedAt(created) !== 1) return void 0;
+    if (!this.backs(path, record)) return void 0;
+    const ownsAnother = this.world.recordsAt(path).some(
+      (other) => other !== id && this.world.record(other)?.source.source_hash === record.source.source_hash && this.identityAt(path, this.world.record(other)) === "same"
+    );
+    return ownsAnother ? void 0 : created;
+  }
+  /**
    * Where a save of a note's result goes. The one way a save picks its record.
    *
    * @param videoId the id the video names (the first note of a video uses it).
@@ -1151,7 +1277,10 @@ var NoteRecords = class {
   claim(input) {
     const { notePath, sourceHash, videoId, claimedId, isCopy } = input;
     const sameVideo = (id) => !!id && this.world.record(id)?.source.source_hash === sourceHash;
-    if (claimedId && sameVideo(claimedId)) return { kind: "own", artifactId: claimedId };
+    if (claimedId && sameVideo(claimedId)) {
+      const owner2 = this.noteFor(claimedId);
+      if (!owner2 || owner2 === notePath) return { kind: "own", artifactId: claimedId };
+    }
     const own = this.recordIdFor(notePath);
     if (own && sameVideo(own)) return { kind: "own", artifactId: own };
     const video = this.world.record(videoId);
@@ -1161,19 +1290,17 @@ var NoteRecords = class {
     if (owner || isCopy) return { kind: "new" };
     return { kind: "new" };
   }
-  evidenceOfLink(path, record) {
-    const link = this.world.videoLink(path);
-    if (!link) return "silent";
-    const linkIdentity = canonicalSourceIdentity({ url: link });
+  evidenceOfSource(path, record) {
+    const source = this.world.noteSource(path);
+    if (!source?.url && !source?.local_file) return "silent";
+    const noteIdentity = canonicalSourceIdentity(
+      source.url ? { url: source.url } : { local_file: source.local_file }
+    );
     const recordIdentity = canonicalSourceIdentity(record.source);
-    if (!linkIdentity || !recordIdentity) return "silent";
-    return linkIdentity === recordIdentity ? "link-matches" : "contradicts";
+    if (!noteIdentity || !recordIdentity) return "silent";
+    return noteIdentity === recordIdentity ? "link-matches" : "contradicts";
   }
 };
-function savedFromNote(record, created) {
-  const saved = record.source.note_created;
-  return saved === void 0 || created === void 0 || saved === created;
-}
 var ClaimLocks = class {
   constructor() {
     this.claims = /* @__PURE__ */ new Map();
@@ -1191,19 +1318,35 @@ var ClaimLocks = class {
     };
   }
 };
+var NoteChangedError = class extends Error {
+  constructor(path) {
+    super(`The note changed before its result was saved: ${path}`);
+    this.name = "NoteChangedError";
+  }
+};
 async function chooseSaveTarget(deps, input) {
   const isCopy = input.copiedFromId !== void 0;
-  const claim = input.notePath ? deps.records.claim({
+  await deps.recoverUnread?.();
+  const claimNow = () => input.notePath ? deps.records.claim({
     notePath: input.notePath,
     sourceHash: input.sourceHash,
     videoId: input.videoId,
     claimedId: input.claimedId,
     isCopy
   }) : { kind: "video", artifactId: input.videoId };
+  let claim = claimNow();
   const staleProperty = (artifactId2) => {
     const property = input.notePath ? deps.records.propertyIdOf(input.notePath) : void 0;
     return property && property !== artifactId2 ? property : void 0;
   };
+  if (claim.kind === "video") {
+    const onDisk = input.previous?.artifact_id === claim.artifactId ? input.previous : await deps.load(claim.artifactId);
+    if (onDisk && !deps.records.knows(claim.artifactId)) {
+      deps.adopt?.(onDisk);
+      if (!deps.records.knows(claim.artifactId)) throw new Error("Could not index a stored record");
+      claim = claimNow();
+    }
+  }
   if (claim.kind !== "new") {
     const previous = input.previous?.artifact_id === claim.artifactId ? input.previous : await deps.load(claim.artifactId);
     const reused = claim.kind === "video" && !previous && await deps.occupied?.(claim.artifactId);
@@ -1223,431 +1366,28 @@ async function chooseSaveTarget(deps, input) {
     replacedId: staleProperty(artifactId)
   };
 }
-
-// utils/fileTitle.ts
-var CJK = /[぀-ヿ㐀-鿿＀-￯]/;
-function fileTitle(title) {
-  const cjkBefore = (text2, offset) => CJK.test(text2.slice(Math.max(0, offset - 1), offset));
-  return title.replace(/(\d):(\d)/g, "$1-$2").replace(
-    /\s*:\s*/g,
-    (match, offset, text2) => cjkBefore(text2, offset) ? "\uFF1A" : " - "
-  ).replace(
-    /\?/g,
-    (match, offset, text2) => cjkBefore(text2, offset) ? "\uFF1F" : ""
-  ).replace(/\s*[/\\|]\s*/g, " - ").replace(/["<>*]/g, "").replace(/\s{2,}/g, " ").replace(/^[\s.-]+|[\s.]+$/g, "").trim();
-}
-
-// core/NoteStyle.ts
-var NOTE_PROMPT_VERSION = "video-note-prompt-v9";
-var ITHACA_NOTE_STYLE = [
-  'The vault uses the theme "Ithaca \u6574\u672C\u624B\u8D26". Its elements are drawn as paper, stamps and pen on the page; use them where they fit and skip any that do not.',
-  "Order: postmark and sticker, photo wall, summary, diagram, body, pinned notes, quotes, barcode.",
-  '- First line of the note: <span class="ih-postmark">{{channel}}<br>{{date}}</span> followed in the same paragraph by one sticker <span class="ih-sticker">{{sticker_watch}}</span> (or {{sticker_skim}} / {{sticker_skip}}, by your attention judgement; add class is-red only for {{sticker_watch}}). The postmark lines hold at most 7 Chinese characters or 14 Latin letters each: shorten the channel name if needed. Leave the postmark out when the channel is empty.',
-  '- Then a photo wall of the pictures offered above: "> [!photos]" with one line per picture, "> - ![](url) caption", the caption being its time like [04:30] or a few words; cover first.',
-  '- Headings: no emoji; the theme numbers the ## headings itself. The summary callout is titled "{{summary_title}}".',
-  '- The single most important conclusion, or a misconception the video corrects: one "> [!important] <short title>" (black paper).',
-  '- The one or two best concrete examples: "> [!example] <short name>", 2 or 3 sentences each (taped slips).',
-  '- Stages in time (a story, a history, a career): "> [!timeline] <title>" with 2 to 6 lines "> - **<year or step>** <what happened>" (cards left and right). The title is required.',
-  '- An exchange between people (interviews, debates): "> [!chat] <show or topic>" with one line per turn, "> - **<speaker>\uFF1A** <words>", alternating sides; merge consecutive lines of the same speaker. The title is required. Use it for the best 4 to 8 turns, not the whole conversation.',
-  '- Old background (a date long ago, where an idea came from): "> [!old] <era>" with one short paragraph (yellowed paper). Short facts instead: footnotes [^1], which the theme moves into the margin.',
-  '- Where one block leads to the next (a cause, a so-what): a paragraph of its own, <span class="ih-arrow">{{arrow_word}}</span>, 2 to 8 characters; at most twice.',
-  '- Your own thoughts beside a line: <span class="ih-mg">a short sentence</span>; in red pen <span class="ih-mg is-red">\u2026</span> where the argument is weak or lacks evidence. At most three in all.',
-  '- Thoughts and things to try after the video: "> [!pinned]" with 2 to 4 lines, one sticky note each: "> - <the thought, at most 14 Chinese characters><br><one short line on why, or what to try>" (pinned sticky notes, laid out in a row like the receipts). Things to do from the video: "> [!todo] {{todo_title}}" with "- [ ]" items, only when the video gives them.',
-  "- The reader reads on a wide screen. The diagram: flowchart LR (left to right) for any flowchart up to 8 nodes, labels of at most 10 Chinese characters; flowchart TD only for a longer chain. A mindmap stays a mindmap.",
-  '- Quotes: 2 to 6 of them, set side by side as receipts: one "> [!receipts]" line, then each quote as its own nested callout, "> > [!receipt] {{quote_label}}" followed by "> > [12:34] the words" and, when the languages differ, "> > the translation". Put a line with only ">" between two receipts.',
-  '- Last line of the note, a paragraph of its own: <span class="ih-barcode">{{duration}} \xB7 {{video_id}}</span> (leave out an empty part).',
-  '- Put <span class="ih-circ">...</span> around the single most important phrase, once. ==highlight== at most two other phrases.'
-].join("\n");
-var LEGACY_ITHACA_NOTE_STYLE = [
-  'The vault uses the theme "Ithaca \u6574\u672C\u624B\u8D26". Its elements are drawn as paper, stamps and pen on the page; use them where they fit and skip any that do not.',
-  "Order: postmark and sticker, photo wall, summary, diagram, body, pinned notes, quotes, barcode.",
-  '- First line of the note: <span class="ih-postmark">{{channel}}<br>{{date}}</span> followed in the same paragraph by one sticker <span class="ih-sticker">\u503C\u5F97\u770B</span> (or \u53EF\u7565\u8BFB / \u53EF\u8DF3\u8FC7, by your attention judgement; add class is-red only for \u503C\u5F97\u770B). The postmark lines hold at most 7 Chinese characters or 14 Latin letters each: shorten the channel name if needed. Leave the postmark out when the channel is empty.',
-  '- Then a photo wall of the pictures offered above: "> [!photos]" with one line per picture, "> - ![](url) caption", the caption being its time like [04:30] or a few words; cover first.',
-  '- Headings: no emoji; the theme numbers the ## headings itself. The summary callout is titled "\u6838\u5FC3\u6458\u8981".',
-  '- The single most important conclusion, or a misconception the video corrects: one "> [!important] <short title>" (black paper).',
-  '- The one or two best concrete examples: "> [!example] <short name>", 2 or 3 sentences each (taped slips).',
-  '- Stages in time (a story, a history, a career): "> [!timeline] <title>" with 2 to 6 lines "> - **<year or step>** <what happened>" (cards left and right). The title is required.',
-  '- An exchange between people (interviews, debates): "> [!chat] <show or topic>" with one line per turn, "> - **<speaker>\uFF1A** <words>", alternating sides; merge consecutive lines of the same speaker. The title is required. Use it for the best 4 to 8 turns, not the whole conversation.',
-  '- Old background (a date long ago, where an idea came from): "> [!old] <era>" with one short paragraph (yellowed paper). Short facts instead: footnotes [^1], which the theme moves into the margin.',
-  '- Where one block leads to the next (a cause, a so-what): a paragraph of its own, <span class="ih-arrow">\u6240\u4EE5</span>, 2 to 8 characters; at most twice.',
-  '- Your own thoughts beside a line: <span class="ih-mg">a short sentence</span>; in red pen <span class="ih-mg is-red">\u2026</span> where the argument is weak or lacks evidence. At most three in all.',
-  '- Thoughts and things to try after the video: "> [!pinned]" with 2 to 4 lines, one sticky note each: "> - <the thought, at most 14 Chinese characters><br><one short line on why, or what to try>" (pinned sticky notes, laid out in a row like the receipts). Things to do from the video: "> [!todo] \u884C\u52A8\u6E05\u5355" with "- [ ]" items, only when the video gives them.',
-  "- The reader reads on a wide screen. The diagram: flowchart LR (left to right) for any flowchart up to 8 nodes, labels of at most 10 Chinese characters; flowchart TD only for a longer chain. A mindmap stays a mindmap.",
-  '- Quotes: 2 to 6 of them, set side by side as receipts: one "> [!receipts]" line, then each quote as its own nested callout, "> > [!receipt] \u539F\u8BDD" followed by "> > [12:34] the words" and, when the languages differ, "> > the translation". Put a line with only ">" between two receipts.',
-  '- Last line of the note, a paragraph of its own: <span class="ih-barcode">{{duration}} \xB7 {{video_id}}</span> (leave out an empty part).',
-  '- Put <span class="ih-circ">...</span> around the single most important phrase, once. ==highlight== at most two other phrases.'
-].join("\n");
-var LEGACY_LABEL_PHRASES = [
-  [
-    '<span class="ih-sticker">\u503C\u5F97\u770B</span> (or \u53EF\u7565\u8BFB / \u53EF\u8DF3\u8FC7, by your attention judgement; add class is-red only for \u503C\u5F97\u770B)',
-    '<span class="ih-sticker">{{sticker_watch}}</span> (or {{sticker_skim}} / {{sticker_skip}}, by your attention judgement; add class is-red only for {{sticker_watch}})'
-  ],
-  [
-    'The summary callout is titled "\u6838\u5FC3\u6458\u8981".',
-    'The summary callout is titled "{{summary_title}}".'
-  ],
-  ['<span class="ih-arrow">\u6240\u4EE5</span>', '<span class="ih-arrow">{{arrow_word}}</span>'],
-  ['"> [!todo] \u884C\u52A8\u6E05\u5355"', '"> [!todo] {{todo_title}}"'],
-  ['"> > [!receipt] \u539F\u8BDD"', '"> > [!receipt] {{quote_label}}"'],
-  ['"> [!receipt] \u539F\u8BDD"', '"> [!receipt] {{quote_label}}"']
-];
-var NOTE_STYLE_LABELS = {
-  zh: {
-    sticker_watch: "\u503C\u5F97\u770B",
-    sticker_skim: "\u53EF\u7565\u8BFB",
-    sticker_skip: "\u53EF\u8DF3\u8FC7",
-    summary_title: "\u6838\u5FC3\u6458\u8981",
-    arrow_word: "\u6240\u4EE5",
-    todo_title: "\u884C\u52A8\u6E05\u5355",
-    quote_label: "\u539F\u8BDD"
-  },
-  en: {
-    sticker_watch: "Worth it",
-    sticker_skim: "Skim",
-    sticker_skip: "Skip",
-    summary_title: "Summary",
-    arrow_word: "so",
-    todo_title: "To do",
-    quote_label: "Quote"
-  },
-  ja: {
-    sticker_watch: "\u5FC5\u898B",
-    sticker_skim: "\u6D41\u3057\u898B",
-    sticker_skip: "\u30B9\u30AD\u30C3\u30D7\u53EF",
-    summary_title: "\u8981\u70B9\u307E\u3068\u3081",
-    arrow_word: "\u3060\u304B\u3089",
-    todo_title: "\u3084\u308B\u3053\u3068",
-    quote_label: "\u767A\u8A00"
-  }
-};
-function fillNoteStyle(style, values) {
-  let text2 = (style || "").trim();
-  if (!text2) return "";
-  for (const [phrase, placeholder] of LEGACY_LABEL_PHRASES)
-    text2 = text2.split(phrase).join(placeholder);
-  const labels = NOTE_STYLE_LABELS[values.language || "zh"] || NOTE_STYLE_LABELS.zh;
-  const clean2 = (value) => (value || "").replace(/[<>\n]/g, " ").trim();
-  return text2.replace(
-    /\{\{(sticker_watch|sticker_skim|sticker_skip|summary_title|arrow_word|todo_title|quote_label)\}\}/g,
-    (_m, key) => labels[key]
-  ).replace(/\{\{channel\}\}/g, clean2(values.channel)).replace(/\{\{date\}\}/g, clean2(values.date)).replace(/\{\{duration\}\}/g, clean2(values.duration)).replace(/\{\{video_id\}\}/g, clean2(values.videoId));
-}
-function stampDate(now = /* @__PURE__ */ new Date()) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}`;
-}
-function noteImagesFor(url, duration) {
-  const id = youTubeId(url);
-  if (!id) return [];
-  const base = `https://i.ytimg.com/vi/${id}/`;
-  const total = durationSeconds(duration);
-  const at2 = (part, words) => total ? `frame near [${clockOf(Math.round(total * part))}]` : `frame ${words}`;
-  return [
-    { url: `${base}hqdefault.jpg`, label: "cover" },
-    { url: `${base}hq1.jpg`, label: at2(0.25, "about a quarter into the video") },
-    { url: `${base}hq2.jpg`, label: at2(0.5, "about halfway") },
-    { url: `${base}hq3.jpg`, label: at2(0.75, "about three quarters in") }
-  ];
-}
-function youTubeVideoId(url) {
-  return youTubeId(url);
-}
-function durationSeconds(text2) {
-  const parts2 = String(text2 || "").trim().split(":").map(Number);
-  if (parts2.length < 2 || parts2.length > 3 || parts2.some((n) => !Number.isFinite(n))) return 0;
-  return parts2.reduce((total, n) => total * 60 + n, 0);
-}
-function clockOf(seconds) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor(seconds % 3600 / 60);
-  const s = seconds % 60;
-  const two = (n) => String(n).padStart(2, "0");
-  return h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
-}
-function youTubeId(url) {
-  if (!url) return null;
+async function saveNoteRecord(deps, input, write) {
+  const release = await deps.locks.acquire(input.sourceHash);
   try {
-    const parsed = new URL(url);
-    const host = parsed.hostname.replace(/^www\.|^m\./, "");
-    let id = null;
-    if (host === "youtu.be") id = parsed.pathname.slice(1);
-    else if (host === "youtube.com" || host === "music.youtube.com") {
-      id = parsed.searchParams.get("v") || parsed.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1] || null;
-    }
-    return id && /^[\w-]{11}$/.test(id) ? id : null;
-  } catch {
-    return null;
-  }
-}
-function promptVersionFor(style) {
-  const text2 = (style || "").trim();
-  if (!text2) return NOTE_PROMPT_VERSION;
-  let hash = 2166136261;
-  for (let i = 0; i < text2.length; i += 1) {
-    hash ^= text2.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `${NOTE_PROMPT_VERSION}+style-${(hash >>> 0).toString(16)}`;
-}
-function linkTimestamps(note, url) {
-  const link = timeLinker(url);
-  if (!link) return note;
-  return note.split(/(^```[\s\S]*?^```)/m).map(
-    (part, index) => index % 2 === 1 ? part : part.replace(/(\[\d{1,3}:\d{2}(?::\d{2})?\])(?=\[\d{1,3}:\d{2})/g, "$1 ").replace(
-      /\[(\d{1,3}):(\d{2})(?::(\d{2}))?((?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?)\](?!\()/g,
-      (match, a, b, c, range) => {
-        const seconds = c ? +a * 3600 + +b * 60 + +c : +a * 60 + +b;
-        const label = c || +a < 60 ? match.slice(1, -1) : `${clockOf(seconds)}${range}`;
-        return `[${label}](${link(seconds)})`;
+    const path = input.notePath;
+    const created = path ? deps.records.createdAt(path) : void 0;
+    if (path) {
+      if (!deps.records.noteExists(path)) throw new NoteChangedError(path);
+      if (input.expectedCreated !== void 0 && created !== input.expectedCreated) {
+        throw new NoteChangedError(path);
       }
-    )
-  ).join("");
-}
-var TIME = String.raw`\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()`;
-var LEADING_TIME = new RegExp(
-  String.raw`^(\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?)` + TIME + String.raw`\s*[:：]?\s*`
-);
-var BRACKETED_TIME = new RegExp(String.raw`[ \t]*[(（]\s*` + TIME + String.raw`\s*[)）]`, "g");
-var INLINE_TIME = new RegExp(String.raw`[ \t]*` + TIME, "g");
-function dropTimestamps(note) {
-  let fence3 = "";
-  return note.split("\n").map((line) => {
-    const bare = line.replace(/^\s*(?:>\s*)*/, "");
-    const marker = /^(`{3,}|~{3,})/.exec(bare)?.[1];
-    if (fence3) {
-      if (marker && marker[0] === fence3[0] && marker.length >= fence3.length && !bare.slice(marker.length).trim()) {
-        fence3 = "";
-      }
-      return line;
     }
-    if (marker) {
-      fence3 = marker;
-      return line;
+    const target2 = await chooseSaveTarget(deps, input);
+    const saved = await write(target2, created);
+    if (path && target2.replacedId) {
+      deps.records.propertyRemoved(path, target2.replacedId);
+      await deps.dropProperty?.(path, target2.replacedId, created);
     }
-    return line.split(/(`[^`\n]*`|\[\[[^\]\n]*\]\])/).map(
-      (part, index) => index % 2 === 1 ? part : (index === 0 ? part.replace(LEADING_TIME, "$1") : part).replace(BRACKETED_TIME, "").replace(INLINE_TIME, "")
-    ).join("");
-  }).join("\n");
-}
-function timeLinker(url) {
-  const id = youTubeId(url);
-  if (id) return (s) => `https://www.youtube.com/watch?v=${id}&t=${s}`;
-  if (!url) return null;
-  try {
-    const parsed = new URL(url);
-    if (/(^|\.)bilibili\.com$/.test(parsed.hostname) && /^\/video\//.test(parsed.pathname)) {
-      const page = parsed.searchParams.get("p");
-      const base = `https://www.bilibili.com${parsed.pathname.replace(/\/$/, "")}`;
-      return (s) => `${base}?${page ? `p=${page}&` : ""}t=${s}`;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-function separateTables(note) {
-  return note.split(/(^```[\s\S]*?^```)/m).map((part, index) => {
-    if (index % 2 === 1) return part;
-    const lines = part.split("\n");
-    const out = [];
-    lines.forEach((line, i) => {
-      const prev = i > 0 ? lines[i - 1] : "";
-      const isRow = /^\s*\|/.test(line);
-      const prevRow = /^\s*\|/.test(prev);
-      if (isRow && !prevRow && prev.trim() && !/^\s*>/.test(line)) out.push("");
-      if (!isRow && prevRow && line.trim() && !/^\s*>/.test(prev)) out.push("");
-      out.push(line);
-    });
-    return out.join("\n");
-  }).join("");
-}
-function quietInlineQueries(note) {
-  let inFence = false;
-  return note.split("\n").map((line) => {
-    if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
-      inFence = !inFence;
-      return line;
-    }
-    if (inFence) return line;
-    return line.replace(/(^|[^`])`(\$?=)/g, "$1`\u200B$2");
-  }).join("\n");
-}
-var PUNCT = /[\p{P}\p{S}]/u;
-var HAIR = "\u200A";
-function closeCjkBold(note) {
-  let inFence = false;
-  return note.split("\n").map((line) => {
-    if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
-      inFence = !inFence;
-      return line;
-    }
-    if (inFence) return line;
-    return line.split(/(`[^`]*`)/).map(
-      (part, index) => index % 2 ? part : part.replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, (whole, inner, at2) => {
-        const before = part[at2 - 1] ?? " ";
-        const after = part[at2 + whole.length] ?? " ";
-        const open = PUNCT.test(inner[0]) && !/\s/.test(before) && !PUNCT.test(before) ? HAIR : "";
-        const close = PUNCT.test(inner[inner.length - 1]) && !/\s/.test(after) && !PUNCT.test(after) ? HAIR : "";
-        return `${open}**${inner}**${close}`;
-      })
-    ).join("");
-  }).join("\n");
-}
-
-// core/TimestampLinks.ts
-function timestampForNote(href, noteVideoUrl) {
-  const seconds = secondsInLink(href);
-  if (seconds === null || !noteVideoUrl) return null;
-  const linkVideo = videoKey(href);
-  return linkVideo && linkVideo === videoKey(noteVideoUrl) ? seconds : null;
-}
-function videoKey(url) {
-  const youTube = youTubeVideoId(url);
-  if (youTube) return `youtube:${youTube}`;
-  try {
-    const parsed = new URL(url);
-    if (!/(^|\.)bilibili\.com$/.test(parsed.hostname)) return null;
-    const bvid = /^\/video\/(BV[0-9A-Za-z]+)/.exec(parsed.pathname)?.[1];
-    if (!bvid) return null;
-    const page = parsed.searchParams.get("p");
-    return `bilibili:${bvid}${page && page !== "1" ? `:p${page}` : ""}`;
-  } catch {
-    return null;
+    return saved;
+  } finally {
+    release();
   }
 }
-function secondsInLink(href) {
-  let value = null;
-  try {
-    const parsed = new URL(href);
-    value = parsed.searchParams.get("t") ?? parsed.searchParams.get("start");
-    if (value === null && parsed.hash) value = new URLSearchParams(parsed.hash.slice(1)).get("t");
-  } catch {
-    return null;
-  }
-  if (value === null) return null;
-  if (/^\d+(\.\d+)?s?$/.test(value)) return Math.floor(Number.parseFloat(value));
-  const parts2 = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(value);
-  if (!parts2 || !value) return null;
-  return Number(parts2[1] ?? 0) * 3600 + Number(parts2[2] ?? 0) * 60 + Number(parts2[3] ?? 0);
-}
-
-// utils/i18n.ts
-var chinese = true;
-function setInterfaceLanguage(code) {
-  chinese = /^zh\b/i.test(code ?? "");
-}
-function isChinese() {
-  return chinese;
-}
-function tr(zh2, en2) {
-  return chinese ? zh2 : en2;
-}
-
-// core/ScreenBlockMode.ts
-var SCREEN_BLOCK_MODES = ["row", "film", "open"];
-var screenBlockMode = (value) => SCREEN_BLOCK_MODES.includes(value) ? value : "row";
-function screenTextLines(text2) {
-  const trimmed = text2.replace(/^\s*\n|\n\s*$/g, "").trim();
-  return trimmed ? trimmed.split("\n").length : 0;
-}
-var screenTextLabel = (lines) => tr(`\u5C4F\u5E55\u6587\u5B57 ${lines} \u884C`, lines === 1 ? "Screen text, 1 line" : `Screen text, ${lines} lines`);
-
-// core/ScreenBlockView.ts
-var import_obsidian = require("obsidian");
-var DONE = "vsScreen";
-var FRAME = /-画面-\d+\.(?:jpe?g|png|webp)$/i;
-function wrapWrittenFrames(el) {
-  for (const p of Array.from(el.querySelectorAll("p"))) {
-    if (p.closest(".callout")) continue;
-    const embeds = p.querySelectorAll(":scope > .internal-embed");
-    if (embeds.length !== 1) continue;
-    const embed = embeds[0];
-    if (!FRAME.test(embed.getAttribute("src") ?? "")) continue;
-    const rest = Array.from(p.childNodes).filter((node) => node !== embed);
-    const plain = rest.every(
-      (node) => node.nodeType === Node.TEXT_NODE && !node.textContent?.trim() || node instanceof HTMLElement && node.tagName === "A" || node instanceof HTMLElement && node.tagName === "BR"
-    );
-    if (!plain) continue;
-    const callout = createDiv({ cls: ["callout", "is-bare"], attr: { "data-callout": "screen" } });
-    const inner = callout.createDiv({ cls: "callout-title" }).createDiv({ cls: "callout-title-inner" });
-    inner.appendText(tr("\u5C4F\u5E55", "Screen"));
-    for (const link of rest.filter((node) => node instanceof HTMLElement)) {
-      if (link.tagName !== "A") continue;
-      inner.appendText(" ");
-      inner.append(link);
-    }
-    const caption = embed.getAttribute("alt")?.trim();
-    if (caption) inner.appendText(` ${caption}`);
-    callout.createDiv({ cls: "callout-content" }).append(embed);
-    p.replaceWith(callout);
-  }
-}
-function decorateScreenBlocks(app, el, ctx, mode) {
-  wrapWrittenFrames(el);
-  const callouts = el.matches('.callout[data-callout="screen"]') ? [el] : Array.from(el.querySelectorAll('.callout[data-callout="screen"]'));
-  for (const callout of callouts) {
-    if (callout.dataset[DONE]) continue;
-    const title = callout.querySelector(":scope > .callout-title");
-    const content = callout.querySelector(":scope > .callout-content");
-    if (!title || !content) continue;
-    callout.dataset[DONE] = "1";
-    callout.addClass("vs-screen");
-    const cell = callout.parentElement === el && el.childElementCount === 1 ? el : null;
-    cell?.addClass("vs-screen-cell");
-    const src = content.querySelector(".internal-embed")?.getAttribute("src");
-    const file = src ? app.metadataCache.getFirstLinkpathDest(src, ctx.sourcePath) : null;
-    if (file) {
-      const thumb = createEl("img", { cls: "vs-screen-thumb", attr: { alt: "", loading: "lazy" } });
-      thumb.src = app.vault.getResourcePath(file);
-      title.prepend(thumb);
-      callout.addClass("has-thumb");
-    }
-    const chevron = title.createSpan({ cls: "vs-screen-chevron" });
-    (0, import_obsidian.setIcon)(chevron, "chevron-right");
-    for (const pre of Array.from(content.querySelectorAll(":scope > pre"))) {
-      const lines = screenTextLines(pre.querySelector("code")?.textContent ?? "");
-      const details = createEl("details", { cls: "vs-screen-text" });
-      details.createEl("summary", { text: screenTextLabel(lines) });
-      pre.replaceWith(details);
-      details.append(pre);
-    }
-    const releaseNativeFold = () => {
-      callout.removeClass("is-collapsible", "is-collapsed");
-      content.style.removeProperty("display");
-      title.querySelector(":scope > .callout-fold")?.remove();
-    };
-    releaseNativeFold();
-    const setFolded = (folded) => {
-      callout.toggleClass("is-folded", folded);
-      cell?.toggleClass("is-folded", folded);
-      title.setAttribute("aria-expanded", String(!folded));
-      if (folded) callout.removeClass("is-zoomed");
-    };
-    title.setAttribute("role", "button");
-    title.setAttribute("tabindex", "0");
-    setFolded(mode() !== "open");
-    const toggle = (event) => {
-      if (event.target?.closest("a")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setFolded(!callout.hasClass("is-folded"));
-      window.setTimeout(releaseNativeFold, 0);
-    };
-    title.addEventListener("click", toggle);
-    title.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") toggle(event);
-    });
-    content.addEventListener("click", (event) => {
-      if (!event.target?.closest(".internal-embed")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      callout.toggleClass("is-zoomed", !callout.hasClass("is-zoomed"));
-    });
-  }
-}
-
-// core/ReadingView.ts
-var import_obsidian2 = require("obsidian");
 
 // shared/platforms.mjs
 var SUPPORTED_PLATFORMS = [
@@ -2321,6 +2061,463 @@ var VideoUtils = class {
   }
 };
 
+// core/NoteSource.ts
+function noteSourceFrom(frontmatter, bodyUrl) {
+  const url = propertyVideoUrl(frontmatter) || bodyUrl;
+  if (url) return { url };
+  const local = frontmatter?.local_file;
+  if (typeof local === "string") {
+    const first = local.split(",").map((name) => name.trim()).find(Boolean);
+    if (first) return { local_file: first };
+  }
+  return void 0;
+}
+function propertyVideoUrl(frontmatter) {
+  for (const field of ["link", "video_url", "source_url", "url"]) {
+    const value = frontmatter?.[field];
+    const candidates = Array.isArray(value) ? value : [value];
+    for (const candidate of candidates) {
+      if (typeof candidate !== "string") continue;
+      const trimmed = candidate.trim();
+      if (VideoUtils.isValidVideoUrl(trimmed)) return trimmed;
+    }
+  }
+  return void 0;
+}
+function bodyVideoUrl(content) {
+  const body = content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
+  for (const raw of body.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/g) ?? []) {
+    const url = raw.replace(/[),.;:!?'"\]]+$/, "");
+    if (VideoUtils.isValidVideoUrl(url)) return url;
+  }
+  return void 0;
+}
+
+// utils/fileTitle.ts
+var CJK = /[぀-ヿ㐀-鿿＀-￯]/;
+function fileTitle(title) {
+  const cjkBefore = (text2, offset) => CJK.test(text2.slice(Math.max(0, offset - 1), offset));
+  return title.replace(/(\d):(\d)/g, "$1-$2").replace(
+    /\s*:\s*/g,
+    (match, offset, text2) => cjkBefore(text2, offset) ? "\uFF1A" : " - "
+  ).replace(
+    /\?/g,
+    (match, offset, text2) => cjkBefore(text2, offset) ? "\uFF1F" : ""
+  ).replace(/\s*[/\\|]\s*/g, " - ").replace(/["<>*]/g, "").replace(/\s{2,}/g, " ").replace(/^[\s.-]+|[\s.]+$/g, "").trim();
+}
+
+// core/NoteStyle.ts
+var NOTE_PROMPT_VERSION = "video-note-prompt-v9";
+var ITHACA_NOTE_STYLE = [
+  'The vault uses the theme "Ithaca \u6574\u672C\u624B\u8D26". Its elements are drawn as paper, stamps and pen on the page; use them where they fit and skip any that do not.',
+  "Order: postmark and sticker, photo wall, summary, diagram, body, pinned notes, quotes, barcode.",
+  '- First line of the note: <span class="ih-postmark">{{channel}}<br>{{date}}</span> followed in the same paragraph by one sticker <span class="ih-sticker">{{sticker_watch}}</span> (or {{sticker_skim}} / {{sticker_skip}}, by your attention judgement; add class is-red only for {{sticker_watch}}). The postmark lines hold at most 7 Chinese characters or 14 Latin letters each: shorten the channel name if needed. Leave the postmark out when the channel is empty.',
+  '- Then a photo wall of the pictures offered above: "> [!photos]" with one line per picture, "> - ![](url) caption", the caption being its time like [04:30] or a few words; cover first.',
+  '- Headings: no emoji; the theme numbers the ## headings itself. The summary callout is titled "{{summary_title}}".',
+  '- The single most important conclusion, or a misconception the video corrects: one "> [!important] <short title>" (black paper).',
+  '- The one or two best concrete examples: "> [!example] <short name>", 2 or 3 sentences each (taped slips).',
+  '- Stages in time (a story, a history, a career): "> [!timeline] <title>" with 2 to 6 lines "> - **<year or step>** <what happened>" (cards left and right). The title is required.',
+  '- An exchange between people (interviews, debates): "> [!chat] <show or topic>" with one line per turn, "> - **<speaker>\uFF1A** <words>", alternating sides; merge consecutive lines of the same speaker. The title is required. Use it for the best 4 to 8 turns, not the whole conversation.',
+  '- Old background (a date long ago, where an idea came from): "> [!old] <era>" with one short paragraph (yellowed paper). Short facts instead: footnotes [^1], which the theme moves into the margin.',
+  '- Where one block leads to the next (a cause, a so-what): a paragraph of its own, <span class="ih-arrow">{{arrow_word}}</span>, 2 to 8 characters; at most twice.',
+  '- Your own thoughts beside a line: <span class="ih-mg">a short sentence</span>; in red pen <span class="ih-mg is-red">\u2026</span> where the argument is weak or lacks evidence. At most three in all.',
+  '- Thoughts and things to try after the video: "> [!pinned]" with 2 to 4 lines, one sticky note each: "> - <the thought, at most 14 Chinese characters><br><one short line on why, or what to try>" (pinned sticky notes, laid out in a row like the receipts). Things to do from the video: "> [!todo] {{todo_title}}" with "- [ ]" items, only when the video gives them.',
+  "- The reader reads on a wide screen. The diagram: flowchart LR (left to right) for any flowchart up to 8 nodes, labels of at most 10 Chinese characters; flowchart TD only for a longer chain. A mindmap stays a mindmap.",
+  '- Quotes: 2 to 6 of them, set side by side as receipts: one "> [!receipts]" line, then each quote as its own nested callout, "> > [!receipt] {{quote_label}}" followed by "> > [12:34] the words" and, when the languages differ, "> > the translation". Put a line with only ">" between two receipts.',
+  '- Last line of the note, a paragraph of its own: <span class="ih-barcode">{{duration}} \xB7 {{video_id}}</span> (leave out an empty part).',
+  '- Put <span class="ih-circ">...</span> around the single most important phrase, once. ==highlight== at most two other phrases.'
+].join("\n");
+var LEGACY_ITHACA_NOTE_STYLE = [
+  'The vault uses the theme "Ithaca \u6574\u672C\u624B\u8D26". Its elements are drawn as paper, stamps and pen on the page; use them where they fit and skip any that do not.',
+  "Order: postmark and sticker, photo wall, summary, diagram, body, pinned notes, quotes, barcode.",
+  '- First line of the note: <span class="ih-postmark">{{channel}}<br>{{date}}</span> followed in the same paragraph by one sticker <span class="ih-sticker">\u503C\u5F97\u770B</span> (or \u53EF\u7565\u8BFB / \u53EF\u8DF3\u8FC7, by your attention judgement; add class is-red only for \u503C\u5F97\u770B). The postmark lines hold at most 7 Chinese characters or 14 Latin letters each: shorten the channel name if needed. Leave the postmark out when the channel is empty.',
+  '- Then a photo wall of the pictures offered above: "> [!photos]" with one line per picture, "> - ![](url) caption", the caption being its time like [04:30] or a few words; cover first.',
+  '- Headings: no emoji; the theme numbers the ## headings itself. The summary callout is titled "\u6838\u5FC3\u6458\u8981".',
+  '- The single most important conclusion, or a misconception the video corrects: one "> [!important] <short title>" (black paper).',
+  '- The one or two best concrete examples: "> [!example] <short name>", 2 or 3 sentences each (taped slips).',
+  '- Stages in time (a story, a history, a career): "> [!timeline] <title>" with 2 to 6 lines "> - **<year or step>** <what happened>" (cards left and right). The title is required.',
+  '- An exchange between people (interviews, debates): "> [!chat] <show or topic>" with one line per turn, "> - **<speaker>\uFF1A** <words>", alternating sides; merge consecutive lines of the same speaker. The title is required. Use it for the best 4 to 8 turns, not the whole conversation.',
+  '- Old background (a date long ago, where an idea came from): "> [!old] <era>" with one short paragraph (yellowed paper). Short facts instead: footnotes [^1], which the theme moves into the margin.',
+  '- Where one block leads to the next (a cause, a so-what): a paragraph of its own, <span class="ih-arrow">\u6240\u4EE5</span>, 2 to 8 characters; at most twice.',
+  '- Your own thoughts beside a line: <span class="ih-mg">a short sentence</span>; in red pen <span class="ih-mg is-red">\u2026</span> where the argument is weak or lacks evidence. At most three in all.',
+  '- Thoughts and things to try after the video: "> [!pinned]" with 2 to 4 lines, one sticky note each: "> - <the thought, at most 14 Chinese characters><br><one short line on why, or what to try>" (pinned sticky notes, laid out in a row like the receipts). Things to do from the video: "> [!todo] \u884C\u52A8\u6E05\u5355" with "- [ ]" items, only when the video gives them.',
+  "- The reader reads on a wide screen. The diagram: flowchart LR (left to right) for any flowchart up to 8 nodes, labels of at most 10 Chinese characters; flowchart TD only for a longer chain. A mindmap stays a mindmap.",
+  '- Quotes: 2 to 6 of them, set side by side as receipts: one "> [!receipts]" line, then each quote as its own nested callout, "> > [!receipt] \u539F\u8BDD" followed by "> > [12:34] the words" and, when the languages differ, "> > the translation". Put a line with only ">" between two receipts.',
+  '- Last line of the note, a paragraph of its own: <span class="ih-barcode">{{duration}} \xB7 {{video_id}}</span> (leave out an empty part).',
+  '- Put <span class="ih-circ">...</span> around the single most important phrase, once. ==highlight== at most two other phrases.'
+].join("\n");
+var LEGACY_LABEL_PHRASES = [
+  [
+    '<span class="ih-sticker">\u503C\u5F97\u770B</span> (or \u53EF\u7565\u8BFB / \u53EF\u8DF3\u8FC7, by your attention judgement; add class is-red only for \u503C\u5F97\u770B)',
+    '<span class="ih-sticker">{{sticker_watch}}</span> (or {{sticker_skim}} / {{sticker_skip}}, by your attention judgement; add class is-red only for {{sticker_watch}})'
+  ],
+  [
+    'The summary callout is titled "\u6838\u5FC3\u6458\u8981".',
+    'The summary callout is titled "{{summary_title}}".'
+  ],
+  ['<span class="ih-arrow">\u6240\u4EE5</span>', '<span class="ih-arrow">{{arrow_word}}</span>'],
+  ['"> [!todo] \u884C\u52A8\u6E05\u5355"', '"> [!todo] {{todo_title}}"'],
+  ['"> > [!receipt] \u539F\u8BDD"', '"> > [!receipt] {{quote_label}}"'],
+  ['"> [!receipt] \u539F\u8BDD"', '"> [!receipt] {{quote_label}}"']
+];
+var NOTE_STYLE_LABELS = {
+  zh: {
+    sticker_watch: "\u503C\u5F97\u770B",
+    sticker_skim: "\u53EF\u7565\u8BFB",
+    sticker_skip: "\u53EF\u8DF3\u8FC7",
+    summary_title: "\u6838\u5FC3\u6458\u8981",
+    arrow_word: "\u6240\u4EE5",
+    todo_title: "\u884C\u52A8\u6E05\u5355",
+    quote_label: "\u539F\u8BDD"
+  },
+  en: {
+    sticker_watch: "Worth it",
+    sticker_skim: "Skim",
+    sticker_skip: "Skip",
+    summary_title: "Summary",
+    arrow_word: "so",
+    todo_title: "To do",
+    quote_label: "Quote"
+  },
+  ja: {
+    sticker_watch: "\u5FC5\u898B",
+    sticker_skim: "\u6D41\u3057\u898B",
+    sticker_skip: "\u30B9\u30AD\u30C3\u30D7\u53EF",
+    summary_title: "\u8981\u70B9\u307E\u3068\u3081",
+    arrow_word: "\u3060\u304B\u3089",
+    todo_title: "\u3084\u308B\u3053\u3068",
+    quote_label: "\u767A\u8A00"
+  }
+};
+function fillNoteStyle(style, values) {
+  let text2 = (style || "").trim();
+  if (!text2) return "";
+  for (const [phrase, placeholder] of LEGACY_LABEL_PHRASES)
+    text2 = text2.split(phrase).join(placeholder);
+  const labels = NOTE_STYLE_LABELS[values.language || "zh"] || NOTE_STYLE_LABELS.zh;
+  const clean2 = (value) => (value || "").replace(/[<>\n]/g, " ").trim();
+  return text2.replace(
+    /\{\{(sticker_watch|sticker_skim|sticker_skip|summary_title|arrow_word|todo_title|quote_label)\}\}/g,
+    (_m, key) => labels[key]
+  ).replace(/\{\{channel\}\}/g, clean2(values.channel)).replace(/\{\{date\}\}/g, clean2(values.date)).replace(/\{\{duration\}\}/g, clean2(values.duration)).replace(/\{\{video_id\}\}/g, clean2(values.videoId));
+}
+function stampDate(now = /* @__PURE__ */ new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}`;
+}
+function noteImagesFor(url, duration) {
+  const id = youTubeId(url);
+  if (!id) return [];
+  const base = `https://i.ytimg.com/vi/${id}/`;
+  const total = durationSeconds(duration);
+  const at2 = (part, words) => total ? `frame near [${clockOf(Math.round(total * part))}]` : `frame ${words}`;
+  return [
+    { url: `${base}hqdefault.jpg`, label: "cover" },
+    { url: `${base}hq1.jpg`, label: at2(0.25, "about a quarter into the video") },
+    { url: `${base}hq2.jpg`, label: at2(0.5, "about halfway") },
+    { url: `${base}hq3.jpg`, label: at2(0.75, "about three quarters in") }
+  ];
+}
+function youTubeVideoId(url) {
+  return youTubeId(url);
+}
+function durationSeconds(text2) {
+  const parts2 = String(text2 || "").trim().split(":").map(Number);
+  if (parts2.length < 2 || parts2.length > 3 || parts2.some((n) => !Number.isFinite(n))) return 0;
+  return parts2.reduce((total, n) => total * 60 + n, 0);
+}
+function clockOf(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor(seconds % 3600 / 60);
+  const s = seconds % 60;
+  const two = (n) => String(n).padStart(2, "0");
+  return h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
+}
+function youTubeId(url) {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\.|^m\./, "");
+    let id = null;
+    if (host === "youtu.be") id = parsed.pathname.slice(1);
+    else if (host === "youtube.com" || host === "music.youtube.com") {
+      id = parsed.searchParams.get("v") || parsed.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1] || null;
+    }
+    return id && /^[\w-]{11}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+function promptVersionFor(style) {
+  const text2 = (style || "").trim();
+  if (!text2) return NOTE_PROMPT_VERSION;
+  let hash = 2166136261;
+  for (let i = 0; i < text2.length; i += 1) {
+    hash ^= text2.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${NOTE_PROMPT_VERSION}+style-${(hash >>> 0).toString(16)}`;
+}
+function linkTimestamps(note, url) {
+  const link = timeLinker(url);
+  if (!link) return note;
+  return note.split(/(^```[\s\S]*?^```)/m).map(
+    (part, index) => index % 2 === 1 ? part : part.replace(/(\[\d{1,3}:\d{2}(?::\d{2})?\])(?=\[\d{1,3}:\d{2})/g, "$1 ").replace(
+      /\[(\d{1,3}):(\d{2})(?::(\d{2}))?((?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?)\](?!\()/g,
+      (match, a, b, c, range) => {
+        const seconds = c ? +a * 3600 + +b * 60 + +c : +a * 60 + +b;
+        const label = c || +a < 60 ? match.slice(1, -1) : `${clockOf(seconds)}${range}`;
+        return `[${label}](${link(seconds)})`;
+      }
+    )
+  ).join("");
+}
+var TIME = String.raw`\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()`;
+var LEADING_TIME = new RegExp(
+  String.raw`^(\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?)` + TIME + String.raw`\s*[:：]?\s*`
+);
+var BRACKETED_TIME = new RegExp(String.raw`[ \t]*[(（]\s*` + TIME + String.raw`\s*[)）]`, "g");
+var INLINE_TIME = new RegExp(String.raw`[ \t]*` + TIME, "g");
+function dropTimestamps(note) {
+  let fence3 = "";
+  return note.split("\n").map((line) => {
+    const bare = line.replace(/^\s*(?:>\s*)*/, "");
+    const marker = /^(`{3,}|~{3,})/.exec(bare)?.[1];
+    if (fence3) {
+      if (marker && marker[0] === fence3[0] && marker.length >= fence3.length && !bare.slice(marker.length).trim()) {
+        fence3 = "";
+      }
+      return line;
+    }
+    if (marker) {
+      fence3 = marker;
+      return line;
+    }
+    return line.split(/(`[^`\n]*`|\[\[[^\]\n]*\]\])/).map(
+      (part, index) => index % 2 === 1 ? part : (index === 0 ? part.replace(LEADING_TIME, "$1") : part).replace(BRACKETED_TIME, "").replace(INLINE_TIME, "")
+    ).join("");
+  }).join("\n");
+}
+function timeLinker(url) {
+  const id = youTubeId(url);
+  if (id) return (s) => `https://www.youtube.com/watch?v=${id}&t=${s}`;
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (/(^|\.)bilibili\.com$/.test(parsed.hostname) && /^\/video\//.test(parsed.pathname)) {
+      const page = parsed.searchParams.get("p");
+      const base = `https://www.bilibili.com${parsed.pathname.replace(/\/$/, "")}`;
+      return (s) => `${base}?${page ? `p=${page}&` : ""}t=${s}`;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+function separateTables(note) {
+  return note.split(/(^```[\s\S]*?^```)/m).map((part, index) => {
+    if (index % 2 === 1) return part;
+    const lines = part.split("\n");
+    const out = [];
+    lines.forEach((line, i) => {
+      const prev = i > 0 ? lines[i - 1] : "";
+      const isRow = /^\s*\|/.test(line);
+      const prevRow = /^\s*\|/.test(prev);
+      if (isRow && !prevRow && prev.trim() && !/^\s*>/.test(line)) out.push("");
+      if (!isRow && prevRow && line.trim() && !/^\s*>/.test(prev)) out.push("");
+      out.push(line);
+    });
+    return out.join("\n");
+  }).join("");
+}
+function quietInlineQueries(note) {
+  let inFence = false;
+  return note.split("\n").map((line) => {
+    if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      return line;
+    }
+    if (inFence) return line;
+    return line.replace(/(^|[^`])`(\$?=)/g, "$1`\u200B$2");
+  }).join("\n");
+}
+var PUNCT = /[\p{P}\p{S}]/u;
+var HAIR = "\u200A";
+function closeCjkBold(note) {
+  let inFence = false;
+  return note.split("\n").map((line) => {
+    if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      return line;
+    }
+    if (inFence) return line;
+    return line.split(/(`[^`]*`)/).map(
+      (part, index) => index % 2 ? part : part.replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, (whole, inner, at2) => {
+        const before = part[at2 - 1] ?? " ";
+        const after = part[at2 + whole.length] ?? " ";
+        const open = PUNCT.test(inner[0]) && !/\s/.test(before) && !PUNCT.test(before) ? HAIR : "";
+        const close = PUNCT.test(inner[inner.length - 1]) && !/\s/.test(after) && !PUNCT.test(after) ? HAIR : "";
+        return `${open}**${inner}**${close}`;
+      })
+    ).join("");
+  }).join("\n");
+}
+
+// core/TimestampLinks.ts
+function timestampForNote(href, noteVideoUrl) {
+  const seconds = secondsInLink(href);
+  if (seconds === null || !noteVideoUrl) return null;
+  const linkVideo = videoKey(href);
+  return linkVideo && linkVideo === videoKey(noteVideoUrl) ? seconds : null;
+}
+function videoKey(url) {
+  const youTube = youTubeVideoId(url);
+  if (youTube) return `youtube:${youTube}`;
+  try {
+    const parsed = new URL(url);
+    if (!/(^|\.)bilibili\.com$/.test(parsed.hostname)) return null;
+    const bvid = /^\/video\/(BV[0-9A-Za-z]+)/.exec(parsed.pathname)?.[1];
+    if (!bvid) return null;
+    const page = parsed.searchParams.get("p");
+    return `bilibili:${bvid}${page && page !== "1" ? `:p${page}` : ""}`;
+  } catch {
+    return null;
+  }
+}
+function secondsInLink(href) {
+  let value = null;
+  try {
+    const parsed = new URL(href);
+    value = parsed.searchParams.get("t") ?? parsed.searchParams.get("start");
+    if (value === null && parsed.hash) value = new URLSearchParams(parsed.hash.slice(1)).get("t");
+  } catch {
+    return null;
+  }
+  if (value === null) return null;
+  if (/^\d+(\.\d+)?s?$/.test(value)) return Math.floor(Number.parseFloat(value));
+  const parts2 = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(value);
+  if (!parts2 || !value) return null;
+  return Number(parts2[1] ?? 0) * 3600 + Number(parts2[2] ?? 0) * 60 + Number(parts2[3] ?? 0);
+}
+
+// utils/i18n.ts
+var chinese = true;
+function setInterfaceLanguage(code) {
+  chinese = /^zh\b/i.test(code ?? "");
+}
+function isChinese() {
+  return chinese;
+}
+function tr(zh2, en2) {
+  return chinese ? zh2 : en2;
+}
+
+// core/ScreenBlockMode.ts
+var SCREEN_BLOCK_MODES = ["row", "film", "open"];
+var screenBlockMode = (value) => SCREEN_BLOCK_MODES.includes(value) ? value : "row";
+function screenTextLines(text2) {
+  const trimmed = text2.replace(/^\s*\n|\n\s*$/g, "").trim();
+  return trimmed ? trimmed.split("\n").length : 0;
+}
+var screenTextLabel = (lines) => tr(`\u5C4F\u5E55\u6587\u5B57 ${lines} \u884C`, lines === 1 ? "Screen text, 1 line" : `Screen text, ${lines} lines`);
+
+// core/ScreenBlockView.ts
+var import_obsidian = require("obsidian");
+var DONE = "vsScreen";
+var FRAME = /-画面-\d+\.(?:jpe?g|png|webp)$/i;
+function wrapWrittenFrames(el) {
+  for (const p of Array.from(el.querySelectorAll("p"))) {
+    if (p.closest(".callout")) continue;
+    const embeds = p.querySelectorAll(":scope > .internal-embed");
+    if (embeds.length !== 1) continue;
+    const embed = embeds[0];
+    if (!FRAME.test(embed.getAttribute("src") ?? "")) continue;
+    const rest = Array.from(p.childNodes).filter((node) => node !== embed);
+    const plain = rest.every(
+      (node) => node.nodeType === Node.TEXT_NODE && !node.textContent?.trim() || node instanceof HTMLElement && node.tagName === "A" || node instanceof HTMLElement && node.tagName === "BR"
+    );
+    if (!plain) continue;
+    const callout = createDiv({ cls: ["callout", "is-bare"], attr: { "data-callout": "screen" } });
+    const inner = callout.createDiv({ cls: "callout-title" }).createDiv({ cls: "callout-title-inner" });
+    inner.appendText(tr("\u5C4F\u5E55", "Screen"));
+    for (const link of rest.filter((node) => node instanceof HTMLElement)) {
+      if (link.tagName !== "A") continue;
+      inner.appendText(" ");
+      inner.append(link);
+    }
+    const caption = embed.getAttribute("alt")?.trim();
+    if (caption) inner.appendText(` ${caption}`);
+    callout.createDiv({ cls: "callout-content" }).append(embed);
+    p.replaceWith(callout);
+  }
+}
+function decorateScreenBlocks(app, el, ctx, mode) {
+  wrapWrittenFrames(el);
+  const callouts = el.matches('.callout[data-callout="screen"]') ? [el] : Array.from(el.querySelectorAll('.callout[data-callout="screen"]'));
+  for (const callout of callouts) {
+    if (callout.dataset[DONE]) continue;
+    const title = callout.querySelector(":scope > .callout-title");
+    const content = callout.querySelector(":scope > .callout-content");
+    if (!title || !content) continue;
+    callout.dataset[DONE] = "1";
+    callout.addClass("vs-screen");
+    const cell = callout.parentElement === el && el.childElementCount === 1 ? el : null;
+    cell?.addClass("vs-screen-cell");
+    const src = content.querySelector(".internal-embed")?.getAttribute("src");
+    const file = src ? app.metadataCache.getFirstLinkpathDest(src, ctx.sourcePath) : null;
+    if (file) {
+      const thumb = createEl("img", { cls: "vs-screen-thumb", attr: { alt: "", loading: "lazy" } });
+      thumb.src = app.vault.getResourcePath(file);
+      title.prepend(thumb);
+      callout.addClass("has-thumb");
+    }
+    const chevron = title.createSpan({ cls: "vs-screen-chevron" });
+    (0, import_obsidian.setIcon)(chevron, "chevron-right");
+    for (const pre of Array.from(content.querySelectorAll(":scope > pre"))) {
+      const lines = screenTextLines(pre.querySelector("code")?.textContent ?? "");
+      const details = createEl("details", { cls: "vs-screen-text" });
+      details.createEl("summary", { text: screenTextLabel(lines) });
+      pre.replaceWith(details);
+      details.append(pre);
+    }
+    const releaseNativeFold = () => {
+      callout.removeClass("is-collapsible", "is-collapsed");
+      content.style.removeProperty("display");
+      title.querySelector(":scope > .callout-fold")?.remove();
+    };
+    releaseNativeFold();
+    const setFolded = (folded) => {
+      callout.toggleClass("is-folded", folded);
+      cell?.toggleClass("is-folded", folded);
+      title.setAttribute("aria-expanded", String(!folded));
+      if (folded) callout.removeClass("is-zoomed");
+    };
+    title.setAttribute("role", "button");
+    title.setAttribute("tabindex", "0");
+    setFolded(mode() !== "open");
+    const toggle = (event) => {
+      if (event.target?.closest("a")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setFolded(!callout.hasClass("is-folded"));
+      window.setTimeout(releaseNativeFold, 0);
+    };
+    title.addEventListener("click", toggle);
+    title.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") toggle(event);
+    });
+    content.addEventListener("click", (event) => {
+      if (!event.target?.closest(".internal-embed")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      callout.toggleClass("is-zoomed", !callout.hasClass("is-zoomed"));
+    });
+  }
+}
+
+// core/ReadingView.ts
+var import_obsidian2 = require("obsidian");
+
 // core/ReadingViewRule.ts
 function wantsReadingView(enabled, frontmatter, alreadyOpenedHere) {
   if (!enabled || alreadyOpenedHere) return false;
@@ -2712,7 +2909,7 @@ function decodeBody(chunks) {
 }
 
 // main.ts
-var import_obsidian32 = require("obsidian");
+var import_obsidian33 = require("obsidian");
 
 // core/DemoNote.ts
 var DEMO_TRANSCRIPT = "\u4E3B\u6301\u4EBA\uFF1A\u6B22\u8FCE\u6536\u542C\u672C\u671F\u8282\u76EE\u3002\u4ECA\u5929\u6211\u4EEC\u804A\u4E00\u804A\u201C\u5982\u4F55\u8BFB\u4E00\u7BC7\u8BBA\u6587\u201D\u3002\u5F88\u591A\u540C\u5B66\u62FF\u5230\u8BBA\u6587\u5C31\u4ECE\u7B2C\u4E00\u9875\u8BFB\u5230\u6700\u540E\u4E00\u9875\uFF0C\u7ED3\u679C\u4E00\u4E0B\u5348\u8FC7\u53BB\u4E86\uFF0C\u4EC0\u4E48\u4E5F\u6CA1\u8BB0\u4F4F\u3002\n\n\u5609\u5BBE\uFF1A\u5BF9\uFF0C\u6211\u63A8\u8350\u4E09\u904D\u8BFB\u6CD5\u3002\u7B2C\u4E00\u904D\u53EA\u82B1\u4E94\u5230\u5341\u5206\u949F\uFF0C\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u548C\u7ED3\u8BBA\uFF0C\u518D\u626B\u4E00\u773C\u56FE\u8868\u3002\u8BFB\u5B8C\u8981\u80FD\u56DE\u7B54\u4E94\u4E2A\u95EE\u9898\uFF1A\u8FD9\u7BC7\u5C5E\u4E8E\u4EC0\u4E48\u7C7B\u578B\uFF0C\u548C\u54EA\u4E9B\u5DF2\u6709\u5DE5\u4F5C\u76F8\u5173\uFF0C\u7ED3\u8BBA\u770B\u8D77\u6765\u5BF9\u4E0D\u5BF9\uFF0C\u4E3B\u8981\u8D21\u732E\u662F\u4EC0\u4E48\uFF0C\u5199\u5F97\u6E05\u4E0D\u6E05\u695A\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E8C\u904D\u5462\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E8C\u904D\u5927\u7EA6\u4E00\u5C0F\u65F6\uFF0C\u8BA4\u771F\u770B\u56FE\u548C\u8868\uFF0C\u6CE8\u610F\u5750\u6807\u8F74\u548C\u8BEF\u5DEE\u7EBF\uFF0C\u628A\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E\u6807\u51FA\u6765\u3002\u8FD9\u4E00\u904D\u4E0D\u7528\u7BA1\u8BC1\u660E\u7EC6\u8282\u3002\u8BFB\u5B8C\u4E4B\u540E\uFF0C\u4F60\u5E94\u8BE5\u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E09\u904D\u662F\u4E0D\u662F\u5C31\u662F\u9010\u5B57\u9010\u53E5\u4E86\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E09\u904D\u662F\u201C\u865A\u62DF\u590D\u73B0\u201D\uFF1A\u5047\u8BBE\u4F60\u662F\u4F5C\u8005\uFF0C\u81EA\u5DF1\u4ECE\u5934\u628A\u5DE5\u4F5C\u91CD\u505A\u4E00\u904D\uFF0C\u518D\u548C\u539F\u6587\u5BF9\u6BD4\u3002\u8FD9\u6837\u6700\u5BB9\u6613\u53D1\u73B0\u9690\u85CF\u7684\u5047\u8BBE\u548C\u7F3A\u9677\u3002\u4E00\u822C\u8981\u56DB\u5230\u4E94\u4E2A\u5C0F\u65F6\uFF0C\u53EA\u6709\u5BA1\u7A3F\u6216\u8005\u8981\u5728\u8FD9\u7BC7\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6\u624D\u9700\u8981\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u6700\u540E\u7ED9\u5927\u5BB6\u4E00\u4E2A\u5EFA\u8BAE\uFF1F\n\n\u5609\u5BBE\uFF1A\u8BFB\u5B8C\u6BCF\u7BC7\u8BBA\u6587\uFF0C\u90FD\u7528\u4E09\u53E5\u8BDD\u5199\u4E0B\u5B83\u89E3\u51B3\u4E86\u4EC0\u4E48\u95EE\u9898\u3001\u600E\u4E48\u89E3\u51B3\u3001\u8FD8\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3\u3002\u79EF\u7D2F\u4E0B\u6765\u5C31\u662F\u4F60\u81EA\u5DF1\u7684\u6587\u732E\u7EFC\u8FF0\u3002";
@@ -17129,8 +17326,11 @@ var NoteArtifactLinks = class _NoteArtifactLinks {
     this.listeners = /* @__PURE__ */ new Set();
     /** Settles once the records have been read at start-up; saves wait for it before claiming. */
     this.ready = new Promise((resolve) => this.markReady = resolve);
+    /** When each known record was last saved, so a late-read record does not displace a newer one. */
+    this.updated = /* @__PURE__ */ new Map();
   }
   remember(artifact) {
+    this.updated.set(artifact.artifact_id, String(artifact.updated_at || ""));
     this.views.set(artifact.artifact_id, {
       artifact_id: artifact.artifact_id,
       source: { ...artifact.source }
@@ -17146,6 +17346,10 @@ var NoteArtifactLinks = class _NoteArtifactLinks {
     for (const view of this.views.values())
       if (view.source.note_path === path) ids.push(view.artifact_id);
     return ids;
+  }
+  /** Every known record's id. */
+  ids() {
+    return [...this.views.keys()];
   }
   /** A known record's id and source. */
   view(id) {
@@ -17193,6 +17397,19 @@ var NoteArtifactLinks = class _NoteArtifactLinks {
       if (link.artifactId === artifact.artifact_id && key !== path) this.byPath.delete(key);
     }
     this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
+    this.emit();
+  }
+  /**
+   * A record read late (its file could not be read at start-up): known from now on, and the note's
+   * link only when no newer record already holds it, as a rebuild would have decided.
+   */
+  adopt(artifact) {
+    this.remember(artifact);
+    const path = artifact.source?.note_path;
+    if (!path) return;
+    const current = this.byPath.get(path);
+    const newer = current && String(this.updated.get(current.artifactId) || "") > String(artifact.updated_at || "");
+    if (!newer) this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
     this.emit();
   }
   rename(oldPath, newPath) {
@@ -22821,16 +23038,20 @@ function decodeEscapes(text2) {
     }
   });
 }
+function unescapeMarkdown(text2) {
+  return text2.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+}
 function mentionsName(text2, name) {
-  return text2.includes(name) || decodeEscapes(text2).includes(name);
+  return text2.includes(name) || decodeEscapes(text2).includes(name) || decodeEscapes(unescapeMarkdown(text2)).includes(name);
 }
 function linkTargets(text2) {
   const targets = [];
   const add = (raw) => {
-    const target2 = decodeEscapes(raw.trim().replace(/^<|>$/g, "")).split("#")[0].trim();
+    const target2 = decodeEscapes(unescapeMarkdown(raw.trim().replace(/^<|>$/g, ""))).split("#")[0].trim();
     if (target2) targets.push(target2);
   };
   for (const match of text2.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]);
+  for (const match of text2.matchAll(/^ {0,3}\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)/gm)) add(match[1]);
   for (let at2 = text2.indexOf("]("); at2 >= 0; at2 = text2.indexOf("](", at2 + 2)) {
     let index = at2 + 2;
     if (text2[index] === "<") {
@@ -23015,6 +23236,9 @@ var VisualReader = class {
       (link) => metadataCache.getFirstLinkpathDest(link, sourcePath)?.path === target2.path
     );
     if (shows(noteText, note.path)) return true;
+    if (mentionsName(noteText, target2.name) && !linkTargets(noteText).some((link) => link.split("/").pop() === target2.name)) {
+      return true;
+    }
     if (linkedFromElsewhere(metadataCache.resolvedLinks, target2.path, note.path)) return true;
     for (const other of vault.getMarkdownFiles()) {
       if (other.path !== note.path && shows(await vault.cachedRead(other), other.path)) return true;
@@ -23445,6 +23669,7 @@ var JobService = class {
       const context = {
         title: activeFile.basename,
         notePath: activeFile.path,
+        noteCtime: activeFile.stat.ctime,
         input: {
           ...inferredInput,
           url: noteInput.url || inferredInput.url,
@@ -23511,7 +23736,7 @@ ${buildInsertionContent(result)}`
     try {
       const videoId = hasPreNoteArtifactIdentity(input, result) ? (await resolveArtifactPersistenceIdentity({ jobInput: input, result })).artifactId : result.artifact?.artifact_id;
       await this.plugin.noteLinks.ready;
-      const ownerPath = videoId ? this.plugin.noteRecords.noteFor(videoId) : void 0;
+      const ownerPath = videoId ? this.plugin.noteRecords.noteForVideo(videoId) : void 0;
       const owner = ownerPath ? this.plugin.app.vault.getAbstractFileByPath(ownerPath) : null;
       const existingFile = owner instanceof import_obsidian24.TFile ? owner : null;
       const file = existingFile || await this.noteFactory.createNoteFromResult(
@@ -23533,6 +23758,7 @@ ${buildInsertionContent(result)}`
             {
               title: file.basename,
               notePath: file.path,
+              noteCtime: file.stat.ctime,
               input,
               platform: result.video_platform
             },
@@ -23675,7 +23901,10 @@ ${buildInsertionContent(result)}`
           await this.dropPending(job.id);
           throw error;
         }
-        const message = messageOf3(error);
+        const message = error instanceof NoteChangedError ? tr(
+          "\u7ED3\u679C\u56DE\u6765\u524D\uFF0C\u8FD9\u7BC7\u7B14\u8BB0\u88AB\u79FB\u8D70\u6216\u6362\u6210\u4E86\u53E6\u4E00\u4E2A\u6587\u4EF6",
+          "The note was moved or replaced by another file before the result came back"
+        ) : messageOf3(error);
         await this.pending.save(job, result, message).catch(() => void 0);
         throw new WriteFailedError(
           tr(`\u7B14\u8BB0\u6CA1\u5199\u8FDB\u53BB\uFF1A${message}`, `The note could not be written: ${message}`),
@@ -23945,108 +24174,113 @@ ${buildInsertionContent(result)}`
       previous
     });
     const { source, sourceHash } = identity;
-    let artifactId = identity.artifactId;
-    const releaseClaim = await this.claimLocks.acquire(sourceHash);
-    let saved;
-    let forkedFrom;
-    let replacedId;
-    try {
-      await this.plugin.noteLinks.ready;
-      const target2 = await chooseSaveTarget(
-        {
-          records: this.plugin.noteRecords,
-          load: (id) => this.loadIfStored(id).catch(() => void 0),
-          freeId: (videoId) => this.freeForkId(videoId),
-          occupied: (id) => this.idStillUsed(id)
+    await this.plugin.noteLinks.ready;
+    const saved = await saveNoteRecord(
+      {
+        records: this.plugin.noteRecords,
+        locks: this.claimLocks,
+        // A record that cannot be read stops the save (the result waits) instead of passing for
+        // missing.
+        load: (id) => this.loadIfStored(id),
+        freeId: (videoId) => this.freeForkId(videoId),
+        occupied: (id) => this.idStillUsed(id),
+        adopt: (record) => {
+          this.plugin.noteLinks.adopt(record);
+          this.plugin.memoryIndex.upsert(record);
         },
-        {
-          notePath: job.notePath,
-          sourceHash,
-          videoId: identity.artifactId,
-          claimedId: job.input.claimedArtifactId,
-          copiedFromId: job.input.copiedFromArtifactId,
-          previous
-        }
-      );
-      artifactId = target2.artifactId;
-      previous = target2.previous;
-      forkedFrom = target2.forkedFrom;
-      replacedId = target2.replacedId;
-      const localizedMedia = await new MediaAssetLocalizer(
-        this.plugin.app.vault.adapter,
-        managedMediaRoot
-      ).localizeResult(result, artifactId);
-      result.video_segments = localizedMedia.result.video_segments;
-      result.visual_evidence = localizedMedia.result.visual_evidence;
-      const now = (/* @__PURE__ */ new Date()).toISOString();
-      const provenance = {
-        ...result.artifact || {},
-        schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
-        artifact_id: artifactId,
-        source_url: source.url,
-        source_hash: sourceHash,
-        backend: "n8n",
-        model: this.plugin.settings.aiModel,
-        prompt_profile: contentRouting.prompt_profile.id,
-        prompt_version: result.artifact?.prompt_version || "video-knowledge-v3",
-        processing_depth: result.artifact?.processing_depth || job.input.processingDepth || this.plugin.settings.defaultProcessingDepth,
-        content_routing: {
-          source: contentRouting.source,
-          confidence: contentRouting.confidence,
-          reasons: contentRouting.reasons.map((reason) => reason.message),
-          prompt_profile: contentRouting.prompt_profile.id
-        },
-        generated_at: result.artifact?.generated_at || now,
-        transcript_source: result.transcript_source || result.artifact?.transcript_source,
-        media_asset_root: managedMediaRoot,
-        warnings: uniqueStrings4([...result.artifact?.warnings || [], ...localizedMedia.warnings])
-      };
-      const carried = carriedOver(previous, forkedFrom);
-      const artifact = {
-        schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
-        artifact_id: artifactId,
-        source: {
-          ...source,
+        recoverUnread: () => this.plugin.recoverUnreadRecords(),
+        dropProperty: (notePath, staleId, created) => this.dropStaleRecordId(notePath, staleId, created)
+      },
+      {
+        notePath: job.notePath,
+        sourceHash,
+        videoId: identity.artifactId,
+        claimedId: job.input.claimedArtifactId,
+        copiedFromId: job.input.copiedFromArtifactId,
+        previous,
+        expectedCreated: job.noteCtime
+      },
+      async (target2, noteCreated) => {
+        const artifactId = target2.artifactId;
+        const previous2 = target2.previous;
+        const forkedFrom = target2.forkedFrom;
+        const localizedMedia = await new MediaAssetLocalizer(
+          this.plugin.app.vault.adapter,
+          managedMediaRoot
+        ).localizeResult(result, artifactId);
+        result.video_segments = localizedMedia.result.video_segments;
+        result.visual_evidence = localizedMedia.result.visual_evidence;
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const provenance = {
+          ...result.artifact || {},
+          schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
+          artifact_id: artifactId,
+          source_url: source.url,
           source_hash: sourceHash,
-          // The note file this record belongs to: a different note later put at its path is not it.
-          note_created: this.noteCreatedAt(job.notePath),
-          note_removed_at: void 0
-        },
-        title: result.video_title || job.title,
-        author: result.video_author,
-        platform: result.video_platform || job.platform,
-        duration: result.video_duration,
-        cover: result.video_cover,
-        content_type: result.content_type,
-        timing_quality: result.timing_quality || "none",
-        transcript: result.video_transcript,
-        segments: result.video_segments || [],
-        claims: result.evidence_claims || [],
-        visual_evidence: result.visual_evidence || [],
-        attention: result.attention,
-        learning: result.learning,
-        // Reviewed cross-video relations are user-owned state, like highlights.
-        // A backend omitting this optional field must not erase prior approvals.
-        // `related_notes` is the reviewed state, never backend-owned output.
-        // Suggestions are shown by Knowledge Lab and enter this array only via
-        // ArtifactStore.updateRelatedNotes after explicit confirmation.
-        related_notes: carried.relatedNotes,
-        highlights: rebaseHighlightsForSegments(
-          carried.highlights,
-          carried.highlightSegments,
-          result.video_segments || []
-        ),
-        course_ids: await this.courseIdsFor(job, carried.previousForCourses),
-        provenance,
-        created_at: carried.createdAt || now,
-        updated_at: now
-      };
-      saved = await this.plugin.artifactStore.save(artifact);
-      this.plugin.memoryIndex.upsert(saved);
-    } finally {
-      releaseClaim();
-    }
-    if (replacedId) await this.dropStaleRecordId(job.notePath, replacedId);
+          backend: "n8n",
+          model: this.plugin.settings.aiModel,
+          prompt_profile: contentRouting.prompt_profile.id,
+          prompt_version: result.artifact?.prompt_version || "video-knowledge-v3",
+          processing_depth: result.artifact?.processing_depth || job.input.processingDepth || this.plugin.settings.defaultProcessingDepth,
+          content_routing: {
+            source: contentRouting.source,
+            confidence: contentRouting.confidence,
+            reasons: contentRouting.reasons.map((reason) => reason.message),
+            prompt_profile: contentRouting.prompt_profile.id
+          },
+          generated_at: result.artifact?.generated_at || now,
+          transcript_source: result.transcript_source || result.artifact?.transcript_source,
+          media_asset_root: managedMediaRoot,
+          warnings: uniqueStrings4([
+            ...result.artifact?.warnings || [],
+            ...localizedMedia.warnings
+          ])
+        };
+        const carried = carriedOver(previous2, forkedFrom);
+        const artifact = {
+          schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION,
+          artifact_id: artifactId,
+          source: {
+            ...source,
+            source_hash: sourceHash,
+            // The note file this record belongs to: a different note later put at its path is not it.
+            note_created: noteCreated,
+            note_removed_at: void 0
+          },
+          title: result.video_title || job.title,
+          author: result.video_author,
+          platform: result.video_platform || job.platform,
+          duration: result.video_duration,
+          cover: result.video_cover,
+          content_type: result.content_type,
+          timing_quality: result.timing_quality || "none",
+          transcript: result.video_transcript,
+          segments: result.video_segments || [],
+          claims: result.evidence_claims || [],
+          visual_evidence: result.visual_evidence || [],
+          attention: result.attention,
+          learning: result.learning,
+          // Reviewed cross-video relations are user-owned state, like highlights.
+          // A backend omitting this optional field must not erase prior approvals.
+          // `related_notes` is the reviewed state, never backend-owned output.
+          // Suggestions are shown by Knowledge Lab and enter this array only via
+          // ArtifactStore.updateRelatedNotes after explicit confirmation.
+          related_notes: carried.relatedNotes,
+          highlights: rebaseHighlightsForSegments(
+            carried.highlights,
+            carried.highlightSegments,
+            result.video_segments || []
+          ),
+          course_ids: await this.courseIdsFor(job, carried.previousForCourses),
+          provenance,
+          created_at: carried.createdAt || now,
+          updated_at: now
+        };
+        const written = await this.plugin.artifactStore.save(artifact);
+        this.plugin.memoryIndex.upsert(written);
+        return written;
+      }
+    );
     if (saved.transcript?.trim()) {
       try {
         const reproducibility = await createReproducibilityManifest({
@@ -24111,10 +24345,9 @@ ${buildInsertionContent(result)}`
    * After a note got its own record, an older id in its properties (copied from the original)
    * would still point readers at the original's record.
    */
-  async dropStaleRecordId(notePath, staleId) {
-    const file = notePath ? this.plugin.app.vault.getAbstractFileByPath(notePath) : null;
-    if (!(file instanceof import_obsidian24.TFile)) return;
-    if (this.plugin.noteRecords.propertyIdOf(file.path) !== staleId) return;
+  async dropStaleRecordId(notePath, staleId, created) {
+    const file = this.plugin.app.vault.getAbstractFileByPath(notePath);
+    if (!(file instanceof import_obsidian24.TFile) || file.stat.ctime !== created) return;
     await this.plugin.app.fileManager.processFrontMatter(file, (fm) => {
       if (fm.video_artifact_id === staleId) delete fm.video_artifact_id;
     });
@@ -24125,13 +24358,18 @@ ${buildInsertionContent(result)}`
   }
   /** Whether study progress or a reproducibility manifest still use an id whose record is gone. */
   async idStillUsed(id) {
-    const progress = await this.plugin.learningStore.getArtifactProgress(id).catch(() => void 0);
+    let progress;
+    try {
+      progress = await this.plugin.learningStore.getArtifactProgress(id);
+    } catch {
+      return true;
+    }
     if (progress && Object.keys(progress.items).length > 0) return true;
     try {
       await this.plugin.reproducibilityStore.load(id);
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      return error?.name !== "ReproducibilityManifestNotFoundError";
     }
   }
   /** A copy's new id, checked against the store so two copies never share one. */
@@ -26414,6 +26652,7 @@ function suggestArtifactRelation(source, target2) {
     target_artifact_id: target2.artifact_id,
     target_title: target2.title || target2.artifact_id,
     target_note_path: target2.source.note_path || `artifact://${target2.artifact_id}`,
+    target_note_created: target2.source.note_created,
     relation,
     reason,
     confidence: roundScore2(confidence),
@@ -26698,6 +26937,7 @@ function toStoredRelation(suggestion) {
   };
   return {
     note_path: suggestion.target_note_path,
+    note_created: suggestion.target_note_created,
     relation: relationMap[suggestion.relation],
     reason: suggestion.reason,
     confidence: suggestion.confidence
@@ -26839,7 +27079,10 @@ function noteMenuEntries(files, width = 48) {
     if ((counts.get(file.basename) ?? 0) < 2 || !folderOf(file))
       return { file, label: shortened(file.basename, width) };
     const clash = (nearCounts.get(`${file.basename}\0${near(file)}`) ?? 0) > 1;
-    return { file, label: `${shortened(file.basename, width)} \xB7 ${clash ? folderOf(file) : near(file)}` };
+    return {
+      file,
+      label: `${shortened(file.basename, width)} \xB7 ${clash ? folderOf(file) : near(file)}`
+    };
   });
 }
 function shortened(name, width = 48) {
@@ -28991,7 +29234,36 @@ function clone4(value) {
 }
 
 // main.ts
-var import_obsidian33 = require("obsidian");
+var import_obsidian34 = require("obsidian");
+
+// modals/ReconnectRecordModal.ts
+var import_obsidian32 = require("obsidian");
+var ReconnectRecordModal = class extends import_obsidian32.FuzzySuggestModal {
+  constructor(app, records, onPick) {
+    super(app);
+    this.records = records;
+    this.onPick = onPick;
+    this.setPlaceholder(tr("\u9009\u8FD9\u7BC7\u7B14\u8BB0\u539F\u6765\u7684\u89C6\u9891\u8BB0\u5F55", "Pick the record this note used"));
+  }
+  getItems() {
+    return this.records;
+  }
+  getItemText(record) {
+    return `${record.title || record.artifact_id} ${record.source.note_path ?? ""}`;
+  }
+  renderSuggestion(match, el) {
+    const record = match.item;
+    el.addClass("mod-complex");
+    const content = el.createDiv({ cls: "suggestion-content" });
+    content.createDiv({ cls: "suggestion-title", text: record.title || record.artifact_id });
+    const where = record.source.note_path || tr("\u539F\u7B14\u8BB0\u5DF2\u5220\u9664", "Its note was deleted");
+    const when = (record.updated_at || "").slice(0, 10);
+    content.createDiv({ cls: "suggestion-note", text: when ? `${where} \xB7 ${when}` : where });
+  }
+  onChooseItem(record) {
+    this.onPick(record);
+  }
+};
 
 // utils/feedback.ts
 var TEMPLATES = {
@@ -29351,7 +29623,7 @@ function followRename(history, oldPath, newPath, newName) {
 }
 
 // main.ts
-var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
+var VideoSummaryPlugin = class extends import_obsidian33.Plugin {
   constructor() {
     super(...arguments);
     /** The extension's local endpoint; null on mobile or before layout is ready. */
@@ -29361,16 +29633,19 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     /** Which record each note owns: every lookup between notes and records goes through it. */
     this.noteRecords = new NoteRecords({
       record: (id) => this.noteLinks.view(id),
+      recordIds: () => this.noteLinks.ids(),
       linkedId: (path) => this.noteLinks.get(path)?.artifactId,
       linkedPath: (id) => this.noteLinks.pathFor(id),
       propertyId: (path) => {
         const file = this.app.vault.getAbstractFileByPath(path);
-        const named = file instanceof import_obsidian32.TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id : void 0;
+        const named = file instanceof import_obsidian33.TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id : void 0;
         return typeof named === "string" && named.trim() ? named.trim() : void 0;
       },
-      videoLink: (path) => {
+      noteSource: (path) => {
         const file = this.app.vault.getAbstractFileByPath(path);
-        return file instanceof import_obsidian32.TFile ? this.videoUrlOf(file) : void 0;
+        if (!(file instanceof import_obsidian33.TFile)) return void 0;
+        const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+        return noteSourceFrom(frontmatter, this.bodyLinks.get(path));
       },
       notesNaming: (id) => this.app.vault.getMarkdownFiles().filter((file) => {
         const named = this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
@@ -29379,10 +29654,19 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       recordsAt: (path) => this.noteLinks.idsAt(path),
       noteCreated: (path) => {
         const file = this.app.vault.getAbstractFileByPath(path);
-        return file instanceof import_obsidian32.TFile ? file.stat.ctime : void 0;
+        return file instanceof import_obsidian33.TFile ? file.stat.ctime : void 0;
       },
-      exists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian32.TFile
+      notesCreatedAt: (created) => this.creationCounts().get(created) ?? 0,
+      exists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian33.TFile
     });
+    /** Video links found in notes' text (only where the properties have none), as notes change. */
+    this.bodyLinks = /* @__PURE__ */ new Map();
+    /** How many notes were created at each time; rebuilt when notes are added or removed. */
+    this.creationCountCache = null;
+    /** Record files that could not be read at start-up; saves read them again before deciding. */
+    this.unreadRecords = /* @__PURE__ */ new Set();
+    /** Renames and deletes of notes are handled one at a time, in the order they happened. */
+    this.noteEventQueue = Promise.resolve();
     this.captureLocks = /* @__PURE__ */ new Map();
     this.capturedEntries = /* @__PURE__ */ new Map();
     this.captureProcessingLocks = /* @__PURE__ */ new Map();
@@ -29396,6 +29680,15 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     this.settingsCheckTimer = null;
     this.historyLookupCache = null;
     this.historyPathsFilled = false;
+  }
+  creationCounts() {
+    if (this.creationCountCache) return this.creationCountCache;
+    const counts = /* @__PURE__ */ new Map();
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      counts.set(file.stat.ctime, (counts.get(file.stat.ctime) ?? 0) + 1);
+    }
+    this.creationCountCache = counts;
+    return counts;
   }
   /** Every NoteProcessor reads the same note-writing settings: style class, success text, default properties. */
   createNoteProcessor() {
@@ -29413,7 +29706,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     );
   }
   async onload() {
-    setInterfaceLanguage((0, import_obsidian32.getLanguage)());
+    setInterfaceLanguage((0, import_obsidian33.getLanguage)());
     await this.loadSettings();
     this.ai = createAiClient(this.app, this.settings.modelCache);
     this.initializeApiInstance();
@@ -29485,11 +29778,22 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       void this.jobService.restorePending();
     });
     this.app.workspace.onLayoutReady(() => {
-      void this.artifactStore.list().then((artifacts) => {
+      void this.artifactStore.list({ onUnreadable: (id) => this.unreadRecords.add(id) }).then((artifacts) => {
         try {
           this.noteLinks.rebuild(artifacts);
         } catch (error) {
           console.warn("[Video Summary] \u7B14\u8BB0\u4E0E\u8BB0\u5F55\u5BF9\u5E94\u8868\u91CD\u5EFA\u5931\u8D25", error);
+        }
+        const stamp2 = () => void this.stampRecordCreation(artifacts).catch(
+          (error) => console.warn("[Video Summary] \u8865\u8BB0\u7B14\u8BB0\u521B\u5EFA\u65F6\u95F4\u5931\u8D25", error)
+        );
+        if (artifacts.some((artifact) => artifact.source.note_created === void 0)) {
+          stamp2();
+          const ref = this.app.metadataCache.on("resolved", () => {
+            this.app.metadataCache.offref(ref);
+            stamp2();
+          });
+          this.registerEvent(ref);
         }
         try {
           this.memoryIndex.rebuild(artifacts);
@@ -29519,9 +29823,12 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     this.applyNotebookStyle();
     this.addSettingTab(new VideoSummarySettingTab(this.app, this));
     this.registerEvent(
-      this.app.metadataCache.on("changed", (file) => {
-        if (file instanceof import_obsidian32.TFile && file.extension === "md") {
+      this.app.metadataCache.on("changed", (file, data, cache) => {
+        if (file instanceof import_obsidian33.TFile && file.extension === "md") {
           void this.noteIndex.refreshFile(file);
+          const body = noteSourceFrom(cache?.frontmatter) ? void 0 : bodyVideoUrl(data);
+          if (body) this.bodyLinks.set(file.path, body);
+          else this.bodyLinks.delete(file.path);
         }
       })
     );
@@ -29529,27 +29836,33 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       this.app.vault.on("delete", (file) => {
         this.noteIndex.handleDelete(file);
         this.historyLookupCache = null;
-        if (file instanceof import_obsidian32.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian33.TFile && file.extension === "md") {
+          this.creationCountCache = null;
+          this.bodyLinks.delete(file.path);
           this.jobService.forgetCopy(file.path);
-          void this.handleVideoNoteDeleted(file.path, file.stat?.ctime).catch((error) => {
-            console.warn("[Video Summary] \u5220\u9664\u540E\u7684\u5173\u8054\u6E05\u7406\u5931\u8D25", error);
-          });
+          this.queueNoteEvent(() => this.handleVideoNoteDeleted(file.path, file.stat?.ctime));
         }
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("create", (file) => {
+        if (file instanceof import_obsidian33.TFile && file.extension === "md") this.creationCountCache = null;
       })
     );
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
         this.noteIndex.handleRename(file, oldPath);
         this.historyLookupCache = null;
-        if (file instanceof import_obsidian32.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian33.TFile && file.extension === "md") {
           if (followRename(this.settings.history || [], oldPath, file.path, file.basename)) {
             this.queueHistorySave();
           }
           relinkVideoJobs(this.jobs, oldPath, file);
           this.jobService.followCopyRename(oldPath, file.path);
-          void this.handleVideoNoteRenamed(file, oldPath).catch((error) => {
-            console.warn("[Video Summary] \u91CD\u547D\u540D\u540E\u7684\u5173\u8054\u66F4\u65B0\u5931\u8D25", error);
-          });
+          const body = this.bodyLinks.get(oldPath);
+          this.bodyLinks.delete(oldPath);
+          if (body) this.bodyLinks.set(file.path, body);
+          this.queueNoteEvent(() => this.handleVideoNoteRenamed(file, oldPath));
         }
       })
     );
@@ -29695,6 +30008,18 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       })
     });
     this.addCommand({
+      id: "reconnect-record",
+      name: tr("\u91CD\u65B0\u8FDE\u63A5\u8FD9\u7BC7\u7B14\u8BB0\u7684\u89C6\u9891\u8BB0\u5F55", "Reconnect this note to its video record"),
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || file.extension !== "md") return false;
+        const candidates = this.noteRecords.reconnectable(file.path);
+        if (!candidates.length) return false;
+        if (!checking) void this.reconnectRecord(file, candidates);
+        return true;
+      }
+    });
+    this.addCommand({
       id: "learning-review-due",
       name: tr("\u590D\u4E60\u6240\u6709\u5230\u671F\u7684\u89C6\u9891\u5B66\u4E60\u5361", "Review all due video learning cards"),
       callback: () => {
@@ -29729,7 +30054,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
   registerContextMenu() {
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
-        if (file instanceof import_obsidian32.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian33.TFile && file.extension === "md") {
           menu.addItem((item) => {
             item.setTitle(tr("\u89C6\u9891\u603B\u7ED3 - \u5FEB\u901F\u5904\u7406", "Video Summary - quick process")).setIcon("video").onClick(async () => {
               await this.processFile(file);
@@ -29748,7 +30073,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian32.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian33.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
@@ -29756,7 +30081,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       const providedTranscript = this.extractProvidedTranscript(content);
       const localFileName = this.extractLocalFileName(content);
       if (!url && !providedTranscript && !localFileName) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -29766,7 +30091,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       }
       new VideoSummaryModal(this.app, this, editor, view).open();
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u5904\u7406\u5F53\u524D\u7B14\u8BB0\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not process the current note: ${this.formatErrorForNotice(error)}`
@@ -29779,7 +30104,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian32.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian33.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
@@ -29787,7 +30112,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       const providedTranscript = this.extractProvidedTranscript(content);
       const localFileName = this.extractLocalFileName(content);
       if (!url && !providedTranscript && !localFileName) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -29797,7 +30122,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       }
       await this.processFileWithMode(file, mode);
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u5904\u7406\u5F53\u524D\u7B14\u8BB0\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not process the current note: ${this.formatErrorForNotice(error)}`
@@ -29810,13 +30135,13 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian32.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian33.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
       const videoInput = this.noteProcessor.buildVideoInput(content);
       if (!videoInput.url && !videoInput.transcript && !videoInput.localFile) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -29829,7 +30154,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       }
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.jobService.updateCourseProgressForFile(file, "processing", 10);
-      const statusNotice = new import_obsidian32.Notice(tr("\u6B63\u5728\u83B7\u53D6\u89C6\u9891\u4FE1\u606F...", "Getting video info..."), 0);
+      const statusNotice = new import_obsidian33.Notice(tr("\u6B63\u5728\u83B7\u53D6\u89C6\u9891\u4FE1\u606F...", "Getting video info..."), 0);
       try {
         const result = await this.api.processVideo(
           file.basename,
@@ -29876,7 +30201,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
         window.setTimeout(() => statusNotice.hide(), 3e3);
       }
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u66F4\u65B0\u89C6\u9891\u4FE1\u606F\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not update the video info: ${this.formatErrorForNotice(error)}`
@@ -29889,9 +30214,41 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
    * Note commands that also work in reading view. Finished video notes open in reading view
    * (obsidianUIMode: preview), where an editorCallback command is hidden from the palette.
    */
+  /** The person picks which unclaimed record of this video the note should read again. */
+  async reconnectRecord(file, ids) {
+    const records = [];
+    for (const id of ids) {
+      try {
+        records.push(await this.artifactStore.load(id));
+      } catch (error) {
+        console.warn("[Video Summary] \u8BFB\u53D6\u53EF\u91CD\u8FDE\u7684\u8BB0\u5F55\u5931\u8D25", id, error);
+      }
+    }
+    if (!records.length) return;
+    new ReconnectRecordModal(this.app, records, (record) => {
+      void (async () => {
+        if (!this.noteRecords.reconnectable(file.path).includes(record.artifact_id)) return;
+        const saved = await this.artifactStore.save({
+          ...record,
+          source: {
+            ...record.source,
+            note_path: file.path,
+            note_created: file.stat.ctime,
+            note_removed_at: void 0
+          }
+        });
+        this.memoryIndex.upsert(saved);
+        new import_obsidian33.Notice(tr("\u5DF2\u91CD\u65B0\u8FDE\u63A5", "Reconnected"));
+      })().catch(
+        (error) => new import_obsidian33.Notice(
+          tr(`\u6CA1\u8FDE\u4E0A\uFF1A${errorMessage(error)}`, `Could not reconnect: ${errorMessage(error)}`)
+        )
+      );
+    }).open();
+  }
   onMarkdownNote(run) {
     return (checking) => {
-      const view = this.app.workspace.getActiveViewOfType(import_obsidian32.MarkdownView);
+      const view = this.app.workspace.getActiveViewOfType(import_obsidian33.MarkdownView);
       if (!view?.file) return false;
       if (!checking) run(view.editor, view);
       return true;
@@ -29901,12 +30258,12 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian32.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian33.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       await this.processFile(file);
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u91CD\u65B0\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not process again: ${this.formatErrorForNotice(error)}`
@@ -29919,7 +30276,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian32.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian33.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
@@ -29927,7 +30284,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       const providedTranscript = this.extractProvidedTranscript(content);
       const localFileName = this.extractLocalFileName(content);
       if (!url && !providedTranscript && !localFileName) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -29940,7 +30297,7 @@ var VideoSummaryPlugin = class extends import_obsidian32.Plugin {
       }
       const requestLanguage = mode === "summary" ? this.settings.quickSummaryOptions.language : mode === "transcript-only" ? this.settings.quickTranscriptOptions.language : this.settings.defaultLanguage;
       const requestTimeoutMinutes = mode === "summary" ? this.settings.quickSummaryOptions.timeoutMinutes : mode === "transcript-only" ? this.settings.quickTranscriptOptions.timeoutMinutes : this.settings.timeoutMinutes;
-      const statusNotice = new import_obsidian32.Notice(
+      const statusNotice = new import_obsidian33.Notice(
         tr(
           `\u6B63\u5728\u5904\u7406: ${this.getModeDisplayText(mode)}`,
           `Processing: ${this.getModeDisplayText(mode)}`
@@ -30101,7 +30458,7 @@ ${extractResult.video_transcript}
         window.setTimeout(() => statusNotice.hide(), 3e3);
       }
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Processing failed: ${this.formatErrorForNotice(error)}`
@@ -30114,12 +30471,12 @@ ${extractResult.video_transcript}
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian32.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian33.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const fullText = editor.getValue();
       if (!fullText.trim()) {
-        new import_obsidian32.Notice(tr("\u7B14\u8BB0\u4E2D\u6CA1\u6709\u53D1\u73B0\u4EFB\u4F55\u6587\u672C\u5185\u5BB9", "The note has no text"));
+        new import_obsidian33.Notice(tr("\u7B14\u8BB0\u4E2D\u6CA1\u6709\u53D1\u73B0\u4EFB\u4F55\u6587\u672C\u5185\u5BB9", "The note has no text"));
         return;
       }
       const requestLanguage = this.settings.quickSummaryOptions?.language || this.settings.defaultLanguage;
@@ -30129,7 +30486,7 @@ ${extractResult.video_transcript}
       }
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.jobService.updateCourseProgressForFile(file, "processing", 10);
-      const statusNotice = new import_obsidian32.Notice(
+      const statusNotice = new import_obsidian33.Notice(
         tr(`\u6B63\u5728\u5C06\u5168\u6587\u53D1\u9001\u5904\u7406...`, `Sending the whole note for processing...`),
         0
       );
@@ -30200,7 +30557,7 @@ ${extractResult.video_transcript}
         window.setTimeout(() => statusNotice.hide(), 5e3);
       }
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u5904\u7406\u542F\u52A8\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not start: ${this.formatErrorForNotice(error)}`
@@ -30234,7 +30591,7 @@ ${extractResult.video_transcript}
         }
       }
       if (pendingFiles.length === 0) {
-        new import_obsidian32.Notice(tr("\u6CA1\u6709\u627E\u5230\u5F85\u5904\u7406\u7684\u89C6\u9891\u7B14\u8BB0", "No pending video notes found"));
+        new import_obsidian33.Notice(tr("\u6CA1\u6709\u627E\u5230\u5F85\u5904\u7406\u7684\u89C6\u9891\u7B14\u8BB0", "No pending video notes found"));
         return;
       }
       const confirmed = await this.showConfirmDialog(
@@ -30253,7 +30610,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
       if (!await this.ensureBackendReady()) {
         return;
       }
-      const progressNotice = new import_obsidian32.Notice(
+      const progressNotice = new import_obsidian33.Notice(
         tr(
           `\u6B63\u5728\u5904\u7406 ${pendingFiles.length} \u4E2A\u89C6\u9891...`,
           `Processing ${pendingFiles.length} videos...`
@@ -30290,7 +30647,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
       );
       window.setTimeout(() => progressNotice.hide(), 3e3);
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u6279\u91CF\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Batch processing failed: ${this.formatErrorForNotice(error)}`
@@ -30329,9 +30686,9 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
     try {
       this.settings.history = [];
       await this.saveSettings();
-      new import_obsidian32.Notice(tr("\u5904\u7406\u5386\u53F2\u5DF2\u6E05\u7406", "Processing history cleared"));
+      new import_obsidian33.Notice(tr("\u5904\u7406\u5386\u53F2\u5DF2\u6E05\u7406", "Processing history cleared"));
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u6E05\u7406\u5386\u53F2\u5931\u8D25: ${errorMessage(error)}`,
           `Could not clear the history: ${errorMessage(error)}`
@@ -30357,7 +30714,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
       const result = await this.api.testConnection();
       const label = tr("\u517C\u5BB9 n8n \u7684 webhook", "n8n-compatible webhook");
       if (result.success) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             `${label} \u8FDE\u63A5\u6210\u529F\uFF08${result.durationMs ?? 0}ms\uFF09`,
             `${label} connected (${result.durationMs ?? 0} ms)`
@@ -30367,7 +30724,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
         const hint = result.hint ? tr(`
 \u5EFA\u8BAE: ${result.hint}`, `
 Suggestion: ${result.hint}`) : "";
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             `${label} \u8FDE\u63A5\u5931\u8D25: ${result.error || "\u672A\u77E5\u9519\u8BEF"}${hint}`,
             `${label} connection failed: ${result.error || "unknown error"}${hint}`
@@ -30376,7 +30733,7 @@ Suggestion: ${result.hint}`) : "";
         );
       }
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u8FDE\u63A5\u5931\u8D25: ${this.api.formatUserFacingError(error)}`,
           `Connection failed: ${this.api.formatUserFacingError(error)}`
@@ -30402,7 +30759,7 @@ Suggestion: ${result.hint}`) : "";
     const content = await this.app.vault.cachedRead(file);
     const urls = VideoUtils.extractVideoUrls(content);
     if (urls.length === 0) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u201C${file.basename}\u201D\u91CC\u6CA1\u6709\u627E\u5230\u652F\u6301\u7684\u89C6\u9891\u94FE\u63A5`,
           `No supported video link in "${file.basename}"`
@@ -30412,7 +30769,7 @@ Suggestion: ${result.hint}`) : "";
     }
     const view = await this.activateView();
     view?.prefillInput(urls.join("\n"));
-    new import_obsidian32.Notice(
+    new import_obsidian33.Notice(
       tr(
         `\u5DF2\u628A ${urls.length} \u4E2A\u89C6\u9891\u94FE\u63A5\u653E\u8FDB\u4FA7\u680F\uFF0C\u9009\u597D\u6A21\u5F0F\u540E\u70B9\u201C\u5F00\u59CB\u201D`,
         `Put ${urls.length} video links into the side panel; pick a mode and press Start`
@@ -30464,7 +30821,7 @@ Suggestion: ${result.hint}`) : "";
       } catch {
         this.settingsWriteBlocked = true;
       }
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         kept ? tr(
           `Video Summary\uFF1A\u8BBE\u7F6E\u6587\u4EF6\u8BFB\u4E0D\u51FA\u6765\uFF0C\u5148\u7528\u9ED8\u8BA4\u8BBE\u7F6E\uFF1B\u539F\u6587\u4EF6\u5DF2\u53E6\u5B58\u4E3A ${aside}\u3002`,
           `Video Summary: the settings file could not be read, so defaults are in use. The original is kept as ${aside}.`
@@ -30480,7 +30837,7 @@ Suggestion: ${result.hint}`) : "";
       const salvage = salvageSettingsJson(raw);
       if (!salvage.corrupt) return { stored: salvage.settings, migrated: false };
       await adapter.write(`${this.pluginDir}/data.corrupt-${Date.now()}.json`, raw);
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `Video Summary\uFF1A\u8BBE\u7F6E\u6587\u4EF6\u635F\u574F\uFF08\u540C\u6B65\u51B2\u7A81\uFF09\uFF0C\u5DF2\u6551\u56DE ${salvage.history.length} \u6761\u5904\u7406\u8BB0\u5F55\u548C ${salvage.webhookHistory.length} \u6761\u7ED3\u679C\uFF0C\u539F\u6587\u4EF6\u53E6\u5B58\u4E3A data.corrupt-*.json\u3002`,
           `Video Summary: the settings file was damaged by a sync conflict. Recovered ${salvage.history.length} job records and ${salvage.webhookHistory.length} results; the original is saved as data.corrupt-*.json.`
@@ -30534,7 +30891,7 @@ Suggestion: ${result.hint}`) : "";
         }
       }
       await this.copyFolder(`${folder}/data`, `${this.pluginDir}/data`);
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `Video Summary\uFF1A\u5DF2\u4ECE\u65E7\u7248\u63D2\u4EF6\u76EE\u5F55\uFF08${folder}\uFF09\u5BFC\u5165\u8BBE\u7F6E\u3001${history.length} \u6761\u5904\u7406\u8BB0\u5F55\u548C ${webhookHistory.length} \u6761\u7ED3\u679C\u3002\u786E\u8BA4\u65E0\u8BEF\u540E\u53EF\u505C\u7528\u5E76\u5220\u9664\u65E7\u7248\u3002`,
           `Video Summary: imported settings, ${history.length} job records and ${webhookHistory.length} results from the old plugin folder (${folder}). Once everything looks right, disable and delete the old version.`
@@ -30726,7 +31083,7 @@ Suggestion: ${result.hint}`) : "";
   warnSaveFailed(file) {
     if (this.saveWarned) return;
     this.saveWarned = true;
-    new import_obsidian32.Notice(
+    new import_obsidian33.Notice(
       tr(
         `Video Summary\uFF1A${file} \u4FDD\u5B58\u540E\u8BFB\u56DE\u6765\u4E0D\u4E00\u81F4\uFF0C\u53EF\u80FD\u662F\u78C1\u76D8\u6216\u540C\u6B65\u51FA\u4E86\u95EE\u9898\u3002\u63D2\u4EF6\u4F1A\u7EE7\u7EED\u91CD\u8BD5\uFF0C\u8BF7\u5148\u522B\u5220\u63D2\u4EF6\u6587\u4EF6\u5939\u3002`,
         `Video Summary: ${file} did not read back as saved, perhaps a disk or sync problem. The plugin keeps retrying; do not delete the plugin folder for now.`
@@ -30758,7 +31115,7 @@ Suggestion: ${result.hint}`) : "";
     }
     if (!backup) this.historyWriteBlocked = true;
     console.error("[VideoSummary] history.json \u8BFB\u4E0D\u51FA\u6765", backup ?? "\u672A\u80FD\u53E6\u5B58");
-    new import_obsidian32.Notice(
+    new import_obsidian33.Notice(
       backup ? tr(
         `Video Summary\uFF1A\u5904\u7406\u8BB0\u5F55 history.json \u8BFB\u4E0D\u51FA\u6765\uFF0C\u5DF2\u53E6\u5B58\u4E3A ${backup}\uFF0C\u8FD9\u6B21\u4ECE\u7A7A\u8BB0\u5F55\u5F00\u59CB\u3002`,
         `Video Summary: the job history (history.json) could not be read. It is kept as ${backup}; this session starts with an empty history.`
@@ -30805,7 +31162,7 @@ Suggestion: ${result.hint}`) : "";
     }
     const vault = this.app.vault;
     this.historyLookupCache = {
-      exists: (path) => vault.getAbstractFileByPath(path) instanceof import_obsidian32.TFile,
+      exists: (path) => vault.getAbstractFileByPath(path) instanceof import_obsidian33.TFile,
       byName: (name) => names.get(name),
       byTitle: (title) => titles.get(title),
       byUrl: (url) => urls.get(url)
@@ -30816,7 +31173,7 @@ Suggestion: ${result.hint}`) : "";
   resolveHistoryNote(record) {
     const path = resolveHistoryPath(record, this.historyLookup());
     const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    return file instanceof import_obsidian32.TFile ? file : null;
+    return file instanceof import_obsidian33.TFile ? file : null;
   }
   /**
    * Older records kept only the name at the time. Once the index has every video note, the ones
@@ -30984,7 +31341,7 @@ Suggestion: ${result.hint}`) : "";
   async setActiveWebhook(profileId, options = {}) {
     const profile = this.settings.webhookProfiles.find((p) => p.id === profileId);
     if (!profile) {
-      new import_obsidian32.Notice(tr("\u672A\u627E\u5230\u5BF9\u5E94\u7684 webhook \u914D\u7F6E", "Webhook configuration not found"));
+      new import_obsidian33.Notice(tr("\u672A\u627E\u5230\u5BF9\u5E94\u7684 webhook \u914D\u7F6E", "Webhook configuration not found"));
       return null;
     }
     this.settings.activeWebhookId = profileId;
@@ -30992,7 +31349,7 @@ Suggestion: ${result.hint}`) : "";
     this.initializeApiInstance(profile.url);
     await this.saveSettings();
     if (!options.silent) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(`\u5DF2\u5207\u6362\u5230 ${profile.name || profile.url}`, `Switched to ${profile.name || profile.url}`)
       );
     }
@@ -31021,7 +31378,7 @@ Suggestion: ${result.hint}`) : "";
   async openDemoNote() {
     const path = DEMO_NOTE_NAME();
     let file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian32.TFile)) {
+    if (!(file instanceof import_obsidian33.TFile)) {
       const created = await this.app.vault.create(path, demoNoteContent());
       const cssClass = this.settings.noteCssClass ?? "";
       if (cssClass) {
@@ -31032,7 +31389,7 @@ Suggestion: ${result.hint}`) : "";
       }
       file = created;
     }
-    if (file instanceof import_obsidian32.TFile) await this.app.workspace.getLeaf(false).openFile(file);
+    if (file instanceof import_obsidian33.TFile) await this.app.workspace.getLeaf(false).openFile(file);
   }
   openSettingsPage() {
     const settingApi = this.app.setting;
@@ -31081,7 +31438,7 @@ Suggestion: ${result.hint}`) : "";
     const finished = await this.jobs.waitFor(job.id);
     if (!finished) return;
     if (finished.state === "error") {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u5904\u7406\u5931\u8D25: ${finished.error || "\u672A\u77E5\u9519\u8BEF"}`,
           `Processing failed: ${finished.error || "unknown error"}`
@@ -31091,11 +31448,11 @@ Suggestion: ${result.hint}`) : "";
       throw new Error(finished.error || "\u5904\u7406\u5931\u8D25");
     }
     if (finished.state === "cancelled") {
-      new import_obsidian32.Notice(tr("\u5904\u7406\u5DF2\u53D6\u6D88", "Processing cancelled"));
+      new import_obsidian33.Notice(tr("\u5904\u7406\u5DF2\u53D6\u6D88", "Processing cancelled"));
       return;
     }
     if (finished.state === "review") {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `${this.getModeDisplayText(mode)}\u5DF2\u5C31\u7EEA\uFF0C\u53BB\u4FA7\u680F\u786E\u8BA4\u5199\u5165`,
           `${this.getModeDisplayText(mode)} ready; confirm writing it in the side panel`
@@ -31104,7 +31461,7 @@ Suggestion: ${result.hint}`) : "";
       );
       return;
     }
-    new import_obsidian32.Notice(tr(`${this.getModeDisplayText(mode)}\u5B8C\u6210`, `${this.getModeDisplayText(mode)} done`));
+    new import_obsidian33.Notice(tr(`${this.getModeDisplayText(mode)}\u5B8C\u6210`, `${this.getModeDisplayText(mode)} done`));
   }
   /**
    * 刷新视频总结视图
@@ -31181,13 +31538,13 @@ Suggestion: ${result.hint}`) : "";
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian32.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian33.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       await this.noteProcessor.setProcessingStatus(file, "excluded");
-      new import_obsidian32.Notice(tr("\u5DF2\u6807\u8BB0\u4E3A\u975E\u89C6\u9891\u7B14\u8BB0", "Marked as not a video note"));
+      new import_obsidian33.Notice(tr("\u5DF2\u6807\u8BB0\u4E3A\u975E\u89C6\u9891\u7B14\u8BB0", "Marked as not a video note"));
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u6807\u8BB0\u4E3A\u975E\u89C6\u9891\u7B14\u8BB0\u5931\u8D25: ${errorMessage(error)}`,
           `Could not mark it: ${errorMessage(error)}`
@@ -31199,7 +31556,7 @@ Suggestion: ${result.hint}`) : "";
     try {
       const artifactId = await this.artifactIdForFile(file);
       if (!artifactId) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u8FD8\u6CA1\u6709\u6301\u4E45\u5316\u89C6\u9891\u5DE5\u4EF6\uFF0C\u8BF7\u5148\u5904\u7406\u4E00\u6B21\u3002",
             "This note has no saved video artifact yet; process it once first."
@@ -31211,7 +31568,7 @@ Suggestion: ${result.hint}`) : "";
       const artifact = await this.artifactStore.load(artifactId);
       const learningCount = (artifact.learning?.flashcards?.length || 0) + (artifact.learning?.questions?.length || 0);
       if (learningCount === 0) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             "\u8FD9\u4EFD\u5DE5\u4EF6\u6CA1\u6709\u5B66\u4E60\u5361\uFF1B\u91CD\u65B0\u5904\u7406\u65F6\u5F00\u542F\u201C\u751F\u6210\u5B66\u4E60\u7EC3\u4E60\u201D\u3002",
             'This artifact has no learning cards; turn on "Generate learning exercises" and process it again.'
@@ -31225,7 +31582,7 @@ Suggestion: ${result.hint}`) : "";
         artifact,
         onOpenEvidence: async (_source, target2) => {
           if (target2.start === null) {
-            new import_obsidian32.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
+            new import_obsidian33.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
             return;
           }
           const view = await this.activateView();
@@ -31234,7 +31591,7 @@ Suggestion: ${result.hint}`) : "";
         }
       }).open();
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u6253\u5F00\u5B66\u4E60\u590D\u4E60\u5931\u8D25\uFF1A${this.formatErrorForNotice(error)}`,
           `Could not open the review: ${this.formatErrorForNotice(error)}`
@@ -31264,11 +31621,11 @@ Suggestion: ${result.hint}`) : "";
         (left, right) => left.firstDue.localeCompare(right.firstDue) || right.dueCount - left.dueCount || String(left.artifact.title || "").localeCompare(String(right.artifact.title || ""))
       );
       if (candidates.length === 0) {
-        new import_obsidian32.Notice(tr("\u5F53\u524D\u6CA1\u6709\u5230\u671F\u7684\u89C6\u9891\u5B66\u4E60\u5361\u3002", "No video learning cards are due."));
+        new import_obsidian33.Notice(tr("\u5F53\u524D\u6CA1\u6709\u5230\u671F\u7684\u89C6\u9891\u5B66\u4E60\u5361\u3002", "No video learning cards are due."));
         return;
       }
       const total = candidates.reduce((sum, item) => sum + item.dueCount, 0);
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u5171\u6709 ${candidates.length} \u4E2A\u89C6\u9891\u3001${total} \u5F20\u5B66\u4E60\u5361\u5230\u671F\u3002`,
           `${candidates.length} videos, ${total} cards due.`
@@ -31278,7 +31635,7 @@ Suggestion: ${result.hint}`) : "";
       const openAt = (index) => {
         const candidate = candidates[index];
         if (!candidate) {
-          new import_obsidian32.Notice(tr("\u672C\u8F6E\u5230\u671F\u590D\u4E60\u5DF2\u5B8C\u6210\u3002", "All due reviews done."));
+          new import_obsidian33.Notice(tr("\u672C\u8F6E\u5230\u671F\u590D\u4E60\u5DF2\u5B8C\u6210\u3002", "All due reviews done."));
           return;
         }
         new LearningReviewModal(this.app, {
@@ -31287,12 +31644,12 @@ Suggestion: ${result.hint}`) : "";
           mode: "due",
           onOpenEvidence: async (artifact, target2) => {
             if (target2.start === null) {
-              new import_obsidian32.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
+              new import_obsidian33.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
               return;
             }
             const notePath = artifact.source.note_path;
             const noteFile = notePath ? this.app.vault.getAbstractFileByPath(notePath) : null;
-            if (notePath && noteFile instanceof import_obsidian32.TFile) {
+            if (notePath && noteFile instanceof import_obsidian33.TFile) {
               const view = await this.activateView();
               view?.openArtifact(notePath, artifact.artifact_id, target2.start);
               return;
@@ -31302,7 +31659,7 @@ Suggestion: ${result.hint}`) : "";
               window.open(externalUrl, "_blank", "noopener,noreferrer");
               return;
             }
-            new import_obsidian32.Notice(
+            new import_obsidian33.Notice(
               tr(
                 "\u5DE5\u4EF6\u539F\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\uFF0C\u65E0\u6CD5\u5B9A\u4F4D\u64AD\u653E\u5668\u3002",
                 "The artifact's original note is gone; cannot find the player."
@@ -31320,7 +31677,7 @@ Suggestion: ${result.hint}`) : "";
       };
       openAt(0);
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u6253\u5F00\u5230\u671F\u590D\u4E60\u5931\u8D25\uFF1A${this.formatErrorForNotice(error)}`,
           `Could not open the due review: ${this.formatErrorForNotice(error)}`
@@ -31334,7 +31691,7 @@ Suggestion: ${result.hint}`) : "";
       await this.noteLinks.ready;
       const artifactId = this.noteRecords.inputRecordFor(file.path);
       if (!artifactId) {
-        new import_obsidian32.Notice(tr("\u5F53\u524D\u7B14\u8BB0\u6CA1\u6709\u53EF\u590D\u73B0\u5DE5\u4EF6\u3002", "This note has no reproducible artifact."), 6e3);
+        new import_obsidian33.Notice(tr("\u5F53\u524D\u7B14\u8BB0\u6CA1\u6709\u53EF\u590D\u73B0\u5DE5\u4EF6\u3002", "This note has no reproducible artifact."), 6e3);
         return;
       }
       const manifest = await this.reproducibilityStore.load(artifactId);
@@ -31372,7 +31729,7 @@ Suggestion: ${result.hint}`) : "";
         }
       );
       if (!job) return;
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           "\u5DF2\u63D0\u4EA4\u65E0\u6E90\u91CD\u5904\u7406\uFF1A\u672C\u5730\u6587\u7A3F\u4F1A\u91CD\u65B0\u603B\u7ED3\uFF0C\u6821\u9A8C\u8FC7\u7684\u65E7\u8BC1\u636E\u4F5C\u4E3A\u7F3A\u5931\u56DE\u9000\uFF1B\u4E0D\u4F1A\u4E0B\u8F7D\u6765\u6E90\uFF0C\u7ED3\u679C\u4F7F\u7528\u5F53\u524D\u540E\u7AEF\u914D\u7F6E\u3002",
           "Sent for source-free reprocessing: the local transcript is summarised again and checked old evidence is kept as a fallback; nothing is downloaded and the current backend settings are used."
@@ -31384,7 +31741,7 @@ Suggestion: ${result.hint}`) : "";
         throw new Error(finished.error || "\u53EF\u590D\u73B0\u91CD\u5904\u7406\u5931\u8D25");
       }
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `\u53EF\u590D\u73B0\u91CD\u5904\u7406\u5931\u8D25\uFF1A${this.formatErrorForNotice(error)}`,
           `Reproducible reprocessing failed: ${this.formatErrorForNotice(error)}`
@@ -31400,7 +31757,7 @@ Suggestion: ${result.hint}`) : "";
     const target2 = event.target instanceof Element ? event.target : null;
     if (!target2) return;
     const leaf = this.app.workspace.getLeavesOfType("markdown").find((candidate) => candidate.view.containerEl.contains(target2));
-    const view = leaf?.view instanceof import_obsidian32.MarkdownView ? leaf.view : null;
+    const view = leaf?.view instanceof import_obsidian33.MarkdownView ? leaf.view : null;
     const file = view?.file ?? null;
     if (!view || !file) return;
     const anchor = target2.closest("a");
@@ -31432,11 +31789,11 @@ Suggestion: ${result.hint}`) : "";
     await this.ensureVaultFolder(folder);
     const path = folder ? `${folder}/Video Summary Library.base` : "Video Summary Library.base";
     const existing = this.app.vault.getAbstractFileByPath(path);
-    const existingContent = existing instanceof import_obsidian32.TFile ? await this.app.vault.read(existing) : void 0;
+    const existingContent = existing instanceof import_obsidian33.TFile ? await this.app.vault.read(existing) : void 0;
     const result = upsertVideoSummaryBase(existingContent);
     if (result.status === "created") {
       await this.app.vault.create(path, result.content);
-    } else if (result.status === "updated" && existing instanceof import_obsidian32.TFile) {
+    } else if (result.status === "updated" && existing instanceof import_obsidian33.TFile) {
       await this.app.vault.modify(existing, result.content);
     }
     if (notify) {
@@ -31444,7 +31801,7 @@ Suggestion: ${result.hint}`) : "";
         `\u5DF2\u4FDD\u7559\u7528\u6237\u4FEE\u6539\u7684 Base\uFF1A${path}\u3002\u5982\u9700\u65B0\u7248\uFF0C\u8BF7\u5148\u53E6\u5B58\u6216\u624B\u52A8\u5220\u9664\u8BE5\u6587\u4EF6\u3002`,
         `Kept your edited Base: ${path}. Save it under another name or delete it to get the new version.`
       ) : `${result.reason} ${path}`;
-      new import_obsidian32.Notice(message, 7e3);
+      new import_obsidian33.Notice(message, 7e3);
     }
   }
   async putCaptureIfAbsent(sourceHash, draft) {
@@ -31454,7 +31811,7 @@ Suggestion: ${result.hint}`) : "";
       const remembered = this.capturedEntries.get(sourceHash);
       if (remembered) {
         const rememberedFile = this.app.vault.getAbstractFileByPath(remembered.path);
-        if (rememberedFile instanceof import_obsidian32.TFile && this.noteIsAbout(rememberedFile, draft.source.identity)) {
+        if (rememberedFile instanceof import_obsidian33.TFile && await this.noteIsAbout(rememberedFile, draft.source.identity)) {
           return { created: false, entry: { ...remembered } };
         }
         this.capturedEntries.delete(sourceHash);
@@ -31489,11 +31846,29 @@ Suggestion: ${result.hint}`) : "";
       if (this.captureLocks.get(sourceHash) === operation) this.captureLocks.delete(sourceHash);
     }
   }
-  /** Whether a note's own video link is the source with this identity (a note without one is). */
-  noteIsAbout(file, sourceIdentity) {
-    const link = this.videoUrlOf(file);
-    if (!link || !sourceIdentity) return true;
-    const identity = canonicalSourceIdentity({ url: link });
+  /**
+   * The video a note gives, read from the file itself (the metadata cache may not have read it
+   * yet at start-up), the way processing reads it.
+   */
+  async readNoteSourceIdentity(file) {
+    const content = await this.app.vault.cachedRead(file);
+    const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    let frontmatter;
+    try {
+      frontmatter = block ? (0, import_obsidian33.parseYaml)(block[1] ?? "") : void 0;
+    } catch {
+      frontmatter = void 0;
+    }
+    const source = noteSourceFrom(
+      frontmatter && typeof frontmatter === "object" ? frontmatter : void 0,
+      bodyVideoUrl(content)
+    );
+    return source ? canonicalSourceIdentity(source) : "";
+  }
+  /** Whether a note is about the source with this identity (a note giving no video is). */
+  async noteIsAbout(file, sourceIdentity) {
+    if (!sourceIdentity) return true;
+    const identity = await this.readNoteSourceIdentity(file);
     return !identity || identity === sourceIdentity;
   }
   async findCapturedEntry(sourceHash, sourceIdentity) {
@@ -31508,7 +31883,7 @@ Suggestion: ${result.hint}`) : "";
         storedIdentity || (storedIdentity = frontmatterScalarValue(content, "video_source_identity"));
         storedStatus || (storedStatus = frontmatterScalarValue(content, "video_summary_status"));
       }
-      if (storedHash !== sourceHash || !this.noteIsAbout(file, sourceIdentity)) continue;
+      if (storedHash !== sourceHash || !await this.noteIsAbout(file, sourceIdentity)) continue;
       return {
         path: file.path,
         source_hash: sourceHash,
@@ -31525,6 +31900,37 @@ Suggestion: ${result.hint}`) : "";
       status: "success"
     } : void 0;
   }
+  /** Records saved before creation times were kept: stamp them with their note's, when certain. */
+  async stampRecordCreation(artifacts) {
+    for (const artifact of artifacts) {
+      const created = this.noteRecords.creationToStamp(artifact.artifact_id);
+      if (created === void 0) continue;
+      await this.artifactStore.save({
+        ...artifact,
+        source: { ...artifact.source, note_created: created }
+      });
+    }
+  }
+  /**
+   * Reads again the record files that could not be read at start-up, before a save decides
+   * anything; throws while one still cannot be read (it may be the note's own record).
+   */
+  async recoverUnreadRecords() {
+    for (const id of [...this.unreadRecords]) {
+      try {
+        const record = await this.artifactStore.load(id);
+        this.noteLinks.adopt(record);
+        this.memoryIndex.upsert(record);
+      } catch (error) {
+        if (!(error instanceof ArtifactNotFoundError)) throw error;
+      }
+      this.unreadRecords.delete(id);
+    }
+  }
+  /** Run after every earlier rename or delete of a note has been handled. */
+  queueNoteEvent(handle) {
+    this.noteEventQueue = this.noteEventQueue.then(handle).catch((error) => console.warn("[Video Summary] \u91CD\u547D\u540D\u6216\u5220\u9664\u540E\u7684\u5173\u8054\u66F4\u65B0\u5931\u8D25", error));
+  }
   async handleVideoNoteRenamed(file, oldPath) {
     if (oldPath === file.path) return;
     await this.relinkPersistedNotePath(oldPath, file.path, file.stat?.ctime);
@@ -31537,16 +31943,20 @@ Suggestion: ${result.hint}`) : "";
    * memory index aligned with ordinary Obsidian rename/delete events.
    */
   async relinkPersistedNotePath(oldPath, newPath, created) {
-    const artifacts = await this.artifactStore.list();
+    const artifacts = (await this.artifactStore.list()).reverse();
+    const moving = new Set(
+      artifacts.filter((artifact) => this.noteRecords.followsFile(artifact, oldPath, created, newPath)).map((artifact) => artifact.artifact_id)
+    );
     for (const artifact of artifacts) {
       let current = artifact;
-      const movedSource = artifact.source.note_path === oldPath && savedFromNote(artifact, created);
+      const movedSource = moving.has(artifact.artifact_id);
       if (movedSource) {
         current = await this.artifactStore.save({
           ...artifact,
           source: {
             ...artifact.source,
             note_path: newPath,
+            note_created: newPath ? this.noteRecords.creationOnMove(artifact, created) : artifact.source.note_created,
             // A deleted note leaves its record behind: marked, so no other note takes it over.
             note_removed_at: newPath ? void 0 : (/* @__PURE__ */ new Date()).toISOString()
           }
@@ -31563,13 +31973,14 @@ Suggestion: ${result.hint}`) : "";
           }
         }
       }
-      const hasRelatedPath = current.related_notes.some((item) => item.note_path === oldPath);
+      const touches = (relation) => relation.note_path === oldPath && (relation.note_created === void 0 ? newPath !== void 0 : relation.note_created === created);
+      const hasRelatedPath = current.related_notes.some(touches);
       if (hasRelatedPath) {
         current = await this.artifactStore.updateRelatedNotes(
           current.artifact_id,
           (relations) => newPath ? relations.map(
-            (relation) => relation.note_path === oldPath ? { ...relation, note_path: newPath } : relation
-          ) : relations.filter((relation) => relation.note_path !== oldPath)
+            (relation) => touches(relation) ? { ...relation, note_path: newPath } : relation
+          ) : relations.filter((relation) => !touches(relation))
         );
       }
       if (movedSource || hasRelatedPath) this.memoryIndex.upsert(current);
@@ -31626,7 +32037,7 @@ Suggestion: ${result.hint}`) : "";
   }
   /** Start, restart or stop the extension's local endpoint to match the settings. */
   async startExtensionBridge() {
-    if (!import_obsidian32.Platform.isDesktopApp) return;
+    if (!import_obsidian33.Platform.isDesktopApp) return;
     if (this.settings.extensionBridgeEnabled !== true) {
       this.bridge?.stop();
       return;
@@ -31646,7 +32057,7 @@ Suggestion: ${result.hint}`) : "";
       const rawUrl = (params.url || params.link || "").trim();
       const localFile = (params.local_file || params.localFile || "").trim();
       if (!rawUrl && !localFile) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             "\u534F\u8BAE\u8C03\u7528 video-summary \u7F3A\u5C11 URL \u6216 local_file \u53C2\u6570",
             "The video-summary link is missing a URL or local_file"
@@ -31667,11 +32078,12 @@ Suggestion: ${result.hint}`) : "";
         captured_at: (params.captured_at || "").trim() || void 0
       });
       const file = this.app.vault.getAbstractFileByPath(result.entry.path);
-      if (!(file instanceof import_obsidian32.TFile)) {
+      if (!(file instanceof import_obsidian33.TFile)) {
         throw new Error(`\u6355\u83B7\u4ED3\u50A8\u8FD4\u56DE\u7684\u7B14\u8BB0\u4E0D\u5B58\u5728\uFF1A${result.entry.path}`);
       }
       const transcript = (params.transcript || "").trim();
-      if (transcript && rawUrl) {
+      const captured = canonicalSourceIdentity({ url: rawUrl });
+      if (transcript && rawUrl && captured && await this.readNoteSourceIdentity(file) === captured) {
         const details = pageVideoDetails(params);
         if (options.background && params.frame_images) {
           try {
@@ -31698,13 +32110,13 @@ Suggestion: ${result.hint}`) : "";
       }
       if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);
       if (!result.should_process) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           result.status === "created" ? tr("\u5DF2\u79BB\u7EBF\u52A0\u5165\u89C6\u9891\u6536\u4EF6\u7BB1", "Added to the video inbox offline") : tr("\u8BE5\u6765\u6E90\u5DF2\u5B58\u5728\uFF0C\u5DF2\u6253\u5F00\u539F\u7B14\u8BB0", "Already captured; opened the existing note")
         );
         return;
       }
       if (rawUrl && !isSupportedProtocolVideoUrl(rawUrl)) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             "\u5DF2\u6355\u83B7\u5230\u6536\u4EF6\u7BB1\uFF1B\u5F53\u524D\u81EA\u52A8\u5904\u7406\u53EA\u652F\u6301 YouTube\u3001\u54D4\u54E9\u54D4\u54E9\u3001\u6296\u97F3\u3001\u6296\u97F3\u56FD\u9645\u7248\u548C\u5C0F\u7EA2\u4E66\u94FE\u63A5\uFF0C\u901A\u7528 URL \u672A\u53D1\u9001\u5230\u540E\u7AEF\u3002",
             "Captured to the inbox. Automatic processing supports YouTube, Bilibili, Douyin, TikTok and Xiaohongshu links only, so this URL was not sent."
@@ -31715,7 +32127,7 @@ Suggestion: ${result.hint}`) : "";
       }
       if (localFile) {
         if (!isSupportedLocalMediaPath(localFile)) {
-          new import_obsidian32.Notice(
+          new import_obsidian33.Notice(
             tr(
               "\u5DF2\u6355\u83B7\u5230\u6536\u4EF6\u7BB1\uFF1B\u8BE5\u672C\u5730\u8DEF\u5F84\u4E0D\u662F\u53D7\u652F\u6301\u7684\u97F3\u89C6\u9891\u6587\u4EF6\uFF0C\u672A\u8BFB\u53D6\u6216\u53D1\u9001\u3002",
               "Captured to the inbox. This local path is not a supported media file and was not read or sent."
@@ -31724,7 +32136,7 @@ Suggestion: ${result.hint}`) : "";
           );
           return;
         }
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             "\u5DF2\u6355\u83B7\u5230\u6536\u4EF6\u7BB1\uFF1B\u540E\u7AEF\u8BFB\u4E0D\u5230\u7535\u8111\u4E0A\u7684\u7EDD\u5BF9\u8DEF\u5F84\u3002\u8BF7\u5148\u628A\u6587\u4EF6\u590D\u5236\u5230\u540E\u7AEF\u6587\u4EF6\u5939\u7684 uploads \u91CC\uFF0C\u518D\u7528\u6587\u4EF6\u540D\u63D0\u4EA4\u3002",
             "Captured to the inbox. The backend cannot read absolute paths on your computer: copy the file into the backend's uploads folder and submit its name."
@@ -31746,7 +32158,7 @@ Confirm only if you recognise where it came from.`
           )
         );
         if (!confirmed) {
-          new import_obsidian32.Notice(
+          new import_obsidian33.Notice(
             tr(
               "\u5DF2\u4FDD\u7559\u5728\u89C6\u9891\u6536\u4EF6\u7BB1\uFF1B\u672C\u5730\u6587\u4EF6\u672A\u8BFB\u53D6\u6216\u53D1\u9001\u3002",
               "Kept in the video inbox; the local file was not read or sent."
@@ -31756,7 +32168,7 @@ Confirm only if you recognise where it came from.`
           return;
         }
       }
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         result.status === "created" ? tr("\u5DF2\u6355\u83B7\uFF0C\u5F00\u59CB\u5904\u7406", "Captured; processing") : tr("\u8BE5\u6765\u6E90\u5DF2\u5B58\u5728\uFF0C\u5F00\u59CB\u91CD\u65B0\u5904\u7406", "Already captured; processing again")
       );
       const requestedMode = (params.mode || "").trim();
@@ -31765,7 +32177,7 @@ Confirm only if you recognise where it came from.`
       ) ? requestedMode : this.settings.defaultMode;
       const activeProcessing = this.captureProcessingLocks.get(result.entry.source_hash);
       if (activeProcessing) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr("\u8BE5\u6765\u6E90\u5DF2\u7ECF\u5728\u5904\u7406\uFF0C\u672C\u6B21\u6CA1\u6709\u91CD\u590D\u63D0\u4EA4\u3002", "Already processing; not sent twice."),
           5e3
         );
@@ -31781,7 +32193,7 @@ Confirm only if you recognise where it came from.`
         }
       }
     } catch (error) {
-      new import_obsidian32.Notice(
+      new import_obsidian33.Notice(
         tr(
           `video-summary \u534F\u8BAE\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `video-summary link failed: ${this.formatErrorForNotice(error)}`
@@ -31794,7 +32206,7 @@ Confirm only if you recognise where it came from.`
 function normalizeSuccessStatusValue(value) {
   return normalizeSuccessStatusText(value, DEFAULT_SETTINGS.successStatusValue);
 }
-var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
+var VideoSummarySettingTab = class extends import_obsidian33.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     /** Where the page was last drawn: containerEl before Obsidian 1.13, the definition row from 1.13. */
@@ -31836,7 +32248,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
   }
   /** A row of buttons outside any group, ending on the same right line as the controls. */
   buttonRow(parent, build) {
-    build(new import_obsidian32.ButtonComponent(parent.createDiv({ cls: "ap-button-row" })));
+    build(new import_obsidian33.ButtonComponent(parent.createDiv({ cls: "ap-button-row" })));
   }
   redraw() {
     if (this.host) this.renderPage(this.host);
@@ -31877,7 +32289,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
     this.group(containerEl, tr("\u5904\u7406", "Processing"));
     this.createBasicSection(containerEl);
     this.createQuickProcessingSection(containerEl);
-    if (import_obsidian32.Platform.isDesktopApp) {
+    if (import_obsidian33.Platform.isDesktopApp) {
       this.group(containerEl, tr("\u6D4F\u89C8\u5668\u6269\u5C55", "Browser extension"));
       this.createExtensionBridgeSection(containerEl);
     }
@@ -31903,8 +32315,8 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
     const row = containerEl.createDiv({ cls: "vs-settings-feedback" });
     const env = {
       pluginVersion: this.plugin.manifest.version,
-      obsidianVersion: import_obsidian32.apiVersion,
-      os: platformName(import_obsidian32.Platform)
+      obsidianVersion: import_obsidian33.apiVersion,
+      os: platformName(import_obsidian33.Platform)
     };
     const link = (text2, kind) => {
       const button = row.createEl("button", {
@@ -31921,7 +32333,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
   }
   /** 一段的标题 */
   group(containerEl, title) {
-    const head = new import_obsidian32.Setting(containerEl).setName(title).setHeading();
+    const head = new import_obsidian33.Setting(containerEl).setName(title).setHeading();
     head.settingEl.addClass("vs-settings-group");
   }
   /** 页头：标题 + 版本副行 + 后端状态（点一下测试连接） */
@@ -31976,7 +32388,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
     );
     titleRow.addClass("setup-guide-title-row");
     if (this.plugin.settings.setupGuideDismissed) {
-      new import_obsidian32.Setting(section3).setName(tr("\u9996\u6B21\u914D\u7F6E\u5DF2\u5B8C\u6210", "First-run setup done")).setDesc(
+      new import_obsidian33.Setting(section3).setName(tr("\u9996\u6B21\u914D\u7F6E\u5DF2\u5B8C\u6210", "First-run setup done")).setDesc(
         tr(
           "\u6362\u4E86\u540E\u7AEF\u3001\u8FDE\u63A5\u51FA\u9519\u6216\u60F3\u91CD\u65B0\u68C0\u67E5\u65F6\uFF0C\u518D\u6253\u5F00\u5B83\u3002",
           "Open it again after changing the backend, when the connection fails, or to check again."
@@ -32018,7 +32430,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
     const applyCode = async (raw) => {
       const code = parseConnectionCode(raw, DEFAULT_N8N_WEBHOOK_URL);
       if (!code) {
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             "\u8FD9\u4E0D\u662F\u8FDE\u63A5\u7801\u3002\u8BF7\u7C98\u8D34\u542F\u52A8\u811A\u672C\u6700\u540E\u663E\u793A\u7684\u90A3\u4E00\u6574\u884C\u3002",
             "That is not a connection code. Paste the whole last line the start script printed."
@@ -32029,10 +32441,10 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
       }
       await this.applyConnectionCode(code);
       if (codeInput) codeInput.value = "";
-      new import_obsidian32.Notice(tr("\u8FDE\u63A5\u7801\u5DF2\u4FDD\u5B58\uFF0C\u6B63\u5728\u68C0\u67E5\u2026", "Connection code saved; checking\u2026"));
+      new import_obsidian33.Notice(tr("\u8FDE\u63A5\u7801\u5DF2\u4FDD\u5B58\uFF0C\u6B63\u5728\u68C0\u67E5\u2026", "Connection code saved; checking\u2026"));
       await runCheck(false);
     };
-    new import_obsidian32.Setting(section3).setName(tr("\u2460 \u8FDE\u63A5\u7801", "\u2460 Connection code")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u2460 \u8FDE\u63A5\u7801", "\u2460 Connection code")).setDesc(
       tr(
         "\u542F\u52A8\u811A\u672C\u7684\u6700\u540E\u4E00\u884C\uFF0C\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F\u3002\u8FDE\u63A5\u7801\u76F8\u5F53\u4E8E\u53E3\u4EE4\uFF0C\u4E0D\u8981\u53D1\u7ED9\u522B\u4EBA\u3002",
         "The last line of the start script, already on your clipboard. It works like a password; keep it to yourself."
@@ -32053,7 +32465,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
         try {
           clip = await navigator.clipboard.readText();
         } catch {
-          new import_obsidian32.Notice(
+          new import_obsidian33.Notice(
             tr(
               "\u8BFB\u4E0D\u5230\u526A\u8D34\u677F\uFF0C\u8BF7\u624B\u52A8\u7C98\u8D34\u5230\u8F93\u5165\u6846\u540E\u6309\u56DE\u8F66\u3002",
               "Cannot read the clipboard; paste into the box and press Enter."
@@ -32064,7 +32476,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
         await applyCode(clip);
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u2461 \u68C0\u67E5", "\u2461 Check")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u2461 \u68C0\u67E5", "\u2461 Check")).setDesc(
       tr(
         "\u5FEB\u901F\u68C0\u67E5\u53EA\u770B\u540E\u7AEF\u548C\u8FDE\u63A5\u7801\uFF1B\u5B8C\u6574\u68C0\u67E5\u8FD8\u4F1A\u786E\u8BA4\u6A21\u578B\u548C\u8BED\u97F3\u8F6C\u5199\u7684\u5BC6\u94A5\u771F\u7684\u80FD\u7528\u3002",
         "The quick check covers the backend and the connection code; the full check also confirms the model and speech-to-text keys work."
@@ -32084,7 +32496,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
     );
     section3.appendChild(results);
     const trialResult = section3.createDiv({ cls: "setup-diagnostic-result" });
-    new import_obsidian32.Setting(section3).setName(tr("\u2462 \u8BD5\u8FD0\u884C", "\u2462 Trial run")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u2462 \u8BD5\u8FD0\u884C", "\u2462 Trial run")).setDesc(
       tr(
         "\u7528\u4E00\u6BB5\u5185\u7F6E\u7684\u77ED\u6587\u7A3F\u751F\u6210\u4E00\u6B21\u603B\u7ED3\uFF0C\u786E\u8BA4\u6574\u6761\u6D41\u7A0B\u80FD\u8DD1\u901A\u3002\u4F1A\u6D88\u8017\u6781\u5C11\u91CF\u6A21\u578B\u989D\u5EA6\u3002",
         "Summarises a short built-in text to confirm the whole chain works. Uses a tiny amount of model credit."
@@ -32163,7 +32575,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
       polling = 0;
     };
     this.stopLoginPolling = stop;
-    new import_obsidian32.Setting(section3).setName(title ?? tr("\u2463 \u54D4\u54E9\u54D4\u54E9\u767B\u5F55\uFF08\u53EF\u9009\uFF09", "\u2463 Bilibili login (optional)")).setDesc(
+    new import_obsidian33.Setting(section3).setName(title ?? tr("\u2463 \u54D4\u54E9\u54D4\u54E9\u767B\u5F55\uFF08\u53EF\u9009\uFF09", "\u2463 Bilibili login (optional)")).setDesc(
       tr(
         "\u7528\u54D4\u54E9\u54D4\u54E9\u624B\u673A\u5BA2\u6237\u7AEF\u626B\u7801\u767B\u5F55\u540E\uFF0C\u80FD\u62FF\u5230\u5B83\u7684\u5B57\u5E55\u548C AI \u5B57\u5E55\uFF0C\u4E0D\u7528\u518D\u8F6C\u5199\u3002\u767B\u5F55\u4FE1\u606F\u53EA\u4EA4\u7ED9\u4F60\u81EA\u5DF1\u7684\u540E\u7AEF\uFF0C\u63D2\u4EF6\u4E0D\u4FDD\u5B58\u3002",
         "Scan with the Bilibili phone app to log in; the backend can then use Bilibili subtitles and AI subtitles instead of transcribing. The login goes only to your own backend; the plugin does not keep it."
@@ -32367,7 +32779,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
       `\u6B63\u5728\u63A5\u6536 \xB7 \u7AEF\u53E3 ${plugin.settings.extensionBridgePort}`,
       `Receiving \xB7 port ${plugin.settings.extensionBridgePort}`
     ) : state === "port-in-use" ? tr("\u7AEF\u53E3\u88AB\u5360\u7528\uFF0C\u6362\u4E00\u4E2A\u7AEF\u53E3\u518D\u8BD5", "The port is in use; choose another one") : state === "unavailable" ? tr("\u8FD9\u53F0\u8BBE\u5907\u4E0D\u80FD\u63A5\u6536", "Not available on this device") : tr("\u5DF2\u5173\u95ED", "Off");
-    new import_obsidian32.Setting(containerEl).setName(tr("\u540E\u53F0\u63A5\u6536\uFF0C\u4E0D\u5207\u5230 Obsidian", "Receive in the background")).setDesc(stateText).addToggle(
+    new import_obsidian33.Setting(containerEl).setName(tr("\u540E\u53F0\u63A5\u6536\uFF0C\u4E0D\u5207\u5230 Obsidian", "Receive in the background")).setDesc(stateText).addToggle(
       (toggle) => toggle.setValue(plugin.settings.extensionBridgeEnabled === true).onChange(async (value) => {
         plugin.settings.extensionBridgeEnabled = value;
         await restart();
@@ -32378,7 +32790,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
       plugin.settings.extensionBridgePort,
       plugin.settings.extensionBridgeToken
     );
-    const codeSetting = new import_obsidian32.Setting(containerEl).setName(tr("\u914D\u5BF9\u7801", "Pairing code")).setDesc(
+    const codeSetting = new import_obsidian33.Setting(containerEl).setName(tr("\u914D\u5BF9\u7801", "Pairing code")).setDesc(
       tr(
         "\u7C98\u8D34\u5230\u6269\u5C55\u7684\u201C\u8BBE\u7F6E \u2192 Obsidian \u914D\u5BF9\u7801\u201D\u3002",
         "Paste it into the extension under Settings \u2192 Obsidian pairing code."
@@ -32389,7 +32801,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
     codeSetting.addButton(
       (button) => button.setButtonText(tr("\u590D\u5236", "Copy")).onClick(async () => {
         await navigator.clipboard.writeText(code);
-        new import_obsidian32.Notice(tr("\u5DF2\u590D\u5236\u914D\u5BF9\u7801", "Pairing code copied"));
+        new import_obsidian33.Notice(tr("\u5DF2\u590D\u5236\u914D\u5BF9\u7801", "Pairing code copied"));
       })
     ).addExtraButton(
       (button) => button.setIcon("refresh-cw").setTooltip(
@@ -32399,7 +32811,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
         await restart();
       })
     );
-    new import_obsidian32.Setting(containerEl).setName(tr("\u7AEF\u53E3", "Port")).addText((text2) => {
+    new import_obsidian33.Setting(containerEl).setName(tr("\u7AEF\u53E3", "Port")).addText((text2) => {
       text2.inputEl.type = "number";
       text2.setValue(String(plugin.settings.extensionBridgePort));
       text2.inputEl.addEventListener("change", async () => {
@@ -32420,7 +32832,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
       cls: "setting-item-description"
     });
     const resultBox = section3.createDiv({ cls: "setup-diagnostic-result" });
-    new import_obsidian32.Setting(section3).setName(tr("\u540E\u7AEF\u6587\u4EF6\u5939", "Backend folder")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u540E\u7AEF\u6587\u4EF6\u5939", "Backend folder")).setDesc(
       tr(
         "\u6709 compose.yaml \u7684\u90A3\u4E2A\u6587\u4EF6\u5939\u3002\u201C\u542F\u52A8\u540E\u7AEF\u201D\u627E\u4E0D\u5230\u73B0\u6210\u7684\u5BB9\u5668\u65F6\uFF0C\u5728\u8FD9\u91CC\u8FD0\u884C docker compose up\u3002",
         "The folder with compose.yaml. When Start backend finds no existing container, it runs docker compose up here."
@@ -32431,7 +32843,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u540E\u7AEF\u955C\u50CF", "Backend image")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u540E\u7AEF\u955C\u50CF", "Backend image")).setDesc(
       tr(
         "\u7559\u7A7A\u7528\u5B98\u65B9\u955C\u50CF\u3002\u4E0B\u8F7D\u4E0D\u52A8\u65F6\u53EF\u4EE5\u586B\u955C\u50CF\u7AD9\u4E0A\u7684\u540C\u4E00\u4E2A\u955C\u50CF\uFF0C\u4E0B\u6B21\u5B89\u88C5\u6216\u66F4\u65B0\u65F6\u751F\u6548\u3002",
         "Leave empty for the official image. When the download does not work, enter the same image on a mirror; it applies at the next install or update."
@@ -32442,7 +32854,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("Cookies \u76EE\u5F55", "Cookies folder")).addText(
+    new import_obsidian33.Setting(section3).setName(tr("Cookies \u76EE\u5F55", "Cookies folder")).addText(
       (text2) => text2.setPlaceholder("/path/to/video-summary-backend/cookies").setValue(this.plugin.settings.cookiesDirPath || "").onChange(async (value) => {
         this.plugin.settings.cookiesDirPath = value.trim();
         await this.plugin.saveSettings();
@@ -32451,12 +32863,12 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
       (button) => button.setButtonText(tr("\u6253\u5F00\u76EE\u5F55", "Open folder")).onClick(() => {
         const dir = (this.plugin.settings.cookiesDirPath || "").trim();
         if (!dir) {
-          new import_obsidian32.Notice(tr("\u8BF7\u5148\u586B\u5199 cookies \u76EE\u5F55\u8DEF\u5F84", "Fill in the cookies folder first"));
+          new import_obsidian33.Notice(tr("\u8BF7\u5148\u586B\u5199 cookies \u76EE\u5F55\u8DEF\u5F84", "Fill in the cookies folder first"));
           return;
         }
         try {
           if (!openPathInSystem(dir)) {
-            new import_obsidian32.Notice(
+            new import_obsidian33.Notice(
               tr(
                 "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u6253\u5F00\u7CFB\u7EDF\u76EE\u5F55\uFF08\u4EC5\u684C\u9762\u7AEF\u53EF\u7528\uFF09",
                 "Opening system folders is not available here (desktop only)"
@@ -32464,7 +32876,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
             );
           }
         } catch (error) {
-          new import_obsidian32.Notice(
+          new import_obsidian33.Notice(
             tr(
               `\u6253\u5F00\u76EE\u5F55\u5931\u8D25: ${error.message}`,
               `Could not open the folder: ${error.message}`
@@ -32584,7 +32996,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
   }
   createApiSection(containerEl) {
     const { section: section3 } = this.sectionCard(containerEl, "link", tr("\u5904\u7406\u670D\u52A1", "Backend"));
-    const webhookSetting = new import_obsidian32.Setting(section3).setName(
+    const webhookSetting = new import_obsidian33.Setting(section3).setName(
       tr("\u9ED8\u8BA4 webhook\uFF08n8n \u6216\u517C\u5BB9\u670D\u52A1\uFF09", "Default webhook (n8n or compatible)")
     );
     let webhookDropdown = null;
@@ -32621,7 +33033,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
           const res = await this.plugin.api.testConnection();
           const label = tr("\u517C\u5BB9 n8n \u7684 webhook", "n8n-compatible webhook");
           if (res.success) {
-            new import_obsidian32.Notice(
+            new import_obsidian33.Notice(
               tr(
                 `${label} \u8FDE\u63A5\u6210\u529F\uFF08${res.durationMs}ms\uFF09`,
                 `${label} connected (${res.durationMs} ms)`
@@ -32632,7 +33044,7 @@ var VideoSummarySettingTab = class extends import_obsidian32.PluginSettingTab {
             const hint = res.hint ? tr(`
 \u5EFA\u8BAE: ${res.hint}`, `
 Suggestion: ${res.hint}`) : "";
-            new import_obsidian32.Notice(
+            new import_obsidian33.Notice(
               tr(
                 `${label} \u8FDE\u63A5\u5931\u8D25: ${res.error || "\u672A\u77E5\u9519\u8BEF"}${hint}`,
                 `${label} connection failed: ${res.error || "unknown error"}${hint}`
@@ -32751,7 +33163,7 @@ Suggestion: ${res.hint}`) : "";
         });
         deleteBtn.onclick = async () => {
           if (this.plugin.settings.webhookProfiles.length <= 1) {
-            new import_obsidian32.Notice(tr("\u81F3\u5C11\u9700\u8981\u4FDD\u7559\u4E00\u4E2A webhook", "Keep at least one webhook"));
+            new import_obsidian33.Notice(tr("\u81F3\u5C11\u9700\u8981\u4FDD\u7559\u4E00\u4E2A webhook", "Keep at least one webhook"));
             return;
           }
           this.plugin.settings.webhookProfiles = this.plugin.settings.webhookProfiles.filter(
@@ -32792,7 +33204,7 @@ Suggestion: ${res.hint}`) : "";
       "sliders-horizontal",
       tr("\u9ED8\u8BA4\u5904\u7406\u65B9\u5F0F", "Default processing")
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u9ED8\u8BA4\u7406\u89E3\u6DF1\u5EA6", "Default depth")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u9ED8\u8BA4\u7406\u89E3\u6DF1\u5EA6", "Default depth")).setDesc(
       tr(
         "\u6781\u901F\u53EA\u8BFB\u5B57\u5E55\uFF1B\u8BC1\u636E\u6A21\u5F0F\u4FDD\u7559\u65F6\u95F4\u8F74\uFF0C\u7B14\u8BB0\u91CC\u7684\u8981\u70B9\u80FD\u8DF3\u56DE\u539F\u8BDD\u3002",
         "Quick reads subtitles only; evidence keeps the timeline so key points link back to the quote."
@@ -32805,7 +33217,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    const visualSetting = new import_obsidian32.Setting(section3).setName(tr("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)")).addDropdown(
+    const visualSetting = new import_obsidian33.Setting(section3).setName(tr("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)")).addDropdown(
       (dropdown) => dropdown.addOption("off", tr("\u5173", "Off")).addOption("lessons", tr("\u6559\u7A0B\u548C\u8BFE\u7A0B", "Tutorials and courses")).addOption("always", tr("\u6BCF\u4E2A\u89C6\u9891", "Every video")).setValue(this.plugin.settings.visualReader).onChange(async (value) => {
         this.plugin.settings.visualReader = value;
         await this.plugin.saveSettings();
@@ -32816,14 +33228,14 @@ Suggestion: ${res.hint}`) : "";
       film: tr("\u80F6\u7247\u683C\uFF0C\u70B9\u5F00\u518D\u770B", "Film frames; open on a click"),
       open: tr("\u76F4\u63A5\u5C55\u5F00", "Open")
     };
-    const screenBlocksSetting = new import_obsidian32.Setting(section3).setName(tr("\u7B14\u8BB0\u91CC\u7684\u753B\u9762", "Frames in the note")).addDropdown((dropdown) => {
+    const screenBlocksSetting = new import_obsidian33.Setting(section3).setName(tr("\u7B14\u8BB0\u91CC\u7684\u753B\u9762", "Frames in the note")).addDropdown((dropdown) => {
       for (const mode of SCREEN_BLOCK_MODES) dropdown.addOption(mode, screenLabels[mode]);
       dropdown.setValue(screenBlockMode(this.plugin.settings.screenBlocks)).onChange(async (value) => {
         this.plugin.settings.screenBlocks = screenBlockMode(value);
         this.plugin.applyScreenBlockStyle();
         await this.plugin.saveSettings();
         for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
-          if (leaf.view instanceof import_obsidian32.MarkdownView) leaf.view.previewMode.rerender(true);
+          if (leaf.view instanceof import_obsidian33.MarkdownView) leaf.view.previewMode.rerender(true);
         }
       });
     });
@@ -32844,7 +33256,7 @@ Suggestion: ${res.hint}`) : "";
       visualSetting.settingEl.show();
       screenBlocksSetting.settingEl.show();
     });
-    new import_obsidian32.Setting(section3).setName(tr("\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B", "Default content type")).addDropdown(
+    new import_obsidian33.Setting(section3).setName(tr("\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B", "Default content type")).addDropdown(
       (dropdown) => dropdown.addOption("auto", tr("\u81EA\u52A8\u8BC6\u522B", "Automatic")).addOption("course", tr("\u8BFE\u7A0B", "Course")).addOption("interview", tr("\u8BBF\u8C08", "Interview")).addOption("tutorial", tr("\u6559\u7A0B", "Tutorial")).addOption("news", tr("\u65B0\u95FB", "News")).addOption("meeting", tr("\u4F1A\u8BAE", "Meeting")).addOption("review", tr("\u8BC4\u6D4B", "Review")).addOption("general", tr("\u901A\u7528", "General")).setValue(this.plugin.settings.defaultContentType).onChange(async (value) => {
         const contentType = value;
         this.plugin.settings.defaultContentType = contentType;
@@ -32856,7 +33268,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u89C2\u770B\u4EF7\u503C\u5224\u65AD", "Worth watching?")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u89C2\u770B\u4EF7\u503C\u5224\u65AD", "Worth watching?")).setDesc(
       tr(
         "\u8F93\u51FA\u503C\u5F97\u89C2\u770B\u3001\u5EFA\u8BAE\u7565\u8BFB\u6216\u53EF\u4EE5\u8DF3\u8FC7\uFF0C\u5E76\u7ED9\u51FA\u9AD8\u4EF7\u503C\u7247\u6BB5\u3002",
         "Say whether a video is worth watching, worth skimming or skippable, with its best segments."
@@ -32868,7 +33280,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u751F\u6210\u5B66\u4E60\u7EC3\u4E60", "Generate learning exercises")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u751F\u6210\u5B66\u4E60\u7EC3\u4E60", "Generate learning exercises")).setDesc(
       tr(
         "\u968F\u7ED3\u679C\u751F\u6210\u95EA\u5361\u3001\u81EA\u6D4B\u9898\u548C\u8D39\u66FC\u89E3\u91CA\u9898\uFF1B\u9ED8\u8BA4\u5173\u95ED\u4EE5\u8282\u7701\u5904\u7406\u6210\u672C\u3002",
         "Add flashcards, quiz questions and Feynman prompts to the result; off by default to save cost."
@@ -32880,13 +33292,13 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u5904\u7406\u6A21\u578B", "Model")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u5904\u7406\u6A21\u578B", "Model")).setDesc(
       tr(
         `\u7531\u540E\u7AEF .env \u91CC\u7684 VS_CHAT_MODEL \u51B3\u5B9A\uFF0C\u6240\u6709\u603B\u7ED3\u6B65\u9AA4\u5171\u7528\u4E00\u4E2A\u6A21\u578B\u3002\u4E0A\u6B21\u68C0\u67E5\uFF1A${this.plugin.settings.aiModel || "\u8FD8\u6CA1\u68C0\u67E5"}\u3002\u6362\u6A21\u578B\uFF1A\u63D2\u4EF6\u88C5\u7684\u540E\u7AEF\u5728\u672C\u9875\u9876\u90E8\u7684\u201C\u6A21\u578B\u201D\u91CC\u6539\uFF1B\u5176\u4ED6\u540E\u7AEF\u6539 .env\uFF0C\u518D\u8FD0\u884C\u4E00\u6B21\u542F\u52A8\u811A\u672C\u3002`,
         `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${!this.plugin.settings.aiModel ? "not checked yet" : this.plugin.settings.aiModel === BACKEND_DEFAULT_MODEL_LABEL ? "the backend default model" : this.plugin.settings.aiModel}. To change it: for a backend this plugin installed, use Model at the top of this page; otherwise edit .env and run the start script again.`
       )
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u8BF7\u6C42\u8D85\u65F6\u65F6\u95F4", "Request timeout")).addSlider(
+    new import_obsidian33.Setting(section3).setName(tr("\u8BF7\u6C42\u8D85\u65F6\u65F6\u95F4", "Request timeout")).addSlider(
       (slider) => slider.setLimits(1, 30, 1).setValue(this.plugin.settings.timeoutMinutes).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.timeoutMinutes = value;
         this.plugin.reinitializeApi();
@@ -32896,19 +33308,19 @@ Suggestion: ${res.hint}`) : "";
   }
   createOutputSection(containerEl) {
     const { section: section3 } = this.sectionCard(containerEl, "folder", tr("\u7B14\u8BB0", "Notes"));
-    new import_obsidian32.Setting(section3).setName(tr("\u9ED8\u8BA4\u8BED\u8A00", "Default language")).addDropdown(
+    new import_obsidian33.Setting(section3).setName(tr("\u9ED8\u8BA4\u8BED\u8A00", "Default language")).addDropdown(
       (dropdown) => dropdown.addOption("zh", "\u4E2D\u6587").addOption("en", tr("\u82F1\u6587", "English")).addOption("ja", tr("\u65E5\u6587", "Japanese")).setValue(this.plugin.settings.defaultLanguage).onChange(async (value) => {
         this.plugin.settings.defaultLanguage = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u81EA\u52A8\u4FDD\u5B58", "Save automatically")).addToggle(
+    new import_obsidian33.Setting(section3).setName(tr("\u81EA\u52A8\u4FDD\u5B58", "Save automatically")).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.autoSave).onChange(async (value) => {
         this.plugin.settings.autoSave = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u8F93\u51FA\u6587\u4EF6\u5939", "Output folder")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u8F93\u51FA\u6587\u4EF6\u5939", "Output folder")).setDesc(
       tr(
         "\u65B0\u5EFA\u89C6\u9891\u7B14\u8BB0\u5728\u5E93\u5185\u7684\u76F8\u5BF9\u8DEF\u5F84\uFF1B\u4E0D\u5141\u8BB8 .\u3001.. \u6216\u7EDD\u5BF9\u8DEF\u5F84\u3002",
         "Folder for new video notes, relative to the vault; ., .. and absolute paths are not allowed."
@@ -32921,7 +33333,7 @@ Suggestion: ${res.hint}`) : "";
           await this.plugin.saveSettings();
         } catch {
           text2.setValue(this.plugin.settings.outputFolder);
-          new import_obsidian32.Notice(
+          new import_obsidian33.Notice(
             tr(
               "\u8F93\u51FA\u6587\u4EF6\u5939\u5FC5\u987B\u662F\u5E93\u5185\u7684\u5B89\u5168\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u4E0D\u80FD\u5305\u542B . \u6216 ..\u3002",
               "The output folder must be a safe path inside the vault, without . or .."
@@ -32931,7 +33343,7 @@ Suggestion: ${res.hint}`) : "";
         }
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u89C6\u9891\u7B14\u8BB0\u7528\u9605\u8BFB\u89C6\u56FE\u6253\u5F00", "Open video notes in reading view")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u89C6\u9891\u7B14\u8BB0\u7528\u9605\u8BFB\u89C6\u56FE\u6253\u5F00", "Open video notes in reading view")).setDesc(
       tr(
         "\u5904\u7406\u597D\u7684\u89C6\u9891\u7B14\u8BB0\u6253\u5F00\u65F6\u76F4\u63A5\u663E\u793A\u6392\u597D\u7684\u6837\u5B50\uFF1B\u8981\u6539\u5B57\u65F6\u518D\u5207\u5230\u7F16\u8F91\u3002",
         "A finished video note opens as it reads; switch to editing when you want to change it."
@@ -32942,7 +33354,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u65F6\u95F4\u6233\u5728 Obsidian \u91CC\u64AD\u653E", "Play timestamps in Obsidian")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u65F6\u95F4\u6233\u5728 Obsidian \u91CC\u64AD\u653E", "Play timestamps in Obsidian")).setDesc(
       tr(
         "\u70B9\u89C6\u9891\u7B14\u8BB0\u91CC\u7684\u65F6\u95F4\uFF0C\u5728\u65C1\u8FB9\u7684\u966A\u8BFB\u64AD\u653E\u5668\u91CC\u8DF3\u5230\u90A3\u4E00\u79D2\uFF1B\u6309\u4F4F Cmd/Ctrl \u70B9\u4ECD\u7528\u6D4F\u89C8\u5668\u6253\u5F00\u3002",
         "Clicking a time in a video note plays that second in the read-along beside it; Cmd/Ctrl-click still opens the browser."
@@ -32953,7 +33365,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u6570\u5B57\u7528\u886C\u7EBF", "Serif numbers")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u6570\u5B57\u7528\u886C\u7EBF", "Serif numbers")).setDesc(
       tr(
         "\u4FA7\u680F\u7B14\u8BB0\u5E93\u7684\u603B\u6570\u7528 Didot \u659C\u4F53\uFF0C\u548C\u5176\u4ED6\u63D2\u4EF6\u7684\u7B7E\u540D\u6570\u5B57\u4E00\u81F4\u3002",
         "The library count in the side panel in Didot italic, like the other plugins."
@@ -32965,7 +33377,7 @@ Suggestion: ${res.hint}`) : "";
         this.plugin.app.workspace.getLeavesOfType("video-summary-view").forEach((leaf) => leaf.view.applySignature?.());
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u7B14\u8BB0\u6837\u5F0F\u7C7B", "Note CSS class")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u7B14\u8BB0\u6837\u5F0F\u7C7B", "Note CSS class")).setDesc(
       tr(
         "\u5199\u8FDB\u6BCF\u7BC7\u89C6\u9891\u7B14\u8BB0\u7684 cssclasses\uFF0C\u8BA9\u5E93\u91CC\u7684 CSS \u7247\u6BB5\u7ED9\u5B83\u6362\u6837\u5B50\uFF1B\u63D2\u4EF6\u672C\u8EAB\u4E0D\u5E26\u8FD9\u4E2A\u6837\u5F0F\u3002\u7559\u7A7A\u5C31\u4E0D\u52A0\u3002",
         "Added to each video note's cssclasses so a CSS snippet in your vault can style it; the plugin ships no style for it. Leave empty to add none."
@@ -32976,7 +33388,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u9ED8\u8BA4\u5C5E\u6027", "Default properties")).setDesc(
+    new import_obsidian33.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u9ED8\u8BA4\u5C5E\u6027", "Default properties")).setDesc(
       tr(
         "\u5904\u7406\u6210\u529F\u65F6\u8865\u8FDB\u7B14\u8BB0\uFF0C\u4E00\u884C\u4E00\u4E2A\u201C\u540D\u79F0: \u503C\u201D\u3002\u7B14\u8BB0\u91CC\u5DF2\u6709\u7684\u503C\u4E0D\u8986\u76D6\uFF1Btags \u548C aliases \u4F1A\u5408\u5E76\uFF0C\u591A\u4E2A\u503C\u7528\u9017\u53F7\u9694\u5F00\u3002\u503C\u91CC\u53EF\u4EE5\u7528 {{title}} {{tldr}} {{summary}}\u3002",
         'Added to a note when it is processed, one "name: value" per line. Values the note already has are kept; tags and aliases are merged, with several values separated by commas. Values can use {{title}} {{tldr}} {{summary}}.'
@@ -32989,7 +33401,7 @@ Suggestion: ${res.hint}`) : "";
       area.inputEl.rows = 3;
       area.inputEl.addClass("vs-properties-input");
     });
-    new import_obsidian32.Setting(section3).setName(tr("\u6587\u7AE0\u7684\u6807\u7B7E", "Article tags")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u6587\u7AE0\u7684\u6807\u7B7E", "Article tags")).setDesc(
       tr(
         "\u7C98\u8D34\u7684\u6587\u7AE0\u6216\u6587\u7A3F\uFF08\u6CA1\u6709\u89C6\u9891\u94FE\u63A5\uFF09\u7528\u8FD9\u91CC\u7684\u6807\u7B7E\uFF0C\u4EE3\u66FF\u9ED8\u8BA4\u5C5E\u6027\u91CC\u7684 tags\u3002\u591A\u4E2A\u7528\u9017\u53F7\u9694\u5F00\uFF0C\u7559\u7A7A\u5C31\u4E0D\u52A0\u3002",
         "Pasted articles and transcripts (no video link) get these tags instead of the tags in the default properties. Separate several with commas; leave empty for none."
@@ -33000,7 +33412,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    const styleSetting = new import_obsidian32.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u5199\u4F5C\u98CE\u683C", "Writing style")).setDesc(
+    const styleSetting = new import_obsidian33.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u5199\u4F5C\u98CE\u683C", "Writing style")).setDesc(
       tr(
         "\u544A\u8BC9\u6A21\u578B\u4F60\u60F3\u8981\u7684\u7B14\u8BB0\u5199\u6CD5\uFF1A\u7528\u54EA\u4E9B callout\u3001\u8981\u4E0D\u8981\u9875\u8FB9\u6279\u6CE8\u3001\u5F15\u8BED\u600E\u4E48\u653E\u3002\u4F18\u5148\u4E8E\u9ED8\u8BA4\u5199\u6CD5\uFF0C\u8F7B\u91CF\u6863\u548C\u540E\u7AEF\u90FD\u7528\u3002\u7559\u7A7A\u5C31\u7528\u9ED8\u8BA4\u5199\u6CD5\u3002",
         "How you want notes written: which callouts, margin notes, how quotes look. It is followed over the default way, by the light tier and the backend alike. Leave empty for the default."
@@ -33038,7 +33450,7 @@ Suggestion: ${res.hint}`) : "";
         this.display();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("Ithaca \u624B\u8D26\u5916\u89C2", "Ithaca notebook look")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("Ithaca \u624B\u8D26\u5916\u89C2", "Ithaca notebook look")).setDesc(
       tr(
         "\u89C6\u9891\u7B14\u8BB0\u7528\u80F6\u7247\u9875\u7709\u3001\u76F8\u7247\u5899\u3001\u90AE\u6233\u3001\u4FBF\u5229\u8D34\u548C\u7EA2\u8272\u65F6\u95F4\u6233\uFF1B\u53EA\u6539\u89C6\u9891\u7B14\u8BB0\u3002\u914D Ithaca \u4E3B\u9898\u65F6\u5B57\u4F53\u548C\u7EB8\u8272\u6700\u5B8C\u6574\u3002",
         "Video notes get a film header, a photo wall, postmarks, pinned notes and red timestamps; other notes are untouched. With the Ithaca theme the fonts and paper are complete."
@@ -33050,7 +33462,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u53EA\u4FDD\u7559\u6307\u5411\u5DF2\u6709\u7B14\u8BB0\u7684\u53CC\u94FE", "Keep only links to existing notes")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u53EA\u4FDD\u7559\u6307\u5411\u5DF2\u6709\u7B14\u8BB0\u7684\u53CC\u94FE", "Keep only links to existing notes")).setDesc(
       tr(
         "\u7B14\u8BB0\u91CC\u7684 [[\u53CC\u94FE]] \u6307\u5411\u5E93\u91CC\u6CA1\u6709\u7684\u7B14\u8BB0\u65F6\uFF0C\u6539\u6210\u7EAF\u6587\u5B57\u3002",
         "A [[link]] in the note that points to a note your vault does not have becomes plain text."
@@ -33061,7 +33473,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u4E3B\u9898\u6807\u8BB0", "Theme marks")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u4E3B\u9898\u6807\u8BB0", "Theme marks")).setDesc(
       tr(
         "\u7ED9\u8BA4\u8BC6\u8FD9\u4E9B\u7C7B\u7684\u4E3B\u9898\u7528\uFF1A\u4E00\u53E5\u8BDD\u7ED3\u8BBA\u653E\u6210\u526F\u9898\uFF08ih-sub\uFF09\uFF0C\u5708\u51FA\u7B2C\u4E00\u4E2A ==\u91CD\u70B9==\uFF08ih-circ\uFF09\uFF0Cstatus \u4E3A \u2705 \u7684\u7B14\u8BB0\u76D6\u5370\u7AE0\uFF08ih-stamp-done\uFF09\u3002\u9875\u9762\u4E0A\u5DF2\u6709\u7684\u526F\u9898\u3001\u5708\u548C\u5370\u7AE0\u4FDD\u7559\u4E0D\u52A8\u3002\u63D2\u4EF6\u672C\u8EAB\u4E0D\u5E26\u8FD9\u4E9B\u6837\u5F0F\u3002",
         "For themes that style these classes: the one-line takeaway as a subtitle (ih-sub), a circle around the first ==highlight== (ih-circ), and a stamp on notes whose status is \u2705 (ih-stamp-done). A subtitle, circle or stamp already on the page is kept. The plugin ships no style for them."
@@ -33072,7 +33484,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u6587\u7A3F\u5F15\u7528\u683C\u5F0F", "Transcript quote format")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u6587\u7A3F\u5F15\u7528\u683C\u5F0F", "Transcript quote format")).setDesc(
       tr(
         "\u5728\u9605\u8BFB\u5668\u91CC\u53F3\u952E\u4E00\u6BB5\u6587\u7A3F\u201C\u590D\u5236\u5F15\u7528\u201D\u201C\u63D2\u5165\u5230\u7B14\u8BB0\u201D\u6216\u628A\u5B83\u62D6\u8FDB\u7B14\u8BB0\u65F6\u4F7F\u7528\u3002\u53EF\u7528 {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}\uFF0C\\n \u8868\u793A\u6362\u884C\u3002",
         "Used when you right-click a transcript line in Reader to copy a quote or insert it into a note, or drag it into a note. Available: {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}; \\n is a line break."
@@ -33095,13 +33507,13 @@ Suggestion: ${res.hint}`) : "";
       text: tr("\u4E00\u952E\u603B\u7ED3\u914D\u7F6E", "Quick summary settings"),
       cls: "vs-subsection-title"
     });
-    new import_obsidian32.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8BED\u8A00", "Summary language")).addDropdown(
+    new import_obsidian33.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8BED\u8A00", "Summary language")).addDropdown(
       (dropdown) => dropdown.addOption("zh", "\u4E2D\u6587").addOption("en", tr("\u82F1\u6587", "English")).addOption("ja", tr("\u65E5\u6587", "Japanese")).setValue(this.plugin.settings.quickSummaryOptions.language).onChange(async (value) => {
         this.plugin.settings.quickSummaryOptions.language = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8D85\u65F6\u65F6\u95F4", "Summary timeout")).addSlider(
+    new import_obsidian33.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8D85\u65F6\u65F6\u95F4", "Summary timeout")).addSlider(
       (slider) => slider.setLimits(1, 30, 1).setValue(this.plugin.settings.quickSummaryOptions.timeoutMinutes).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.quickSummaryOptions.timeoutMinutes = value;
         await this.plugin.saveSettings();
@@ -33112,13 +33524,13 @@ Suggestion: ${res.hint}`) : "";
       text: tr("\u4E00\u952E\u63D0\u53D6\u6587\u7A3F\u914D\u7F6E", "Quick transcript settings"),
       cls: "vs-subsection-title"
     });
-    new import_obsidian32.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8BED\u8A00", "Transcript language")).addDropdown(
+    new import_obsidian33.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8BED\u8A00", "Transcript language")).addDropdown(
       (dropdown) => dropdown.addOption("zh", "\u4E2D\u6587").addOption("en", tr("\u82F1\u6587", "English")).addOption("ja", tr("\u65E5\u6587", "Japanese")).setValue(this.plugin.settings.quickTranscriptOptions.language).onChange(async (value) => {
         this.plugin.settings.quickTranscriptOptions.language = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8D85\u65F6\u65F6\u95F4", "Transcript timeout")).addSlider(
+    new import_obsidian33.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8D85\u65F6\u65F6\u95F4", "Transcript timeout")).addSlider(
       (slider) => slider.setLimits(1, 30, 1).setValue(this.plugin.settings.quickTranscriptOptions.timeoutMinutes).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.quickTranscriptOptions.timeoutMinutes = value;
         await this.plugin.saveSettings();
@@ -33127,25 +33539,25 @@ Suggestion: ${res.hint}`) : "";
   }
   createFileProcessingSection(containerEl) {
     const { section: section3 } = this.sectionCard(containerEl, "files", tr("\u6587\u4EF6\u4E0E\u547D\u540D", "Files and names"));
-    new import_obsidian32.Setting(section3).setName(tr("\u5904\u7406\u540E\u81EA\u52A8\u91CD\u547D\u540D", "Rename after processing")).addToggle(
+    new import_obsidian33.Setting(section3).setName(tr("\u5904\u7406\u540E\u81EA\u52A8\u91CD\u547D\u540D", "Rename after processing")).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.autoRenameEnabled).onChange(async (value) => {
         this.plugin.settings.autoRenameEnabled = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u91CD\u547D\u540D\u51B2\u7A81\u7B56\u7565", "Name clash")).addDropdown(
+    new import_obsidian33.Setting(section3).setName(tr("\u91CD\u547D\u540D\u51B2\u7A81\u7B56\u7565", "Name clash")).addDropdown(
       (drop) => drop.addOption("append-number", tr("\u8FFD\u52A0\u7F16\u53F7", "Add a number")).addOption("append-date", tr("\u8FFD\u52A0\u65E5\u671F", "Add the date")).addOption("skip", tr("\u8DF3\u8FC7", "Skip")).setValue(this.plugin.settings.renameConflictStrategy).onChange(async (v) => {
         this.plugin.settings.renameConflictStrategy = v;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u6279\u91CF\u5904\u7406\u5E76\u53D1\u6570", "Batch parallelism")).addSlider(
+    new import_obsidian33.Setting(section3).setName(tr("\u6279\u91CF\u5904\u7406\u5E76\u53D1\u6570", "Batch parallelism")).addSlider(
       (slider) => slider.setLimits(1, 10, 1).setValue(this.plugin.settings.batchConcurrency).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.batchConcurrency = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u6210\u529F\u72B6\u6001\u503C", "Success status")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u6210\u529F\u72B6\u6001\u503C", "Success status")).setDesc(
       tr(
         "\u5904\u7406\u6210\u529F\u540E\u5199\u8FDB status\u3002\u63D2\u4EF6\u81EA\u5DF1\u7684\u72B6\u6001\u53E6\u8BB0\u5728 video_summary_status\uFF0C\u6240\u4EE5\u8FD9\u91CC\u53EF\u4EE5\u586B\u4F60\u5E93\u91CC\u201C\u5F85\u6574\u7406\u201D\u7684\u6807\u8BB0\uFF0C\u4F8B\u5982 \u274C\u3002",
         `Written to status after a note is processed. The plugin keeps its own state in video_summary_status, so this can be your vault's "to review" mark, such as \u274C.`
@@ -33154,7 +33566,7 @@ Suggestion: ${res.hint}`) : "";
       (text2) => text2.setPlaceholder(tr("\u4F8B\u5982 success", "For example success")).setValue(this.plugin.settings.successStatusValue ?? "success").onChange(async (value) => {
         const normalized = normalizeSuccessStatusValue(value);
         if (normalized !== value.trim()) {
-          new import_obsidian32.Notice(
+          new import_obsidian33.Notice(
             tr(
               "\u6210\u529F\u72B6\u6001\u4E0D\u80FD\u7528\u5F85\u5904\u7406\u3001\u5904\u7406\u4E2D\u3001\u5931\u8D25\u6216\u6392\u9664\u7684\u6807\u8BB0\uFF0C\u5DF2\u6062\u590D\u4E3A success",
               "The success status cannot be a pending, processing, failed or excluded value; reset to success"
@@ -33181,7 +33593,7 @@ Suggestion: ${res.hint}`) : "";
     });
     const keys = this.plugin.settings.payloadKeys;
     const createKeySetting = (name, key) => {
-      new import_obsidian32.Setting(section3).setName(name).addText(
+      new import_obsidian33.Setting(section3).setName(name).addText(
         (text2) => text2.setPlaceholder(DEFAULT_SETTINGS.payloadKeys[key]).setValue(keys[key]).onChange(async (value) => {
           keys[key] = value.trim() || DEFAULT_SETTINGS.payloadKeys[key];
           this.plugin.api.setPayloadKeys(keys);
@@ -33203,14 +33615,14 @@ Suggestion: ${res.hint}`) : "";
       "wrench",
       tr("\u7F13\u5B58\u4E0E\u8C03\u8BD5", "Cache and debugging")
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u8C03\u8BD5\u6A21\u5F0F", "Debug mode")).addToggle(
+    new import_obsidian33.Setting(section3).setName(tr("\u8C03\u8BD5\u6A21\u5F0F", "Debug mode")).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.enableDebugMode).onChange(async (value) => {
         this.plugin.settings.enableDebugMode = value;
         this.plugin.api.setDebug(!!value);
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u5904\u7406\u524D\u540E\u7AEF\u81EA\u68C0", "Check the backend before processing")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u5904\u7406\u524D\u540E\u7AEF\u81EA\u68C0", "Check the backend before processing")).setDesc(
       tr(
         "\u540E\u7AEF\u4E0D\u53EF\u8FBE\u65F6\u5148\u63D0\u793A\uFF0C\u53E6\u4E00\u4E2A\u540E\u7AEF\u53EF\u7528\u65F6\u5EFA\u8BAE\u5207\u6362\u3002",
         "Warns when the backend is unreachable and suggests the other one if it works."
@@ -33221,7 +33633,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian32.Setting(section3).setName(tr("\u77ED\u94FE\u81EA\u52A8\u5C55\u5F00", "Expand short links")).setDesc(
+    new import_obsidian33.Setting(section3).setName(tr("\u77ED\u94FE\u81EA\u52A8\u5C55\u5F00", "Expand short links")).setDesc(
       tr(
         "\u628A b23.tv\u3001v.douyin.com\u3001xhslink.com \u7B49\u77ED\u94FE\u6362\u6210\u6700\u7EC8\u94FE\u63A5\u518D\u53D1\u9001\uFF0C\u51CF\u5C11\u4E0B\u8F7D\u5931\u8D25\u3002",
         "Sends the final link instead of b23.tv, v.douyin.com, xhslink.com and other short links, so fewer downloads fail."
@@ -33233,7 +33645,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    const historyLimitSetting = new import_obsidian32.Setting(section3).setName(tr("\u5904\u7406\u5386\u53F2\u4E0A\u9650", "History limit")).setDesc(
+    const historyLimitSetting = new import_obsidian33.Setting(section3).setName(tr("\u5904\u7406\u5386\u53F2\u4E0A\u9650", "History limit")).setDesc(
       tr(
         `${this.plugin.settings.historyLimit ?? 300} \u6761`,
         `${this.plugin.settings.historyLimit ?? 300} entries`
@@ -33247,14 +33659,14 @@ Suggestion: ${res.hint}`) : "";
     );
     const cacheSubsection = section3.createDiv({ cls: "vs-subsection" });
     cacheSubsection.createDiv({ text: tr("\u7F13\u5B58\u914D\u7F6E", "Cache"), cls: "vs-subsection-title" });
-    const cacheStatusSetting = new import_obsidian32.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u72B6\u6001", "Cache status")).addButton(
+    const cacheStatusSetting = new import_obsidian33.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u72B6\u6001", "Cache status")).addButton(
       (button) => button.setButtonText(tr("\u{1F4CA} \u67E5\u770B\u72B6\u6001", "\u{1F4CA} Show status")).setClass("cache-status-btn").onClick(async () => {
         try {
           const stats = this.plugin.api.getCacheStats();
           await this.showCachePreviewModal(stats);
         } catch (error) {
           console.error("\u83B7\u53D6\u7F13\u5B58\u7EDF\u8BA1\u5931\u8D25:", error);
-          new import_obsidian32.Notice(
+          new import_obsidian33.Notice(
             tr(
               `\u274C \u83B7\u53D6\u7F13\u5B58\u7EDF\u8BA1\u5931\u8D25: ${errorMessage(error)}`,
               `\u274C Could not read cache statistics: ${errorMessage(error)}`
@@ -33265,7 +33677,7 @@ Suggestion: ${res.hint}`) : "";
       })
     );
     cacheStatusSetting.controlEl.addClass("cache-setting-item");
-    const enableCacheSetting = new import_obsidian32.Setting(cacheSubsection).setName(tr("\u542F\u7528\u7F13\u5B58", "Use the cache")).setDesc(
+    const enableCacheSetting = new import_obsidian33.Setting(cacheSubsection).setName(tr("\u542F\u7528\u7F13\u5B58", "Use the cache")).setDesc(
       tr(
         "\u7F13\u5B58\u5DF2\u5904\u7406\u7684\u89C6\u9891\u7ED3\u679C\uFF0C\u907F\u514D\u91CD\u590D\u8C03\u7528API\uFF08\u8282\u7701\u8D39\u7528\uFF09",
         "Keep processed results to avoid calling the API again (saves money)"
@@ -33275,14 +33687,14 @@ Suggestion: ${res.hint}`) : "";
         this.plugin.settings.enableCache = value;
         this.plugin.api.setCacheEnabled(value);
         await this.plugin.saveSettings();
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           value ? tr("\u2705 \u7F13\u5B58\u5DF2\u542F\u7528", "\u2705 Cache on") : tr("\u274C \u7F13\u5B58\u5DF2\u7981\u7528", "\u274C Cache off"),
           2e3
         );
       })
     );
     enableCacheSetting.controlEl.addClass("cache-setting-item");
-    const expirySetting = new import_obsidian32.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u8FC7\u671F\u65F6\u95F4", "Cache expiry")).setDesc(
+    const expirySetting = new import_obsidian33.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u8FC7\u671F\u65F6\u95F4", "Cache expiry")).setDesc(
       tr(
         `${this.plugin.settings.cacheExpiryDays ?? 30} \u5929`,
         `${this.plugin.settings.cacheExpiryDays ?? 30} days`
@@ -33311,7 +33723,7 @@ Suggestion: ${res.hint}`) : "";
       try {
         this.plugin.api.cleanupCache();
         const stats = this.plugin.api.getCacheStats();
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             `\u{1F9F9} \u5DF2\u6E05\u7406\u8FC7\u671F\u7F13\u5B58\uFF0C\u5F53\u524D\u7F13\u5B58 ${stats.size} \u9879`,
             `\u{1F9F9} Removed expired entries; ${stats.size} left`
@@ -33320,7 +33732,7 @@ Suggestion: ${res.hint}`) : "";
         );
       } catch (error) {
         console.error("\u6E05\u7406\u8FC7\u671F\u7F13\u5B58\u5931\u8D25:", error);
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(
             `\u274C \u6E05\u7406\u8FC7\u671F\u7F13\u5B58\u5931\u8D25: ${errorMessage(error)}`,
             `\u274C Could not remove expired entries: ${errorMessage(error)}`
@@ -33349,10 +33761,10 @@ Suggestion: ${res.hint}`) : "";
       if (confirmed) {
         try {
           this.plugin.api.clearCache();
-          new import_obsidian32.Notice(tr("\u{1F5D1}\uFE0F \u5DF2\u6E05\u7A7A\u6240\u6709\u7F13\u5B58", "\u{1F5D1}\uFE0F Cache cleared"), 3e3);
+          new import_obsidian33.Notice(tr("\u{1F5D1}\uFE0F \u5DF2\u6E05\u7A7A\u6240\u6709\u7F13\u5B58", "\u{1F5D1}\uFE0F Cache cleared"), 3e3);
         } catch (error) {
           console.error("\u6E05\u7A7A\u7F13\u5B58\u5931\u8D25:", error);
-          new import_obsidian32.Notice(
+          new import_obsidian33.Notice(
             tr(
               `\u274C \u6E05\u7A7A\u7F13\u5B58\u5931\u8D25: ${errorMessage(error)}`,
               `\u274C Could not clear the cache: ${errorMessage(error)}`
@@ -33391,7 +33803,7 @@ Suggestion: ${res.hint}`) : "";
    * 显示缓存预览模态框
    */
   async showCachePreviewModal(stats) {
-    const modal = new import_obsidian33.Modal(this.app);
+    const modal = new import_obsidian34.Modal(this.app);
     modal.modalEl.addClass("ap", "ap-modal");
     modal.titleEl.setText(tr("\u{1F4CA} \u7F13\u5B58\u9884\u89C8", "\u{1F4CA} Cache preview"));
     const { contentEl } = modal;
@@ -33402,7 +33814,7 @@ Suggestion: ${res.hint}`) : "";
         await renderModalContent(contentEl, newStats);
       } catch (error) {
         console.error("\u274C \u5237\u65B0\u6A21\u6001\u6846\u5185\u5BB9\u5931\u8D25:", error);
-        new import_obsidian32.Notice(
+        new import_obsidian33.Notice(
           tr(`\u274C \u5237\u65B0\u5931\u8D25: ${errorMessage(error)}`, `\u274C Could not refresh: ${errorMessage(error)}`),
           5e3
         );
@@ -33428,7 +33840,7 @@ Suggestion: ${res.hint}`) : "";
       addStatCard(tr("\u603B\u5927\u5C0F", "Total size"), this.formatBytes(currentStats.totalSize));
       if (currentStats.size > 0) {
         const previewSection = container.createDiv({ cls: "cache-preview-content" });
-        new import_obsidian32.Setting(previewSection).setName(tr("\u7F13\u5B58\u5185\u5BB9\u9884\u89C8", "Cache contents")).setHeading();
+        new import_obsidian33.Setting(previewSection).setName(tr("\u7F13\u5B58\u5185\u5BB9\u9884\u89C8", "Cache contents")).setHeading();
         await this.showCacheContentPreview(previewSection);
       } else {
         const emptySection = container.createDiv({ cls: "cache-empty-section" });
@@ -33514,12 +33926,12 @@ Suggestion: ${res.hint}`) : "";
           try {
             await this.plugin.api.removeCacheItem(item.url, item.mode, item.language);
             itemEl.remove();
-            new import_obsidian32.Notice(
+            new import_obsidian33.Notice(
               tr(`\u2705 \u5DF2\u5220\u9664\u7F13\u5B58\u9879: ${item.url}`, `\u2705 Removed cache entry: ${item.url}`),
               3e3
             );
           } catch (error) {
-            new import_obsidian32.Notice(
+            new import_obsidian33.Notice(
               tr(
                 `\u274C \u5220\u9664\u5931\u8D25: ${errorMessage(error)}`,
                 `\u274C Could not delete: ${errorMessage(error)}`

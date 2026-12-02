@@ -239,6 +239,13 @@ export class VisualReader {
         (link) => metadataCache.getFirstLinkpathDest(link, sourcePath)?.path === target.path,
       );
     if (shows(noteText, note.path)) return true;
+    // Named in the note in a way no link explains (an unusual Markdown form): kept, to be safe.
+    if (
+      mentionsName(noteText, target.name) &&
+      !linkTargets(noteText).some((link) => link.split('/').pop() === target.name)
+    ) {
+      return true;
+    }
     if (linkedFromElsewhere(metadataCache.resolvedLinks, target.path, note.path)) return true;
     for (const other of vault.getMarkdownFiles()) {
       if (other.path !== note.path && shows(await vault.cachedRead(other), other.path)) return true;

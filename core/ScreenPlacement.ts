@@ -310,19 +310,32 @@ function decodeEscapes(text: string): string {
   });
 }
 
-/** Whether a note's text names a file, however much of the name is percent-encoded. */
+/** Markdown backslash escapes (`\(`, `\)`, …) read as the characters they stand for. */
+function unescapeMarkdown(text: string): string {
+  return text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+}
+
+/** Whether a note's text names a file, however much of the name is percent- or backslash-escaped. */
 export function mentionsName(text: string, name: string): boolean {
-  return text.includes(name) || decodeEscapes(text).includes(name);
+  return (
+    text.includes(name) ||
+    decodeEscapes(text).includes(name) ||
+    decodeEscapes(unescapeMarkdown(text)).includes(name)
+  );
 }
 
 /** Every link and embed target in a note: wiki links and Markdown links, decoded, without heading or size. */
 export function linkTargets(text: string): string[] {
   const targets: string[] = [];
   const add = (raw: string) => {
-    const target = decodeEscapes(raw.trim().replace(/^<|>$/g, '')).split('#')[0].trim();
+    const target = decodeEscapes(unescapeMarkdown(raw.trim().replace(/^<|>$/g, '')))
+      .split('#')[0]
+      .trim();
     if (target) targets.push(target);
   };
   for (const match of text.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]);
+  // Reference definitions ("[proof]: Frame.png"), which reference-style images point at.
+  for (const match of text.matchAll(/^ {0,3}\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)/gm)) add(match[1]);
   // Markdown targets: read after each "](" with parentheses counted, so a name such as
   // "Frame ((proof)).png" is read whole; a space at the top level starts the title.
   for (let at = text.indexOf(']('); at >= 0; at = text.indexOf('](', at + 2)) {

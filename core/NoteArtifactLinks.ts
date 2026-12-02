@@ -25,7 +25,11 @@ export class NoteArtifactLinks {
   /** Settles once the records have been read at start-up; saves wait for it before claiming. */
   readonly ready = new Promise<void>((resolve) => (this.markReady = resolve));
 
+  /** When each known record was last saved, so a late-read record does not displace a newer one. */
+  private updated = new Map<string, string>();
+
   private remember(artifact: VideoKnowledgeArtifact) {
+    this.updated.set(artifact.artifact_id, String(artifact.updated_at || ''));
     this.views.set(artifact.artifact_id, {
       artifact_id: artifact.artifact_id,
       source: { ...artifact.source },
@@ -43,6 +47,11 @@ export class NoteArtifactLinks {
     for (const view of this.views.values())
       if (view.source.note_path === path) ids.push(view.artifact_id);
     return ids;
+  }
+
+  /** Every known record's id. */
+  ids(): string[] {
+    return [...this.views.keys()];
   }
 
   /** A known record's id and source. */
@@ -98,6 +107,22 @@ export class NoteArtifactLinks {
       if (link.artifactId === artifact.artifact_id && key !== path) this.byPath.delete(key);
     }
     this.byPath.set(path, NoteArtifactLinks.fromArtifact(artifact));
+    this.emit();
+  }
+
+  /**
+   * A record read late (its file could not be read at start-up): known from now on, and the note's
+   * link only when no newer record already holds it, as a rebuild would have decided.
+   */
+  adopt(artifact: VideoKnowledgeArtifact) {
+    this.remember(artifact);
+    const path = artifact.source?.note_path;
+    if (!path) return;
+    const current = this.byPath.get(path);
+    const newer =
+      current &&
+      String(this.updated.get(current.artifactId) || '') > String(artifact.updated_at || '');
+    if (!newer) this.byPath.set(path, NoteArtifactLinks.fromArtifact(artifact));
     this.emit();
   }
 

@@ -230,6 +230,8 @@ export interface ArtifactProvenance {
 
 export interface RelatedNoteSuggestion {
   note_path: string;
+  /** Creation time of the note it points to, so a different file later at that path is not it. */
+  note_created?: number;
   relation: 'supplements' | 'repeats' | 'conflicts' | 'updates' | 'related';
   reason: string;
   confidence?: number;

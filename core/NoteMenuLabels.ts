@@ -29,7 +29,10 @@ export function noteMenuEntries<T extends NoteFileLike>(
     if ((counts.get(file.basename) ?? 0) < 2 || !folderOf(file))
       return { file, label: shortened(file.basename, width) };
     const clash = (nearCounts.get(`${file.basename}\u0000${near(file)}`) ?? 0) > 1;
-    return { file, label: `${shortened(file.basename, width)} · ${clash ? folderOf(file) : near(file)}` };
+    return {
+      file,
+      label: `${shortened(file.basename, width)} · ${clash ? folderOf(file) : near(file)}`,
+    };
   });
 }
 

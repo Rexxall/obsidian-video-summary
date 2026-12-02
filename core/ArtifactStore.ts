@@ -46,6 +46,8 @@ export interface ArtifactListOptions {
    * does not hide the rest of the library. Strict mode fails on the first error.
    */
   strict?: boolean;
+  /** Told about each record that could not be read (skipped). */
+  onUnreadable?: (artifactId: string, error: unknown) => void;
 }
 
 export type HighlightUpdater =
@@ -204,6 +206,7 @@ export class ArtifactStore {
         artifacts.push(await this.load(artifactId));
       } catch (error) {
         if (options.strict) throw error;
+        options.onUnreadable?.(artifactId, error);
         console.warn(`[ArtifactStore] 跳过损坏的工件 ${artifactId}`, error);
       }
     }
@@ -928,6 +931,10 @@ function normalizeRelatedNotes(
 ): RelatedNoteSuggestion[] {
   const normalized = relatedNotes.map((suggestion) => ({
     note_path: String(suggestion?.note_path || '').trim(),
+    note_created:
+      typeof suggestion?.note_created === 'number' && Number.isFinite(suggestion.note_created)
+        ? suggestion.note_created
+        : undefined,
     relation: suggestion?.relation,
     reason: String(suggestion?.reason || '').trim(),
     confidence:

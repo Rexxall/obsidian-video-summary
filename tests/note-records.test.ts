@@ -35,14 +35,17 @@ function world(
   );
   return new NoteRecords({
     record: (id) => views.get(id),
+    recordIds: () => [...views.keys()],
     linkedId: (path) => records.find((record) => record.note === path)?.id,
     linkedPath: (id) => views.get(id)?.source.note_path,
     propertyId: (path) => notes[path]?.property,
-    videoLink: (path) => notes[path]?.link,
+    noteSource: (path) => (notes[path]?.link ? { url: notes[path]!.link } : undefined),
     notesNaming: (id) => Object.keys(notes).filter((path) => notes[path]!.property === id),
     recordsAt: (path) =>
       records.filter((record) => record.note === path).map((record) => record.id),
     noteCreated: (path) => notes[path]?.created,
+    notesCreatedAt: (created) =>
+      Object.values(notes).filter((note) => note.created === created).length,
     exists: (path) => path in notes,
   });
 }
@@ -71,15 +74,20 @@ void test('a note saved again in the same run, or again later, keeps its own rec
     records.claim({ notePath: 'A (1).md', sourceHash: 'aaaa1111', videoId: 'vka-a' }),
     { kind: 'own', artifactId: 'vka-a-n00000001' },
   );
-  assert.deepEqual(
-    records.claim({
-      notePath: 'Renamed.md',
-      sourceHash: 'aaaa1111',
-      videoId: 'vka-a',
-      claimedId: 'vka-a-n00000001',
-    }),
-    { kind: 'own', artifactId: 'vka-a-n00000001' },
-  );
+  // Auto-rename: the run saves again under the new name before the rename has moved the record.
+  const renamed = world({ 'A.md': { link: A }, 'Renamed.md': { link: A } }, [
+    { id: 'vka-a', note: 'A.md' },
+    { id: 'vka-a-n00000001', note: 'A (1).md' },
+  ]);
+  const again = {
+    notePath: 'Renamed.md',
+    sourceHash: 'aaaa1111',
+    videoId: 'vka-a',
+    claimedId: 'vka-a-n00000001',
+  };
+  assert.deepEqual(renamed.claim(again), { kind: 'own', artifactId: 'vka-a-n00000001' });
+  // The record the run saved to belongs to another note by now: the run does not take it.
+  assert.deepEqual(records.claim(again), { kind: 'new' });
 });
 
 void test('a record whose note was deleted belongs to no note and is taken by none', () => {
@@ -111,12 +119,60 @@ void test('an older note naming its record keeps it; a plain file copy of it doe
   assert.equal(records.inputRecordFor('A copy.md'), 'vka-a');
 });
 
-void test('an older note renamed outside Obsidian keeps its record when it is the only one naming it', () => {
-  const records = world({ 'Renamed.md': { link: A, property: 'vka-a' } }, [
-    { id: 'vka-a', note: 'Old name.md' },
+void test('an older note renamed outside Obsidian keeps its record when its creation time says it is the same file', () => {
+  const records = world({ 'Renamed.md': { link: A, property: 'vka-a', created: 5 } }, [
+    { id: 'vka-a', note: 'Old name.md', created: 5 },
   ]);
   assert.equal(records.recordIdFor('Renamed.md'), 'vka-a');
   assert.equal(records.noteFor('vka-a'), 'Renamed.md');
+  // Without times to go by, it is not taken on its own; the person can reconnect it.
+  const untimed = world({ 'Renamed.md': { link: A, property: 'vka-a' } }, [
+    { id: 'vka-a', note: 'Old name.md' },
+  ]);
+  assert.equal(untimed.recordIdFor('Renamed.md'), undefined);
+  assert.deepEqual(untimed.reconnectable('Renamed.md'), ['vka-a']);
+  // A copy that kept the creation time cannot be told apart from it: neither takes the record.
+  const twins = world(
+    {
+      'Renamed.md': { link: A, property: 'vka-a', created: 5 },
+      'Renamed copy.md': { link: A, property: 'vka-a', created: 5 },
+    },
+    [{ id: 'vka-a', note: 'Old name.md', created: 5 }],
+  );
+  assert.equal(twins.recordIdFor('Renamed.md'), undefined);
+  assert.equal(twins.recordIdFor('Renamed copy.md'), undefined);
+});
+
+void test('a note gives its video in a list, its text or as a local file', () => {
+  const local = 'Lecture 04.mp4';
+  const records = new NoteRecords({
+    record: (id) =>
+      id === 'vka-l'
+        ? {
+            artifact_id: id,
+            source: { local_file: local, note_path: 'L.md', note_created: 3, source_hash: 'l' },
+          }
+        : undefined,
+    recordIds: () => ['vka-l'],
+    linkedId: (path) => (path === 'L.md' ? 'vka-l' : undefined),
+    linkedPath: () => 'L.md',
+    propertyId: (path) => (path === 'Copy.md' ? 'vka-l' : undefined),
+    noteSource: (path) =>
+      path === 'L.md'
+        ? { local_file: local }
+        : path === 'Copy.md'
+          ? { local_file: 'B.mp4' }
+          : undefined,
+    notesNaming: () => ['Copy.md'],
+    recordsAt: (path) => (path === 'L.md' ? ['vka-l'] : []),
+    noteCreated: (path) => (path === 'L.md' ? 3 : 9),
+    notesCreatedAt: () => 1,
+    exists: () => true,
+  });
+  assert.equal(records.recordIdFor('L.md'), 'vka-l');
+  // A copy keeping the old id but pointing at another local file reads nothing from it.
+  assert.equal(records.recordIdFor('Copy.md'), undefined);
+  assert.equal(records.inputRecordFor('Copy.md'), undefined);
 });
 
 void test('a note at the record’s path that names or links another video does not own it', () => {
@@ -183,4 +239,16 @@ void test('a plain copy put at the original’s path does not take its record th
   ]);
   assert.equal(records.recordIdFor('A.md'), undefined);
   assert.equal(records.noteFor('vka-a'), undefined);
+});
+
+void test('a note’s video is read from a list, the older link properties, its text or a local file', async () => {
+  const { noteSourceFrom, bodyVideoUrl } = await import('../core/NoteSource');
+  assert.deepEqual(noteSourceFrom({ link: [A] }), { url: A });
+  assert.deepEqual(noteSourceFrom({ link: ['not a video', B] }), { url: B });
+  assert.deepEqual(noteSourceFrom({ video_url: A }), { url: A });
+  assert.deepEqual(noteSourceFrom({}, A), { url: A });
+  assert.deepEqual(noteSourceFrom({ local_file: 'A.mp4, B.mp4' }), { local_file: 'A.mp4' });
+  assert.equal(noteSourceFrom({}), undefined);
+  assert.equal(bodyVideoUrl(`---\nlink: x\n---\nWatch (${A}).`), A);
+  assert.equal(bodyVideoUrl(`---\nlink: ${A}\n---\nno link here`), undefined);
 });

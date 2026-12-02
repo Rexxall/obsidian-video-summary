@@ -101,6 +101,8 @@ export interface ArtifactRelationSuggestion {
   target_artifact_id: string;
   target_title: string;
   target_note_path: string;
+  /** Creation time of the target's note file. */
+  target_note_created?: number;
   relation: SuggestedArtifactRelation;
   reason: string;
   confidence: number;
@@ -272,6 +274,7 @@ export function suggestArtifactRelation(
     target_artifact_id: target.artifact_id,
     target_title: target.title || target.artifact_id,
     target_note_path: target.source.note_path || `artifact://${target.artifact_id}`,
+    target_note_created: target.source.note_created,
     relation,
     reason,
     confidence: roundScore(confidence),
@@ -626,6 +629,7 @@ function toStoredRelation(suggestion: ArtifactRelationSuggestion): RelatedNoteSu
   };
   return {
     note_path: suggestion.target_note_path,
+    note_created: suggestion.target_note_created,
     relation: relationMap[suggestion.relation],
     reason: suggestion.reason,
     confidence: suggestion.confidence,

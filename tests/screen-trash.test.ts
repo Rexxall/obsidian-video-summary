@@ -64,3 +64,20 @@ void test('Markdown targets with nested or literal parentheses are read whole', 
     'Folder name/Frame (x).png',
   ]);
 });
+
+void test('escaped parentheses and reference-style images count as links to the frame', () => {
+  const text = [
+    '![kept](Frame%20\\(\\(nested\\)\\)-画面-0062.png)',
+    '',
+    '![kept][proof]',
+    '',
+    '[proof]: Frame%20((nested))-画面-0062.png',
+    '[other]: <Folder/Frame (x).png> "title"',
+  ].join('\n');
+  assert.equal(mentionsName(text, 'Frame ((nested))-画面-0062.png'), true);
+  assert.deepEqual(linkTargets(text), [
+    'Frame ((nested))-画面-0062.png',
+    'Folder/Frame (x).png',
+    'Frame ((nested))-画面-0062.png',
+  ]);
+});

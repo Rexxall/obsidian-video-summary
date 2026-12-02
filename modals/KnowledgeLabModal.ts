@@ -613,7 +613,10 @@ function dateFieldLabel(value: string): string {
   );
 }
 
-function evidenceTypeView(type: MemorySearchResult['evidence_type']): { icon: string; label: string } {
+function evidenceTypeView(type: MemorySearchResult['evidence_type']): {
+  icon: string;
+  label: string;
+} {
   return {
     title: { icon: 'heading', label: tr('标题', 'Title') },
     transcript: { icon: 'quote', label: tr('文稿', 'Transcript') },
