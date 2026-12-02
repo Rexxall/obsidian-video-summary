@@ -208,6 +208,10 @@ class World {
     return path;
   }
 
+  noteOf(uid: number): Note | undefined {
+    return [...this.notes.values()].find((note) => note.uid === uid);
+  }
+
   /** Two notes created at the same time: one may be taken for the other. */
   sameLineage(a: number, b: number): boolean {
     return a === b || this.createdOf.get(a) === this.createdOf.get(b);
@@ -447,20 +451,23 @@ class World {
    */
   inherits(uid: number, owner: number, id: string): boolean {
     const ownerNote = [...this.notes.values()].find((note) => note.uid === owner);
-    const view0 = this.links.view(id);
-    // Same creation time and the maker gone, or no longer at the record's path: indistinguishable.
-    if (
-      this.sameLineage(uid, owner) &&
-      (!ownerNote || this.notes.get(view0?.source.note_path ?? '') !== ownerNote)
-    )
-      return true;
-    // A record saved before creation times were kept, whose note never named its video where the
-    // plugin reads it: the first note at its path that does name the video takes it (by design).
     const view = this.links.view(id);
-    if (!view || view.source.note_created !== undefined) return false;
-    if (!ownerNote || this.mayLose(ownerNote, id)) return true;
-    // Or whose note has left its path while it still had no time to be told apart by.
-    return this.notes.get(view.source.note_path ?? '') !== ownerNote;
+    // The record still carries this note's own creation time: it was this note's to begin with.
+    const mine = view?.source.note_created;
+    const self = this.noteOf(uid);
+    if (self && mine !== undefined && mine === self.created && !this.sharesTime(self)) return true;
+    const atPath = view ? this.notes.get(view.source.note_path ?? '') : undefined;
+    // The maker is gone, has left the record's path, or (a record from before times were kept)
+    // never named its video: the plugin cannot tell it from another note.
+    const makerLeft =
+      !ownerNote ||
+      atPath !== ownerNote ||
+      (view?.source.note_created === undefined && this.mayLose(ownerNote, id));
+    if (!makerLeft) return false;
+    // A note that kept the maker's creation time, or the note now at the record's path naming its
+    // video (by design: a different creation time does not tell a replacement from the same note
+    // synced to another device).
+    return this.sameLineage(uid, owner) || atPath?.uid === uid;
   }
 
   async rerun(path: string) {
@@ -555,22 +562,14 @@ class World {
     else this.loose.add(note.uid);
   }
 
-  /** Deleted while the plugin was off: its record is not marked, and must still stay as it is. */
+  /**
+   * Deleted while the plugin was off: its record is not marked. A note later put at its path that
+   * names the same video may take it (see inherits); nothing else may.
+   */
   async offlineDelete(path: string) {
     const note = this.notes.get(path);
     if (!note || !this.notes.delete(path)) return;
     this.vacated.push(path);
-    // A note that kept this one's creation time cannot be told apart from it: it may carry on.
-    const twin = this.sharesTime(note);
-    for (const record of await this.store.list()) {
-      // Only its own records: one an earlier note left at this path belongs to that note.
-      if (twin || record.source.note_path !== path) continue;
-      // A record without a time whose note never named its video may be taken by the next note
-      // at the path that does (see inherits).
-      const untimed = record.source.note_created === undefined;
-      if (untimed ? !note.linkInBody : record.source.note_created === note.created)
-        this.frozen.set(record.artifact_id, this.snapshot(record));
-    }
   }
 
   /** A new note appears at a path another note left. */
@@ -736,10 +735,11 @@ class World {
     // plugin does not read after a restart) still counts as the record's note.
     const chosenNote = owned ? this.notes.get(owned) : undefined;
     const unseenSwitch =
-      !expectedPath &&
       !!chosenNote &&
       ownerUid !== undefined &&
-      ((chosenNote.uid === ownerUid && (chosenNote.linkInBody || chosenNote.video === video)) ||
+      ((!expectedPath &&
+        chosenNote.uid === ownerUid &&
+        (chosenNote.linkInBody || chosenNote.video === video)) ||
         (chosenNote.uid !== ownerUid && this.inherits(chosenNote.uid, ownerUid, videoId)));
     const fallback = owned === undefined && chosen !== undefined && !expectedPath;
     if (owned !== expectedPath && !(loose && owned === undefined) && !unseenSwitch && !fallback) {
@@ -775,6 +775,8 @@ class World {
     for (const [id, uid] of this.owner) {
       const view = this.links.view(id);
       if (uid !== note.uid || this.lost.has(id) || view?.source.note_path !== path) continue;
+      // An id property naming another known record says this note is that one's, not this.
+      if (note.property && note.property !== id && this.links.view(note.property)) continue;
       const same = sourceOf(note.video);
       if (view.source.url === same.url && view.source.local_file === same.local_file)
         this.expected.set(note.uid, id);

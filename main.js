@@ -1085,7 +1085,7 @@ var NoteRecords = class {
     const saved = knownTime(record.source.note_created);
     const now = knownTime(created);
     if (saved === void 0 || now === void 0) return "unknown";
-    if (saved !== now) return "different";
+    if (saved !== now) return "unknown";
     return others > 0 ? "unknown" : "same";
   }
   /** The identity of the note now at a path. */
@@ -1096,9 +1096,9 @@ var NoteRecords = class {
   }
   /**
    * Whether a rename or delete of the note that was at `oldPath` (created at `created`) moves or
-   * marks this record. A rename is the same file by definition: the record follows unless it was
-   * another file's (its time differs), and when times cannot tell, the note must name the record or
-   * its video. A delete marks only a record known to be that file's; otherwise the record stays.
+   * marks this record. A rename is the same file by definition: the record follows when it is known
+   * to be this file's (by its creation time), or else when the note names the record or its video.
+   * A delete marks only a record known to be that file's; otherwise the record stays.
    *
    * @param newPath where the file is now, for a rename.
    */
@@ -1108,7 +1108,7 @@ var NoteRecords = class {
     const others = time === void 0 ? 0 : this.world.notesCreatedAt(time) - (newPath ? 1 : 0);
     const identity = this.identity(record, time, others);
     if (identity === "same") return true;
-    if (identity === "different" || !newPath) return false;
+    if (!newPath) return false;
     const ownsAnother = this.world.recordsAt(oldPath).some((id) => {
       const other = this.world.record(id);
       return id !== record.artifact_id && other?.source.source_hash === record.source.source_hash && this.identity(other, time, others) === "same";
@@ -1142,7 +1142,6 @@ var NoteRecords = class {
   backs(path, record) {
     if (!this.world.exists(path)) return false;
     const identity = this.identityAt(path, record);
-    if (identity === "different") return false;
     const evidence = this.evidence(path, record);
     if (evidence === "contradicts") return false;
     return identity === "same" || evidence === "names-it" || evidence === "link-matches";

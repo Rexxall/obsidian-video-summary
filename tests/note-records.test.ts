@@ -210,11 +210,19 @@ void test('a plain copy of an older note does not take its record after the orig
   assert.equal(copy.noteFor('vka-a'), undefined);
 });
 
-void test('a new note at the path of a note deleted outside Obsidian does not own its record', () => {
-  const records = world({ 'A.md': { link: A, created: 5 } }, [
+void test('a note whose creation time no longer matches its record keeps it only by naming its video', () => {
+  // The same note on another device (sync did not keep its creation time), or another note put at
+  // the path: they cannot be told apart, so the note must name the record's video.
+  const synced = world({ 'A.md': { link: A, created: 5 } }, [
     { id: 'vka-a', note: 'A.md', created: 1 },
   ]);
-  assert.equal(records.recordIdFor('A.md'), undefined);
+  assert.equal(synced.recordIdFor('A.md'), 'vka-a');
+  const silent = world({ 'A.md': { created: 5 } }, [{ id: 'vka-a', note: 'A.md', created: 1 }]);
+  assert.equal(silent.recordIdFor('A.md'), undefined);
+  const other = world({ 'A.md': { link: B, created: 5 } }, [
+    { id: 'vka-a', note: 'A.md', created: 1 },
+  ]);
+  assert.equal(other.recordIdFor('A.md'), undefined);
 });
 
 void test('an older note whose link changed to another video drops the id property of its old record', async () => {
@@ -233,11 +241,11 @@ void test('an older note whose link changed to another video drops the id proper
   assert.equal(target.replacedId, 'vka-a');
 });
 
-void test('a plain copy put at the original’s path does not take its record through the copied property', () => {
-  const records = world({ 'A.md': { link: A, property: 'vka-a', created: 222 } }, [
+void test('a plain copy elsewhere does not take its record through the copied property when times differ', () => {
+  const records = world({ 'Copy.md': { link: A, property: 'vka-a', created: 222 } }, [
     { id: 'vka-a', note: 'A.md', created: 111 },
   ]);
-  assert.equal(records.recordIdFor('A.md'), undefined);
+  assert.equal(records.recordIdFor('Copy.md'), undefined);
   assert.equal(records.noteFor('vka-a'), undefined);
 });
 

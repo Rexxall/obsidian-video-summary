@@ -62,10 +62,12 @@ export type NoteEvidence = 'names-it' | 'link-matches' | 'silent' | 'contradicts
 
 /**
  * Whether a note file is the one a record was saved from, by its creation time: a rename keeps
- * it, a copy or a new file at the path has its own. Unknown when either time is missing (records
- * from before times were kept) or when another note has the same time (a copy that kept it).
+ * it. Unknown when either time is missing (records from before times were kept), when another note
+ * has the same time (a copy that kept it), or when the times differ: a copy or a new file at the
+ * path has its own time, but so may the same note on another device (sync tools do not always keep
+ * creation times), so a different time alone does not reject a note.
  */
-export type FileIdentity = 'same' | 'different' | 'unknown';
+export type FileIdentity = 'same' | 'unknown';
 
 export type Claim =
   /** Save to the record the video's id names. */
@@ -92,7 +94,7 @@ export class NoteRecords {
     const saved = knownTime(record.source.note_created);
     const now = knownTime(created);
     if (saved === undefined || now === undefined) return 'unknown';
-    if (saved !== now) return 'different';
+    if (saved !== now) return 'unknown';
     return others > 0 ? 'unknown' : 'same';
   }
 
@@ -105,9 +107,9 @@ export class NoteRecords {
 
   /**
    * Whether a rename or delete of the note that was at `oldPath` (created at `created`) moves or
-   * marks this record. A rename is the same file by definition: the record follows unless it was
-   * another file's (its time differs), and when times cannot tell, the note must name the record or
-   * its video. A delete marks only a record known to be that file's; otherwise the record stays.
+   * marks this record. A rename is the same file by definition: the record follows when it is known
+   * to be this file's (by its creation time), or else when the note names the record or its video.
+   * A delete marks only a record known to be that file's; otherwise the record stays.
    *
    * @param newPath where the file is now, for a rename.
    */
@@ -122,7 +124,7 @@ export class NoteRecords {
     const others = time === undefined ? 0 : this.world.notesCreatedAt(time) - (newPath ? 1 : 0);
     const identity = this.identity(record, time, others);
     if (identity === 'same') return true;
-    if (identity === 'different' || !newPath) return false;
+    if (!newPath) return false;
     // The file has a record known to be its own: an untold one stays behind rather than make two
     // records one note's.
     const ownsAnother = this.world.recordsAt(oldPath).some((id) => {
@@ -167,7 +169,6 @@ export class NoteRecords {
   backs(path: string, record: RecordView): boolean {
     if (!this.world.exists(path)) return false;
     const identity = this.identityAt(path, record);
-    if (identity === 'different') return false;
     const evidence = this.evidence(path, record);
     if (evidence === 'contradicts') return false;
     return identity === 'same' || evidence === 'names-it' || evidence === 'link-matches';
