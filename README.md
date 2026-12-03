@@ -22,6 +22,12 @@
 
 **Needs** Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END -->+ on desktop and Docker Desktop or OrbStack. **Costs** nothing for the plugin and the backend; the summary model is billed by your provider (eight summaries, one of them 47 minutes, cost about ¥0.4 with DeepSeek off-peak on 2026-10-29). Step-by-step guide: [INSTALL.md](INSTALL.md) ([English](docs/INSTALL.en.md), [日本語](docs/INSTALL.ja.md)).
 
+## Use it from your AI agent
+
+[`skills/video-summary/`](skills/video-summary/) contains instructions for using this plugin from an agent.
+Copy the whole folder into `~/.claude/skills/` for Claude Code or `~/.codex/skills/` for Codex.
+In Obsidian desktop, enable **Settings → General → Command line interface**.
+
 ## Everything else
 
 <details>
