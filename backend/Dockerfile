@@ -12,7 +12,7 @@ LABEL org.opencontainers.image.title="Video Summary backend" \
 	org.opencontainers.image.licenses="MIT"
 
 ARG N8N_VERSION=2.43.8
-ARG YT_DLP_VERSION=2026.10.26
+ARG YT_DLP_VERSION=2026.11.23
 ARG APK_MIRROR=
 ARG NPM_REGISTRY=
 ARG PIP_INDEX_URL=
