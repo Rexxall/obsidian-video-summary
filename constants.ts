@@ -1,4 +1,3 @@
-import { DEFAULT_QUOTE_TEMPLATE } from './core/TranscriptQuote';
 import type { PlatformCapability, VideoSummarySettings, WorkflowHealthInfo } from './types';
 
 import { tr } from './utils/i18n';
@@ -129,7 +128,7 @@ export const DEFAULT_SETTINGS: VideoSummarySettings = {
   autoRouteContent: true,
   attentionAssessmentEnabled: true,
   generateLearningArtifacts: false,
-  readerQuoteTemplate: DEFAULT_QUOTE_TEMPLATE,
+  readerQuoteTemplate: '', // only an edited format is stored; '' is the default
   aiModel: BACKEND_DEFAULT_MODEL_LABEL,
   timeoutMinutes: 30,
   autoSave: true,

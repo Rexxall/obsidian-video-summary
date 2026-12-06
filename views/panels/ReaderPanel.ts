@@ -2,6 +2,7 @@ import { MarkdownView, Notice, TFile, setIcon } from 'obsidian';
 import { Job } from '../../core/JobStore';
 import { buildTimestampUrl, formatTimestamp } from '../../core/KnowledgeModel';
 import { formatTranscriptQuote } from '../../core/TranscriptQuote';
+import { editableText } from '../../core/EditablePrompts';
 import { UserHighlight, VideoSegment } from '../../types';
 import {
   isExactHostOrSubdomain,
@@ -257,7 +258,7 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
 
 function quoteFor(ctx: ViewContext, job: Job, sourceUrl: string, segment: VideoSegment): string {
   const timed = segment.start !== null && segment.timing_quality !== 'none';
-  return formatTranscriptQuote(ctx.plugin.settings.readerQuoteTemplate, {
+  return formatTranscriptQuote(editableText(ctx.plugin.settings, 'readerQuoteTemplate'), {
     text: segment.text,
     start: timed ? segment.start : null,
     speaker: segment.speaker,

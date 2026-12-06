@@ -1,4 +1,6 @@
 import type { AiSlot, ModelCacheData } from './vendor/rex-ai-kit/index';
+import type { EditableKey } from './core/EditablePrompts';
+import type { PromptBase } from './core/PromptVersions';
 import { TFile } from 'obsidian';
 
 export interface WebhookAuthConfig {
@@ -317,7 +319,7 @@ export interface VideoSummarySettings {
   autoRouteContent: boolean;
   attentionAssessmentEnabled: boolean;
   generateLearningArtifacts: boolean;
-  /** 阅读器里复制或插入文稿段落时用的 Markdown 模板 */
+  /** 阅读器里复制或插入文稿段落时用的 Markdown 模板；只存改过的，空 = 默认（用 editableText() 读） */
   readerQuoteTemplate: string;
   /** The backend's model name from the last setup check; recorded with each result. */
   aiModel: string;
@@ -341,8 +343,12 @@ export interface VideoSummarySettings {
   defaultNoteProperties: string;
   /** Tags for notes made from a pasted article or transcript, instead of the default tags */
   articleTags: string;
-  /** The reader's own way of writing notes, sent to the model with every note request. */
+  /** The reader's own way of writing notes, or their edit of the preset; read it with editableText(). */
   noteStyle: string;
+  /** Set when the reader chose the Ithaca preset: `noteStyle` then holds only an edit of it. */
+  noteStylePreset?: 'ithaca';
+  /** The default each edited text was edited from (core/EditablePrompts.ts). */
+  promptBases?: Partial<Record<EditableKey, PromptBase>>;
   /** AI 写的 [[双链]] 指向不存在的笔记时改成纯文字 */
   unlinkMissingNotes: boolean;
   /** 给认识 ih-sub / ih-circ / ih-stamp-done 的主题加标记 */

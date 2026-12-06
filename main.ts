@@ -1,7 +1,16 @@
 import { NoteRecords } from './core/NoteRecords';
 import { bodyVideoUrl, noteSourceFrom } from './core/NoteSource';
 import { fileTitle } from './utils/fileTitle';
-import { ITHACA_NOTE_STYLE } from './core/NoteStyle';
+import {
+  editableState,
+  editableText,
+  migrateEditablePrompts,
+  resetEditable,
+  saveEditable,
+  useIthacaPreset,
+} from './core/EditablePrompts';
+import type { EditableKey, EditableStatus } from './core/EditablePrompts';
+import { PromptCompareModal } from './modals/PromptCompareModal';
 import { timestampForNote } from './core/TimestampLinks';
 import { screenBlockMode, SCREEN_BLOCK_MODES } from './core/ScreenBlockMode';
 import { decorateScreenBlocks } from './core/ScreenBlockView';
@@ -1420,6 +1429,11 @@ export default class VideoSummaryPlugin extends Plugin {
     }
   }
 
+  /** Asks before something that replaces what the reader wrote. */
+  confirm(title: string, message: string): Promise<boolean> {
+    return this.showConfirmDialog(title, message);
+  }
+
   private async showConfirmDialog(title: string, message: string): Promise<boolean> {
     return new Promise((resolve) => {
       const modal = new ConfirmModal(this.app, title, message, resolve);
@@ -1892,9 +1906,18 @@ export default class VideoSummaryPlugin extends Plugin {
       shouldSave = true;
     }
 
+    // Saved copies of a shipped default are dropped so they follow new defaults; edits keep their base.
+    if (migrateEditablePrompts(this.settings)) shouldSave = true;
+
     if (shouldSave) {
       await this.saveSettings();
     }
+  }
+
+  /** Saves after the writing style or quote format changed, and hands the style to new jobs. */
+  async editablePromptsChanged(): Promise<void> {
+    this.api.setAnalysisDefaults({ noteStyle: editableText(this.settings, 'noteStyle') });
+    await this.saveSettings();
   }
 
   /** data.json could not be read or set aside at load: saving would overwrite it. */
@@ -2123,7 +2146,7 @@ export default class VideoSummaryPlugin extends Plugin {
       autoRoute: this.settings.autoRouteContent,
       attentionAssessment: this.settings.attentionAssessmentEnabled,
       generateLearning: this.settings.generateLearningArtifacts,
-      noteStyle: this.settings.noteStyle ?? '',
+      noteStyle: editableText(this.settings, 'noteStyle'),
     });
 
     if (this.settings.enableCache !== false) {
@@ -4786,7 +4809,8 @@ class VideoSummarySettingTab extends PluginSettingTab {
           'How you want notes written: which callouts, margin notes, how quotes look. It is followed over the default way, by the light tier and the backend alike. Leave empty for the default.',
         ),
       );
-    let styleArea: HTMLTextAreaElement | null = null;
+    const styleState = editableState(this.plugin.settings, 'noteStyle');
+    this.markEditable(styleSetting, styleState.status, tr('预设', 'preset'));
     styleSetting.addTextArea((area) => {
       area
         .setPlaceholder(
@@ -4795,35 +4819,55 @@ class VideoSummarySettingTab extends PluginSettingTab {
             'For example: examples in > [!example], quotes in > [!quote].',
           ),
         )
-        .setValue(this.plugin.settings.noteStyle ?? '')
+        .setValue(styleState.text)
         .onChange(async (value) => {
-          this.plugin.settings.noteStyle = value;
-          this.plugin.api.setAnalysisDefaults({ noteStyle: value });
-          await this.plugin.saveSettings();
+          saveEditable(this.plugin.settings, 'noteStyle', value);
+          await this.plugin.editablePromptsChanged();
         });
       area.inputEl.rows = 5;
       area.inputEl.addClass('vs-properties-input');
-      styleArea = area.inputEl;
+      // The status line follows the text once typing stops, without taking the cursor away mid-word.
+      area.inputEl.addEventListener('blur', () => {
+        if (editableState(this.plugin.settings, 'noteStyle').status !== styleState.status)
+          this.redraw();
+      });
     });
-    styleSetting.addButton((button) =>
-      button
-        .setButtonText(tr('用 Ithaca 整本手账', 'Use Ithaca notebook'))
-        .setTooltip(
-          tr(
-            '填入给 Ithaca 主题写的风格：黑纸结论、胶带例子、页边批注、原话小票、相片。会替换框里现有的内容。',
-            'Fill in the style written for the Ithaca theme: black-paper conclusion, taped examples, margin notes, quote receipts, photos. Replaces what is in the box.',
-          ),
-        )
-        .onClick(async () => {
-          this.plugin.settings.noteStyle = ITHACA_NOTE_STYLE;
-          this.plugin.settings.notebookStyle = true;
-          this.plugin.applyNotebookStyle();
-          this.plugin.api.setAnalysisDefaults({ noteStyle: ITHACA_NOTE_STYLE });
-          await this.plugin.saveSettings();
-          if (styleArea) styleArea.value = ITHACA_NOTE_STYLE;
-          this.display();
-        }),
+    this.addEditableButtons(
+      styleSetting,
+      'noteStyle',
+      tr('写作风格', 'Writing style'),
+      styleState.status,
+      tr('预设', 'preset'),
     );
+    if (this.plugin.settings.noteStylePreset !== 'ithaca') {
+      styleSetting.addButton((button) =>
+        button
+          .setButtonText(tr('用 Ithaca 整本手账', 'Use Ithaca notebook'))
+          .setTooltip(
+            tr(
+              '填入给 Ithaca 主题写的风格：黑纸结论、胶带例子、页边批注、原话小票、相片。会替换框里现有的内容；以后插件更新这套风格时，没改过的部分跟着更新。',
+              'Fill in the style written for the Ithaca theme: black-paper conclusion, taped examples, margin notes, quote receipts, photos. Replaces what is in the box; when a later version improves the style, you get it unless you edited it.',
+            ),
+          )
+          .onClick(async () => {
+            if (styleState.status === 'own') {
+              const ok = await this.plugin.confirm(
+                tr('换成 Ithaca 整本手账？', 'Use Ithaca notebook?'),
+                tr(
+                  '框里现在的写作风格会被替换。',
+                  'The writing style in the box will be replaced.',
+                ),
+              );
+              if (!ok) return;
+            }
+            useIthacaPreset(this.plugin.settings);
+            this.plugin.settings.notebookStyle = true;
+            this.plugin.applyNotebookStyle();
+            await this.plugin.editablePromptsChanged();
+            this.redraw();
+          }),
+      );
+    }
 
     new Setting(section)
       .setName(tr('Ithaca 手账外观', 'Ithaca notebook look'))
@@ -4873,7 +4917,8 @@ class VideoSummarySettingTab extends PluginSettingTab {
         }),
       );
 
-    new Setting(section)
+    const quoteState = editableState(this.plugin.settings, 'readerQuoteTemplate');
+    const quoteSetting = new Setting(section)
       .setName(tr('文稿引用格式', 'Transcript quote format'))
       .setDesc(
         tr(
@@ -4884,12 +4929,66 @@ class VideoSummarySettingTab extends PluginSettingTab {
       .addText((text) =>
         text
           .setPlaceholder(DEFAULT_QUOTE_TEMPLATE)
-          .setValue(this.plugin.settings.readerQuoteTemplate)
+          .setValue(quoteState.text)
           .onChange(async (value) => {
-            this.plugin.settings.readerQuoteTemplate = value.trim() || DEFAULT_QUOTE_TEMPLATE;
-            await this.plugin.saveSettings();
+            saveEditable(this.plugin.settings, 'readerQuoteTemplate', value.trim());
+            await this.plugin.editablePromptsChanged();
           }),
       );
+    this.markEditable(quoteSetting, quoteState.status, tr('默认', 'default'));
+    this.addEditableButtons(
+      quoteSetting,
+      'readerQuoteTemplate',
+      tr('文稿引用格式', 'Transcript quote format'),
+      quoteState.status,
+      tr('默认', 'default'),
+    );
+  }
+
+  /** Marks a text that ships with a default: edited, or edited and the default changed since. */
+  private markEditable(setting: Setting, status: EditableStatus, word: string) {
+    if (status === 'default' || status === 'own') return;
+    const updated = status === 'updated';
+    setting.nameEl.createSpan({
+      cls: `vs-prompt-status${updated ? ' is-updated' : ''}`,
+      text: updated ? tr(`${word}已更新`, `New ${word}`) : tr('已修改', 'Edited'),
+    });
+  }
+
+  /** Compare and reset for a text the reader edited from a default (`word`: preset or default). */
+  private addEditableButtons(
+    setting: Setting,
+    key: EditableKey,
+    name: string,
+    status: EditableStatus,
+    word: string,
+  ) {
+    if (status === 'default' || status === 'own') return;
+    setting.addButton((button) => {
+      button
+        .setButtonText(
+          status === 'updated' ? tr('对比', 'Compare') : tr(`对比${word}`, `Compare with ${word}`),
+        )
+        .onClick(() =>
+          new PromptCompareModal(this.app, this.plugin, key, name, () => this.redraw()).open(),
+        );
+      if (status === 'updated') button.setCta();
+    });
+    setting.addExtraButton((button) =>
+      button
+        .setIcon('rotate-ccw')
+        .setTooltip(tr(`恢复${word}`, `Reset to ${word}`))
+        .onClick(async () => {
+          const ok = await this.plugin.confirm(
+            tr(`把「${name}」换回当前${word}？`, `Reset "${name}" to the current ${word}?`),
+            tr('你改过的文本会被替换。', 'Your text will be replaced.'),
+          );
+          if (!ok) return;
+          resetEditable(this.plugin.settings, key);
+          await this.plugin.editablePromptsChanged();
+          this.redraw();
+        }),
+    );
   }
 
   private createQuickProcessingSection(containerEl: HTMLElement) {

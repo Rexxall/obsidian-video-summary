@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+- **Writing styles and the quote format keep up with new versions.** If you chose **Use Ithaca notebook** and never changed it, the style now follows each improved version of the preset instead of staying on the copy saved that day. If you edited it, your text stays in use; when a later version changes the preset, settings mark it **New preset**, and **Compare** shows your changes and the preset's side by side, with **Keep mine**, **Edit merged** or **Use new preset**. The transcript quote format works the same way. Nothing is replaced without your choice.
+
 ## 2.16.1
 
 - First release of everything listed under 2.16.0, which was tagged but never published.

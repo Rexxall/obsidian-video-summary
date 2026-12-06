@@ -6424,3 +6424,112 @@ body.vs-notebook-style
 .video-summary-view .vs-reader-transcript button.vs-reader-segment.is-active .vs-reader-time {
   color: color-mix(in srgb, var(--vs-accent-text) 70%, var(--text-normal));
 }
+
+/* ── Edited texts with a shipped default (2026-12-07) ──────
+   Status after the setting name, and the compare: line changes, unchanged runs folded. */
+.ap-settings .vs-prompt-status {
+  margin-inline-start: 8px;
+  color: var(--vs-mute, var(--text-muted));
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+}
+.ap-settings .vs-prompt-status.is-updated {
+  color: var(--text-accent);
+  font-weight: var(--font-semibold);
+}
+.vs-prompt-compare-modal {
+  width: min(720px, 92vw);
+  max-width: 92vw;
+}
+.vs-prompt-compare-modal.is-split {
+  width: min(1100px, 94vw);
+  max-width: 94vw;
+}
+.vs-prompt-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--size-4-3);
+}
+.vs-prompt-column {
+  min-width: 0;
+}
+.vs-prompt-column-title {
+  margin-bottom: var(--size-4-2);
+  color: var(--vs-mute, var(--text-muted));
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+.vs-prompt-diff {
+  max-height: 55vh;
+  overflow-y: auto;
+  padding: var(--size-4-1) 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+.vs-diff-line {
+  display: flex;
+  padding: 0 var(--size-4-2) 0 0;
+}
+.vs-diff-sign {
+  flex: 0 0 1.6em;
+  color: var(--text-faint);
+  text-align: center;
+  user-select: none;
+}
+.vs-diff-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.vs-diff-line.is-same .vs-diff-text {
+  color: var(--vs-mute, var(--text-muted));
+}
+.vs-diff-line.is-add {
+  background: color-mix(in srgb, var(--text-success, var(--color-green)) 12%, transparent);
+}
+.vs-diff-line.is-add .vs-diff-sign {
+  color: var(--text-success, var(--color-green));
+}
+.vs-diff-line.is-del {
+  background: color-mix(in srgb, var(--text-error, var(--color-red)) 12%, transparent);
+}
+.vs-diff-line.is-del .vs-diff-sign {
+  color: var(--text-error, var(--color-red));
+}
+.vs-diff-fold {
+  margin: var(--size-4-1) var(--size-4-2);
+  padding: var(--size-2-1) var(--size-4-2);
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  color: var(--vs-mute, var(--text-muted));
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+.vs-diff-fold:hover,
+.vs-diff-fold:focus-visible {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.vs-prompt-merge-input {
+  width: 100%;
+  min-height: 50vh;
+  padding: 8px 10px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  line-height: 1.6;
+  resize: vertical;
+}
+.vs-prompt-compare-modal .modal-button-container {
+  flex-wrap: wrap;
+}
+@media (max-width: 680px) {
+  .vs-prompt-compare {
+    grid-template-columns: 1fr;
+  }
+}

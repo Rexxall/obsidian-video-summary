@@ -20,6 +20,7 @@ import { type LiteVideoMeta, linkWantsPageCapture, liteDecision, runLiteJob } fr
 import { kitChat } from './LiteChat';
 import { PendingResults, WriteFailedError } from './PendingResults';
 import { aiLang } from './AiKit';
+import { editableText } from './EditablePrompts';
 import { JobDraft } from './InputParser';
 import { isPlaceholderTitle, youTubeOEmbed } from './VideoOEmbed';
 import { NoteFactory, buildInsertionContent, extractVideoInputFromPayload } from './NoteFactory';
@@ -835,7 +836,7 @@ export class JobService {
         {
           chat: kitChat(this.plugin.ai, slot, aiLang()),
           model: slot.model,
-          noteStyle: settings.noteStyle,
+          noteStyle: editableText(settings, 'noteStyle'),
           images,
         },
         job.input,
