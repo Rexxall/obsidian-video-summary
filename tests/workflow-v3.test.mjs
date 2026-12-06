@@ -389,7 +389,7 @@ test('bundled n8n is pinned and published on localhost only', () => {
   const compose = readFileSync(new URL('../backend/compose.yaml', import.meta.url), 'utf8');
 
   assert.match(dockerfile, /^ARG N8N_VERSION=2\.43\.8$/m);
-  assert.match(dockerfile, /^ARG YT_DLP_VERSION=2026\.10\.26$/m);
+  assert.match(dockerfile, /^ARG YT_DLP_VERSION=2026\.11\.23$/m);
   assert.match(compose, /'127\.0\.0\.1:\$\{VS_PORT:-5678\}:5678'/);
   assert.match(compose, /NODES_EXCLUDE=\["n8n-nodes-base\.localFileTrigger"\]/);
   assert.match(compose, /\.\/\.env:\/run\/video-summary\/config\.env:ro/);
