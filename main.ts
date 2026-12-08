@@ -4926,15 +4926,22 @@ class VideoSummarySettingTab extends PluginSettingTab {
           'Used when you right-click a transcript line in Reader to copy a quote or insert it into a note, or drag it into a note. Available: {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}; \\n is a line break.',
         ),
       )
-      .addText((text) =>
+      .addText((text) => {
         text
           .setPlaceholder(DEFAULT_QUOTE_TEMPLATE)
           .setValue(quoteState.text)
           .onChange(async (value) => {
             saveEditable(this.plugin.settings, 'readerQuoteTemplate', value.trim());
             await this.plugin.editablePromptsChanged();
-          }),
-      );
+          });
+        // Same as the writing style: the status label and buttons follow once the field loses focus.
+        text.inputEl.addEventListener('blur', () => {
+          if (
+            editableState(this.plugin.settings, 'readerQuoteTemplate').status !== quoteState.status
+          )
+            this.redraw();
+        });
+      });
     this.markEditable(quoteSetting, quoteState.status, tr('默认', 'default'));
     this.addEditableButtons(
       quoteSetting,

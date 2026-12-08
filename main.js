@@ -33943,12 +33943,16 @@ Suggestion: ${res.hint}`) : "";
         "\u5728\u9605\u8BFB\u5668\u91CC\u53F3\u952E\u4E00\u6BB5\u6587\u7A3F\u201C\u590D\u5236\u5F15\u7528\u201D\u201C\u63D2\u5165\u5230\u7B14\u8BB0\u201D\u6216\u628A\u5B83\u62D6\u8FDB\u7B14\u8BB0\u65F6\u4F7F\u7528\u3002\u53EF\u7528 {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}\uFF0C\\n \u8868\u793A\u6362\u884C\u3002",
         "Used when you right-click a transcript line in Reader to copy a quote or insert it into a note, or drag it into a note. Available: {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}; \\n is a line break."
       )
-    ).addText(
-      (text2) => text2.setPlaceholder(DEFAULT_QUOTE_TEMPLATE).setValue(quoteState.text).onChange(async (value) => {
+    ).addText((text2) => {
+      text2.setPlaceholder(DEFAULT_QUOTE_TEMPLATE).setValue(quoteState.text).onChange(async (value) => {
         saveEditable(this.plugin.settings, "readerQuoteTemplate", value.trim());
         await this.plugin.editablePromptsChanged();
-      })
-    );
+      });
+      text2.inputEl.addEventListener("blur", () => {
+        if (editableState(this.plugin.settings, "readerQuoteTemplate").status !== quoteState.status)
+          this.redraw();
+      });
+    });
     this.markEditable(quoteSetting, quoteState.status, tr("\u9ED8\u8BA4", "default"));
     this.addEditableButtons(
       quoteSetting,
