@@ -2,9 +2,10 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 2.17.0
 
 - **Writing styles and the quote format keep up with new versions.** If you chose **Use Ithaca notebook** and never changed it, the style now follows each improved version of the preset instead of staying on the copy saved that day. If you edited it, your text stays in use; when a later version changes the preset, settings mark it **New preset**, and **Compare** shows your changes and the preset's side by side, with **Keep mine**, **Edit merged** or **Use new preset**. The transcript quote format works the same way. Nothing is replaced without your choice.
+- **Use Video Summary from your AI agent.** The `skills/video-summary/` folder tells Claude Code or Codex how to drive the plugin through Obsidian's command line; copy it into `~/.claude/skills/` or `~/.codex/skills/` and turn on **Settings → General → Command line interface**.
 
 ## 2.16.1
 
