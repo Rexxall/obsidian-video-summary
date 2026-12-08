@@ -22,6 +22,7 @@ import {
   ButtonComponent,
   Editor,
   MarkdownView,
+  Menu,
   Notice,
   Platform,
   apiVersion,
@@ -96,6 +97,13 @@ import {
 } from './core/VisualReader';
 import { BackendInstaller } from './core/BackendInstaller';
 import { renderBackendSettings, renderModelSettings } from './views/BackendSettings';
+import { renderNotePreview } from './views/NotePreview';
+import {
+  settingPlacements,
+  targetForLine,
+  targetMenuTitle,
+  targetSettingName,
+} from './core/SettingsMap';
 import { LEGACY_LLM_FIELDS, hasSecretStorage, migrateAiSlot } from './core/ModelSettings';
 import { createAiClient } from './core/AiKit';
 import { asideName, readJsonGuarded, sameJson, writeJsonChecked } from './core/SafeFiles';
@@ -403,6 +411,7 @@ export default class VideoSummaryPlugin extends Plugin {
 
     // 注册右键菜单
     this.registerContextMenu();
+    this.registerNoteSettingMenus();
 
     // 注册 obsidian://video-summary 协议：浏览器扩展一键"建笔记 + 触发处理"直连入口
     this.registerObsidianProtocolHandler('video-summary', (params) => {
@@ -413,7 +422,8 @@ export default class VideoSummaryPlugin extends Plugin {
     this.applyNotebookStyle();
 
     // 注册设置页面
-    this.addSettingTab(new VideoSummarySettingTab(this.app, this));
+    this.settingTab = new VideoSummarySettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
 
     // 索引增量维护：以前是每次文件变动就整块重建侧栏 DOM，现在只更新受影响的那条记录
     this.registerEvent(
@@ -679,6 +689,74 @@ export default class VideoSummaryPlugin extends Plugin {
       checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
         void this.markAsExcluded(editor, view);
       }),
+    });
+  }
+
+  /** The settings page, so a note menu can open it at one setting. */
+  settingTab: VideoSummarySettingTab | null = null;
+
+  /** Opens this plugin's settings and brings one setting into view. */
+  openSettingsAt(name: string) {
+    const setting = (
+      this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }
+    ).setting;
+    if (!setting) return;
+    setting.open();
+    setting.openTabById(this.manifest.id);
+    // The page draws on open; wait a frame so the row exists.
+    window.setTimeout(() => this.settingTab?.reveal(name), 120);
+  }
+
+  private isVideoFile(file: TFile | null | undefined): file is TFile {
+    if (!file || file.extension !== 'md') return false;
+    return VideoUtils.isVideoNoteFromFrontmatter(
+      this.app.metadataCache.getFileCache(file)?.frontmatter,
+    );
+  }
+
+  /**
+   * In a video note, right-clicking a part offers to open the setting behind it: the editor menu in
+   * Live Preview and source mode, and a small menu in reading view, which has none of its own. Links
+   * and selected text keep their usual behaviour.
+   */
+  private registerNoteSettingMenus() {
+    this.registerEvent(
+      this.app.workspace.on('editor-menu', (menu, editor, info) => {
+        if (!this.isVideoFile(info.file)) return;
+        const target = targetForLine(editor.getValue().split('\n'), editor.getCursor().line);
+        menu.addItem((item) =>
+          item
+            .setTitle(targetMenuTitle(target, tr))
+            .setIcon('settings-2')
+            .setSection('action')
+            .onClick(() => this.openSettingsAt(targetSettingName(target, tr))),
+        );
+      }),
+    );
+    this.registerDomEvent(document, 'contextmenu', (event) => {
+      if (event.defaultPrevented) return;
+      const el = event.target instanceof Element ? event.target : null;
+      const reading = el?.closest('.markdown-reading-view');
+      if (!el || !reading || el.closest('a')) return;
+      if ((window.getSelection()?.toString() ?? '').trim()) return;
+      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (!view || !view.containerEl.contains(reading) || !this.isVideoFile(view.file)) return;
+      const target = el.closest('.metadata-container, .frontmatter-container')
+        ? 'properties'
+        : el.closest('.callout[data-callout="screen"], .vs-screen-row')
+          ? 'screen'
+          : el.closest('blockquote')
+            ? 'quote'
+            : 'style';
+      const menu = new Menu();
+      menu.addItem((item) =>
+        item
+          .setTitle(targetMenuTitle(target, tr))
+          .setIcon('settings-2')
+          .onClick(() => this.openSettingsAt(targetSettingName(target, tr))),
+      );
+      menu.showAtMouseEvent(event);
+      event.preventDefault();
     });
   }
 
@@ -3285,6 +3363,15 @@ function normalizeSuccessStatusValue(value: unknown): string {
   return normalizeSuccessStatusText(value, DEFAULT_SETTINGS.successStatusValue);
 }
 
+/** A settings row's name as shown, without the status label after it. */
+function rowName(row: HTMLElement): string {
+  const nameEl = row.querySelector('.setting-item-name');
+  const first = nameEl?.firstChild;
+  return (
+    (first?.nodeType === Node.TEXT_NODE ? first.textContent : nameEl?.textContent)?.trim() ?? ''
+  );
+}
+
 class VideoSummarySettingTab extends PluginSettingTab {
   plugin: VideoSummaryPlugin;
 
@@ -3344,7 +3431,12 @@ class VideoSummarySettingTab extends PluginSettingTab {
   /** Stops the Model group following the backend's state once the page is closed. */
   private stopModelSection: (() => void) | null = null;
 
+  /** Stops the sample note following setting changes once the page is closed or redrawn. */
+  private stopPreviewFollow: (() => void) | null = null;
+
   hide(): void {
+    this.stopPreviewFollow?.();
+    this.stopPreviewFollow = null;
     this.stopModelSection?.();
     this.stopModelSection = null;
     this.stopBackendSection?.();
@@ -3373,36 +3465,80 @@ class VideoSummarySettingTab extends PluginSettingTab {
 
     this.renderSettingsHeader(containerEl);
 
-    // 先是模型（两档共用，只填一把密钥就能用轻量档），再是后端、写到哪、怎么处理；不常动的收进“高级”
-    this.group(containerEl, tr('模型', 'Model'));
-    this.stopModelSection?.();
-    this.stopModelSection = renderModelSettings(containerEl, this.backendSettingsHost());
-    this.group(containerEl, tr('后端', 'Backend'));
-    this.stopBackendSection?.();
-    this.stopBackendSection = renderBackendSettings(containerEl, this.backendSettingsHost());
-    // 这台设备不能由插件安装后端时（Windows），连接码这条老路留在外面
-    if (!this.plugin.installer.supported()) this.createSetupGuideSection(containerEl);
+    // 连接：一行现状；模型和后端的设置收在它下面，没连好时自动展开
+    this.renderConnection(containerEl);
 
-    this.group(containerEl, tr('输出', 'Output'));
-    this.createOutputSection(containerEl);
-    this.createFileProcessingSection(containerEl);
+    // 示例笔记：点哪一块，就跳到下面管它的那一项
+    this.group(containerEl, tr('笔记长什么样', 'How notes look'));
+    const redrawPreview = renderNotePreview(containerEl, this.plugin.settings, (name) =>
+      this.reveal(name),
+    );
+    // 改了设置，示例笔记跟着变（停手 200 毫秒后重画一次）
+    this.stopPreviewFollow?.();
+    let previewTimer = 0;
+    const followChanges = () => {
+      window.clearTimeout(previewTimer);
+      previewTimer = window.setTimeout(redrawPreview, 200);
+    };
+    containerEl.addEventListener('change', followChanges);
+    containerEl.addEventListener('input', followChanges);
+    this.stopPreviewFollow = () => {
+      window.clearTimeout(previewTimer);
+      containerEl.removeEventListener('change', followChanges);
+      containerEl.removeEventListener('input', followChanges);
+    };
 
-    this.group(containerEl, tr('处理', 'Processing'));
-    this.createBasicSection(containerEl);
-    this.createQuickProcessingSection(containerEl);
-
-    if (Platform.isDesktopApp) {
-      this.group(containerEl, tr('浏览器扩展', 'Browser extension'));
-      this.createExtensionBridgeSection(containerEl);
-    }
+    // 各段照旧画出所有设置，再按“写什么 / 放哪怎么看 / Ithaca / 高级”挪进分组；没列到的都进高级，一项不丢
+    const stage = createDiv();
+    this.createOutputSection(stage);
+    this.createFileProcessingSection(stage);
+    this.createBasicSection(stage);
+    this.createQuickProcessingSection(stage);
+    if (Platform.isDesktopApp) this.createExtensionBridgeSection(stage);
+    const rows = new Map<string, HTMLElement>();
+    stage
+      .querySelectorAll<HTMLElement>('.setting-item:not(.setting-item-heading)')
+      .forEach((row) => {
+        const name = rowName(row);
+        if (name && !rows.has(name)) rows.set(name, row);
+      });
+    const place = settingPlacements(tr);
+    const fill = (parent: HTMLElement, names: string[]) => {
+      const section = parent.createDiv({ cls: 'vs-settings-section' });
+      for (const name of names) {
+        const row = rows.get(name);
+        if (row) section.appendChild(row);
+      }
+    };
+    this.group(containerEl, tr('笔记写什么', 'What notes say'));
+    fill(containerEl, place.write);
+    this.group(containerEl, tr('放在哪、怎么看', 'Where notes go and how they open'));
+    fill(containerEl, place.place);
+    const ithaca = containerEl.createEl('details', {
+      cls: 'vs-settings-advanced vs-settings-ithaca',
+    });
+    ithaca.createEl('summary', {
+      text: tr(
+        'Ithaca 主题：手账外观、主题标记、数字用衬线、笔记样式类',
+        'Ithaca theme: notebook look, theme marks, serif numbers, note CSS class',
+      ),
+    });
+    fill(ithaca, place.ithaca);
 
     const advanced = containerEl.createEl('details', { cls: 'vs-settings-advanced' });
     advanced.createEl('summary', {
       text: tr(
-        '高级：其他后端、连接码、后端文件夹、cookies、平台说明、请求字段名、缓存、调试日志',
-        'Advanced: other backends, connection code, backend folder, cookies, platforms, request field names, cache, debug log',
+        '高级：超时、并发、缓存、浏览器扩展、其他后端、连接码、cookies、请求字段名、调试日志',
+        'Advanced: timeouts, parallelism, cache, browser extension, other backends, connection code, cookies, request field names, debug log',
       ),
     });
+    // 段里剩下的设置（连同段标题）和段外的东西原样搬进高级；挪空了的段丢掉
+    for (const child of Array.from(stage.children)) {
+      const emptied =
+        child.hasClass('vs-settings-section') &&
+        Array.from(child.children).every((c) => c.hasClass('vs-settings-section-title'));
+      if (!emptied) advanced.appendChild(child);
+    }
     this.createApiSection(advanced);
     if (this.plugin.installer.supported()) this.createSetupGuideSection(advanced);
     this.createCookiesSection(advanced);
@@ -3443,6 +3579,93 @@ class VideoSummarySettingTab extends PluginSettingTab {
     const head = new Setting(containerEl).setName(title).setHeading();
     head.settingEl.addClass('vs-settings-group');
   }
+
+  /** Whether the model and backend settings are open under the connection line. */
+  private connectionOpen: boolean | null = null;
+
+  /**
+   * One line of where the connection stands, with the model and backend settings folded under it.
+   * They start open while nothing works yet, and stay as the reader left them after that.
+   */
+  private renderConnection(containerEl: HTMLElement) {
+    const { backend } = this.plugin;
+    const section = containerEl.createDiv({ cls: 'vs-settings-section vs-settings-connection' });
+    const line = new Setting(section).setName(tr('连接', 'Connection'));
+    const body = containerEl.createDiv({ cls: 'vs-settings-connection-body' });
+    const ready = () => backend.monitor.snapshot().status === 'online' || this.plugin.liteReady();
+    if (this.connectionOpen === null) this.connectionOpen = !ready();
+    const paint = () => {
+      const snapshot = backend.monitor.snapshot();
+      const word = tr(
+        `后端${statusWord(snapshot, this.plugin.liteReady())}`,
+        `Backend ${statusWord(snapshot, this.plugin.liteReady())}`,
+      );
+      const lite = this.plugin.settings.liteTierEnabled
+        ? tr('轻量档开', 'light tier on')
+        : tr('轻量档关', 'light tier off');
+      line.setDesc(`${word} · ${lite}`);
+    };
+    paint();
+    const off = backend.monitor.subscribe(() => {
+      if (!line.settingEl.isConnected) {
+        off();
+        return;
+      }
+      paint();
+    });
+    let toggle: ButtonComponent | null = null;
+    const show = () => {
+      body.toggle(!!this.connectionOpen);
+      toggle?.setButtonText(this.connectionOpen ? tr('收起', 'Hide') : tr('管理', 'Manage'));
+    };
+    line.addButton((button) => {
+      toggle = button;
+      button.onClick(() => {
+        this.connectionOpen = !this.connectionOpen;
+        show();
+      });
+    });
+    show();
+
+    // 模型（两档共用，只填一把密钥就能用轻量档）在前，后端在后
+    this.group(body, tr('模型', 'Model'));
+    this.stopModelSection?.();
+    this.stopModelSection = renderModelSettings(body, this.backendSettingsHost());
+    this.group(body, tr('后端', 'Backend'));
+    this.stopBackendSection?.();
+    this.stopBackendSection = renderBackendSettings(body, this.backendSettingsHost());
+    // 这台设备不能由插件安装后端时（Windows），连接码这条老路也放在这里
+    if (!this.plugin.installer.supported()) this.createSetupGuideSection(body);
+  }
+
+  /**
+   * Brings one setting into view and marks it for a moment: opens the fold it sits in, and for the
+   * writing style opens its editor too. Used by the sample note and the menus in video notes.
+   */
+  reveal(name: string) {
+    const host = this.host;
+    if (!host) return;
+    if (name === tr('写作风格', 'Writing style') && !this.styleOpen) {
+      this.styleOpen = true;
+      this.redraw();
+    }
+    const row = Array.from(host.querySelectorAll<HTMLElement>('.setting-item')).find(
+      (el) => rowName(el) === name,
+    );
+    if (!row) return;
+    for (let el = row.parentElement; el && el !== host; el = el.parentElement) {
+      if (el instanceof HTMLDetailsElement) el.open = true;
+    }
+    // An instant jump: smooth scrolling does not run in a settings window without focus; the flash shows where it landed.
+    row.scrollIntoView({ block: 'center' });
+    row.removeClass('vs-setting-flash');
+    void row.offsetWidth;
+    row.addClass('vs-setting-flash');
+    window.setTimeout(() => row.removeClass('vs-setting-flash'), 1800);
+  }
+
+  /** Whether the writing style's text is open for editing. */
+  private styleOpen = false;
 
   /** 页头：标题 + 版本副行 + 后端状态（点一下测试连接） */
   private renderSettingsHeader(containerEl: HTMLElement) {
@@ -4811,6 +5034,30 @@ class VideoSummarySettingTab extends PluginSettingTab {
       );
     const styleState = editableState(this.plugin.settings, 'noteStyle');
     this.markEditable(styleSetting, styleState.status, tr('预设', 'preset'));
+    // 收起时只写一行现状，提示词全文点“编辑”才展开
+    if (!this.styleOpen) {
+      const preset = this.plugin.settings.noteStylePreset === 'ithaca';
+      const firstLine = styleState.text.split('\n').find((l) => l.trim()) ?? '';
+      styleSetting.setDesc(
+        preset
+          ? styleState.status === 'default'
+            ? tr('Ithaca 手账预设', 'Ithaca notebook preset')
+            : styleState.status === 'updated'
+              ? tr(
+                  'Ithaca 手账预设，你改过，预设也有新版',
+                  'Ithaca notebook preset, edited; the preset has a newer version',
+                )
+              : tr('Ithaca 手账预设，你改过', 'Ithaca notebook preset, edited')
+          : styleState.status === 'own'
+            ? firstLine.length > 48
+              ? `${firstLine.slice(0, 48)}…`
+              : firstLine
+            : tr('没填，按默认写法', 'Empty: notes follow the default way'),
+      );
+    }
+    // Folded, the buttons sit on the name's line; open, the box takes the full width below.
+    styleSetting.settingEl.toggleClass('is-collapsed', !this.styleOpen);
+    styleSetting.settingEl.toggleClass('vs-setting-stacked', this.styleOpen);
     styleSetting.addTextArea((area) => {
       area
         .setPlaceholder(
@@ -4868,6 +5115,14 @@ class VideoSummarySettingTab extends PluginSettingTab {
           }),
       );
     }
+
+    // Edit / Done goes last, after Compare, Reset and the preset button.
+    styleSetting.addButton((button) =>
+      button.setButtonText(this.styleOpen ? tr('收起', 'Done') : tr('编辑', 'Edit')).onClick(() => {
+        this.styleOpen = !this.styleOpen;
+        this.redraw();
+      }),
+    );
 
     new Setting(section)
       .setName(tr('Ithaca 手账外观', 'Ithaca notebook look'))

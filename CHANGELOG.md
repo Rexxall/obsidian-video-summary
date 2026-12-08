@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+- **Settings open on a sample note.** The page starts with one line of how the connection stands (model and backend settings fold under it until something needs fixing) and a sample video note. Click a part of the note (properties, the "worth watching" line, frames, timestamps, quotes) and the page jumps to the setting behind it; the note follows your changes as you make them. The written text depends on the model, so it is marked as an illustration.
+- **Settings are grouped by what you are deciding:** what notes say, where they go and how they open, the Ithaca theme, and Advanced. Nothing was removed; timeouts, parallelism, cache and the browser extension moved into Advanced.
+- **The writing style folds to one line** ("Ithaca notebook preset, edited") until you click **Edit**.
+- **Right-click a part of a video note to change its setting.** In Live Preview and source mode the editor menu offers, for example, **Change the quote format…** or **Change how this is written…**; in reading view a small menu does the same. Links and selected text keep their usual menus.
+
 ## 2.17.0
 
 - **Writing styles and the quote format keep up with new versions.** If you chose **Use Ithaca notebook** and never changed it, the style now follows each improved version of the preset instead of staying on the copy saved that day. If you edited it, your text stays in use; when a later version changes the preset, settings mark it **New preset**, and **Compare** shows your changes and the preset's side by side, with **Keep mine**, **Edit merged** or **Use new preset**. The transcript quote format works the same way. Nothing is replaced without your choice.

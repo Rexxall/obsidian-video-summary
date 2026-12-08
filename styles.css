@@ -6533,3 +6533,135 @@ body.vs-notebook-style
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Settings: connection line, sample note, jumps (2026-12-09) ──────
+   The page opens on one line of how the connection stands and a sample note; each part of the
+   note opens the setting behind it. Theme variables only. */
+.vs-settings .vs-settings-connection-body {
+  margin-bottom: var(--size-4-4);
+}
+.vs-settings .vs-note-preview {
+  margin-top: var(--size-4-2);
+  padding: var(--size-4-4) var(--size-4-5) var(--size-4-3);
+  border-radius: 12px;
+  background: var(--background-primary);
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--text-normal) 16%, transparent);
+}
+.vs-settings .vs-preview-caption {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+.vs-settings .vs-preview-title {
+  margin: 2px 0 var(--size-4-2);
+  color: var(--text-normal);
+  font-size: 1.5em;
+  font-weight: var(--font-semibold);
+}
+.vs-settings .vs-preview-part {
+  position: relative;
+  margin: 0 calc(-1 * var(--size-4-2)) var(--size-4-1);
+  padding: var(--size-4-2);
+  border-radius: 8px;
+  cursor: pointer;
+  outline: 1.5px dashed transparent;
+  transition:
+    outline-color 120ms ease,
+    background-color 120ms ease;
+}
+.vs-settings .vs-preview-part:hover,
+.vs-settings .vs-preview-part:focus-visible {
+  outline-color: var(--background-modifier-border-hover);
+  background: color-mix(in srgb, var(--text-normal) 3%, transparent);
+}
+.vs-settings .vs-preview-part.is-picked {
+  outline: 2px solid var(--interactive-accent);
+}
+.vs-settings .vs-preview-label {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.vs-settings .vs-preview-part:hover .vs-preview-label,
+.vs-settings .vs-preview-part:focus-visible .vs-preview-label,
+.vs-settings .vs-preview-part.is-picked .vs-preview-label {
+  opacity: 1;
+}
+.vs-settings .vs-preview-part.is-picked .vs-preview-label {
+  color: var(--text-accent);
+}
+.vs-settings .vs-preview-props {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px var(--size-4-4);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.vs-settings .vs-preview-props span:nth-child(2n) {
+  color: var(--text-normal);
+}
+.vs-settings .vs-preview-callout,
+.vs-settings .vs-preview-quote {
+  padding: 2px var(--size-4-3);
+  border-left: 3px solid var(--text-faint);
+  color: var(--text-normal);
+}
+.vs-settings .vs-preview-quote {
+  color: var(--text-muted);
+}
+.vs-settings .vs-preview-off,
+.vs-settings .vs-preview-note,
+.vs-settings .vs-preview-hint {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+.vs-settings .vs-preview-hint {
+  margin-left: var(--size-4-2);
+}
+.vs-settings .vs-preview-part.is-sketch .vs-preview-body {
+  color: var(--text-muted);
+  font-style: italic;
+}
+.vs-settings .vs-preview-frame {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+.vs-settings .vs-preview-frame.is-open {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.vs-settings .vs-preview-thumb {
+  width: 44px;
+  height: 26px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-normal) 16%, var(--background-primary));
+}
+.vs-settings .vs-preview-thumb.is-large {
+  width: 100%;
+  max-width: 320px;
+  height: 120px;
+}
+.vs-settings .vs-preview-time {
+  color: var(--text-accent);
+  font-variant-numeric: tabular-nums;
+}
+/* A setting just opened from the sample note or a note menu. */
+.vs-settings .setting-item.vs-setting-flash {
+  box-shadow: inset 0 0 0 2px var(--interactive-accent);
+  transition: box-shadow 200ms ease;
+}
+/* The writing style folds to its one-line summary until Edit. */
+.vs-settings .setting-item.is-collapsed textarea {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vs-settings .vs-preview-part,
+  .vs-settings .vs-preview-label,
+  .vs-settings .setting-item.vs-setting-flash {
+    transition: none;
+  }
+}

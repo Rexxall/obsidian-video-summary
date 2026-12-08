@@ -324,9 +324,9 @@ var ArtifactStore = class {
     return `${this.rootPath}/${artifactId}${ARTIFACT_FILE_SUFFIX}`;
   }
   async ensureRoot() {
-    const parts2 = this.rootPath.split("/").filter(Boolean);
+    const parts3 = this.rootPath.split("/").filter(Boolean);
     let current = "";
-    for (const part of parts2) {
+    for (const part of parts3) {
       current = current ? `${current}/${part}` : part;
       if (!await this.adapter.exists(current)) {
         try {
@@ -954,8 +954,8 @@ function youtubeVideoId(url, host) {
   } else if (host === "youtube.com" || host === "m.youtube.com") {
     candidate = url.searchParams.get("v") || "";
     if (!candidate) {
-      const parts2 = url.pathname.split("/").filter(Boolean);
-      if (["embed", "shorts", "live"].includes(parts2[0])) candidate = parts2[1] || "";
+      const parts3 = url.pathname.split("/").filter(Boolean);
+      if (["embed", "shorts", "live"].includes(parts3[0])) candidate = parts3[1] || "";
     }
   }
   return /^[A-Za-z0-9_-]{6,20}$/.test(candidate) ? candidate : void 0;
@@ -1473,10 +1473,10 @@ function canonicalizeVideoUrl(url, opts = {}) {
       let pathname = u.pathname.replace(/\/$/, "");
       if (bvid && !/\/video\/BV/i.test(pathname)) pathname = `/video/${bvid}`;
       let out = u.origin + pathname;
-      const parts2 = [];
-      if (keepP && u.searchParams.get("p")) parts2.push(`p=${u.searchParams.get("p")}`);
-      if (keepTimestamp && u.searchParams.get("t")) parts2.push(`t=${u.searchParams.get("t")}`);
-      if (parts2.length) out += `?${parts2.join("&")}`;
+      const parts3 = [];
+      if (keepP && u.searchParams.get("p")) parts3.push(`p=${u.searchParams.get("p")}`);
+      if (keepTimestamp && u.searchParams.get("t")) parts3.push(`t=${u.searchParams.get("t")}`);
+      if (parts3.length) out += `?${parts3.join("&")}`;
       return out;
     }
     if (host.includes("douyin.com") || host.includes("tiktok.com")) {
@@ -2169,16 +2169,16 @@ function safeManagedVaultImagePath(value, expectedRoot) {
     return void 0;
   }
   if (!candidate.startsWith(`${root}/`)) return void 0;
-  const parts2 = candidate.split("/");
+  const parts3 = candidate.split("/");
   const rootParts = root.split("/");
   if (rootParts.some((part) => !part || part === "." || part === "..") || rootParts[rootParts.length - 1] !== "_video-summary-assets") {
     return void 0;
   }
-  if (parts2.some((part) => !part || part === "." || part === "..")) return void 0;
-  const marker = parts2.lastIndexOf("_video-summary-assets");
-  if (marker !== rootParts.length - 1 || marker !== parts2.length - 3) return void 0;
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/.test(parts2[marker + 1] || "")) return void 0;
-  if (!/^[A-Za-z0-9._-]+\.(?:png|jpe?g)$/i.test(parts2[parts2.length - 1] || "")) return void 0;
+  if (parts3.some((part) => !part || part === "." || part === "..")) return void 0;
+  const marker = parts3.lastIndexOf("_video-summary-assets");
+  if (marker !== rootParts.length - 1 || marker !== parts3.length - 3) return void 0;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/.test(parts3[marker + 1] || "")) return void 0;
+  if (!/^[A-Za-z0-9._-]+\.(?:png|jpe?g)$/i.test(parts3[parts3.length - 1] || "")) return void 0;
   return candidate;
 }
 function safeVaultRelativeMediaPath(value) {
@@ -3563,12 +3563,12 @@ function parseTimingLine(line) {
 }
 function parseClock(value) {
   const normalized = value.trim().replace(",", ".");
-  const parts2 = normalized.split(":").map(Number);
-  if (parts2.some((part) => !Number.isFinite(part)) || parts2.length < 2 || parts2.length > 3) {
+  const parts3 = normalized.split(":").map(Number);
+  if (parts3.some((part) => !Number.isFinite(part)) || parts3.length < 2 || parts3.length > 3) {
     return null;
   }
-  if (parts2.length === 2) return parts2[0] * 60 + parts2[1];
-  return parts2[0] * 3600 + parts2[1] * 60 + parts2[2];
+  if (parts3.length === 2) return parts3[0] * 60 + parts3[1];
+  return parts3[0] * 3600 + parts3[1] * 60 + parts3[2];
 }
 function dedupeRollingCues(segments) {
   const result = [];
@@ -3856,9 +3856,9 @@ function youTubeVideoId(url) {
   return youTubeId(url);
 }
 function durationSeconds(text2) {
-  const parts2 = String(text2 || "").trim().split(":").map(Number);
-  if (parts2.length < 2 || parts2.length > 3 || parts2.some((n) => !Number.isFinite(n))) return 0;
-  return parts2.reduce((total, n) => total * 60 + n, 0);
+  const parts3 = String(text2 || "").trim().split(":").map(Number);
+  if (parts3.length < 2 || parts3.length > 3 || parts3.some((n) => !Number.isFinite(n))) return 0;
+  return parts3.reduce((total, n) => total * 60 + n, 0);
 }
 function clockOf(seconds) {
   const h = Math.floor(seconds / 3600);
@@ -4452,9 +4452,9 @@ function secondsInLink(href) {
   }
   if (value === null) return null;
   if (/^\d+(\.\d+)?s?$/.test(value)) return Math.floor(Number.parseFloat(value));
-  const parts2 = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(value);
-  if (!parts2 || !value) return null;
-  return Number(parts2[1] ?? 0) * 3600 + Number(parts2[2] ?? 0) * 60 + Number(parts2[3] ?? 0);
+  const parts3 = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(value);
+  if (!parts3 || !value) return null;
+  return Number(parts3[1] ?? 0) * 3600 + Number(parts3[2] ?? 0) * 60 + Number(parts3[3] ?? 0);
 }
 
 // core/ScreenBlockMode.ts
@@ -4478,10 +4478,10 @@ function wrapWrittenFrames(el) {
     const embed = embeds[0];
     if (!FRAME.test(embed.getAttribute("src") ?? "")) continue;
     const rest = Array.from(p.childNodes).filter((node) => node !== embed);
-    const plain = rest.every(
+    const plain2 = rest.every(
       (node) => node.nodeType === Node.TEXT_NODE && !node.textContent?.trim() || node instanceof HTMLElement && node.tagName === "A" || node instanceof HTMLElement && node.tagName === "BR"
     );
-    if (!plain) continue;
+    if (!plain2) continue;
     const callout = createDiv({ cls: ["callout", "is-bare"], attr: { "data-callout": "screen" } });
     const inner = callout.createDiv({ cls: "callout-title" }).createDiv({ cls: "callout-title-inner" });
     inner.appendText(tr("\u5C4F\u5E55", "Screen"));
@@ -4769,9 +4769,9 @@ function pathExists(path) {
     return false;
   }
 }
-function joinPath(...parts2) {
+function joinPath(...parts3) {
   const path = desktopRequire("path");
-  return path ? path.join(...parts2) : parts2.join("/");
+  return path ? path.join(...parts3) : parts3.join("/");
 }
 async function pickFolderInSystem(title) {
   const electron = desktopRequire("electron");
@@ -5374,11 +5374,11 @@ function titleForTranscript(text2) {
   const snippet = firstLine.substring(0, 12).replace(/[<>:"/\\|?*\s]/g, "_");
   return snippet ? `\u6587\u7A3F_${stamp2}_${snippet}` : `\u6587\u7A3F\u5904\u7406_${stamp2}`;
 }
-function buildInput(parts2) {
+function buildInput(parts3) {
   const input = {};
-  if (parts2.url) input.url = parts2.url;
-  if (parts2.transcript) input.transcript = parts2.transcript;
-  if (parts2.localFile) input.localFile = parts2.localFile;
+  if (parts3.url) input.url = parts3.url;
+  if (parts3.transcript) input.transcript = parts3.transcript;
+  if (parts3.localFile) input.localFile = parts3.localFile;
   return input;
 }
 function splitLocalFiles(value) {
@@ -5582,8 +5582,8 @@ function yamlKey(key) {
 function yamlScalar(value) {
   if (value === null) return "null";
   if (typeof value !== "string") return String(value);
-  const plain = value.length > 0 && value === value.trim() && !YAML_AMBIGUOUS.test(value) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(value) && !/[\n\r\t]|: | #|:$/.test(value);
-  return plain ? value : JSON.stringify(value);
+  const plain2 = value.length > 0 && value === value.trim() && !YAML_AMBIGUOUS.test(value) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(value) && !/[\n\r\t]|: | #|:$/.test(value);
+  return plain2 ? value : JSON.stringify(value);
 }
 function renderGeneratedMarkdown(result) {
   return sanitizeGeneratedMarkdownActiveResources(result.note || result.summary || "").trim();
@@ -5797,12 +5797,12 @@ function segmentLink(segment, sourceUrl, allowTimestamps) {
   return url ? `[${label}](<${escapeMarkdownDestination(url)}>)` : label;
 }
 function segmentMeta(segment) {
-  const parts2 = [sourceLabel(segment.source)];
-  if (segment.speaker) parts2.push(segment.speaker);
-  if (segment.timing_quality === "estimated") parts2.push(tr("\u4F30\u7B97\u65F6\u95F4", "estimated time"));
+  const parts3 = [sourceLabel(segment.source)];
+  if (segment.speaker) parts3.push(segment.speaker);
+  if (segment.timing_quality === "estimated") parts3.push(tr("\u4F30\u7B97\u65F6\u95F4", "estimated time"));
   if (segment.visual_text)
-    parts2.push(`${tr("\u5C4F\u5E55\uFF1A", "Screen: ")}${escapeInline(segment.visual_text)}`);
-  return parts2.join(" \xB7 ");
+    parts3.push(`${tr("\u5C4F\u5E55\uFF1A", "Screen: ")}${escapeInline(segment.visual_text)}`);
+  return parts3.join(" \xB7 ");
 }
 function appendRanges(lines, title, ranges, sourceUrl, allowTimestamps) {
   if (!Array.isArray(ranges) || ranges.length === 0) return;
@@ -5935,9 +5935,9 @@ ${body ? `${body}
     return activeFile?.parent?.path && activeFile.parent.path !== "/" ? activeFile.parent.path : "";
   }
   async ensureFolder(folder) {
-    const parts2 = folder.split("/").map((part) => part.trim()).filter(Boolean);
+    const parts3 = folder.split("/").map((part) => part.trim()).filter(Boolean);
     let current = "";
-    for (const part of parts2) {
+    for (const part of parts3) {
       current = current ? `${current}/${part}` : part;
       if (!this.app.vault.getAbstractFileByPath(current)) {
         await this.app.vault.createFolder(current);
@@ -7854,8 +7854,8 @@ function extractYouTubeVideoId(value) {
     } else if (hostname === "youtube.com" || hostname === "m.youtube.com") {
       candidate = url.searchParams.get("v");
       if (!candidate) {
-        const parts2 = url.pathname.split("/").filter(Boolean);
-        if (["embed", "shorts", "live"].includes(parts2[0])) candidate = parts2[1] ?? null;
+        const parts3 = url.pathname.split("/").filter(Boolean);
+        if (["embed", "shorts", "live"].includes(parts3[0])) candidate = parts3[1] ?? null;
       }
     }
     return candidate && /^[A-Za-z0-9_-]{11}$/.test(candidate) ? candidate : void 0;
@@ -8034,9 +8034,9 @@ var CourseStore = class {
     return `${this.root}/${courseId}.json`;
   }
   async ensureRoot() {
-    const parts2 = this.root.split("/").filter(Boolean);
+    const parts3 = this.root.split("/").filter(Boolean);
     let current = "";
-    for (const part of parts2) {
+    for (const part of parts3) {
       current = current ? `${current}/${part}` : part;
       if (!await this.adapter.exists(current)) await this.adapter.mkdir(current);
     }
@@ -9517,9 +9517,9 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     await syncCourseIndexAtomic(this.app.vault, this.courseStore, manifest.course_id);
   }
   async ensureDirectoryExists(dirPath) {
-    const parts2 = dirPath.split("/").filter(Boolean);
+    const parts3 = dirPath.split("/").filter(Boolean);
     let current = "";
-    for (const part of parts2) {
+    for (const part of parts3) {
       current = current ? `${current}/${part}` : part;
       if (!this.app.vault.getAbstractFileByPath(current)) {
         await this.app.vault.createFolder(current);
@@ -15675,21 +15675,21 @@ function promptLength(segments) {
   return segments.reduce((sum, segment) => sum + segment.text.length + 20, 0);
 }
 function chunkSegments(segments, size = CHUNK_CHARS) {
-  const parts2 = [];
+  const parts3 = [];
   let current = [];
   let length = 0;
   for (const segment of segments) {
     const add = segment.text.length + 20;
     if (current.length && length + add > size) {
-      parts2.push(current);
+      parts3.push(current);
       current = [];
       length = 0;
     }
     current.push(segment);
     length += add;
   }
-  if (current.length) parts2.push(current);
-  return parts2;
+  if (current.length) parts3.push(current);
+  return parts3;
 }
 function noteMessages(request) {
   return [
@@ -15788,13 +15788,13 @@ async function generateNote(options) {
   let segments = options.segments;
   if (promptLength(segments) > SINGLE_PASS_CHARS) {
     const known = new Map(segments.map((segment) => [segment.id, segment]));
-    const parts2 = chunkSegments(segments);
+    const parts3 = chunkSegments(segments);
     const condensed = [];
-    for (let i = 0; i < parts2.length; i += 1) {
-      options.onProgress({ stage: `\u957F\u89C6\u9891\uFF0C\u5148\u538B\u7F29\u7B2C ${i + 1}/${parts2.length} \u6BB5` });
-      const text2 = await chat(condenseMessages(parts2[i], i, parts2.length), false, () => void 0);
+    for (let i = 0; i < parts3.length; i += 1) {
+      options.onProgress({ stage: `\u957F\u89C6\u9891\uFF0C\u5148\u538B\u7F29\u7B2C ${i + 1}/${parts3.length} \u6BB5` });
+      const text2 = await chat(condenseMessages(parts3[i], i, parts3.length), false, () => void 0);
       const lines = parseCondensed(text2, known);
-      condensed.push(...lines.length ? lines : parts2[i].slice(0, 20));
+      condensed.push(...lines.length ? lines : parts3[i].slice(0, 20));
     }
     segments = condensed;
   }
@@ -22016,9 +22016,9 @@ function parseDurationSeconds(value) {
     const seconds = Number(iso[1] || 0) * 3600 + Number(iso[2] || 0) * 60 + Number(iso[3] || 0);
     return seconds > 0 ? seconds : void 0;
   }
-  const parts2 = normalized.split(":").map(Number);
-  if ((parts2.length === 2 || parts2.length === 3) && parts2.every((part) => Number.isFinite(part) && part >= 0) && parts2[parts2.length - 1] < 60 && (parts2.length === 2 || parts2[1] < 60)) {
-    const seconds = parts2.length === 2 ? parts2[0] * 60 + parts2[1] : parts2[0] * 3600 + parts2[1] * 60 + parts2[2];
+  const parts3 = normalized.split(":").map(Number);
+  if ((parts3.length === 2 || parts3.length === 3) && parts3.every((part) => Number.isFinite(part) && part >= 0) && parts3[parts3.length - 1] < 60 && (parts3.length === 2 || parts3[1] < 60)) {
+    const seconds = parts3.length === 2 ? parts3[0] * 60 + parts3[1] : parts3[0] * 3600 + parts3[1] * 60 + parts3[2];
     return seconds > 0 ? seconds : void 0;
   }
   return void 0;
@@ -22454,16 +22454,16 @@ function uniqueClaimRatio(claims) {
   return new Set(claims.map((claim) => normalizeSearchText(claim.claim))).size / claims.length;
 }
 function localRationale(signals) {
-  const parts2 = [];
-  if (signals.informationDensity >= 0.68) parts2.push("\u4FE1\u606F\u5BC6\u5EA6\u8F83\u9AD8");
-  else if (signals.informationDensity <= 0.35) parts2.push("\u4FE1\u606F\u5BC6\u5EA6\u6709\u9650");
-  if (signals.actionability >= 0.58) parts2.push("\u53EF\u76F4\u63A5\u6267\u884C\u7684\u5185\u5BB9\u8F83\u591A");
-  if (signals.promotionalRatio >= 0.5) parts2.push("\u63A8\u5E7F\u5185\u5BB9\u5360\u6BD4\u8F83\u9AD8");
-  if (signals.repetitionRatio >= 0.45) parts2.push("\u91CD\u590D\u5EA6\u8F83\u9AD8");
+  const parts3 = [];
+  if (signals.informationDensity >= 0.68) parts3.push("\u4FE1\u606F\u5BC6\u5EA6\u8F83\u9AD8");
+  else if (signals.informationDensity <= 0.35) parts3.push("\u4FE1\u606F\u5BC6\u5EA6\u6709\u9650");
+  if (signals.actionability >= 0.58) parts3.push("\u53EF\u76F4\u63A5\u6267\u884C\u7684\u5185\u5BB9\u8F83\u591A");
+  if (signals.promotionalRatio >= 0.5) parts3.push("\u63A8\u5E7F\u5185\u5BB9\u5360\u6BD4\u8F83\u9AD8");
+  if (signals.repetitionRatio >= 0.45) parts3.push("\u91CD\u590D\u5EA6\u8F83\u9AD8");
   if (signals.vaultRelevance !== void 0 && signals.vaultRelevance >= 0.5) {
-    parts2.push("\u4E0E\u63D0\u4F9B\u7684\u77E5\u8BC6\u5E93\u4E0A\u4E0B\u6587\u76F8\u5173");
+    parts3.push("\u4E0E\u63D0\u4F9B\u7684\u77E5\u8BC6\u5E93\u4E0A\u4E0B\u6587\u76F8\u5173");
   }
-  return `${parts2.length ? parts2.join("\uFF0C") : "\u73B0\u6709\u8BC1\u636E\u5448\u73B0\u4E2D\u7B49\u89C2\u770B\u4EF7\u503C"}\uFF1B\u8FD9\u662F\u900F\u660E\u89C4\u5219\u7684\u4FDD\u5B88\u4F30\u7B97\u3002`;
+  return `${parts3.length ? parts3.join("\uFF0C") : "\u73B0\u6709\u8BC1\u636E\u5448\u73B0\u4E2D\u7B49\u89C2\u770B\u4EF7\u503C"}\uFF1B\u8FD9\u662F\u900F\u660E\u89C4\u5219\u7684\u4FDD\u5B88\u4F30\u7B97\u3002`;
 }
 function weightedAvailable(values) {
   let totalWeight = 0;
@@ -22718,9 +22718,9 @@ async function fetchLoopbackBinary(url, signal) {
   };
 }
 async function ensureDirectory(adapter, directory) {
-  const parts2 = directory.split("/").filter(Boolean);
+  const parts3 = directory.split("/").filter(Boolean);
   let current = "";
-  for (const part of parts2) {
+  for (const part of parts3) {
     current = current ? `${current}/${part}` : part;
     if (!await adapter.exists(current)) await adapter.mkdir(current);
   }
@@ -23111,9 +23111,9 @@ function visualSettingState(mode, missing) {
 function parseClock2(value) {
   if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
   if (typeof value !== "string") return null;
-  const parts2 = value.trim().split(":");
-  if (parts2.length > 3 || parts2.some((part) => !/^\d+(?:\.\d+)?$/.test(part))) return null;
-  return parts2.reduce((total, part) => total * 60 + Number(part), 0);
+  const parts3 = value.trim().split(":");
+  if (parts3.length > 3 || parts3.some((part) => !/^\d+(?:\.\d+)?$/.test(part))) return null;
+  return parts3.reduce((total, part) => total * 60 + Number(part), 0);
 }
 function firstJsonObject(text2) {
   const start = text2.indexOf("{");
@@ -26428,6 +26428,225 @@ function drawModelRows(root, host, options) {
   return () => ui.destroy();
 }
 
+// views/NotePreview.ts
+var SAMPLE_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+var plain = (md) => md.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, "$1").replace(/^>\s?/gm, "");
+function parts2(settings) {
+  const props = (settings.defaultNoteProperties ?? "").split("\n").map((l) => l.trim()).filter((l) => /^[^:#][^:]*:/.test(l)).slice(0, 3);
+  return [
+    {
+      label: tr("\u5C5E\u6027", "Properties"),
+      setting: tr("\u9ED8\u8BA4\u5C5E\u6027", "Default properties"),
+      draw: (el) => {
+        const grid = el.createDiv({ cls: "vs-preview-props" });
+        for (const line of props.length ? props : ["tags: type/video"]) {
+          const at2 = line.indexOf(":");
+          grid.createSpan({ text: line.slice(0, at2).trim() });
+          grid.createSpan({ text: line.slice(at2 + 1).trim() || "\u2014" });
+        }
+      }
+    },
+    {
+      label: tr("\u503C\u4E0D\u503C\u5F97\u770B", "Worth watching"),
+      setting: tr("\u89C2\u770B\u4EF7\u503C\u5224\u65AD", "Worth watching?"),
+      draw: (el) => {
+        if (settings.attentionAssessmentEnabled)
+          el.createDiv({
+            cls: "vs-preview-callout",
+            text: tr("\u503C\u5F97\u770B\u5B8C\uFF1A19 \u79D2\uFF0C\u53EA\u6709\u4E00\u4E2A\u753B\u9762\u3002", "Worth finishing: 19 seconds, one shot.")
+          });
+        else
+          el.createDiv({
+            cls: "vs-preview-off",
+            text: tr("\u5DF2\u5173\u95ED\uFF0C\u7B14\u8BB0\u91CC\u4E0D\u5199\u8FD9\u4E00\u53E5", "Off: no such line in the note")
+          });
+      }
+    },
+    {
+      label: tr("\u6B63\u6587 \xB7 \u5199\u4F5C\u98CE\u683C\uFF08\u793A\u610F\uFF09", "Body \xB7 writing style (illustration)"),
+      setting: tr("\u5199\u4F5C\u98CE\u683C", "Writing style"),
+      sketch: true,
+      draw: (el) => {
+        el.createDiv({
+          cls: "vs-preview-body",
+          text: tr(
+            "\u89C6\u9891\u53EA\u5BF9\u51C6\u4E00\u5934\u5927\u8C61\uFF0C\u6307\u51FA\u5B83\u7684\u9F3B\u5B50\u975E\u5E38\u957F\uFF0C\u7136\u540E\u5C31\u7ED3\u675F\u4E86\u3002",
+            "The camera stays on one elephant, notes that its trunk is very long, and ends."
+          )
+        });
+        el.createDiv({
+          cls: "vs-preview-note",
+          text: tr(
+            "\u8FD9\u90E8\u5206\u7531\u6A21\u578B\u6309\u5199\u4F5C\u98CE\u683C\u5199\u6210\uFF0C\u6539\u4E86\u8981\u91CD\u65B0\u5904\u7406\u624D\u770B\u5F97\u5230\u3002",
+            "Written by the model from the writing style; a change shows after the video is processed again."
+          )
+        });
+      }
+    },
+    {
+      label: tr("\u753B\u9762", "Frames"),
+      setting: tr("\u7B14\u8BB0\u91CC\u7684\u753B\u9762", "Frames in the note"),
+      draw: (el) => {
+        const mode = settings.screenBlocks;
+        if (mode === "open") {
+          const frame = el.createDiv({ cls: "vs-preview-frame is-open" });
+          frame.createDiv({ cls: "vs-preview-thumb is-large" });
+          frame.createDiv({ text: tr("00:04 \xB7 \u5927\u8C61\u56F4\u680F", "00:04 \xB7 The elephant enclosure") });
+          return;
+        }
+        const row = el.createDiv({ cls: `vs-preview-frame${mode === "film" ? " is-film" : ""}` });
+        for (let i = 0; i < (mode === "film" ? 3 : 1); i++)
+          row.createSpan({ cls: "vs-preview-thumb" });
+        row.createSpan({ cls: "vs-preview-time", text: "00:04" });
+        row.createSpan({ text: tr("\u5927\u8C61\u56F4\u680F", "The elephant enclosure") });
+      }
+    },
+    {
+      label: tr("\u65F6\u95F4\u6233", "Timestamps"),
+      setting: tr("\u65F6\u95F4\u6233\u5728 Obsidian \u91CC\u64AD\u653E", "Play timestamps in Obsidian"),
+      draw: (el) => {
+        const p = el.createDiv();
+        p.createSpan({ cls: "vs-preview-time", text: "00:05" });
+        p.appendText(tr("\u3000\u8BF4\u8BDD\u8005\u7AD9\u5728\u56F4\u680F\u524D\u3002", "  The speaker stands by the fence."));
+        p.createSpan({
+          cls: "vs-preview-hint",
+          text: settings.playTimestampsInObsidian ? tr("\u70B9\u4E86\u5728\u65C1\u8FB9\u64AD\u653E", "plays beside the note") : tr("\u70B9\u4E86\u5728\u6D4F\u89C8\u5668\u6253\u5F00", "opens in the browser")
+        });
+      }
+    },
+    {
+      label: tr("\u5F15\u8BED", "Quotes"),
+      setting: tr("\u6587\u7A3F\u5F15\u7528\u683C\u5F0F", "Transcript quote format"),
+      draw: (el) => {
+        const quote = formatTranscriptQuote(editableText(settings, "readerQuoteTemplate"), {
+          text: "they have really, really, really long trunks",
+          start: 12,
+          sourceUrl: SAMPLE_URL,
+          title: "Me at the zoo",
+          notePath: "Me at the zoo.md"
+        });
+        el.createDiv({ cls: "vs-preview-quote", text: plain(quote) });
+      }
+    }
+  ];
+}
+function renderNotePreview(parent, settings, pick) {
+  const card = parent.createDiv({ cls: "vs-note-preview" });
+  const draw = () => {
+    card.empty();
+    card.createDiv({
+      cls: "vs-preview-caption",
+      text: tr(
+        "\u793A\u4F8B\u7B14\u8BB0 \xB7 \u70B9\u4E00\u5757\uFF0C\u8DF3\u5230\u7BA1\u5B83\u7684\u8BBE\u7F6E",
+        "Sample note \xB7 click a part to open its setting"
+      )
+    });
+    card.createDiv({ cls: "vs-preview-title", text: "Me at the zoo" });
+    for (const part of parts2(settings)) {
+      const zone = card.createDiv({
+        cls: `vs-preview-part${part.sketch ? " is-sketch" : ""}`,
+        attr: { role: "button", tabindex: "0", "aria-label": part.label }
+      });
+      zone.createSpan({ cls: "vs-preview-label", text: part.label });
+      part.draw(zone);
+      const open = () => {
+        card.querySelectorAll(".vs-preview-part.is-picked").forEach((z) => z.removeClass("is-picked"));
+        zone.addClass("is-picked");
+        pick(part.setting);
+      };
+      zone.addEventListener("click", open);
+      zone.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          open();
+        }
+      });
+    }
+  };
+  draw();
+  return draw;
+}
+
+// core/SettingsMap.ts
+function settingPlacements(tr2) {
+  return {
+    write: [
+      tr2("\u5199\u4F5C\u98CE\u683C", "Writing style"),
+      tr2("\u9ED8\u8BA4\u8BED\u8A00", "Default language"),
+      tr2("\u9ED8\u8BA4\u7406\u89E3\u6DF1\u5EA6", "Default depth"),
+      tr2("\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B", "Default content type"),
+      tr2("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)"),
+      tr2("\u89C2\u770B\u4EF7\u503C\u5224\u65AD", "Worth watching?"),
+      tr2("\u751F\u6210\u5B66\u4E60\u7EC3\u4E60", "Generate learning exercises"),
+      tr2("\u9ED8\u8BA4\u5C5E\u6027", "Default properties"),
+      tr2("\u6587\u7AE0\u7684\u6807\u7B7E", "Article tags"),
+      tr2("\u6587\u7A3F\u5F15\u7528\u683C\u5F0F", "Transcript quote format")
+    ],
+    place: [
+      tr2("\u8F93\u51FA\u6587\u4EF6\u5939", "Output folder"),
+      tr2("\u81EA\u52A8\u4FDD\u5B58", "Save automatically"),
+      tr2("\u5904\u7406\u540E\u81EA\u52A8\u91CD\u547D\u540D", "Rename after processing"),
+      tr2("\u91CD\u547D\u540D\u51B2\u7A81\u7B56\u7565", "Name clash"),
+      tr2("\u89C6\u9891\u7B14\u8BB0\u7528\u9605\u8BFB\u89C6\u56FE\u6253\u5F00", "Open video notes in reading view"),
+      tr2("\u65F6\u95F4\u6233\u5728 Obsidian \u91CC\u64AD\u653E", "Play timestamps in Obsidian"),
+      tr2("\u7B14\u8BB0\u91CC\u7684\u753B\u9762", "Frames in the note"),
+      tr2("\u53EA\u4FDD\u7559\u6307\u5411\u5DF2\u6709\u7B14\u8BB0\u7684\u53CC\u94FE", "Keep only links to existing notes")
+    ],
+    ithaca: [
+      tr2("Ithaca \u624B\u8D26\u5916\u89C2", "Ithaca notebook look"),
+      tr2("\u4E3B\u9898\u6807\u8BB0", "Theme marks"),
+      tr2("\u6570\u5B57\u7528\u886C\u7EBF", "Serif numbers"),
+      tr2("\u7B14\u8BB0\u6837\u5F0F\u7C7B", "Note CSS class")
+    ]
+  };
+}
+function targetSettingName(target2, tr2) {
+  switch (target2) {
+    case "properties":
+      return tr2("\u9ED8\u8BA4\u5C5E\u6027", "Default properties");
+    case "quote":
+      return tr2("\u6587\u7A3F\u5F15\u7528\u683C\u5F0F", "Transcript quote format");
+    case "screen":
+      return tr2("\u7B14\u8BB0\u91CC\u7684\u753B\u9762", "Frames in the note");
+    case "timestamp":
+      return tr2("\u65F6\u95F4\u6233\u5728 Obsidian \u91CC\u64AD\u653E", "Play timestamps in Obsidian");
+    default:
+      return tr2("\u5199\u4F5C\u98CE\u683C", "Writing style");
+  }
+}
+function targetMenuTitle(target2, tr2) {
+  switch (target2) {
+    case "properties":
+      return tr2("\u89C6\u9891\u603B\u7ED3\uFF1A\u6539\u9ED8\u8BA4\u5C5E\u6027\u2026", "Video Summary: change default properties\u2026");
+    case "quote":
+      return tr2("\u89C6\u9891\u603B\u7ED3\uFF1A\u6539\u5F15\u8BED\u7684\u683C\u5F0F\u2026", "Video Summary: change the quote format\u2026");
+    case "screen":
+      return tr2("\u89C6\u9891\u603B\u7ED3\uFF1A\u6539\u753B\u9762\u7684\u663E\u793A\u65B9\u5F0F\u2026", "Video Summary: change how frames show\u2026");
+    case "timestamp":
+      return tr2("\u89C6\u9891\u603B\u7ED3\uFF1A\u6539\u65F6\u95F4\u6233\u600E\u4E48\u6253\u5F00\u2026", "Video Summary: change how timestamps open\u2026");
+    default:
+      return tr2("\u89C6\u9891\u603B\u7ED3\uFF1A\u6539\u8FD9\u4E00\u8282\u7684\u5199\u6CD5\u2026", "Video Summary: change how this is written\u2026");
+  }
+}
+var TIMESTAMP_LINK = /\[\d{1,2}:\d{2}(?::\d{2})?\]\(/;
+var CALLOUT_HEAD = /^>\s*\[!([\w-]+)\]/;
+function targetForLine(lines, line) {
+  if (lines[0]?.trim() === "---") {
+    const close = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+    if (close > 0 && line <= close) return "properties";
+  }
+  const text2 = lines[line] ?? "";
+  if (text2.trimStart().startsWith(">")) {
+    for (let i = line; i >= 0 && (lines[i] ?? "").trimStart().startsWith(">"); i--) {
+      const head = CALLOUT_HEAD.exec((lines[i] ?? "").trimStart());
+      if (head) return head[1].toLowerCase() === "screen" ? "screen" : "style";
+    }
+    return "quote";
+  }
+  if (TIMESTAMP_LINK.test(text2)) return "timestamp";
+  return "style";
+}
+
 // core/ClaimLab.ts
 var CLAIM_LAB_CONTRACT_VERSION = "claim-lab-v1";
 var CLAIM_LAB_MANAGED_START = "<!-- video-summary-claim-lab:start -->";
@@ -28255,9 +28474,9 @@ var LearningProgressStore = class {
     return `${this.rootPath}/${normalizeArtifactId(artifactId)}${LEARNING_FILE_SUFFIX}`;
   }
   async ensureRoot() {
-    const parts2 = this.rootPath.split("/").filter(Boolean);
+    const parts3 = this.rootPath.split("/").filter(Boolean);
     let current = "";
-    for (const part of parts2) {
+    for (const part of parts3) {
       current = current ? `${current}/${part}` : part;
       if (await this.adapter.exists(current)) continue;
       try {
@@ -29542,9 +29761,9 @@ var ReproducibilityStore = class {
     return `${this.rootPath}/${artifactId}${MANIFEST_FILE_SUFFIX}`;
   }
   async ensureRoot() {
-    const parts2 = this.rootPath.split("/");
+    const parts3 = this.rootPath.split("/");
     let current = "";
-    for (const part of parts2) {
+    for (const part of parts3) {
       current = current ? `${current}/${part}` : part;
       if (await this.adapter.exists(current)) continue;
       try {
@@ -29641,11 +29860,11 @@ function normalizeRootPath(value) {
     throw new ReproducibilityStoreValidationError("rootPath must be Vault-relative");
   }
   const normalized = raw.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/$/, "");
-  const parts2 = normalized.split("/");
-  if (parts2.some((part) => !part || part === "." || part === ".." || part.includes("\0"))) {
+  const parts3 = normalized.split("/");
+  if (parts3.some((part) => !part || part === "." || part === ".." || part.includes("\0"))) {
     throw new ReproducibilityStoreValidationError("rootPath contains an unsafe segment");
   }
-  return parts2.join("/");
+  return parts3.join("/");
 }
 function assertArtifactId2(value) {
   if (typeof value !== "string" || !SAFE_ARTIFACT_ID4.test(value)) {
@@ -29994,10 +30213,12 @@ var SETTINGS_SEARCH_TERMS = [
   "Cache contents",
   "\u8FDE\u63A5",
   "Connection",
-  "\u8F93\u51FA",
-  "Output",
-  "\u5904\u7406",
-  "Processing",
+  "\u7B14\u8BB0\u957F\u4EC0\u4E48\u6837",
+  "How notes look",
+  "\u7B14\u8BB0\u5199\u4EC0\u4E48",
+  "What notes say",
+  "\u653E\u5728\u54EA\u3001\u600E\u4E48\u770B",
+  "Where notes go and how they open",
   "\u9996\u6B21\u914D\u7F6E",
   "First-run setup",
   "\u5404\u5E73\u53F0\u8BF4\u660E",
@@ -30029,8 +30250,8 @@ function resolveHistoryPath(record, lookup) {
   if (record.path && lookup.exists(record.path)) return record.path;
   const name = (record.file || "").normalize("NFC").trim();
   if (!name || GENERIC_NAME.test(name)) return record.url ? lookup.byUrl(record.url) : void 0;
-  const plain = baseName(name);
-  return lookup.byName(name) ?? lookup.byTitle(name) ?? (plain !== name ? lookup.byName(plain) ?? lookup.byTitle(plain) : void 0) ?? (record.url ? lookup.byUrl(record.url) : void 0);
+  const plain2 = baseName(name);
+  return lookup.byName(name) ?? lookup.byTitle(name) ?? (plain2 !== name ? lookup.byName(plain2) ?? lookup.byTitle(plain2) : void 0) ?? (record.url ? lookup.byUrl(record.url) : void 0);
 }
 function followRename(history, oldPath, newPath, newName) {
   const oldName = oldPath.replace(/^.*\//, "").replace(/\.md$/, "");
@@ -30095,6 +30316,8 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
     this.captureProcessingLocks = /* @__PURE__ */ new Map();
     // history.json 延迟写入
     this.historySaveTimer = null;
+    /** The settings page, so a note menu can open it at one setting. */
+    this.settingTab = null;
     /** data.json could not be read or set aside at load: saving would overwrite it. */
     this.settingsWriteBlocked = false;
     /** history.json could not be read or set aside at load: saving would overwrite it. */
@@ -30239,12 +30462,14 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
     );
     this.addCommands();
     this.registerContextMenu();
+    this.registerNoteSettingMenus();
     this.registerObsidianProtocolHandler("video-summary", (params) => {
       void this.handleProtocolRequest(params);
     });
     this.app.workspace.onLayoutReady(() => void this.startExtensionBridge());
     this.applyNotebookStyle();
-    this.addSettingTab(new VideoSummarySettingTab(this.app, this));
+    this.settingTab = new VideoSummarySettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
     this.registerEvent(
       this.app.metadataCache.on("changed", (file, data, cache) => {
         if (file instanceof import_obsidian34.TFile && file.extension === "md") {
@@ -30472,6 +30697,52 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       checkCallback: this.onMarkdownNote((editor, view) => {
         void this.markAsExcluded(editor, view);
       })
+    });
+  }
+  /** Opens this plugin's settings and brings one setting into view. */
+  openSettingsAt(name) {
+    const setting = this.app.setting;
+    if (!setting) return;
+    setting.open();
+    setting.openTabById(this.manifest.id);
+    window.setTimeout(() => this.settingTab?.reveal(name), 120);
+  }
+  isVideoFile(file) {
+    if (!file || file.extension !== "md") return false;
+    return VideoUtils.isVideoNoteFromFrontmatter(
+      this.app.metadataCache.getFileCache(file)?.frontmatter
+    );
+  }
+  /**
+   * In a video note, right-clicking a part offers to open the setting behind it: the editor menu in
+   * Live Preview and source mode, and a small menu in reading view, which has none of its own. Links
+   * and selected text keep their usual behaviour.
+   */
+  registerNoteSettingMenus() {
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu, editor, info) => {
+        if (!this.isVideoFile(info.file)) return;
+        const target2 = targetForLine(editor.getValue().split("\n"), editor.getCursor().line);
+        menu.addItem(
+          (item) => item.setTitle(targetMenuTitle(target2, tr)).setIcon("settings-2").setSection("action").onClick(() => this.openSettingsAt(targetSettingName(target2, tr)))
+        );
+      })
+    );
+    this.registerDomEvent(document, "contextmenu", (event) => {
+      if (event.defaultPrevented) return;
+      const el = event.target instanceof Element ? event.target : null;
+      const reading = el?.closest(".markdown-reading-view");
+      if (!el || !reading || el.closest("a")) return;
+      if ((window.getSelection()?.toString() ?? "").trim()) return;
+      const view = this.app.workspace.getActiveViewOfType(import_obsidian34.MarkdownView);
+      if (!view || !view.containerEl.contains(reading) || !this.isVideoFile(view.file)) return;
+      const target2 = el.closest(".metadata-container, .frontmatter-container") ? "properties" : el.closest('.callout[data-callout="screen"], .vs-screen-row') ? "screen" : el.closest("blockquote") ? "quote" : "style";
+      const menu = new import_obsidian34.Menu();
+      menu.addItem(
+        (item) => item.setTitle(targetMenuTitle(target2, tr)).setIcon("settings-2").onClick(() => this.openSettingsAt(targetSettingName(target2, tr)))
+      );
+      menu.showAtMouseEvent(event);
+      event.preventDefault();
     });
   }
   registerContextMenu() {
@@ -32444,9 +32715,9 @@ Suggestion: ${result.hint}`) : "";
     }
   }
   async ensureVaultFolder(folder) {
-    const parts2 = folder.split("/").filter(Boolean);
+    const parts3 = folder.split("/").filter(Boolean);
     let current = "";
-    for (const part of parts2) {
+    for (const part of parts3) {
       current = current ? `${current}/${part}` : part;
       if (!this.app.vault.getAbstractFileByPath(current)) {
         await this.app.vault.createFolder(current);
@@ -32639,6 +32910,11 @@ Confirm only if you recognise where it came from.`
 function normalizeSuccessStatusValue(value) {
   return normalizeSuccessStatusText(value, DEFAULT_SETTINGS.successStatusValue);
 }
+function rowName(row) {
+  const nameEl = row.querySelector(".setting-item-name");
+  const first = nameEl?.firstChild;
+  return (first?.nodeType === Node.TEXT_NODE ? first.textContent : nameEl?.textContent)?.trim() ?? "";
+}
 var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
@@ -32652,6 +32928,12 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     this.stopBackendSection = null;
     /** Stops the Model group following the backend's state once the page is closed. */
     this.stopModelSection = null;
+    /** Stops the sample note following setting changes once the page is closed or redrawn. */
+    this.stopPreviewFollow = null;
+    /** Whether the model and backend settings are open under the connection line. */
+    this.connectionOpen = null;
+    /** Whether the writing style's text is open for editing. */
+    this.styleOpen = false;
     this.plugin = plugin;
   }
   /**
@@ -32687,6 +32969,8 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     if (this.host) this.renderPage(this.host);
   }
   hide() {
+    this.stopPreviewFollow?.();
+    this.stopPreviewFollow = null;
     this.stopModelSection?.();
     this.stopModelSection = null;
     this.stopBackendSection?.();
@@ -32709,30 +32993,70 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     containerEl.empty();
     containerEl.addClass("vs-settings", "ap", "ap-settings");
     this.renderSettingsHeader(containerEl);
-    this.group(containerEl, tr("\u6A21\u578B", "Model"));
-    this.stopModelSection?.();
-    this.stopModelSection = renderModelSettings(containerEl, this.backendSettingsHost());
-    this.group(containerEl, tr("\u540E\u7AEF", "Backend"));
-    this.stopBackendSection?.();
-    this.stopBackendSection = renderBackendSettings(containerEl, this.backendSettingsHost());
-    if (!this.plugin.installer.supported()) this.createSetupGuideSection(containerEl);
-    this.group(containerEl, tr("\u8F93\u51FA", "Output"));
-    this.createOutputSection(containerEl);
-    this.createFileProcessingSection(containerEl);
-    this.group(containerEl, tr("\u5904\u7406", "Processing"));
-    this.createBasicSection(containerEl);
-    this.createQuickProcessingSection(containerEl);
-    if (import_obsidian34.Platform.isDesktopApp) {
-      this.group(containerEl, tr("\u6D4F\u89C8\u5668\u6269\u5C55", "Browser extension"));
-      this.createExtensionBridgeSection(containerEl);
-    }
+    this.renderConnection(containerEl);
+    this.group(containerEl, tr("\u7B14\u8BB0\u957F\u4EC0\u4E48\u6837", "How notes look"));
+    const redrawPreview = renderNotePreview(
+      containerEl,
+      this.plugin.settings,
+      (name) => this.reveal(name)
+    );
+    this.stopPreviewFollow?.();
+    let previewTimer = 0;
+    const followChanges = () => {
+      window.clearTimeout(previewTimer);
+      previewTimer = window.setTimeout(redrawPreview, 200);
+    };
+    containerEl.addEventListener("change", followChanges);
+    containerEl.addEventListener("input", followChanges);
+    this.stopPreviewFollow = () => {
+      window.clearTimeout(previewTimer);
+      containerEl.removeEventListener("change", followChanges);
+      containerEl.removeEventListener("input", followChanges);
+    };
+    const stage = createDiv();
+    this.createOutputSection(stage);
+    this.createFileProcessingSection(stage);
+    this.createBasicSection(stage);
+    this.createQuickProcessingSection(stage);
+    if (import_obsidian34.Platform.isDesktopApp) this.createExtensionBridgeSection(stage);
+    const rows = /* @__PURE__ */ new Map();
+    stage.querySelectorAll(".setting-item:not(.setting-item-heading)").forEach((row) => {
+      const name = rowName(row);
+      if (name && !rows.has(name)) rows.set(name, row);
+    });
+    const place = settingPlacements(tr);
+    const fill2 = (parent, names) => {
+      const section3 = parent.createDiv({ cls: "vs-settings-section" });
+      for (const name of names) {
+        const row = rows.get(name);
+        if (row) section3.appendChild(row);
+      }
+    };
+    this.group(containerEl, tr("\u7B14\u8BB0\u5199\u4EC0\u4E48", "What notes say"));
+    fill2(containerEl, place.write);
+    this.group(containerEl, tr("\u653E\u5728\u54EA\u3001\u600E\u4E48\u770B", "Where notes go and how they open"));
+    fill2(containerEl, place.place);
+    const ithaca = containerEl.createEl("details", {
+      cls: "vs-settings-advanced vs-settings-ithaca"
+    });
+    ithaca.createEl("summary", {
+      text: tr(
+        "Ithaca \u4E3B\u9898\uFF1A\u624B\u8D26\u5916\u89C2\u3001\u4E3B\u9898\u6807\u8BB0\u3001\u6570\u5B57\u7528\u886C\u7EBF\u3001\u7B14\u8BB0\u6837\u5F0F\u7C7B",
+        "Ithaca theme: notebook look, theme marks, serif numbers, note CSS class"
+      )
+    });
+    fill2(ithaca, place.ithaca);
     const advanced = containerEl.createEl("details", { cls: "vs-settings-advanced" });
     advanced.createEl("summary", {
       text: tr(
-        "\u9AD8\u7EA7\uFF1A\u5176\u4ED6\u540E\u7AEF\u3001\u8FDE\u63A5\u7801\u3001\u540E\u7AEF\u6587\u4EF6\u5939\u3001cookies\u3001\u5E73\u53F0\u8BF4\u660E\u3001\u8BF7\u6C42\u5B57\u6BB5\u540D\u3001\u7F13\u5B58\u3001\u8C03\u8BD5\u65E5\u5FD7",
-        "Advanced: other backends, connection code, backend folder, cookies, platforms, request field names, cache, debug log"
+        "\u9AD8\u7EA7\uFF1A\u8D85\u65F6\u3001\u5E76\u53D1\u3001\u7F13\u5B58\u3001\u6D4F\u89C8\u5668\u6269\u5C55\u3001\u5176\u4ED6\u540E\u7AEF\u3001\u8FDE\u63A5\u7801\u3001cookies\u3001\u8BF7\u6C42\u5B57\u6BB5\u540D\u3001\u8C03\u8BD5\u65E5\u5FD7",
+        "Advanced: timeouts, parallelism, cache, browser extension, other backends, connection code, cookies, request field names, debug log"
       )
     });
+    for (const child of Array.from(stage.children)) {
+      const emptied = child.hasClass("vs-settings-section") && Array.from(child.children).every((c) => c.hasClass("vs-settings-section-title"));
+      if (!emptied) advanced.appendChild(child);
+    }
     this.createApiSection(advanced);
     if (this.plugin.installer.supported()) this.createSetupGuideSection(advanced);
     this.createCookiesSection(advanced);
@@ -32768,6 +33092,79 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
   group(containerEl, title) {
     const head = new import_obsidian34.Setting(containerEl).setName(title).setHeading();
     head.settingEl.addClass("vs-settings-group");
+  }
+  /**
+   * One line of where the connection stands, with the model and backend settings folded under it.
+   * They start open while nothing works yet, and stay as the reader left them after that.
+   */
+  renderConnection(containerEl) {
+    const { backend } = this.plugin;
+    const section3 = containerEl.createDiv({ cls: "vs-settings-section vs-settings-connection" });
+    const line = new import_obsidian34.Setting(section3).setName(tr("\u8FDE\u63A5", "Connection"));
+    const body = containerEl.createDiv({ cls: "vs-settings-connection-body" });
+    const ready = () => backend.monitor.snapshot().status === "online" || this.plugin.liteReady();
+    if (this.connectionOpen === null) this.connectionOpen = !ready();
+    const paint = () => {
+      const snapshot = backend.monitor.snapshot();
+      const word = tr(
+        `\u540E\u7AEF${statusWord(snapshot, this.plugin.liteReady())}`,
+        `Backend ${statusWord(snapshot, this.plugin.liteReady())}`
+      );
+      const lite = this.plugin.settings.liteTierEnabled ? tr("\u8F7B\u91CF\u6863\u5F00", "light tier on") : tr("\u8F7B\u91CF\u6863\u5173", "light tier off");
+      line.setDesc(`${word} \xB7 ${lite}`);
+    };
+    paint();
+    const off = backend.monitor.subscribe(() => {
+      if (!line.settingEl.isConnected) {
+        off();
+        return;
+      }
+      paint();
+    });
+    let toggle = null;
+    const show = () => {
+      body.toggle(!!this.connectionOpen);
+      toggle?.setButtonText(this.connectionOpen ? tr("\u6536\u8D77", "Hide") : tr("\u7BA1\u7406", "Manage"));
+    };
+    line.addButton((button) => {
+      toggle = button;
+      button.onClick(() => {
+        this.connectionOpen = !this.connectionOpen;
+        show();
+      });
+    });
+    show();
+    this.group(body, tr("\u6A21\u578B", "Model"));
+    this.stopModelSection?.();
+    this.stopModelSection = renderModelSettings(body, this.backendSettingsHost());
+    this.group(body, tr("\u540E\u7AEF", "Backend"));
+    this.stopBackendSection?.();
+    this.stopBackendSection = renderBackendSettings(body, this.backendSettingsHost());
+    if (!this.plugin.installer.supported()) this.createSetupGuideSection(body);
+  }
+  /**
+   * Brings one setting into view and marks it for a moment: opens the fold it sits in, and for the
+   * writing style opens its editor too. Used by the sample note and the menus in video notes.
+   */
+  reveal(name) {
+    const host = this.host;
+    if (!host) return;
+    if (name === tr("\u5199\u4F5C\u98CE\u683C", "Writing style") && !this.styleOpen) {
+      this.styleOpen = true;
+      this.redraw();
+    }
+    const row = Array.from(host.querySelectorAll(".setting-item")).find(
+      (el) => rowName(el) === name
+    );
+    if (!row) return;
+    for (let el = row.parentElement; el && el !== host; el = el.parentElement) {
+      if (el instanceof HTMLDetailsElement) el.open = true;
+    }
+    row.scrollIntoView({ block: "center" });
+    row.removeClass("vs-setting-flash");
+    void row.offsetWidth;
+    row.addClass("vs-setting-flash");
+    window.setTimeout(() => row.removeClass("vs-setting-flash"), 1800);
   }
   /** 页头：标题 + 版本副行 + 后端状态（点一下测试连接） */
   renderSettingsHeader(containerEl) {
@@ -33853,6 +34250,18 @@ Suggestion: ${res.hint}`) : "";
     );
     const styleState = editableState(this.plugin.settings, "noteStyle");
     this.markEditable(styleSetting, styleState.status, tr("\u9884\u8BBE", "preset"));
+    if (!this.styleOpen) {
+      const preset = this.plugin.settings.noteStylePreset === "ithaca";
+      const firstLine = styleState.text.split("\n").find((l) => l.trim()) ?? "";
+      styleSetting.setDesc(
+        preset ? styleState.status === "default" ? tr("Ithaca \u624B\u8D26\u9884\u8BBE", "Ithaca notebook preset") : styleState.status === "updated" ? tr(
+          "Ithaca \u624B\u8D26\u9884\u8BBE\uFF0C\u4F60\u6539\u8FC7\uFF0C\u9884\u8BBE\u4E5F\u6709\u65B0\u7248",
+          "Ithaca notebook preset, edited; the preset has a newer version"
+        ) : tr("Ithaca \u624B\u8D26\u9884\u8BBE\uFF0C\u4F60\u6539\u8FC7", "Ithaca notebook preset, edited") : styleState.status === "own" ? firstLine.length > 48 ? `${firstLine.slice(0, 48)}\u2026` : firstLine : tr("\u6CA1\u586B\uFF0C\u6309\u9ED8\u8BA4\u5199\u6CD5", "Empty: notes follow the default way")
+      );
+    }
+    styleSetting.settingEl.toggleClass("is-collapsed", !this.styleOpen);
+    styleSetting.settingEl.toggleClass("vs-setting-stacked", this.styleOpen);
     styleSetting.addTextArea((area) => {
       area.setPlaceholder(
         tr(
@@ -33903,6 +34312,12 @@ Suggestion: ${res.hint}`) : "";
         })
       );
     }
+    styleSetting.addButton(
+      (button) => button.setButtonText(this.styleOpen ? tr("\u6536\u8D77", "Done") : tr("\u7F16\u8F91", "Edit")).onClick(() => {
+        this.styleOpen = !this.styleOpen;
+        this.redraw();
+      })
+    );
     new import_obsidian34.Setting(section3).setName(tr("Ithaca \u624B\u8D26\u5916\u89C2", "Ithaca notebook look")).setDesc(
       tr(
         "\u89C6\u9891\u7B14\u8BB0\u7528\u80F6\u7247\u9875\u7709\u3001\u76F8\u7247\u5899\u3001\u90AE\u6233\u3001\u4FBF\u5229\u8D34\u548C\u7EA2\u8272\u65F6\u95F4\u6233\uFF1B\u53EA\u6539\u89C6\u9891\u7B14\u8BB0\u3002\u914D Ithaca \u4E3B\u9898\u65F6\u5B57\u4F53\u548C\u7EB8\u8272\u6700\u5B8C\u6574\u3002",
