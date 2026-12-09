@@ -78,6 +78,30 @@ void test('a job waiting for a summary model stays queued and runs on the light 
   assert.equal(jobs.waitingForModel().length, 0);
 });
 
+void test('a job waiting for a model goes to the backend once one is set up', async () => {
+  const jobs = new JobStore();
+  const ran: Array<boolean | undefined> = [];
+  jobs.setRunner(async (job) => {
+    ran.push(job.lite);
+    return { summary: 'done' };
+  });
+  const job = jobs.enqueue({
+    title: 'Pasted transcript',
+    input: { transcript: 'hello' },
+    mode: 'summary',
+    language: 'en',
+    useCache: true,
+    waitsForModel: true,
+  });
+  assert.equal(
+    jobs.releaseModelWaits(() => false, true),
+    1,
+  );
+  const done = await jobs.waitFor(job.id);
+  assert.equal(done?.state, 'success');
+  assert.deepEqual(ran, [false]);
+});
+
 void test('a cancelled job waiting for a model is not released later', () => {
   const jobs = new JobStore();
   jobs.setRunner(async () => ({ summary: 'x' }));

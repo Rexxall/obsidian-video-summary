@@ -122,7 +122,7 @@ export class JobService {
     const away = this.store.turnedAway();
     return (
       this.store.waitingForModel().length > 0 ||
-      (!!away && !away.infoOnly && !this.plugin.liteReady())
+      (!!away && !away.infoOnly && !away.modelFree && !this.plugin.liteReady())
     );
   }
 
@@ -134,9 +134,30 @@ export class JobService {
       if (away) this.store.setTurnedAway({ ...away });
       return;
     }
-    if (!this.plugin.liteReady()) return;
+    if (this.plugin.liteReady()) {
+      this.stopModelWatch();
+      this.store.releaseModelWaits((job) => this.liteFor(job.input, job.mode).lite);
+      return;
+    }
+    // A backend was set up meanwhile, or the light tier turned off: the backend takes them, as before.
+    if (this.store.waitingForModel().length > 0 && !this.backendNeverSetUp()) {
+      void this.releaseToBackend();
+    }
+  }
+
+  private releasingToBackend = false;
+
+  private async releaseToBackend() {
+    if (this.releasingToBackend) return;
+    this.releasingToBackend = true;
     this.stopModelWatch();
-    this.store.releaseModelWaits((job) => this.liteFor(job.input, job.mode).lite);
+    try {
+      // Holds the queue while the backend is off; the jobs start once it answers.
+      await this.plugin.backend.readyOrHold(false);
+      this.store.releaseModelWaits(() => false, true);
+    } finally {
+      this.releasingToBackend = false;
+    }
   }
 
   /** No backend was ever set up here (see NoBackendPaths). */

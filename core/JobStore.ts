@@ -109,15 +109,16 @@ export class JobStore {
   }
 
   /**
-   * A summary model became ready: each waiting job the light tier now takes runs there.
-   * Returns how many were released.
+   * A summary model became ready: each waiting job the light tier now takes runs there. With
+   * toBackend, the rest go to the backend instead. Returns how many were released.
    */
-  releaseModelWaits(takesLite: (job: Job) => boolean): number {
+  releaseModelWaits(takesLite: (job: Job) => boolean, toBackend = false): number {
     let released = 0;
     for (const job of this.waitingForModel()) {
-      if (!takesLite(job)) continue;
+      const lite = takesLite(job);
+      if (!lite && !toBackend) continue;
       job.waitsForModel = false;
-      job.lite = true;
+      job.lite = lite;
       released += 1;
     }
     if (released > 0) {
