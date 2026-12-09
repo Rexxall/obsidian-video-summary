@@ -30,6 +30,10 @@
     sendCaptions: true,
   });
 
+  // A browser that installs the extension fresh (not an update) starts with the main button
+  // and the shortcut handing the video to the plugin to summarize. Stored choices still win.
+  const FRESH_INSTALL_DEFAULTS = Object.freeze({ quickAction: 'process-via-plugin' });
+
   // Unified host list from the shared source (previously a local 5-host subset).
   const VIDEO_HOST_PATTERNS = SHARED
     ? SHARED.SUPPORTED_PLATFORMS
@@ -397,6 +401,7 @@
 
   global.VideoCaptureUtils = {
     DEFAULT_SETTINGS,
+    FRESH_INSTALL_DEFAULTS,
     VIDEO_HOST_PATTERNS,
     appendTimestamp,
     buildLegacyBridgePayload,

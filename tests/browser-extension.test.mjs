@@ -5,7 +5,15 @@ import vm from 'node:vm';
 
 const dir = new URL('../browser-extension/', import.meta.url);
 
-function loadBackground({ sync = {}, local = {}, fetchImpl, cookies, executeScript, tabs } = {}) {
+function loadBackground({
+  sync = {},
+  local = {},
+  fetchImpl,
+  cookies,
+  executeScript,
+  tabs,
+  openPopup,
+} = {}) {
   const listeners = {};
   const area = (store) => ({
     get: async (keys) =>
@@ -42,7 +50,7 @@ function loadBackground({ sync = {}, local = {}, fetchImpl, cookies, executeScri
         onClicked: event('menu'),
       },
       tabs: tabs || { query: async () => [], create: async () => ({}), update: async () => ({}) },
-      action: { openPopup: async () => {} },
+      action: { openPopup: openPopup || (async () => {}) },
       scripting: { executeScript: executeScript || (async () => []) },
       ...(cookies ? { cookies: { getAll: async () => cookies } } : {}),
     },
@@ -54,7 +62,7 @@ function loadBackground({ sync = {}, local = {}, fetchImpl, cookies, executeScri
   vm.createContext(context);
   vm.runInContext(readFileSync(new URL('background.js', dir), 'utf8'), context);
   const send = (message) => new Promise((resolve) => listeners.message(message, {}, resolve));
-  return { send, sync, local, context };
+  return { send, sync, local, context, listeners };
 }
 
 test('extension shared bundle detects supported platforms', () => {
@@ -641,4 +649,106 @@ test('captions of a right-clicked video are read in a muted background tab that 
   const denied = await context.captionsInBackgroundTab(url, {}, Promise.resolve(false));
   assert.equal(denied.transcript, '');
   assert.equal(calls.length, 0);
+});
+
+test('a fresh install summarizes with the main button; an update keeps the old default', async () => {
+  const fresh = loadBackground();
+  await fresh.listeners.installed({ reason: 'install' });
+  const freshState = await fresh.send({ type: 'GET_STATE' });
+  assert.equal(freshState.settings.quickAction, 'process-via-plugin');
+  // Kept on this computer only: a synced flag would change other computers' defaults.
+  assert.equal(fresh.local.freshInstall, true);
+  assert.deepEqual(Object.keys(fresh.sync), []);
+  assert.ok(!('freshInstall' in freshState.settings));
+  // Saving keeps it, even when the request leaves the main button out.
+  await fresh.send({ type: 'SAVE_SETTINGS', settings: { vaultName: 'V' } });
+  assert.equal(fresh.sync.quickAction, 'process-via-plugin');
+
+  const updated = loadBackground();
+  await updated.listeners.installed({ reason: 'update', previousVersion: '0.10.0' });
+  const updatedState = await updated.send({ type: 'GET_STATE' });
+  assert.equal(updatedState.settings.quickAction, 'create-pending-note');
+  assert.ok(!('freshInstall' in updated.local));
+});
+
+test('a stored main button wins over the fresh-install default, synced ones included', async () => {
+  const { send, listeners, sync } = loadBackground({
+    sync: { vaultName: 'V', quickAction: 'create-pending-note' },
+  });
+  await listeners.installed({ reason: 'install' });
+  const state = await send({ type: 'GET_STATE' });
+  assert.equal(state.settings.quickAction, 'create-pending-note');
+  assert.equal(sync.quickAction, 'create-pending-note');
+});
+
+test('without a vault name the send waits and goes as soon as the name is saved', async () => {
+  const { send, local } = loadBackground({ sync: { sendCaptions: false } });
+  const item = { url: 'https://www.youtube.com/watch?v=abc', title: 'A talk' };
+  const first = await send({
+    type: 'TRANSFER_ITEMS',
+    items: [item],
+    operation: 'process-via-plugin',
+  });
+  assert.equal(first.results[0].status, 'error');
+  assert.equal(first.results[0].needsVault, true);
+  assert.equal(local.pending_send.operation, 'process-via-plugin');
+  assert.equal(local.pending_send.items[0].url, item.url);
+  const state = await send({ type: 'GET_STATE' });
+  assert.deepEqual(JSON.parse(JSON.stringify(state.pending)), { count: 1 });
+
+  await send({ type: 'SAVE_SETTINGS', settings: { vaultName: 'V' } });
+  const sent = await send({ type: 'SEND_PENDING' });
+  // The test browser has no tab to open the link from: reaching that step is the send.
+  assert.equal(sent.results.length, 1);
+  assert.match(sent.results[0].error, /active tab/);
+  assert.notEqual(sent.results[0].needsVault, true);
+  assert.ok(!local.pending_send);
+  assert.equal((await send({ type: 'GET_STATE' })).pending, null);
+});
+
+test('a waiting send expires after half an hour', async () => {
+  const item = { url: 'https://www.youtube.com/watch?v=abc', title: 'A talk' };
+  const { send, local } = loadBackground({
+    local: {
+      pending_send: { operation: 'process-via-plugin', items: [item], at: Date.now() - 31 * 60e3 },
+    },
+  });
+  assert.equal((await send({ type: 'GET_STATE' })).pending, null);
+  const sent = await send({ type: 'SEND_PENDING' });
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.results)), []);
+  assert.ok(!local.pending_send);
+});
+
+test('the shortcut without a vault name opens Settings on the vault field instead of failing', async () => {
+  const toasts = [];
+  let opened = 0;
+  const tab = { id: 3, url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'A talk' };
+  const { listeners, local } = loadBackground({
+    sync: { sendCaptions: false },
+    tabs: { query: async () => [tab], create: async () => ({}), update: async () => ({}) },
+    executeScript: async ({ args }) => {
+      if (args && typeof args[0] === 'string') toasts.push(args[0]);
+      return [];
+    },
+    openPopup: async () => {
+      opened += 1;
+    },
+  });
+  await listeners.installed({ reason: 'install' });
+  listeners.command('capture_current_video');
+  for (let i = 0; i < 50 && opened === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(opened, 1);
+  assert.equal(local.target_tab, 'settings');
+  assert.equal(local.pending_send.operation, 'process-via-plugin');
+  assert.match(local.pending_send.items[0].url, /abcdefghijk/);
+  assert.match(toasts.at(-1), /vault name/i);
+});
+
+test('every locale has the same message keys', () => {
+  const keys = (locale) =>
+    Object.keys(
+      JSON.parse(readFileSync(new URL(`_locales/${locale}/messages.json`, dir), 'utf8')),
+    ).sort();
+  const en = keys('en');
+  for (const locale of ['zh_CN', 'ja']) assert.deepEqual(keys(locale), en, locale);
 });
