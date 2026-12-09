@@ -2,6 +2,7 @@ import { ProcessingMode, ProcessingResult, SupportedLanguage, VideoInput } from 
 
 import { errorMessage } from '../utils/errors';
 import { WriteFailedError, type PendingRecord } from './PendingResults';
+import type { TurnedAway } from './NoBackendPaths';
 export type JobState = 'queued' | 'running' | 'review' | 'success' | 'error' | 'cancelled';
 
 export interface JobLogEntry {
@@ -43,6 +44,8 @@ export interface Job {
   lite?: boolean;
   /** 轻量档边写边显示的笔记正文 */
   liveText?: string;
+  /** A transcript with no backend set up: it waits for a summary model, then runs on the light tier. */
+  waitsForModel?: boolean;
 }
 
 export interface JobSpec {
@@ -57,6 +60,7 @@ export interface JobSpec {
   /** 结果先进预览、不直接写笔记。必须在入队时就定，否则任务可能已经跑起来了 */
   awaitingWrite?: boolean;
   lite?: boolean;
+  waitsForModel?: boolean;
 }
 
 export interface JobProgress {
@@ -86,6 +90,42 @@ export class JobStore {
   private concurrency = 2;
   private cancelled = new Set<string>();
   private held = false;
+  private away: TurnedAway | null = null;
+
+  /** What the side panel did not queue because no backend is set up; drawn as a card until cleared. */
+  turnedAway(): TurnedAway | null {
+    return this.away;
+  }
+
+  setTurnedAway(away: TurnedAway | null) {
+    if (this.away === away) return;
+    this.away = away;
+    this.emit();
+  }
+
+  /** Queued jobs that only wait for a summary model. */
+  waitingForModel(): Job[] {
+    return this.jobs.filter((job) => job.state === 'queued' && job.waitsForModel);
+  }
+
+  /**
+   * A summary model became ready: each waiting job the light tier now takes runs there.
+   * Returns how many were released.
+   */
+  releaseModelWaits(takesLite: (job: Job) => boolean): number {
+    let released = 0;
+    for (const job of this.waitingForModel()) {
+      if (!takesLite(job)) continue;
+      job.waitsForModel = false;
+      job.lite = true;
+      released += 1;
+    }
+    if (released > 0) {
+      this.emit();
+      this.pump();
+    }
+    return released;
+  }
 
   /**
    * 后端不在时按住队列：排队的任务留着不发，放开后按原顺序接着跑。
@@ -160,6 +200,7 @@ export class JobStore {
       platform: spec.platform,
       awaitingWrite: spec.awaitingWrite === true,
       lite: spec.lite === true,
+      ...(spec.waitsForModel ? { waitsForModel: true } : {}),
       state: 'queued',
       createdAt: Date.now(),
       logs: [],
@@ -297,7 +338,7 @@ export class JobStore {
     while (this.running < this.concurrency) {
       // 队列被按住时，只有轻量档任务（不需要后端）照常往下走
       const next = this.jobs
-        .filter((job) => job.state === 'queued' && (!this.held || job.lite))
+        .filter((job) => job.state === 'queued' && !job.waitsForModel && (!this.held || job.lite))
         .pop();
       if (!next) return;
       void this.run(next);
