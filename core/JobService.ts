@@ -17,7 +17,13 @@ import {
 } from '../types';
 import { Job, JobProgress, JobStore } from './JobStore';
 import { type LiteVideoMeta, linkWantsPageCapture, liteDecision, runLiteJob } from './LiteRunner';
-import { backendNeverSetUp, describeTurnedAway } from './NoBackendPaths';
+import {
+  backendNeverSetUp,
+  describeTurnedAway,
+  mergeTurnedAway,
+  noBackendActions,
+  routeJob,
+} from './NoBackendPaths';
 import { kitChat } from './LiteChat';
 import { PendingResults, WriteFailedError } from './PendingResults';
 import { aiLang } from './AiKit';
@@ -122,7 +128,7 @@ export class JobService {
     const away = this.store.turnedAway();
     return (
       this.store.waitingForModel().length > 0 ||
-      (!!away && !away.infoOnly && !away.modelFree && !this.plugin.liteReady())
+      (!!away && noBackendActions(away, false).includes('model') && !this.plugin.liteReady())
     );
   }
 
@@ -194,10 +200,7 @@ export class JobService {
     // shows the ways without a backend instead. A transcript that only lacks a model waits for it.
     const waitsForModel = decisions.map(() => false);
     if (this.backendNeverSetUp()) {
-      const away = runnableDrafts.filter((_, i) => {
-        const decision = decisions[i];
-        return !decision.lite && decision.why !== 'no-key';
-      });
+      const away = runnableDrafts.filter((_, i) => routeJob(decisions[i], true) === 'away');
       if (away.length > 0) {
         this.store.setTurnedAway(
           describeTurnedAway(
@@ -210,7 +213,7 @@ export class JobService {
       decisions = kept.map((draft) => decisions[runnableDrafts.indexOf(draft)]);
       runnableDrafts.splice(0, runnableDrafts.length, ...kept);
       decisions.forEach((decision, i) => {
-        if (!decision.lite) waitsForModel[i] = true;
+        if (routeJob(decision, true) === 'model') waitsForModel[i] = true;
       });
       if (runnableDrafts.length === 0) return jsonCreated;
     }
@@ -276,6 +279,10 @@ export class JobService {
     const content = await this.plugin.app.vault.read(file);
     const done = this.plugin.settings.successStatusValue ?? 'success';
     if (!VideoUtils.isFinishedNote(content, done)) return this.submitFile(file, options);
+    // No copy for a run that has nowhere to go.
+    if (this.turnedAwayWithoutBackend(this.noteProcessor.buildVideoInput(content), options)) {
+      return null;
+    }
     // The copy is a new note: it gets its own record, starting from the original's highlights.
     const copiedFrom = this.recordIdOf(file);
     const copy = await this.noteFactory.copyForRerun(file);
@@ -312,10 +319,16 @@ export class JobService {
       return null;
     }
     const decision = this.liteFor(withAnalysisOptions(input, options), options.mode);
-    const lite = decision.lite;
-    // A transcript with no backend ever set up only lacks a model: it waits for one.
-    const waitsForModel = !decision.lite && decision.why === 'no-key' && this.backendNeverSetUp();
-    if (!lite && !waitsForModel)
+    // With no backend ever set up, a transcript only lacks a model and waits for one; anything
+    // else would wait forever, so the note stays as it is and the card says what to do.
+    const route = routeJob(decision, this.backendNeverSetUp());
+    if (route === 'away') {
+      this.showTurnedAway(input, options.mode);
+      return null;
+    }
+    const lite = route === 'lite';
+    const waitsForModel = route === 'model';
+    if (route === 'backend')
       await this.waitForBackendOrExplain([withAnalysisOptions(input, options)], options.mode);
 
     await this.updateCourseProgressForFile(file, 'queued', 0, input.artifactId);
@@ -337,6 +350,81 @@ export class JobService {
       await this.updateCourseProgressForFile(file, 'pending', 0, input.artifactId);
       throw error;
     }
+  }
+
+  /** Whether running this note now would need a backend nobody set up. Changes nothing. */
+  async needsMissingBackend(file: TFile, mode: ProcessingMode): Promise<boolean> {
+    if (!this.backendNeverSetUp()) return false;
+    const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(file));
+    return routeJob(this.liteFor(input, mode), true) === 'away';
+  }
+
+  /** Whether this input, run from a note, needs a backend nobody set up; if so, says so. */
+  private turnedAwayWithoutBackend(input: VideoInput, options: SubmitOptions): boolean {
+    if (!input.url && !input.transcript && !input.localFile && !input.localFiles?.length) {
+      return false;
+    }
+    const decision = this.liteFor(withAnalysisOptions(input, options), options.mode);
+    if (routeJob(decision, this.backendNeverSetUp()) !== 'away') return false;
+    this.showTurnedAway(input, options.mode);
+    return true;
+  }
+
+  private awayNotice: Notice | null = null;
+  private awayNoticeAt = 0;
+
+  /**
+   * A note run from the library, a re-run or the extension that needs a backend nobody set up:
+   * the side panel's card, and a short notice (the panel may be closed) with a button to it.
+   * Notes turned away in a row (a batch) add up on one card and one notice.
+   */
+  private showTurnedAway(input: VideoInput, mode: ProcessingMode) {
+    const fresh = describeTurnedAway([input], mode, { fromNote: true });
+    const current = this.store.turnedAway();
+    const inRow = Date.now() - this.awayNoticeAt < AWAY_NOTICE_MS && !!current?.fromNote;
+    const away = inRow && current ? mergeTurnedAway(current, fresh) : fresh;
+    this.store.setTurnedAway(away);
+    this.awayNoticeAt = Date.now();
+    this.awayNotice?.hide();
+    const fragment = createFragment();
+    const box = fragment.createDiv({ cls: 'vs-backend-notice' });
+    box.createDiv({
+      cls: 'vs-backend-notice-title',
+      text:
+        away.count > 1
+          ? tr(
+              `${away.count} 篇没有开始：要后端`,
+              `${away.count} notes not started: they need the backend`,
+              `${away.count} 件は開始していません：バックエンドが必要です`,
+            )
+          : tr(
+              '没有开始：这篇要后端',
+              'Not started: this needs the backend',
+              '開始していません：バックエンドが必要です',
+            ),
+    });
+    const button = box.createEl('button', {
+      text: tr('看办法', 'See options', '方法を見る'),
+      attr: { type: 'button' },
+    });
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.awayNotice?.hide();
+      void this.plugin.showJobsPanel();
+    });
+    this.awayNotice = new Notice(fragment, AWAY_NOTICE_MS);
+  }
+
+  /** A pasted transcript for a failed job: it goes where a new transcript would. */
+  retryWithTranscript(job: Job, transcript: string) {
+    this.store.retryWithTranscript(job.id, transcript, (retried) => {
+      // With a backend set up, the job goes where it went before.
+      if (!this.backendNeverSetUp()) return undefined;
+      const route = routeJob(this.liteFor(retried.input, retried.mode), true);
+      if (route === 'lite') return { lite: true };
+      if (route === 'model') return { lite: false, waitsForModel: true };
+      return undefined;
+    });
   }
 
   async cancel(job: Job) {
@@ -1388,6 +1476,9 @@ export class JobService {
     return job.noteCtime === undefined || file.stat.ctime === job.noteCtime ? file : null;
   }
 }
+
+/** How long the notice for notes turned away stays, and how close in time they share it. */
+const AWAY_NOTICE_MS = 8000;
 
 function basenameOf(path: string): string {
   const name = path.split('/').pop() || path;

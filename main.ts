@@ -1664,6 +1664,11 @@ export default class VideoSummaryPlugin extends Plugin {
     );
   }
 
+  /** Opens the side panel on its Jobs tab (from a notice the person clicked). */
+  async showJobsPanel(): Promise<void> {
+    (await this.activateView())?.showJobs();
+  }
+
   private async activateView(): Promise<VideoSummaryView | null> {
     const { workspace } = this.app;
 
@@ -3352,17 +3357,20 @@ export default class VideoSummaryPlugin extends Plugin {
           return;
         }
       }
-      new Notice(
-        result.status === 'created'
-          ? tr('已捕获，开始处理', 'Captured; processing')
-          : tr('该来源已存在，开始重新处理', 'Already captured; processing again'),
-      );
       const requestedMode = (params.mode || '').trim() as ProcessingMode;
       const mode: ProcessingMode = ['summary', 'transcript-only', 'info-only'].includes(
         requestedMode,
       )
         ? requestedMode
         : this.settings.defaultMode;
+      // Not "processing" when it cannot start: the run below says what is missing instead.
+      if (!(await this.jobService.needsMissingBackend(file, mode))) {
+        new Notice(
+          result.status === 'created'
+            ? tr('已捕获，开始处理', 'Captured; processing')
+            : tr('该来源已存在，开始重新处理', 'Already captured; processing again'),
+        );
+      }
       const activeProcessing = this.captureProcessingLocks.get(result.entry.source_hash);
       if (activeProcessing) {
         new Notice(

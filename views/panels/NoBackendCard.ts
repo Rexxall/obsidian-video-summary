@@ -89,6 +89,13 @@ export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, aw
 function rowText(action: NoBackendAction, away: TurnedAway): string {
   switch (action) {
     case 'model':
+      if (away.fromNote) {
+        return tr(
+          '扩展要先选总结模型。',
+          'The extension needs a summary model.',
+          '拡張機能には要約モデルが必要です。',
+        );
+      }
       return away.capture
         ? tr(
             '扩展和贴文稿都要先选总结模型。',

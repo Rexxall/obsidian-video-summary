@@ -177,7 +177,7 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
           new Notice(tr('先贴一份文稿', 'Paste a transcript first'));
           return;
         }
-        ctx.plugin.jobs.retryWithTranscript(job.id, area.value);
+        ctx.plugin.jobService.retryWithTranscript(job, area.value);
         ctx.closeDetail();
       },
       'is-primary is-fill',

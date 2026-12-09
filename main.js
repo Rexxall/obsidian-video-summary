@@ -17751,22 +17751,47 @@ var CAPTURE_STORE_URL = "https://chromewebstore.google.com/detail/video-summary-
 function backendNeverSetUp(facts) {
   return facts.liteEnabled && !facts.hasBackend && !facts.backendDir.trim();
 }
-function describeTurnedAway(inputs, mode) {
+function routeJob(decision2, neverSetUp) {
+  if (decision2.lite) return "lite";
+  if (!neverSetUp) return "backend";
+  return decision2.why === "no-key" ? "model" : "away";
+}
+function describeTurnedAway(inputs, mode, options = {}) {
   const urls = inputs.map((input) => (input.url || "").trim()).filter(Boolean);
+  const files = inputs.flatMap(
+    (input) => input.localFiles?.length ? input.localFiles : input.localFile ? [input.localFile] : []
+  );
   const away = {
     count: inputs.length,
     local: inputs.some((input) => !!input.localFile || !!input.localFiles?.length),
     capture: inputs.some((input) => linkWantsPageCapture(input, true, mode)),
     youtube: urls.some((url) => !!youTubeVideoId(url)),
-    urls
+    urls,
+    files
   };
+  if (options.fromNote) away.fromNote = true;
   if (mode === "info-only") away.infoOnly = true;
   if (mode === "transcript-only") away.modelFree = true;
   return away;
 }
+function mergeTurnedAway(a, b) {
+  const merged = {
+    count: a.count + b.count,
+    local: a.local || b.local,
+    capture: a.capture || b.capture,
+    youtube: a.youtube || b.youtube,
+    urls: [...a.urls, ...b.urls],
+    files: [...a.files, ...b.files]
+  };
+  if (a.fromNote && b.fromNote) merged.fromNote = true;
+  if (a.infoOnly && b.infoOnly) merged.infoOnly = true;
+  if (a.modelFree && b.modelFree) merged.modelFree = true;
+  return merged;
+}
 function noBackendActions(away, modelReady) {
   if (away.infoOnly) return ["backend"];
-  const paths = away.capture ? ["extension", "paste"] : ["paste"];
+  const paths = away.fromNote ? away.capture ? ["extension"] : [] : away.capture ? ["extension", "paste"] : ["paste"];
+  if (paths.length === 0) return ["backend"];
   if (!modelReady) return ["model", paths[0], "backend"];
   return [...paths, "backend"];
 }
@@ -17834,6 +17859,13 @@ function renderNoBackendCard(container, ctx, away) {
 function rowText(action, away) {
   switch (action) {
     case "model":
+      if (away.fromNote) {
+        return tr(
+          "\u6269\u5C55\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B\u3002",
+          "The extension needs a summary model.",
+          "\u62E1\u5F35\u6A5F\u80FD\u306B\u306F\u8981\u7D04\u30E2\u30C7\u30EB\u304C\u5FC5\u8981\u3067\u3059\u3002"
+        );
+      }
       return away.capture ? tr(
         "\u6269\u5C55\u548C\u8D34\u6587\u7A3F\u90FD\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B\u3002",
         "The extension and a pasted transcript both need a summary model.",
@@ -19679,7 +19711,7 @@ function renderSourceHealth(body, ctx, job) {
           new import_obsidian20.Notice(tr("\u5148\u8D34\u4E00\u4EFD\u6587\u7A3F", "Paste a transcript first"));
           return;
         }
-        ctx.plugin.jobs.retryWithTranscript(job.id, area.value);
+        ctx.plugin.jobService.retryWithTranscript(job, area.value);
         ctx.closeDetail();
       },
       "is-primary is-fill"
@@ -20748,6 +20780,12 @@ var VideoSummaryView = class extends import_obsidian22.ItemView {
     this.state.inputDraft = text2;
     this.state.detail = null;
     this.renderAll();
+  }
+  /** The Jobs tab, where the card for work that needs a backend is. */
+  showJobs() {
+    this.state.tab = "jobs";
+    this.state.detail = null;
+    this.renderPanels();
   }
   /** Open a persisted artifact and optionally seek its synchronized reader. */
   openArtifact(notePath, artifactId, seekSeconds) {
@@ -22176,7 +22214,7 @@ var JobStore = class {
   /**
    * 链接拿不到文稿时，用户贴的文稿接着跑同一个任务：标题、目标笔记和来源链接都不变，后端不再下载或转写。
    */
-  retryWithTranscript(id, transcript) {
+  retryWithTranscript(id, transcript, route) {
     const job = this.get(id);
     const text2 = transcript.trim();
     if (!job || !text2) return;
@@ -22189,6 +22227,12 @@ var JobStore = class {
       sourceUrl: source,
       transcript: text2
     };
+    const next = route?.(job);
+    if (next) {
+      job.lite = next.lite;
+      if (next.waitsForModel) job.waitsForModel = true;
+      else delete job.waitsForModel;
+    }
     this.log(id, "\u6539\u7528\u7C98\u8D34\u7684\u6587\u7A3F");
     this.retry(id);
   }
@@ -24430,6 +24474,8 @@ var JobService = class {
     this.releasingToBackend = false;
     /** Re-run copies made this session that have no record yet, and the record each came from. */
     this.copyOrigins = /* @__PURE__ */ new Map();
+    this.awayNotice = null;
+    this.awayNoticeAt = 0;
     this.claimLocks = new ClaimLocks();
     this.plugin = plugin;
     this.store = store;
@@ -24453,7 +24499,7 @@ var JobService = class {
   }
   waitsForModel() {
     const away = this.store.turnedAway();
-    return this.store.waitingForModel().length > 0 || !!away && !away.infoOnly && !away.modelFree && !this.plugin.liteReady();
+    return this.store.waitingForModel().length > 0 || !!away && noBackendActions(away, false).includes("model") && !this.plugin.liteReady();
   }
   modelMaybeReady() {
     if (!this.waitsForModel()) {
@@ -24509,10 +24555,7 @@ var JobService = class {
     );
     const waitsForModel = decisions.map(() => false);
     if (this.backendNeverSetUp()) {
-      const away = runnableDrafts.filter((_, i) => {
-        const decision2 = decisions[i];
-        return !decision2.lite && decision2.why !== "no-key";
-      });
+      const away = runnableDrafts.filter((_, i) => routeJob(decisions[i], true) === "away");
       if (away.length > 0) {
         this.store.setTurnedAway(
           describeTurnedAway(
@@ -24525,7 +24568,7 @@ var JobService = class {
       decisions = kept.map((draft) => decisions[runnableDrafts.indexOf(draft)]);
       runnableDrafts.splice(0, runnableDrafts.length, ...kept);
       decisions.forEach((decision2, i) => {
-        if (!decision2.lite) waitsForModel[i] = true;
+        if (routeJob(decision2, true) === "model") waitsForModel[i] = true;
       });
       if (runnableDrafts.length === 0) return jsonCreated;
     }
@@ -24580,6 +24623,9 @@ var JobService = class {
     const content = await this.plugin.app.vault.read(file);
     const done = this.plugin.settings.successStatusValue ?? "success";
     if (!VideoUtils.isFinishedNote(content, done)) return this.submitFile(file, options);
+    if (this.turnedAwayWithoutBackend(this.noteProcessor.buildVideoInput(content), options)) {
+      return null;
+    }
     const copiedFrom = this.recordIdOf(file);
     const copy = await this.noteFactory.copyForRerun(file);
     this.copyOrigins.set(copy.path, copiedFrom);
@@ -24610,9 +24656,14 @@ var JobService = class {
       return null;
     }
     const decision2 = this.liteFor(withAnalysisOptions(input, options), options.mode);
-    const lite = decision2.lite;
-    const waitsForModel = !decision2.lite && decision2.why === "no-key" && this.backendNeverSetUp();
-    if (!lite && !waitsForModel)
+    const route = routeJob(decision2, this.backendNeverSetUp());
+    if (route === "away") {
+      this.showTurnedAway(input, options.mode);
+      return null;
+    }
+    const lite = route === "lite";
+    const waitsForModel = route === "model";
+    if (route === "backend")
       await this.waitForBackendOrExplain([withAnalysisOptions(input, options)], options.mode);
     await this.updateCourseProgressForFile(file, "queued", 0, input.artifactId);
     try {
@@ -24633,6 +24684,70 @@ var JobService = class {
       await this.updateCourseProgressForFile(file, "pending", 0, input.artifactId);
       throw error;
     }
+  }
+  /** Whether running this note now would need a backend nobody set up. Changes nothing. */
+  async needsMissingBackend(file, mode) {
+    if (!this.backendNeverSetUp()) return false;
+    const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(file));
+    return routeJob(this.liteFor(input, mode), true) === "away";
+  }
+  /** Whether this input, run from a note, needs a backend nobody set up; if so, says so. */
+  turnedAwayWithoutBackend(input, options) {
+    if (!input.url && !input.transcript && !input.localFile && !input.localFiles?.length) {
+      return false;
+    }
+    const decision2 = this.liteFor(withAnalysisOptions(input, options), options.mode);
+    if (routeJob(decision2, this.backendNeverSetUp()) !== "away") return false;
+    this.showTurnedAway(input, options.mode);
+    return true;
+  }
+  /**
+   * A note run from the library, a re-run or the extension that needs a backend nobody set up:
+   * the side panel's card, and a short notice (the panel may be closed) with a button to it.
+   * Notes turned away in a row (a batch) add up on one card and one notice.
+   */
+  showTurnedAway(input, mode) {
+    const fresh = describeTurnedAway([input], mode, { fromNote: true });
+    const current = this.store.turnedAway();
+    const inRow = Date.now() - this.awayNoticeAt < AWAY_NOTICE_MS && !!current?.fromNote;
+    const away = inRow && current ? mergeTurnedAway(current, fresh) : fresh;
+    this.store.setTurnedAway(away);
+    this.awayNoticeAt = Date.now();
+    this.awayNotice?.hide();
+    const fragment = createFragment();
+    const box = fragment.createDiv({ cls: "vs-backend-notice" });
+    box.createDiv({
+      cls: "vs-backend-notice-title",
+      text: away.count > 1 ? tr(
+        `${away.count} \u7BC7\u6CA1\u6709\u5F00\u59CB\uFF1A\u8981\u540E\u7AEF`,
+        `${away.count} notes not started: they need the backend`,
+        `${away.count} \u4EF6\u306F\u958B\u59CB\u3057\u3066\u3044\u307E\u305B\u3093\uFF1A\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059`
+      ) : tr(
+        "\u6CA1\u6709\u5F00\u59CB\uFF1A\u8FD9\u7BC7\u8981\u540E\u7AEF",
+        "Not started: this needs the backend",
+        "\u958B\u59CB\u3057\u3066\u3044\u307E\u305B\u3093\uFF1A\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059"
+      )
+    });
+    const button = box.createEl("button", {
+      text: tr("\u770B\u529E\u6CD5", "See options", "\u65B9\u6CD5\u3092\u898B\u308B"),
+      attr: { type: "button" }
+    });
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.awayNotice?.hide();
+      void this.plugin.showJobsPanel();
+    });
+    this.awayNotice = new import_obsidian26.Notice(fragment, AWAY_NOTICE_MS);
+  }
+  /** A pasted transcript for a failed job: it goes where a new transcript would. */
+  retryWithTranscript(job, transcript) {
+    this.store.retryWithTranscript(job.id, transcript, (retried) => {
+      if (!this.backendNeverSetUp()) return void 0;
+      const route = routeJob(this.liteFor(retried.input, retried.mode), true);
+      if (route === "lite") return { lite: true };
+      if (route === "model") return { lite: false, waitsForModel: true };
+      return void 0;
+    });
   }
   async cancel(job) {
     this.store.cancel(job.id);
@@ -25529,6 +25644,7 @@ ${buildInsertionContent(result)}`
     return job.noteCtime === void 0 || file.stat.ctime === job.noteCtime ? file : null;
   }
 };
+var AWAY_NOTICE_MS = 8e3;
 function basenameOf(path) {
   const name = path.split("/").pop() || path;
   return name.replace(/\.md$/i, "");
@@ -32114,6 +32230,10 @@ Suggestion: ${result.hint}`) : "";
       )
     );
   }
+  /** Opens the side panel on its Jobs tab (from a notice the person clicked). */
+  async showJobsPanel() {
+    (await this.activateView())?.showJobs();
+  }
   async activateView() {
     const { workspace } = this.app;
     let leaf;
@@ -33533,13 +33653,15 @@ Confirm only if you recognise where it came from.`
           return;
         }
       }
-      new import_obsidian35.Notice(
-        result.status === "created" ? tr("\u5DF2\u6355\u83B7\uFF0C\u5F00\u59CB\u5904\u7406", "Captured; processing") : tr("\u8BE5\u6765\u6E90\u5DF2\u5B58\u5728\uFF0C\u5F00\u59CB\u91CD\u65B0\u5904\u7406", "Already captured; processing again")
-      );
       const requestedMode = (params.mode || "").trim();
       const mode = ["summary", "transcript-only", "info-only"].includes(
         requestedMode
       ) ? requestedMode : this.settings.defaultMode;
+      if (!await this.jobService.needsMissingBackend(file, mode)) {
+        new import_obsidian35.Notice(
+          result.status === "created" ? tr("\u5DF2\u6355\u83B7\uFF0C\u5F00\u59CB\u5904\u7406", "Captured; processing") : tr("\u8BE5\u6765\u6E90\u5DF2\u5B58\u5728\uFF0C\u5F00\u59CB\u91CD\u65B0\u5904\u7406", "Already captured; processing again")
+        );
+      }
       const activeProcessing = this.captureProcessingLocks.get(result.entry.source_hash);
       if (activeProcessing) {
         new import_obsidian35.Notice(

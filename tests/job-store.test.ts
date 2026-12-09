@@ -132,10 +132,56 @@ void test('the no-backend card is kept on the store until it is cleared', () => 
     capture: true,
     youtube: true,
     urls: ['https://youtu.be/x'],
+    files: [],
   };
   jobs.setTurnedAway(away);
   assert.equal(jobs.turnedAway(), away);
   jobs.setTurnedAway(null);
   assert.equal(jobs.turnedAway(), null);
   assert.equal(emits, 2);
+});
+
+void test('a pasted transcript retries on the route given for it, else as before', async () => {
+  const seen: Array<boolean | undefined> = [];
+  const jobs = new JobStore();
+  jobs.setRunner(async (job) => {
+    seen.push(job.lite);
+    if (!job.input.transcript) throw new Error('No subtitles found for this video');
+    return { summary: 'done' };
+  });
+  const spec = {
+    title: 'A video',
+    input: { url: 'https://www.youtube.com/watch?v=abc' },
+    mode: 'summary' as const,
+    language: 'en' as const,
+    useCache: true,
+  };
+
+  // No route (a backend is set up): the job keeps going where it went.
+  const kept = jobs.enqueue(spec);
+  await jobs.waitFor(kept.id);
+  jobs.retryWithTranscript(kept.id, 'the words');
+  assert.equal((await jobs.waitFor(kept.id))?.state, 'success');
+  assert.deepEqual(seen, [false, false]);
+
+  // The light tier takes the transcript.
+  seen.length = 0;
+  const lite = jobs.enqueue(spec);
+  await jobs.waitFor(lite.id);
+  jobs.retryWithTranscript(lite.id, 'the words', () => ({ lite: true }));
+  assert.equal((await jobs.waitFor(lite.id))?.state, 'success');
+  assert.deepEqual(seen, [false, true]);
+
+  // Only a model is missing: the job waits for one instead of going to a backend.
+  seen.length = 0;
+  const waiting = jobs.enqueue(spec);
+  await jobs.waitFor(waiting.id);
+  jobs.retryWithTranscript(waiting.id, 'the words', () => ({ lite: false, waitsForModel: true }));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(jobs.get(waiting.id)?.state, 'queued');
+  assert.deepEqual(
+    jobs.waitingForModel().map((job) => job.id),
+    [waiting.id],
+  );
+  assert.deepEqual(seen, [false]);
 });

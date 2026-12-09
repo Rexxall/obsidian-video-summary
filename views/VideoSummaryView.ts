@@ -154,6 +154,13 @@ export class VideoSummaryView extends ItemView {
     this.renderAll();
   }
 
+  /** The Jobs tab, where the card for work that needs a backend is. */
+  showJobs(): void {
+    this.state.tab = 'jobs';
+    this.state.detail = null;
+    this.renderPanels();
+  }
+
   /** Open a persisted artifact and optionally seek its synchronized reader. */
   openArtifact(notePath: string, artifactId: string, seekSeconds?: number): void {
     this.state.tab = 'library';

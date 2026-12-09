@@ -4,7 +4,7 @@
  */
 import type { ProcessingMode, VideoInput } from '../types';
 import { youTubeVideoId } from './NoteStyle';
-import { linkWantsPageCapture } from './LiteRunner';
+import { type LiteDecision, linkWantsPageCapture } from './LiteRunner';
 
 /** Video Summary Capture in the Chrome Web Store (Chrome, Edge, Brave and other Chromium browsers). */
 export const CAPTURE_STORE_URL =
@@ -28,6 +28,18 @@ export function backendNeverSetUp(facts: BackendSetupFacts): boolean {
   return facts.liteEnabled && !facts.hasBackend && !facts.backendDir.trim();
 }
 
+/**
+ * Where a job goes: the light tier; the backend; with no backend ever set up, a transcript that
+ * only lacks a summary model waits for one, and anything else is not queued ('away').
+ */
+export type JobRoute = 'lite' | 'backend' | 'model' | 'away';
+
+export function routeJob(decision: LiteDecision, neverSetUp: boolean): JobRoute {
+  if (decision.lite) return 'lite';
+  if (!neverSetUp) return 'backend';
+  return decision.why === 'no-key' ? 'model' : 'away';
+}
+
 /** The inputs that were not queued because they need a backend. */
 export interface TurnedAway {
   count: number;
@@ -39,35 +51,72 @@ export interface TurnedAway {
   youtube: boolean;
   /** Their links, put back in the input. */
   urls: string[];
+  /** Their local file names, put back where they were typed. */
+  files: string[];
+  /** Run from a note (the library, a re-run, the extension): there is no box to paste into. */
+  fromNote?: boolean;
   /** Info-only mode always needs the backend. */
   infoOnly?: boolean;
   /** Transcript-only mode: the light tier takes a transcript without a summary model. */
   modelFree?: boolean;
 }
 
-export function describeTurnedAway(inputs: VideoInput[], mode: ProcessingMode): TurnedAway {
+export function describeTurnedAway(
+  inputs: VideoInput[],
+  mode: ProcessingMode,
+  options: { fromNote?: boolean } = {},
+): TurnedAway {
   const urls = inputs.map((input) => (input.url || '').trim()).filter(Boolean);
+  const files = inputs.flatMap((input) =>
+    input.localFiles?.length ? input.localFiles : input.localFile ? [input.localFile] : [],
+  );
   const away: TurnedAway = {
     count: inputs.length,
     local: inputs.some((input) => !!input.localFile || !!input.localFiles?.length),
     capture: inputs.some((input) => linkWantsPageCapture(input, true, mode)),
     youtube: urls.some((url) => !!youTubeVideoId(url)),
     urls,
+    files,
   };
+  if (options.fromNote) away.fromNote = true;
   if (mode === 'info-only') away.infoOnly = true;
   if (mode === 'transcript-only') away.modelFree = true;
   return away;
+}
+
+/** Two turned-away sets as one card: notes turned away in a row (a batch, several clicks). */
+export function mergeTurnedAway(a: TurnedAway, b: TurnedAway): TurnedAway {
+  const merged: TurnedAway = {
+    count: a.count + b.count,
+    local: a.local || b.local,
+    capture: a.capture || b.capture,
+    youtube: a.youtube || b.youtube,
+    urls: [...a.urls, ...b.urls],
+    files: [...a.files, ...b.files],
+  };
+  if (a.fromNote && b.fromNote) merged.fromNote = true;
+  if (a.infoOnly && b.infoOnly) merged.infoOnly = true;
+  if (a.modelFree && b.modelFree) merged.modelFree = true;
+  return merged;
 }
 
 export type NoBackendAction = 'model' | 'extension' | 'paste' | 'backend';
 
 /**
  * At most three, the most direct first. Both no-backend paths need a summary model, so without
- * one choosing it comes first and the paste path waits until the card is drawn again.
+ * one choosing it comes first and the paste path waits until the card is drawn again. A note run
+ * again has no box to paste into, so only the extension is offered there.
  */
 export function noBackendActions(away: TurnedAway, modelReady: boolean): NoBackendAction[] {
   if (away.infoOnly) return ['backend'];
-  const paths: NoBackendAction[] = away.capture ? ['extension', 'paste'] : ['paste'];
+  const paths: NoBackendAction[] = away.fromNote
+    ? away.capture
+      ? ['extension']
+      : []
+    : away.capture
+      ? ['extension', 'paste']
+      : ['paste'];
+  if (paths.length === 0) return ['backend'];
   if (!modelReady) return ['model', paths[0], 'backend'];
   return [...paths, 'backend'];
 }

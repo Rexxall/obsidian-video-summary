@@ -4,7 +4,9 @@ import {
   CAPTURE_STORE_URL,
   backendNeverSetUp,
   describeTurnedAway,
+  mergeTurnedAway,
   noBackendActions,
+  routeJob,
 } from '../core/NoBackendPaths';
 import { setInterfaceLanguage, tr } from '../utils/i18n';
 
@@ -33,6 +35,7 @@ void test('turned-away inputs say what kind they are and whether the extension c
       capture: true,
       youtube: true,
       urls: ['https://www.youtube.com/watch?v=dQw4w9WgXcQ'],
+      files: [],
     },
   );
 
@@ -95,4 +98,63 @@ void test('tr gives Japanese only where a string has it, and English otherwise',
   } finally {
     setInterfaceLanguage('zh');
   }
+});
+
+void test('a job goes to the light tier, the backend, a model wait, or is not queued', () => {
+  // A backend was set up: whatever the light tier does not take goes there, as before.
+  assert.equal(routeJob({ lite: true }, false), 'lite');
+  assert.equal(routeJob({ lite: false, why: 'no-key' }, false), 'backend');
+  assert.equal(routeJob({ lite: false, why: 'no-transcript' }, false), 'backend');
+  // No backend ever set up: a transcript waits for a model, the rest are not queued.
+  assert.equal(routeJob({ lite: true }, true), 'lite');
+  assert.equal(routeJob({ lite: false, why: 'no-key' }, true), 'model');
+  for (const why of ['no-transcript', 'local', 'mode', 'reprocess'] as const) {
+    assert.equal(routeJob({ lite: false, why }, true), 'away', why);
+  }
+});
+
+void test('turned-away local files keep their names, to be put back in the box', () => {
+  const mixed = describeTurnedAway(
+    [{ localFile: 'lecture-01.mp4' }, { url: 'https://vimeo.com/76979871' }],
+    'summary',
+  );
+  assert.deepEqual(mixed.files, ['lecture-01.mp4']);
+  assert.deepEqual(mixed.urls, ['https://vimeo.com/76979871']);
+});
+
+void test('a note run from the library or the extension is not offered the paste box', () => {
+  const yt = describeTurnedAway([{ url: 'https://youtu.be/dQw4w9WgXcQ' }], 'summary', {
+    fromNote: true,
+  });
+  assert.equal(yt.fromNote, true);
+  assert.deepEqual(noBackendActions(yt, true), ['extension', 'backend']);
+  assert.deepEqual(noBackendActions(yt, false), ['model', 'extension', 'backend']);
+
+  const other = describeTurnedAway([{ url: 'https://vimeo.com/76979871' }], 'summary', {
+    fromNote: true,
+  });
+  assert.deepEqual(noBackendActions(other, true), ['backend']);
+  assert.deepEqual(noBackendActions(other, false), ['backend']);
+
+  const file = describeTurnedAway([{ localFile: 'a.mp4' }], 'summary', { fromNote: true });
+  assert.deepEqual(noBackendActions(file, false), ['backend']);
+});
+
+void test('notes turned away one after another add up on one card', () => {
+  const a = describeTurnedAway([{ url: 'https://vimeo.com/76979871' }], 'summary', {
+    fromNote: true,
+  });
+  const b = describeTurnedAway([{ url: 'https://youtu.be/dQw4w9WgXcQ' }], 'summary', {
+    fromNote: true,
+  });
+  const c = describeTurnedAway([{ localFile: 'a.mp4' }], 'summary', { fromNote: true });
+  const all = mergeTurnedAway(mergeTurnedAway(a, b), c);
+  assert.equal(all.count, 3);
+  assert.equal(all.capture, true);
+  assert.equal(all.youtube, true);
+  assert.equal(all.local, true);
+  assert.equal(all.fromNote, true);
+  assert.deepEqual(all.urls, ['https://vimeo.com/76979871', 'https://youtu.be/dQw4w9WgXcQ']);
+  assert.deepEqual(all.files, ['a.mp4']);
+  assert.equal(all.infoOnly, undefined);
 });
