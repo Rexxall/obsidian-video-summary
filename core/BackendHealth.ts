@@ -86,6 +86,17 @@ export function endpointOrigin(url: string): string {
   }
 }
 
+/** A starting snapshot; the settings step only when there is one. */
+function startingSnapshot(
+  diagnosis: BackendDiagnosis | undefined,
+  step: string | undefined,
+  settingsStep: string | undefined,
+): BackendSnapshot {
+  const snapshot: BackendSnapshot = { status: 'starting', diagnosis, step };
+  if (settingsStep !== undefined && settingsStep !== step) snapshot.settingsStep = settingsStep;
+  return snapshot;
+}
+
 export type BackendStatus = 'unknown' | 'checking' | 'online' | 'offline' | 'starting';
 
 export interface BackendSnapshot {
@@ -93,6 +104,8 @@ export interface BackendSnapshot {
   diagnosis?: BackendDiagnosis;
   /** What the start sequence is doing right now; only while status is 'starting'. */
   step?: string;
+  /** The same step for the settings page, which is not in Japanese: set only when it differs. */
+  settingsStep?: string;
 }
 
 /**
@@ -151,7 +164,7 @@ export class BackendMonitor {
   /** A result learned elsewhere, for example a running job that lost its backend. */
   record(diagnosis: BackendDiagnosis) {
     if (this.starting && !diagnosis.ok) {
-      this.set({ status: 'starting', diagnosis, step: this.current.step });
+      this.set(startingSnapshot(diagnosis, this.current.step, this.current.settingsStep));
       return;
     }
     this.set({ status: diagnosis.ok ? 'online' : 'offline', diagnosis });
@@ -162,13 +175,13 @@ export class BackendMonitor {
     this.set({ status: 'unknown' });
   }
 
-  beginStart(step?: string) {
+  beginStart(step?: string, settingsStep?: string) {
     this.starting = true;
-    this.set({ status: 'starting', diagnosis: this.current.diagnosis, step });
+    this.set(startingSnapshot(this.current.diagnosis, step, settingsStep));
   }
 
-  setStep(step: string) {
-    if (this.starting) this.set({ status: 'starting', diagnosis: this.current.diagnosis, step });
+  setStep(step: string, settingsStep?: string) {
+    if (this.starting) this.set(startingSnapshot(this.current.diagnosis, step, settingsStep));
   }
 
   endStart() {

@@ -3661,9 +3661,10 @@ class VideoSummarySettingTab extends PluginSettingTab {
     if (this.connectionOpen === null) this.connectionOpen = !ready();
     const paint = () => {
       const snapshot = backend.monitor.snapshot();
+      // The settings page is English in a Japanese Obsidian: its status word is too.
       const word = tr(
-        `后端${statusWord(snapshot, this.plugin.liteReady())}`,
-        `Backend ${statusWord(snapshot, this.plugin.liteReady())}`,
+        `后端${statusWord(snapshot, this.plugin.liteReady(), 'settings')}`,
+        `Backend ${statusWord(snapshot, this.plugin.liteReady(), 'settings')}`,
       );
       const lite = this.plugin.settings.liteTierEnabled
         ? tr('轻量档开', 'light tier on')
@@ -3759,13 +3760,14 @@ class VideoSummarySettingTab extends PluginSettingTab {
       dot.className = `vs-backend-dot ${statusClass(snapshot, this.plugin.liteReady())}`;
       const reason =
         snapshot.status === 'offline' && snapshot.diagnosis?.fault !== 'not-configured'
-          ? faultReason(snapshot.diagnosis, backend.endpoint())
+          ? faultReason(snapshot.diagnosis, backend.endpoint(), 'settings')
           : snapshot.status === 'starting'
-            ? snapshot.step || ''
+            ? snapshot.settingsStep || snapshot.step || ''
             : '';
+      // The settings page is English in a Japanese Obsidian: its status word is too.
       const word = tr(
-        `后端${statusWord(snapshot, this.plugin.liteReady())}`,
-        `Backend ${statusWord(snapshot, this.plugin.liteReady())}`,
+        `后端${statusWord(snapshot, this.plugin.liteReady(), 'settings')}`,
+        `Backend ${statusWord(snapshot, this.plugin.liteReady(), 'settings')}`,
       );
       label.setText(reason ? `${word} · ${reason}` : word);
     };

@@ -368,3 +368,18 @@ void test('a backend that is up but slow to answer the check gets one longer try
     VideoSummaryAPI.transport = original;
   }
 });
+
+void test('a start step keeps a settings-page wording beside the panel one, through a failed check', () => {
+  const monitor = new BackendMonitor(async () => offline());
+  monitor.beginStart('Docker を待っています', 'Waiting for Docker');
+  assert.equal(monitor.snapshot().settingsStep, 'Waiting for Docker');
+  monitor.record(offline());
+  assert.equal(monitor.snapshot().step, 'Docker を待っています');
+  assert.equal(monitor.snapshot().settingsStep, 'Waiting for Docker');
+  monitor.setStep('コンテナを起動中', 'Starting the container');
+  assert.equal(monitor.snapshot().settingsStep, 'Starting the container');
+  // The same words on both: no second copy.
+  monitor.setStep('Starting the container', 'Starting the container');
+  assert.equal('settingsStep' in monitor.snapshot(), false);
+  monitor.endStart();
+});

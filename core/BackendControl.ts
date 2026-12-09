@@ -180,16 +180,19 @@ export class BackendControl {
     return parent && pathExists(joinPath(parent, 'compose.yaml')) ? parent : '';
   }
 
-  private stepText(step: LaunchStep): string {
+  /** The settings page takes the step without its Japanese (it is still English there). */
+  private stepText(step: LaunchStep, surface: 'panel' | 'settings' = 'panel'): string {
+    const say = (zh: string, en: string, ja: string) =>
+      surface === 'settings' ? tr(zh, en) : tr(zh, en, ja);
     if (step === 'engine') {
       const app = dockerEngineApp();
       return app
-        ? tr(`正在打开 ${app.name}`, `Opening ${app.name}`, `${app.name} を開いています`)
-        : tr('正在等 Docker', 'Waiting for Docker', 'Docker を待っています');
+        ? say(`正在打开 ${app.name}`, `Opening ${app.name}`, `${app.name} を開いています`)
+        : say('正在等 Docker', 'Waiting for Docker', 'Docker を待っています');
     }
     if (step === 'container')
-      return tr('正在启动容器', 'Starting the container', 'コンテナを起動中');
-    return tr(
+      return say('正在启动容器', 'Starting the container', 'コンテナを起動中');
+    return say(
       '等后端应答',
       'Waiting for the backend to answer',
       'バックエンドの応答を待っています',
@@ -210,7 +213,7 @@ export class BackendControl {
       port: endpointPort(this.endpoint()),
       backendDir: backendDir || undefined,
       hasEnvFile: backendDir ? pathExists(joinPath(backendDir, '.env')) : false,
-      onStep: (step) => this.monitor.setStep(this.stepText(step)),
+      onStep: (step) => this.monitor.setStep(this.stepText(step), this.stepText(step, 'settings')),
     });
   }
 
@@ -220,7 +223,7 @@ export class BackendControl {
     this.notice = null;
     this.lastStartFailure = '';
     const waiting = this.plugin.jobs.countByState('queued');
-    this.monitor.beginStart(this.stepText('engine'));
+    this.monitor.beginStart(this.stepText('engine'), this.stepText('engine', 'settings'));
     try {
       let result = await this.launchOnce(this.backendDir());
       if (!result.ok && result.stage === 'no-folder') {

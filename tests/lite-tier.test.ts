@@ -22,7 +22,8 @@ import {
 } from '../core/LiteRunner';
 import { JobStore } from '../core/JobStore';
 import { readableLive } from '../views/liveText';
-import { statusClass, statusWord } from '../views/backendText';
+import { faultReason, statusClass, statusWord } from '../views/backendText';
+import { setInterfaceLanguage } from '../utils/i18n';
 
 /** A chat that answers with `reply(messages)`, handing the text over a few characters at a time. */
 function chatOf(reply: (messages: ChatMessage[], jsonMode: boolean) => string, step = 9): Chat {
@@ -443,6 +444,31 @@ void test('with the light tier ready, a backend that was never set up is not sho
   assert.equal(statusWord(never), '未安装');
   // A backend that is set up but down is still a fault.
   assert.equal(statusClass(down, true), 'is-offline');
+});
+
+void test('the settings page gets the status word in English while the panel speaks Japanese', () => {
+  const never = {
+    status: 'offline' as const,
+    diagnosis: { ok: false, fault: 'not-configured' as const, checkedAt: 0 },
+  };
+  const down = {
+    status: 'offline' as const,
+    diagnosis: { ok: false, fault: 'unreachable' as const, checkedAt: 0 },
+  };
+  setInterfaceLanguage('ja');
+  try {
+    assert.equal(statusWord(never, true), '未設定 · ライトティア利用可');
+    assert.equal(statusWord(never, true, 'settings'), 'not set up · light tier ready');
+    assert.equal(statusWord(down, false, 'settings'), 'offline');
+    assert.equal(
+      faultReason(down.diagnosis, 'http://127.0.0.1:5678/webhook/x', 'settings'),
+      'the backend is not running',
+    );
+  } finally {
+    setInterfaceLanguage('zh');
+  }
+  // Chinese settings stay Chinese.
+  assert.equal(statusWord(never, true, 'settings'), '未安装 · 轻量档可用');
 });
 
 void test('details from the page are kept only when they look like what yt-dlp writes', () => {

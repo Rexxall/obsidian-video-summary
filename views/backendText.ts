@@ -3,25 +3,44 @@ import { LaunchResult } from '../core/BackendLauncher';
 import { tr } from '../utils/i18n';
 
 /**
+ * Where the words go: the side panel and status bar speak Japanese where Obsidian does; the
+ * settings page is still English there, so its lines take the English, never a mix.
+ */
+export type Surface = 'panel' | 'settings';
+
+function say(surface: Surface, zh: string, en: string, ja: string): string {
+  return surface === 'settings' ? tr(zh, en) : tr(zh, en, ja);
+}
+
+/**
  * One word for the status bar and the side panel. liteReady: the light tier can make notes
  * without a backend, so a backend that was never set up is not a fault.
  */
-export function statusWord(snapshot: BackendSnapshot, liteReady = false): string {
+export function statusWord(
+  snapshot: BackendSnapshot,
+  liteReady = false,
+  surface: Surface = 'panel',
+): string {
   switch (snapshot.status) {
     case 'online':
-      return tr('在线', 'online', 'オンライン');
+      return say(surface, '在线', 'online', 'オンライン');
     case 'offline':
       if (snapshot.diagnosis?.fault !== 'not-configured')
-        return tr('离线', 'offline', 'オフライン');
+        return say(surface, '离线', 'offline', 'オフライン');
       return liteReady
-        ? tr('未安装 · 轻量档可用', 'not set up · light tier ready', '未設定 · ライトティア利用可')
-        : tr('未安装', 'not set up', '未設定');
+        ? say(
+            surface,
+            '未安装 · 轻量档可用',
+            'not set up · light tier ready',
+            '未設定 · ライトティア利用可',
+          )
+        : say(surface, '未安装', 'not set up', '未設定');
     case 'starting':
-      return tr('启动中', 'starting', '起動中');
+      return say(surface, '启动中', 'starting', '起動中');
     case 'checking':
-      return tr('检查中', 'checking', '確認中');
+      return say(surface, '检查中', 'checking', '確認中');
     default:
-      return tr('未检查', 'not checked', '未確認');
+      return say(surface, '未检查', 'not checked', '未確認');
   }
 }
 
@@ -37,30 +56,35 @@ export function statusClass(snapshot: BackendSnapshot, liteReady = false): strin
 }
 
 /** A few words saying what is wrong. Never contains the address or the token. */
-export function faultReason(diagnosis: BackendDiagnosis | undefined, endpoint: string): string {
+export function faultReason(
+  diagnosis: BackendDiagnosis | undefined,
+  endpoint: string,
+  surface: Surface = 'panel',
+): string {
+  const t = (zh: string, en: string, ja: string) => say(surface, zh, en, ja);
   switch (diagnosis?.fault) {
     case 'not-configured':
-      return tr('还没安装后端', 'no backend yet', 'バックエンドがまだありません');
+      return t('还没安装后端', 'no backend yet', 'バックエンドがまだありません');
     case 'unreachable':
       return isLocalEndpoint(endpoint)
-        ? tr('后端没在运行', 'the backend is not running', 'バックエンドが動いていません')
-        : tr('连不上服务器', 'the server cannot be reached', 'サーバーに接続できません');
+        ? t('后端没在运行', 'the backend is not running', 'バックエンドが動いていません')
+        : t('连不上服务器', 'the server cannot be reached', 'サーバーに接続できません');
     case 'workflow-inactive':
-      return tr('工作流没激活', 'the workflow is not active', 'ワークフローが有効になっていません');
+      return t('工作流没激活', 'the workflow is not active', 'ワークフローが有効になっていません');
     case 'workflow-error':
-      return tr('工作流执行出错', 'the workflow failed', 'ワークフローの実行に失敗しました');
+      return t('工作流执行出错', 'the workflow failed', 'ワークフローの実行に失敗しました');
     case 'empty-response':
-      return tr(
+      return t(
         '工作流没有回内容',
         'the workflow sent nothing back',
         'ワークフローから何も返ってきません',
       );
     case 'auth':
-      return tr('口令不对', 'wrong token', 'トークンが違います');
+      return t('口令不对', 'wrong token', 'トークンが違います');
     case 'timeout':
-      return tr('没有应答', 'no answer', '応答がありません');
+      return t('没有应答', 'no answer', '応答がありません');
     case 'http':
-      return tr(
+      return t(
         `地址不对（HTTP ${diagnosis.status ?? '?'}）`,
         `wrong address (HTTP ${diagnosis.status ?? '?'})`,
         `アドレスが違います（HTTP ${diagnosis.status ?? '?'}）`,
