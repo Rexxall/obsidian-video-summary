@@ -55,6 +55,11 @@ void test('turned-away inputs say what kind they are and whether the extension c
   // Info-only never goes to the light tier, so the extension cannot help there.
   const info = describeTurnedAway([{ url: 'https://youtu.be/dQw4w9WgXcQ' }], 'info-only');
   assert.equal(info.capture, false);
+
+  // Transcript-only needs no summary model, so the card does not ask for one.
+  const plain = describeTurnedAway([{ url: 'https://youtu.be/dQw4w9WgXcQ' }], 'transcript-only');
+  assert.equal(plain.modelFree, true);
+  assert.equal(yt.modelFree, undefined);
 });
 
 void test('the card offers at most three actions, a model first when none is ready', () => {

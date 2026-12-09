@@ -41,6 +41,8 @@ export interface TurnedAway {
   urls: string[];
   /** Info-only mode always needs the backend. */
   infoOnly?: boolean;
+  /** Transcript-only mode: the light tier takes a transcript without a summary model. */
+  modelFree?: boolean;
 }
 
 export function describeTurnedAway(inputs: VideoInput[], mode: ProcessingMode): TurnedAway {
@@ -53,6 +55,7 @@ export function describeTurnedAway(inputs: VideoInput[], mode: ProcessingMode): 
     urls,
   };
   if (mode === 'info-only') away.infoOnly = true;
+  if (mode === 'transcript-only') away.modelFree = true;
   return away;
 }
 

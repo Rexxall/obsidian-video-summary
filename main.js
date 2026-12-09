@@ -17445,6 +17445,7 @@ function describeTurnedAway(inputs, mode) {
     urls
   };
   if (mode === "info-only") away.infoOnly = true;
+  if (mode === "transcript-only") away.modelFree = true;
   return away;
 }
 function noBackendActions(away, modelReady) {
@@ -17483,7 +17484,7 @@ function title(away) {
   );
 }
 function renderNoBackendCard(container, ctx, away) {
-  const modelReady = ctx.plugin.liteReady();
+  const modelReady = away.modelFree === true || ctx.plugin.liteReady();
   const heading = title(away);
   const card = container.createDiv({
     cls: "vs-job-card vs-nobackend",
@@ -17736,7 +17737,7 @@ function renderJobsPanel(container, ctx) {
       );
       const empty = container.lastElementChild;
       const actions = empty?.querySelector(".vs-empty-actions");
-      if (empty instanceof HTMLElement && actions) {
+      if (ctx.plugin.settings.liteTierEnabled !== false && empty instanceof HTMLElement && actions) {
         empty.insertBefore(noBackendHint(empty), actions);
       }
     } else {
@@ -21686,15 +21687,16 @@ var JobStore = class {
     return this.jobs.filter((job) => job.state === "queued" && job.waitsForModel);
   }
   /**
-   * A summary model became ready: each waiting job the light tier now takes runs there.
-   * Returns how many were released.
+   * A summary model became ready: each waiting job the light tier now takes runs there. With
+   * toBackend, the rest go to the backend instead. Returns how many were released.
    */
-  releaseModelWaits(takesLite) {
+  releaseModelWaits(takesLite, toBackend = false) {
     let released = 0;
     for (const job of this.waitingForModel()) {
-      if (!takesLite(job)) continue;
+      const lite = takesLite(job);
+      if (!lite && !toBackend) continue;
       job.waitsForModel = false;
-      job.lite = true;
+      job.lite = lite;
       released += 1;
     }
     if (released > 0) {
@@ -24109,6 +24111,7 @@ var JobService = class {
     this.liteControllers = /* @__PURE__ */ new Map();
     /** Looks every two seconds whether a summary model is ready, while a job or the card waits for one. */
     this.modelTimer = null;
+    this.releasingToBackend = false;
     /** Re-run copies made this session that have no record yet, and the record each came from. */
     this.copyOrigins = /* @__PURE__ */ new Map();
     this.claimLocks = new ClaimLocks();
@@ -24134,7 +24137,7 @@ var JobService = class {
   }
   waitsForModel() {
     const away = this.store.turnedAway();
-    return this.store.waitingForModel().length > 0 || !!away && !away.infoOnly && !this.plugin.liteReady();
+    return this.store.waitingForModel().length > 0 || !!away && !away.infoOnly && !away.modelFree && !this.plugin.liteReady();
   }
   modelMaybeReady() {
     if (!this.waitsForModel()) {
@@ -24143,9 +24146,25 @@ var JobService = class {
       if (away) this.store.setTurnedAway({ ...away });
       return;
     }
-    if (!this.plugin.liteReady()) return;
+    if (this.plugin.liteReady()) {
+      this.stopModelWatch();
+      this.store.releaseModelWaits((job) => this.liteFor(job.input, job.mode).lite);
+      return;
+    }
+    if (this.store.waitingForModel().length > 0 && !this.backendNeverSetUp()) {
+      void this.releaseToBackend();
+    }
+  }
+  async releaseToBackend() {
+    if (this.releasingToBackend) return;
+    this.releasingToBackend = true;
     this.stopModelWatch();
-    this.store.releaseModelWaits((job) => this.liteFor(job.input, job.mode).lite);
+    try {
+      await this.plugin.backend.readyOrHold(false);
+      this.store.releaseModelWaits(() => false, true);
+    } finally {
+      this.releasingToBackend = false;
+    }
   }
   /** No backend was ever set up here (see NoBackendPaths). */
   backendNeverSetUp() {

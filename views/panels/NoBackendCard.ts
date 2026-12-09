@@ -52,7 +52,7 @@ function title(away: TurnedAway): string {
  * setting one up. Stays until dismissed, acted on, or the next Start.
  */
 export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, away: TurnedAway) {
-  const modelReady = ctx.plugin.liteReady();
+  const modelReady = away.modelFree === true || ctx.plugin.liteReady();
   const heading = title(away);
   const card = container.createDiv({
     cls: 'vs-job-card vs-nobackend',
