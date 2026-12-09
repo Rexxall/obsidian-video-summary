@@ -65,6 +65,7 @@ import {
   SETUP_GUIDE_URL,
   setupTrialTranscript,
   SUPPORTED_PLATFORMS,
+  isFreshInstall,
   withDefaultSettings,
 } from './constants';
 import { pollQrLogin, startQrLogin, type QrLoginTicket } from './core/BilibiliLogin';
@@ -1687,13 +1688,20 @@ export default class VideoSummaryPlugin extends Plugin {
    * data.corrupt-<time>.json and whatever still parses is used; a missing file falls back to an
    * install under the old plugin id.
    */
-  private async readStoredData(): Promise<{ stored: JsonRecord; migrated: boolean }> {
+  private async readStoredData(): Promise<{
+    stored: JsonRecord;
+    migrated: boolean;
+    fresh: boolean;
+  }> {
     const adapter = this.app.vault.adapter;
     const dataPath = `${this.pluginDir}/data.json`;
     let raw: string | null = null;
     let present = false;
+    // Until the vault answers whether data.json is there, the install is not taken for a new one.
+    let looked = false;
     try {
       present = await adapter.exists(dataPath);
+      looked = true;
       raw = present ? await adapter.read(dataPath) : null;
     } catch {
       raw = null;
@@ -1721,11 +1729,11 @@ export default class VideoSummaryPlugin extends Plugin {
             ),
         15000,
       );
-      return { stored: {}, migrated: false };
+      return { stored: {}, migrated: false, fresh: false };
     }
     if (raw !== null && raw.trim()) {
       const salvage = salvageSettingsJson(raw);
-      if (!salvage.corrupt) return { stored: salvage.settings, migrated: false };
+      if (!salvage.corrupt) return { stored: salvage.settings, migrated: false, fresh: false };
       await adapter.write(`${this.pluginDir}/data.corrupt-${Date.now()}.json`, raw);
       new Notice(
         tr(
@@ -1741,10 +1749,24 @@ export default class VideoSummaryPlugin extends Plugin {
           webhookHistory: salvage.webhookHistory,
         },
         migrated: true,
+        fresh: false,
       };
     }
     const legacy = await this.importLegacyInstall();
-    return { stored: legacy ?? {}, migrated: legacy !== null };
+    let historyFile = true;
+    if (looked && !present && legacy === null) {
+      try {
+        historyFile = await adapter.exists(this.historyFilePath);
+      } catch {
+        historyFile = true;
+      }
+    }
+    const fresh = isFreshInstall({
+      settingsFile: present || !looked,
+      historyFile,
+      legacyImported: legacy !== null,
+    });
+    return { stored: legacy ?? {}, migrated: legacy !== null, fresh };
   }
 
   /** First start under the new id: read the settings, history and data/ of an old install. */
@@ -1812,8 +1834,12 @@ export default class VideoSummaryPlugin extends Plugin {
   }
 
   async loadSettings() {
-    const { stored, migrated } = await this.readStoredData();
-    this.settings = withDefaultSettings(stored);
+    const { stored, migrated, fresh } = await this.readStoredData();
+    // A fresh install writes notes in Obsidian's language; an existing one keeps what it had.
+    this.settings = withDefaultSettings(
+      stored,
+      fresh ? { freshInstallLanguage: getLanguage() } : {},
+    );
 
     let shouldSave = migrated;
     try {
