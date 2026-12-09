@@ -13,6 +13,7 @@ import {
 import { platformLabel } from '../../core/NoteIndex';
 import { expandParts, isAbsoluteLocalPath, parseInput } from '../../core/InputParser';
 import { localFilesField } from '../../core/NoBackendPaths';
+import { revealNoBackendCard } from './NoBackendCard';
 import { FolderSelectModal } from '../../modals/FolderSelectModal';
 import {
   ProcessingDepth,
@@ -748,6 +749,7 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
   if (queued === 0 && away) {
     ctx.state.tab = 'jobs';
     ctx.renderPanels();
+    revealNoBackendCard(input);
     return;
   }
   if (queued > 0) {
@@ -769,6 +771,7 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
     }
     ctx.state.tab = 'jobs';
     ctx.renderPanels();
+    if (away) revealNoBackendCard(input);
   }
 }
 

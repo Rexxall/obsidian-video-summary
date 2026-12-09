@@ -196,3 +196,22 @@ export function noBackendActions(away: TurnedAway, modelReady: boolean): NoBacke
 export function asksForModel(away: TurnedAway): boolean {
   return noBackendActions(away, away.modelFree === true).includes('model');
 }
+
+/**
+ * How far to scroll so a card shows whole below a sticky bar: 0 when it already does. A card
+ * taller than the room left puts its title right under the bar. Positions are relative to the
+ * top of the scrolling view.
+ */
+export function revealOffset(
+  card: { top: number; bottom: number },
+  viewHeight: number,
+  barHeight: number,
+  gap = 8,
+): number {
+  const room = viewHeight - barHeight;
+  if (card.top >= barHeight && card.bottom <= viewHeight) return 0;
+  if (card.top < barHeight || card.bottom - card.top + 2 * gap > room) {
+    return card.top - barHeight - gap;
+  }
+  return card.bottom - viewHeight + gap;
+}

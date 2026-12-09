@@ -10,6 +10,7 @@ import {
   localFilesField,
   mergeTurnedAway,
   noBackendActions,
+  revealOffset,
   routeJob,
   setupFactsOf,
 } from '../core/NoBackendPaths';
@@ -305,4 +306,15 @@ void test('a site the backend does not take is offered only the paste box', () =
     describeTurnedAway([{ url: 'https://example.com/b' }], 'summary', { fromNote: true }),
   );
   assert.equal(both.unsupported, true);
+});
+
+void test('the card is brought into view below the sticky bar, and left alone when it shows', () => {
+  // View 400 high, bar 44 high.
+  assert.equal(revealOffset({ top: 120, bottom: 300 }, 400, 44), 0);
+  // Below the fold: scroll just enough for its bottom, with a little room.
+  assert.equal(revealOffset({ top: 380, bottom: 560 }, 400, 44), 168);
+  // Under the bar: its title goes right below the bar.
+  assert.equal(revealOffset({ top: 20, bottom: 200 }, 400, 44), -32);
+  // Taller than the room: the title goes right below the bar, not the bottom.
+  assert.equal(revealOffset({ top: 380, bottom: 800 }, 400, 44), 328);
 });

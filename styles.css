@@ -4266,10 +4266,15 @@ body {
   border-radius: 6px;
 }
 
-/* 顶栏：内容在下面滚动，玻璃加下沿渐隐 */
+/* 顶栏：和侧栏同色的实底，不用玻璃和下沿渐隐，滚动时内容上方不留一条亮带 */
 .video-summary-view.ap .vs-tab-row.ap-bar-glass {
-  background: var(--ap-glass);
+  background: var(--vs-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   border-bottom: 0;
+}
+.video-summary-view.ap .vs-tab-row.ap-bar-glass::after {
+  content: none;
 }
 
 /* 弹窗：玻璃面板里的内容保持实底分组 */

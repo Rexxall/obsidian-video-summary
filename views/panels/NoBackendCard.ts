@@ -8,6 +8,7 @@ import {
   type NoBackendAction,
   type TurnedAway,
   noBackendActions,
+  revealOffset,
 } from '../../core/NoBackendPaths';
 import type { Job } from '../../core/JobStore';
 import { iconButton } from '../ui';
@@ -208,4 +209,25 @@ export function noBackendHint(parent: HTMLElement) {
   });
   hint.appendText(tr('。', '.', 'を使えます。'));
   return hint;
+}
+
+/**
+ * After Start (or See options): the card may be below the fold, in a short panel, so Start would
+ * seem to do nothing. Scrolls it into view below the sticky tabs; instantly under reduced motion.
+ */
+export function revealNoBackendCard(from: Element | null) {
+  const view = from?.closest('.video-summary-view') ?? null;
+  const card = view?.querySelector('.vs-nobackend');
+  if (!(view instanceof HTMLElement) || !card) return;
+  const box = view.getBoundingClientRect();
+  const rect = card.getBoundingClientRect();
+  const bar = view.querySelector('.vs-tab-row')?.getBoundingClientRect().height ?? 0;
+  const offset = revealOffset(
+    { top: rect.top - box.top, bottom: rect.bottom - box.top },
+    view.clientHeight,
+    bar,
+  );
+  if (offset === 0) return;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  view.scrollTo({ top: view.scrollTop + offset, behavior: still ? 'auto' : 'smooth' });
 }

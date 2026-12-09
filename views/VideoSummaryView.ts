@@ -5,6 +5,7 @@ import { SubmitOptions } from '../core/JobService';
 import { BackendState, DetailRef, PanelTab, ViewContext, ViewState } from './context';
 import { renderActionBar } from './panels/ActionBar';
 import { renderJobsPanel } from './panels/JobsPanel';
+import { revealNoBackendCard } from './panels/NoBackendCard';
 import {
   disconnectLibraryCoverObserver,
   renderLibraryPanel,
@@ -159,6 +160,7 @@ export class VideoSummaryView extends ItemView {
     this.state.tab = 'jobs';
     this.state.detail = null;
     this.renderPanels();
+    revealNoBackendCard(this.panelEl ?? null);
   }
 
   /** Open a persisted artifact and optionally seek its synchronized reader. */
