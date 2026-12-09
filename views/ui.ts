@@ -2,7 +2,8 @@ import { Menu, setIcon } from 'obsidian';
 import { isPlaceholderCover, smallerCover } from '../core/CoverPlaceholder';
 import { fire } from '../utils/fire';
 
-import { tr } from '../utils/i18n';
+import { interfaceLanguage, tr } from '../utils/i18n';
+import { keepTogetherParts } from '../utils/phrases';
 export interface MenuItemSpec {
   title: string;
   icon?: string;
@@ -357,7 +358,8 @@ export function emptyState(
   action?: EmptyAction,
   secondary?: EmptyAction,
 ) {
-  const wrapper = parent.createDiv({ cls: 'vs-empty' });
+  // The interface language, so Japanese lines break between phrases (see styles.css).
+  const wrapper = parent.createDiv({ cls: 'vs-empty', attr: { lang: interfaceLanguage() } });
   const iconEl = wrapper.createDiv({ cls: 'vs-empty-icon' });
   setIcon(iconEl, icon);
   wrapper.createDiv({ text: title, cls: 'vs-empty-title' });
@@ -376,5 +378,13 @@ export function emptyState(
       const button = row.createEl('button', { text: secondary.label, attr: { type: 'button' } });
       button.addEventListener('click', secondary.run);
     }
+  }
+}
+
+/** Writes a sentence in which quoted names (a button, a menu item) stay on one line. */
+export function appendPhrased(parent: HTMLElement, text: string) {
+  for (const part of keepTogetherParts(text)) {
+    if (part.keep) parent.createSpan({ cls: 'vs-keep', text: part.text });
+    else parent.appendText(part.text);
   }
 }

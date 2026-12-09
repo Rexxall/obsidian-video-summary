@@ -7405,6 +7405,21 @@ function fire(handler) {
   };
 }
 
+// utils/phrases.ts
+function keepTogetherParts(text2) {
+  const parts3 = [];
+  const pattern = /「[^「」]*」|“[^“”]*”/g;
+  let last = 0;
+  for (const match of text2.matchAll(pattern)) {
+    const start = match.index ?? 0;
+    if (start > last) parts3.push({ text: text2.slice(last, start), keep: false });
+    parts3.push({ text: match[0], keep: true });
+    last = start + match[0].length;
+  }
+  if (last < text2.length) parts3.push({ text: text2.slice(last), keep: false });
+  return parts3;
+}
+
 // views/ui.ts
 function iconButton(parent, icon, label, onClick, extraCls) {
   const button = parent.createEl("button", {
@@ -7664,7 +7679,7 @@ function parseLocaleTime(value) {
   ).getTime();
 }
 function emptyState(parent, icon, title2, hint, action, secondary) {
-  const wrapper = parent.createDiv({ cls: "vs-empty" });
+  const wrapper = parent.createDiv({ cls: "vs-empty", attr: { lang: interfaceLanguage() } });
   const iconEl = wrapper.createDiv({ cls: "vs-empty-icon" });
   (0, import_obsidian6.setIcon)(iconEl, icon);
   wrapper.createDiv({ text: title2, cls: "vs-empty-title" });
@@ -7683,6 +7698,12 @@ function emptyState(parent, icon, title2, hint, action, secondary) {
       const button = row.createEl("button", { text: secondary.label, attr: { type: "button" } });
       button.addEventListener("click", secondary.run);
     }
+  }
+}
+function appendPhrased(parent, text2) {
+  for (const part of keepTogetherParts(text2)) {
+    if (part.keep) parent.createSpan({ cls: "vs-keep", text: part.text });
+    else parent.appendText(part.text);
   }
 }
 
@@ -16687,7 +16708,8 @@ function renderNoBackendCard(container, ctx, away) {
   const heading = title(away);
   const card = container.createDiv({
     cls: "vs-job-card vs-nobackend",
-    attr: { role: "group", "aria-label": heading }
+    // The interface language, so Japanese lines break between phrases (see styles.css).
+    attr: { role: "group", "aria-label": heading, lang: interfaceLanguage() }
   });
   const head = card.createDiv({ cls: "vs-nobackend-head" });
   head.createDiv({ cls: "vs-nobackend-title", text: heading });
@@ -16696,7 +16718,7 @@ function renderNoBackendCard(container, ctx, away) {
   noBackendActions(away, modelReady).forEach((action, index) => {
     const row = card.createDiv({ cls: "vs-nobackend-row" });
     const text2 = rowText(action, away);
-    if (text2) row.createDiv({ cls: "vs-nobackend-text", text: text2 });
+    if (text2) appendPhrased(row.createDiv({ cls: "vs-nobackend-text" }), text2);
     const button = row.createEl("button", {
       text: buttonLabel(action),
       cls: index === 0 ? "mod-cta" : "",
@@ -16738,14 +16760,14 @@ function rowText(action, away) {
       return tr(
         `Chrome\u3001Edge\u3001Brave \u53EF\u7528\uFF1A\u5728\u89C6\u9891\u9875\u6309 ${keys}\uFF0C\u8FDE\u5B57\u5E55\u4E00\u8D77\u53D1\u6765\u3002`,
         `For Chrome, Edge or Brave: press ${keys} on the video page to send it with its captions.`,
-        `Chrome\u30FBEdge\u30FBBrave \u7528\uFF1A\u52D5\u753B\u30DA\u30FC\u30B8\u3067 ${keys} \u3092\u62BC\u3059\u3068\u5B57\u5E55\u3054\u3068\u9001\u308C\u307E\u3059\u3002`
+        `Chrome\u30FBEdge\u30FBBrave \u306A\u3089\u3001\u52D5\u753B\u30DA\u30FC\u30B8\u3067 ${keys} \u3092\u62BC\u3059\u3068\u5B57\u5E55\u3054\u3068\u9001\u308C\u307E\u3059\u3002`
       );
     }
     case "paste":
       return away.youtube ? tr(
         "YouTube \u7684\u6587\u7A3F\u5728\u7B80\u4ECB\u4E0B\u65B9\u7684\u201C\u663E\u793A\u6587\u5B57\u8BB0\u5F55\u201D\u3002",
         "On YouTube it is under the description: Show transcript.",
-        "YouTube \u3067\u306F\u8AAC\u660E\u6B04\u306E\u4E0B\u306E\u300C\u6587\u5B57\u8D77\u3053\u3057\u3092\u8868\u793A\u300D\u306B\u3042\u308A\u307E\u3059\u3002"
+        "\u6587\u5B57\u8D77\u3053\u3057\u306F\u3001YouTube \u306E\u8AAC\u660E\u6B04\u306E\u4E0B\u306B\u3042\u308B\u300C\u6587\u5B57\u8D77\u3053\u3057\u3092\u8868\u793A\u300D\u304B\u3089\u958B\u3051\u307E\u3059\u3002"
       ) : "";
     default:
       return "";
@@ -16776,7 +16798,10 @@ function pasteTranscript(container, ctx, away) {
   input?.select();
 }
 function renderModelWait(card, ctx) {
-  const row = card.createDiv({ cls: "vs-job-hint vs-nobackend-row" });
+  const row = card.createDiv({
+    cls: "vs-job-hint vs-nobackend-row",
+    attr: { lang: interfaceLanguage() }
+  });
   row.createDiv({
     cls: "vs-nobackend-text",
     text: tr(
@@ -16796,7 +16821,7 @@ function modelWaitLabel(job) {
   return job.waitsForModel ? tr("\u7B49\u603B\u7ED3\u6A21\u578B", "Waiting for a model", "\u30E2\u30C7\u30EB\u5F85\u3061") : void 0;
 }
 function noBackendHint(parent) {
-  const hint = parent.createDiv({ cls: "vs-empty-hint" });
+  const hint = parent.createDiv({ cls: "vs-empty-hint", attr: { lang: interfaceLanguage() } });
   hint.appendText(
     tr(
       "\u4E0D\u88C5\u540E\u7AEF\u4E5F\u884C\uFF1A\u5728\u4E0A\u9762\u8D34\u6587\u7A3F\uFF0C\u6216\u7528",

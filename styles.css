@@ -2147,7 +2147,8 @@ body {
   flex: 1;
   min-width: 0;
   color: var(--vs-ink);
-  font-weight: var(--font-medium);
+  /* 500 looks regular in Japanese fonts; 600 reads as a title in every script */
+  font-weight: var(--font-semibold);
   line-height: 1.4;
 }
 .video-summary-view .vs-nobackend-row {
@@ -2180,6 +2181,21 @@ body {
 }
 .video-summary-view .vs-nobackend-row button {
   flex: none;
+  white-space: nowrap;
+}
+/* Lines end between phrases, not inside a word, and no line keeps one character alone.
+   Japanese breaks at phrase boundaries where supported (auto-phrase, Chromium 119+; it needs
+   lang="ja", set on these elements); elsewhere the strict line breaking above still applies.
+   Quoted button names and links stay on one line. */
+.video-summary-view :is(.vs-nobackend-title, .vs-nobackend-text, .vs-empty-title, .vs-empty-hint) {
+  text-wrap-style: pretty;
+}
+.video-summary-view
+  :lang(ja)
+  :is(.vs-nobackend-title, .vs-nobackend-text, .vs-empty-title, .vs-empty-hint) {
+  word-break: auto-phrase;
+}
+.video-summary-view :is(.vs-keep, .vs-empty-hint a) {
   white-space: nowrap;
 }
 .video-summary-view .vs-job-live {

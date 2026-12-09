@@ -1,5 +1,5 @@
 import { Platform } from 'obsidian';
-import { tr } from '../../utils/i18n';
+import { interfaceLanguage, tr } from '../../utils/i18n';
 import { STRINGS } from '../../vendor/rex-ai-kit/index';
 import { aiLang } from '../../core/AiKit';
 import { captureShortcut } from '../../core/LiteRunner';
@@ -11,7 +11,7 @@ import {
   revealOffset,
 } from '../../core/NoBackendPaths';
 import type { Job } from '../../core/JobStore';
-import { iconButton } from '../ui';
+import { appendPhrased, iconButton } from '../ui';
 import type { ViewContext } from '../context';
 
 /** The summary model rows start at the provider. */
@@ -66,7 +66,8 @@ export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, aw
   const heading = title(away);
   const card = container.createDiv({
     cls: 'vs-job-card vs-nobackend',
-    attr: { role: 'group', 'aria-label': heading },
+    // The interface language, so Japanese lines break between phrases (see styles.css).
+    attr: { role: 'group', 'aria-label': heading, lang: interfaceLanguage() },
   });
   const head = card.createDiv({ cls: 'vs-nobackend-head' });
   head.createDiv({ cls: 'vs-nobackend-title', text: heading });
@@ -76,7 +77,7 @@ export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, aw
   noBackendActions(away, modelReady).forEach((action, index) => {
     const row = card.createDiv({ cls: 'vs-nobackend-row' });
     const text = rowText(action, away);
-    if (text) row.createDiv({ cls: 'vs-nobackend-text', text });
+    if (text) appendPhrased(row.createDiv({ cls: 'vs-nobackend-text' }), text);
     const button = row.createEl('button', {
       text: buttonLabel(action),
       cls: index === 0 ? 'mod-cta' : '',
@@ -122,7 +123,7 @@ function rowText(action: NoBackendAction, away: TurnedAway): string {
       return tr(
         `Chrome、Edge、Brave 可用：在视频页按 ${keys}，连字幕一起发来。`,
         `For Chrome, Edge or Brave: press ${keys} on the video page to send it with its captions.`,
-        `Chrome・Edge・Brave 用：動画ページで ${keys} を押すと字幕ごと送れます。`,
+        `Chrome・Edge・Brave なら、動画ページで ${keys} を押すと字幕ごと送れます。`,
       );
     }
     case 'paste':
@@ -130,7 +131,7 @@ function rowText(action: NoBackendAction, away: TurnedAway): string {
         ? tr(
             'YouTube 的文稿在简介下方的“显示文字记录”。',
             'On YouTube it is under the description: Show transcript.',
-            'YouTube では説明欄の下の「文字起こしを表示」にあります。',
+            '文字起こしは、YouTube の説明欄の下にある「文字起こしを表示」から開けます。',
           )
         : '';
     default:
@@ -170,7 +171,10 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
 
 /** On a job that only waits for a summary model: what is missing and where to choose it. */
 export function renderModelWait(card: HTMLElement, ctx: ViewContext) {
-  const row = card.createDiv({ cls: 'vs-job-hint vs-nobackend-row' });
+  const row = card.createDiv({
+    cls: 'vs-job-hint vs-nobackend-row',
+    attr: { lang: interfaceLanguage() },
+  });
   row.createDiv({
     cls: 'vs-nobackend-text',
     text: tr(
@@ -194,7 +198,7 @@ export function modelWaitLabel(job: Job): string | undefined {
 
 /** The empty panel with no backend: the two ways without one, in a line. */
 export function noBackendHint(parent: HTMLElement) {
-  const hint = parent.createDiv({ cls: 'vs-empty-hint' });
+  const hint = parent.createDiv({ cls: 'vs-empty-hint', attr: { lang: interfaceLanguage() } });
   hint.appendText(
     tr(
       '不装后端也行：在上面贴文稿，或用',
