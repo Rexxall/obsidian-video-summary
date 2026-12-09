@@ -79,6 +79,18 @@ export type JobRunner = (
  * 任务是插件的一等对象：进度、失败原因、日志都挂在这里，视图只订阅不持有。
  * 挂在 plugin 上而不是 view 上，关掉侧栏再打开任务不丢。
  */
+/** A job's input once a pasted transcript replaces its link or file; the link stays as the source. */
+export function transcriptRetryInput(input: VideoInput, transcript: string): VideoInput {
+  return {
+    ...input,
+    url: undefined,
+    localFile: undefined,
+    localFiles: undefined,
+    sourceUrl: input.url || input.sourceUrl,
+    transcript: transcript.trim(),
+  };
+}
+
 export class JobStore {
   private jobs: Job[] = [];
   private listeners = new Set<() => void>();
@@ -313,15 +325,7 @@ export class JobStore {
     const job = this.get(id);
     const text = transcript.trim();
     if (!job || !text) return;
-    const source = job.input.url || job.input.sourceUrl;
-    job.input = {
-      ...job.input,
-      url: undefined,
-      localFile: undefined,
-      localFiles: undefined,
-      sourceUrl: source,
-      transcript: text,
-    };
+    job.input = transcriptRetryInput(job.input, text);
     const next = route?.(job);
     if (next) {
       job.lite = next.lite;

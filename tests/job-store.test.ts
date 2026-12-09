@@ -1,6 +1,9 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { JobStore } from '../core/JobStore';
+import { JobStore, transcriptRetryInput } from '../core/JobStore';
+import { liteDecision } from '../core/LiteRunner';
+import { routeJob } from '../core/NoBackendPaths';
+import type { VideoInput } from '../types';
 
 void test('retry preserves the preview gate and returns a successful rerun for review', async () => {
   const jobs = new JobStore();
@@ -184,4 +187,22 @@ void test('a pasted transcript retries on the route given for it, else as before
     [waiting.id],
   );
   assert.deepEqual(seen, [false]);
+});
+
+void test('a pasted transcript that still needs a backend nobody set up is turned away', () => {
+  const link = { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' };
+  const retried = transcriptRetryInput(link, '  the words  ');
+  assert.deepEqual(retried, {
+    url: undefined,
+    localFile: undefined,
+    localFiles: undefined,
+    sourceUrl: link.url,
+    transcript: 'the words',
+  });
+  const route = (input: VideoInput, mode: 'summary' | 'info-only') =>
+    routeJob(liteDecision(true, true, input, mode), true);
+  assert.equal(route(retried, 'summary'), 'lite');
+  // Info-only always needs the backend; so does a stored reprocess that skips the source.
+  assert.equal(route(retried, 'info-only'), 'away');
+  assert.equal(route({ ...retried, skipSourceFetch: true }, 'summary'), 'away');
 });

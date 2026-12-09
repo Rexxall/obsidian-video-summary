@@ -15,7 +15,7 @@ import {
   VideoInput,
   VideoKnowledgeArtifact,
 } from '../types';
-import { Job, JobProgress, JobStore } from './JobStore';
+import { Job, JobProgress, JobStore, transcriptRetryInput } from './JobStore';
 import { type LiteVideoMeta, linkWantsPageCapture, liteDecision, runLiteJob } from './LiteRunner';
 import {
   asksForModel,
@@ -412,8 +412,20 @@ export class JobService {
     this.awayNotice = new Notice(fragment, AWAY_NOTICE_MS);
   }
 
-  /** A pasted transcript for a failed job: it goes where a new transcript would. */
-  retryWithTranscript(job: Job, transcript: string) {
+  /**
+   * A pasted transcript for a failed job: it goes where a new transcript would. One that still
+   * needs a backend nobody set up (info-only, a stored reprocess) is not queued: the card says so.
+   * false when it was not queued.
+   */
+  retryWithTranscript(job: Job, transcript: string): boolean {
+    if (!transcript.trim()) return false;
+    if (this.backendNeverSetUp()) {
+      const input = transcriptRetryInput(job.input, transcript);
+      if (routeJob(this.liteFor(input, job.mode), true) === 'away') {
+        this.showTurnedAway(input, job.mode);
+        return false;
+      }
+    }
     this.store.retryWithTranscript(job.id, transcript, (retried) => {
       // With a backend set up, the job goes where it went before.
       if (!this.backendNeverSetUp()) return undefined;
@@ -422,6 +434,7 @@ export class JobService {
       if (route === 'model') return { lite: false, waitsForModel: true };
       return undefined;
     });
+    return true;
   }
 
   async cancel(job: Job) {

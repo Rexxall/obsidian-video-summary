@@ -22059,6 +22059,16 @@ var PendingResults = class {
 };
 
 // core/JobStore.ts
+function transcriptRetryInput(input, transcript) {
+  return {
+    ...input,
+    url: void 0,
+    localFile: void 0,
+    localFiles: void 0,
+    sourceUrl: input.url || input.sourceUrl,
+    transcript: transcript.trim()
+  };
+}
 var JobStore = class {
   constructor() {
     this.jobs = [];
@@ -22264,15 +22274,7 @@ var JobStore = class {
     const job = this.get(id);
     const text2 = transcript.trim();
     if (!job || !text2) return;
-    const source = job.input.url || job.input.sourceUrl;
-    job.input = {
-      ...job.input,
-      url: void 0,
-      localFile: void 0,
-      localFiles: void 0,
-      sourceUrl: source,
-      transcript: text2
-    };
+    job.input = transcriptRetryInput(job.input, text2);
     const next = route?.(job);
     if (next) {
       job.lite = next.lite;
@@ -24781,8 +24783,20 @@ var JobService = class {
     });
     this.awayNotice = new import_obsidian26.Notice(fragment, AWAY_NOTICE_MS);
   }
-  /** A pasted transcript for a failed job: it goes where a new transcript would. */
+  /**
+   * A pasted transcript for a failed job: it goes where a new transcript would. One that still
+   * needs a backend nobody set up (info-only, a stored reprocess) is not queued: the card says so.
+   * false when it was not queued.
+   */
   retryWithTranscript(job, transcript) {
+    if (!transcript.trim()) return false;
+    if (this.backendNeverSetUp()) {
+      const input = transcriptRetryInput(job.input, transcript);
+      if (routeJob(this.liteFor(input, job.mode), true) === "away") {
+        this.showTurnedAway(input, job.mode);
+        return false;
+      }
+    }
     this.store.retryWithTranscript(job.id, transcript, (retried) => {
       if (!this.backendNeverSetUp()) return void 0;
       const route = routeJob(this.liteFor(retried.input, retried.mode), true);
@@ -24790,6 +24804,7 @@ var JobService = class {
       if (route === "model") return { lite: false, waitsForModel: true };
       return void 0;
     });
+    return true;
   }
   async cancel(job) {
     this.store.cancel(job.id);
