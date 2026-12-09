@@ -752,3 +752,26 @@ test('every locale has the same message keys', () => {
   const en = keys('en');
   for (const locale of ['zh_CN', 'ja']) assert.deepEqual(keys(locale), en, locale);
 });
+
+test('a waiting video that goes out another way is not sent again when the name is saved', async () => {
+  const item = { url: 'https://www.youtube.com/watch?v=abc', title: 'A talk' };
+  const other = { url: 'https://www.youtube.com/watch?v=xyz', title: 'Another' };
+  const { send, local } = loadBackground({
+    sync: { sendInBackground: true, sendCaptions: false },
+    local: {
+      obsidianBridge: 'vsb1.27125.abcdefghijklmnop',
+      pending_send: { operation: 'process-via-plugin', items: [item, other], at: Date.now() },
+    },
+    fetchImpl: async () => ({ ok: true, status: 200, text: async () => '{}' }),
+  });
+  const result = await send({
+    type: 'TRANSFER_ITEMS',
+    items: [{ ...item, url: `${item.url}&t=42` }],
+    operation: 'process-via-plugin',
+  });
+  assert.equal(result.results[0].status, 'success');
+  assert.deepEqual(
+    local.pending_send.items.map((entry) => entry.url),
+    [other.url],
+  );
+});

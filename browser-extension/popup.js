@@ -529,6 +529,8 @@ async function saveSettings() {
   setStatus(allowed ? t('saved') : t('savedNoPermission'), allowed ? 'success' : 'error');
   // The video that was waiting for the vault name goes now.
   if (state.pending && state.settings.vaultName) {
+    // Cleared first so a second click on Save does not send it twice.
+    state.pending = null;
     const sent = await send('SEND_PENDING');
     await refreshState();
     if ((sent.results || []).length) reportResults(sent.results);

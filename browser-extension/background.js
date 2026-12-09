@@ -149,6 +149,19 @@ async function sendPending() {
   return transferMany(pending.items, pending.operation);
 }
 
+/** A video that went out another way (the pairing code, a retry) no longer waits. */
+async function forgetPending(url) {
+  const pending = (await localGet([PENDING_KEY]))[PENDING_KEY];
+  if (!pending || !Array.isArray(pending.items)) return;
+  const target = U.cleanVideoUrl(url || '', { keepTimestamp: false });
+  const items = pending.items.filter(
+    (item) => U.cleanVideoUrl(item?.url || '', { keepTimestamp: false }) !== target,
+  );
+  if (items.length === pending.items.length) return;
+  if (items.length) await localSet({ [PENDING_KEY]: { ...pending, items } });
+  else await chrome.storage.local.remove(PENDING_KEY);
+}
+
 function vaultRequired() {
   const error = new Error(t('errVaultRequired', [], 'Enter your vault name in Settings.'));
   error.needsVault = true;
@@ -1042,7 +1055,9 @@ async function transferMany(items, operation) {
           }
         }
       }
-      results.push(await transferOne(item, operation, settings));
+      const result = await transferOne(item, operation, settings);
+      if (result.status === 'success') await forgetPending(item?.url);
+      results.push(result);
     } catch (error) {
       const normalized = normalizeCaptureItem(item);
       await addHistory({
@@ -1376,6 +1391,7 @@ async function runQuickAction(tab, info, access = Promise.resolve(false)) {
     chrome.action.openPopup().catch(() => {});
     return { operation: settings.quickAction, status: 'needs-vault', title: capture.title };
   }
+  if (result.status === 'success') await forgetPending(capture.url);
   await showToast(
     tab.id,
     result.status !== 'success'

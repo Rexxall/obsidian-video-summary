@@ -19,7 +19,7 @@ A browser extension that sends the video you are watching to Obsidian or to your
 ## Install
 
 1. Install **[Video Summary Capture from the Chrome Web Store](https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn)**. It works in Chrome, Edge, Brave and other Chromium browsers, and updates itself.
-2. Press ⌘⇧S on a video. The first time, the extension opens **Settings** at the vault name; enter it and press **Save**, and the video goes right after.
+2. Press ⌘⇧S (Ctrl+Shift+S on Windows and Linux) on a video. The first time, the extension opens **Settings** at the vault name; enter it and press **Save**, and the video goes right after.
 
 To try a build before it reaches the store, download `video-summary-capture-<version>.zip` from the [latest release](https://github.com/Rexxall/obsidian-video-summary/releases/latest) (under **Other downloads**), unzip it, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the folder.
 
