@@ -27,7 +27,7 @@ Obsidian が中国語以外の設定のとき、プラグインの画面は英�
 ### A. バックエンドなし
 
 1. **設定 → コミュニティプラグイン → 閲覧** で **Video Summary** を検索し、インストールして有効にします。
-2. **Settings → Video Summary → Connection → Model**（接続 → モデル）で **Provider**（サービス）を選び、**API key** にキーを追加します（Obsidian のキーチェーンに保存されます）。サービスのキーは従量課金です。私たちの計測では DeepSeek で要約 8 本が約 0.4 人民元でした（2026-10-29）。Gemini には無料枠があります。この PC で動くモデルならキーは要りません。**On this computer**（この PC）の中からログイン済みの Claude Code か Codex を選びます。Ollama か LM Studio を選んだときは、**Model**（モデル）にダウンロード済みのモデル名を入れます。**Light tier**（ライトティア）はオンのままにします。
+2. **Settings → Video Summary → Connection → Model**（接続 → モデル）で **Provider**（サービス）を選び、**API key** にキーを追加します（Obsidian のキーチェーンに保存されます）。サービスのキーは従量課金です。私たちの計測では DeepSeek で要約 8 本が約 0.4 人民元でした（2026-10-29）。Gemini には無料枠があります。この PC で動くモデルならキーは要りません。**On this computer**（この PC）の中からログイン済みの Claude Code か Codex を選びます。Ollama か LM Studio を選んだときは、**Model**（モデル）でダウンロード済みのモデルを選ぶか、名前を入力します。**Light tier**（ライトティア）はオンのままにします。
 3. Chrome、Edge、Brave などの Chromium 系ブラウザに [Video Summary Capture](https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn) を入れます（Firefox と Safari は非対応）。ストアが開けないときは、[最新リリース](https://github.com/Rexxall/obsidian-video-summary/releases/latest)の **Other downloads** から `video-summary-capture-<バージョン>.zip` を落として展開し、`chrome://extensions` で **デベロッパー モード** をオンにして **パッケージ化されていない拡張機能を読み込む** からそのフォルダーを選びます。
 4. 拡張機能の **設定** で **保管庫** に保管庫の名前を入れ、**メインボタン** を **Obsidian で要約** にして **保存** を押します。
 5. 字幕のある YouTube か Bilibili の動画ページで ⌘⇧S（Windows・Linux は Ctrl+Shift+S）を押すと、保管庫にノートができます。Bilibili の AI 字幕は、そのブラウザで bilibili.com にログインしていると使えます。
