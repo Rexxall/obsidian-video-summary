@@ -74,6 +74,9 @@
   "errNotLoggedIn": {
     "message": "This browser is not signed in to $1. Sign in at $1, then sync."
   },
+  "errOpenObsidian": {
+    "message": "Open Obsidian, then try again."
+  },
   "errVaultRequired": {
     "message": "Enter your vault name in Settings."
   },

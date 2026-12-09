@@ -775,3 +775,52 @@ test('a waiting video that goes out another way is not sent again when the name 
     [other.url],
   );
 });
+
+test('with a pairing code and Obsidian closed, the send asks to open Obsidian, not for a vault name', async () => {
+  const { send, local } = loadBackground({
+    sync: { sendInBackground: true, sendCaptions: false },
+    local: { obsidianBridge: `vsb1.27183.${'c'.repeat(48)}` },
+    fetchImpl: async () => {
+      throw new TypeError('Failed to fetch');
+    },
+  });
+  const response = await send({
+    type: 'TRANSFER_ITEMS',
+    items: [{ url: 'https://www.youtube.com/watch?v=abc', title: 'A talk' }],
+    operation: 'process-via-plugin',
+  });
+  assert.equal(response.results[0].status, 'error');
+  assert.notEqual(response.results[0].needsVault, true);
+  assert.match(response.results[0].error, /open Obsidian/i);
+  assert.doesNotMatch(response.results[0].error, /vault/i);
+  assert.ok(!local.pending_send);
+});
+
+test('the shortcut with a pairing code and Obsidian closed says to open Obsidian on the page', async () => {
+  const toasts = [];
+  let opened = 0;
+  const tab = { id: 3, url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'A talk' };
+  const { listeners, local } = loadBackground({
+    sync: { sendInBackground: true, sendCaptions: false, quickAction: 'process-via-plugin' },
+    local: { obsidianBridge: `vsb1.27183.${'c'.repeat(48)}` },
+    fetchImpl: async () => {
+      throw new TypeError('Failed to fetch');
+    },
+    tabs: { query: async () => [tab], create: async () => ({}), update: async () => ({}) },
+    executeScript: async ({ args }) => {
+      if (args && typeof args[0] === 'string') toasts.push(args[0]);
+      return [];
+    },
+    openPopup: async () => {
+      opened += 1;
+    },
+  });
+  listeners.command('capture_current_video');
+  for (let i = 0; i < 50 && !toasts.some((text) => /Obsidian/.test(text)); i += 1)
+    await new Promise((r) => setTimeout(r, 10));
+  assert.match(toasts.at(-1), /open Obsidian/i);
+  assert.doesNotMatch(toasts.at(-1), /vault/i);
+  assert.equal(opened, 0);
+  assert.ok(!local.pending_send);
+  assert.notEqual(local.target_tab, 'settings');
+});

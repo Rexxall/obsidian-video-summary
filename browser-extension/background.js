@@ -162,7 +162,9 @@ async function forgetPending(url) {
   else await chrome.storage.local.remove(PENDING_KEY);
 }
 
-function vaultRequired() {
+function vaultRequired(obsidianClosed = false) {
+  // Paired with the plugin, which did not answer: Obsidian is closed, not missing a vault name.
+  if (obsidianClosed) return new Error(t('errOpenObsidian', [], 'Open Obsidian, then try again.'));
   const error = new Error(t('errVaultRequired', [], 'Enter your vault name in Settings.'));
   error.needsVault = true;
   return error;
@@ -886,12 +888,13 @@ async function putObsidianRestNote(settings, item) {
 
 /**
  * Hand a video to the Obsidian plugin over 127.0.0.1, so Obsidian is not brought forward.
- * false when nothing answers (Obsidian closed, or an older plugin): then the link is used.
+ * 'sent'; 'closed' when nothing answers; 'skipped' without a pairing code or with an older
+ * plugin. Unless sent, the link is used.
  */
 async function sendToPluginInBackground(settings, item, { process }) {
-  if (settings.sendInBackground !== true) return false;
+  if (settings.sendInBackground !== true) return 'skipped';
   const bridge = U.parseBridgeCode(settings.obsidianBridge);
-  if (!bridge) return false;
+  if (!bridge) return 'skipped';
   // Without this the request fails like a closed Obsidian, and the obsidian:// link that
   // follows opens whichever vault has that name, not the one paired here.
   const allowed = chrome.permissions?.contains
@@ -918,7 +921,7 @@ async function sendToPluginInBackground(settings, item, { process }) {
       }),
     });
   } catch {
-    return false;
+    return 'closed';
   }
   if (response.status === 401) {
     throw new Error(
@@ -929,31 +932,33 @@ async function sendToPluginInBackground(settings, item, { process }) {
       ),
     );
   }
-  if (response.status === 404) return false;
+  if (response.status === 404) return 'skipped';
   if (!response.ok) throw new Error(`Obsidian HTTP ${response.status}`);
-  return true;
+  return 'sent';
 }
 
 async function transferOne(rawItem, operation, settings) {
   const item = normalizeCaptureItem(rawItem);
   const actionForPayload = operation === 'append-link' ? 'append-link' : 'process';
 
+  let bridge = 'skipped';
   if (operation === 'create-pending-note' || operation === 'process-via-plugin') {
     const process = operation === 'process-via-plugin';
-    if (await sendToPluginInBackground(settings, item, { process })) {
+    bridge = await sendToPluginInBackground(settings, item, { process });
+    if (bridge === 'sent') {
       await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
       return { operation, status: 'success', title: item.title, background: true };
     }
   }
   if (operation === 'create-pending-note') {
-    if (!settings.vaultName) throw vaultRequired();
+    if (!settings.vaultName) throw vaultRequired(bridge === 'closed');
     const uri = U.buildObsidianNewUri(settings.vaultName, settings.folder, item, settings);
     await openObsidianUri(uri);
     await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
     return { operation, status: 'success', title: item.title };
   }
   if (operation === 'process-via-plugin') {
-    if (!settings.vaultName) throw vaultRequired();
+    if (!settings.vaultName) throw vaultRequired(bridge === 'closed');
     const uri = U.buildObsidianProcessUri(settings.vaultName, item, settings);
     await openObsidianUri(uri);
     await addHistory({ operation, title: item.title, url: item.url, status: 'success' });

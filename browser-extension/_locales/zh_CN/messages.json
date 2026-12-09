@@ -74,6 +74,9 @@
   "errNotLoggedIn": {
     "message": "这个浏览器还没有登录 $1。先打开 $1 登录，再同步。"
   },
+  "errOpenObsidian": {
+    "message": "先打开 Obsidian，再试一次。"
+  },
   "errVaultRequired": {
     "message": "请在设置里填写库名。"
   },
