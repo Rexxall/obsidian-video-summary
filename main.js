@@ -14636,6 +14636,72 @@ var import_obsidian22 = require("obsidian");
 // views/panels/ActionBar.ts
 var import_obsidian16 = require("obsidian");
 
+// core/ArticleReader.ts
+function isArticleLink(url) {
+  if (!url) return false;
+  let parsed;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  const platform = detectPlatform2(parsed.href);
+  if (platform !== "other" && platform !== "wechat") return false;
+  return !/\.(mp4|m4a|mp3|wav|webm|mov|mkv|flac|ogg|pdf|zip)$/i.test(parsed.pathname);
+}
+function wechatVideoKind(html) {
+  const block = html.split("mp_video_trans_info:").slice(1).map((part) => part.slice(0, Math.max(0, part.indexOf("]")))).find((part) => /url:\s*'https?:\/\/mpvideo\.qpic\.cn\//.test(part));
+  if (block && !/aDuration:\s*'0'/.test(block)) return "upload";
+  if (/<mp-common-videosnap\b/.test(html)) return "channels";
+  return null;
+}
+var MIN_ARTICLE_CHARS = 300;
+var DROP = [
+  "script, style, noscript, template, nav, header, footer, aside, form, iframe, svg, canvas",
+  'button, dialog, [aria-hidden="true"], [hidden]',
+  // Comments, sidebars and share or related blocks: on a short post they outweigh the post.
+  '#comments, [id^="comment"], [class*="comment"], .sidebar, .widget, [class*="related"], [class*="share"]'
+].join(", ");
+var CONTENT = ".entry-content, .post-content, .article-content, .post-body, .article-body, #js_content, .rich_media_content";
+var BLOCKS = "h1, h2, h3, h4, p, li, blockquote, pre, td";
+var clean = (text2) => (text2 || "").replace(/\s+/g, " ").trim();
+function extractArticle(doc) {
+  const meta = (selector) => clean(doc.querySelector(selector)?.getAttribute("content"));
+  const title2 = meta('meta[property="og:title"]') || meta('meta[name="twitter:title"]') || clean(doc.querySelector("h1")?.textContent) || clean(doc.title);
+  doc.querySelectorAll(DROP).forEach((element) => {
+    if (element === doc.body || element === doc.documentElement) return;
+    if (element.querySelector(`${CONTENT}, article, main`)) return;
+    element.remove();
+  });
+  const length = (element) => clean(element.textContent).length;
+  const longest = (selector) => Array.from(doc.querySelectorAll(selector)).sort((a, b) => length(b) - length(a))[0] || null;
+  let root = longest(CONTENT);
+  if (!root || length(root) < 200) root = longest('article, main, [role="main"]');
+  if (!root || length(root) < MIN_ARTICLE_CHARS) {
+    const score = /* @__PURE__ */ new Map();
+    doc.querySelectorAll("p").forEach((paragraph) => {
+      const parent = paragraph.parentElement;
+      if (parent) score.set(parent, (score.get(parent) || 0) + length(paragraph));
+    });
+    root = Array.from(score).sort((a, b) => b[1] - a[1])[0]?.[0] || doc.body;
+  }
+  if (!root) return { title: title2, text: "" };
+  const lines = [];
+  root.querySelectorAll(BLOCKS).forEach((element) => {
+    const outer = element.parentElement?.closest(BLOCKS);
+    if (outer && root?.contains(outer)) return;
+    const text2 = clean(element.textContent);
+    if (!text2) return;
+    const tag = element.tagName.toLowerCase();
+    if (/^h[1-4]$/.test(tag)) lines.push(`${"#".repeat(Number(tag[1]) + 1)} ${text2}`);
+    else if (tag === "li") lines.push(`- ${text2}`);
+    else if (tag === "blockquote") lines.push(`> ${text2}`);
+    else lines.push(text2);
+  });
+  return { title: title2, text: lines.join("\n\n") };
+}
+
 // tools/note-prompt.mjs
 var NOTE_SYSTEM_MESSAGE = [
   "You turn video transcripts into notes for Obsidian.",
@@ -15122,10 +15188,10 @@ function stageText(stage) {
   }
   const other = {
     \u6B63\u5728\u8BFB\u6587\u7A3F: ["Reading the transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D"],
-    \u6B63\u5728\u5199\u7B14\u8BB0: ["Writing the note", "\u30CE\u30FC\u30C8\u3092\u66F8\u3044\u3066\u3044\u307E\u3059"],
+    \u6B63\u5728\u5199\u7B14\u8BB0: ["Writing the note", "\u30CE\u30FC\u30C8\u3092\u4F5C\u6210\u4E2D"],
     "\u56DE\u590D\u683C\u5F0F\u4E0D\u5BF9\uFF0C\u91CD\u5199\u4E00\u6B21": [
       "Reply was malformed, writing it again",
-      "\u5FDC\u7B54\u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u306A\u305F\u3081\u3001\u66F8\u304D\u76F4\u3057\u3066\u3044\u307E\u3059"
+      "\u5FDC\u7B54\u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u306A\u305F\u3081\u3001\u66F8\u304D\u76F4\u3057\u4E2D"
     ]
   };
   return other[stage] ? tr(stage, other[stage][0], other[stage][1]) : stage;
@@ -15174,7 +15240,10 @@ function describeTurnedAway(inputs, mode, options = {}) {
   if (options.fromNote) away.fromNote = true;
   if (mode === "info-only") away.infoOnly = true;
   if (mode === "transcript-only") away.modelFree = true;
-  if (!away.local && urls.length > 0 && !urls.some(backendTakesLink)) away.unsupported = true;
+  if (!away.local && urls.length > 0 && !urls.some(backendTakesLink)) {
+    if (options.pagesUnread && mode !== "info-only" && urls.every(isArticleLink)) away.page = true;
+    else away.unsupported = true;
+  }
   return away;
 }
 function mergeTurnedAway(a, b) {
@@ -15192,12 +15261,14 @@ function mergeTurnedAway(a, b) {
   if (a.infoOnly && b.infoOnly) merged.infoOnly = true;
   if (a.modelFree && b.modelFree) merged.modelFree = true;
   if (a.unsupported && b.unsupported) merged.unsupported = true;
+  if (a.page && b.page) merged.page = true;
   return merged;
 }
 function localFilesField(away) {
   return [...new Set(away?.files ?? [])].join(", ");
 }
 function noBackendActions(away, modelReady) {
+  if (away.page) return ["model"];
   if (away.unsupported) {
     if (away.fromNote || away.infoOnly) return [];
     return modelReady ? ["paste"] : ["model", "paste"];
@@ -16697,6 +16768,17 @@ function openStorePage() {
   window.open(CAPTURE_STORE_URL, "_blank", "noopener,noreferrer");
 }
 function title(away) {
+  if (away.page) {
+    return away.count > 1 ? tr(
+      `${away.count} \u4E2A\u7F51\u9875\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B`,
+      `${away.count} pages need a summary model`,
+      `${away.count} \u4EF6\u306E\u30DA\u30FC\u30B8\u306B\u306F\u8981\u7D04\u30E2\u30C7\u30EB\u304C\u5FC5\u8981\u3067\u3059`
+    ) : tr(
+      "\u8FD9\u4E2A\u7F51\u9875\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B",
+      "This page needs a summary model",
+      "\u3053\u306E\u30DA\u30FC\u30B8\u306B\u306F\u8981\u7D04\u30E2\u30C7\u30EB\u304C\u5FC5\u8981\u3067\u3059"
+    );
+  }
   if (away.unsupported) {
     return away.count > 1 ? tr(
       `${away.count} \u6761\u94FE\u63A5\u7684\u7F51\u7AD9\u4E0D\u652F\u6301`,
@@ -16708,17 +16790,17 @@ function title(away) {
     return tr(
       `${away.count} \u6761\u8981\u540E\u7AEF\u624D\u80FD\u5904\u7406`,
       `${away.count} items need the backend`,
-      `${away.count} \u4EF6\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059`
+      `${away.count} \u4EF6\u306B\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059`
     );
   }
   return away.local ? tr(
     "\u672C\u5730\u6587\u4EF6\u8981\u540E\u7AEF\u624D\u80FD\u5904\u7406",
     "A local file needs the backend",
-    "\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059"
+    "\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB\u306B\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059"
   ) : tr(
     "\u8FD9\u6761\u94FE\u63A5\u8981\u540E\u7AEF\u624D\u80FD\u5904\u7406",
     "This link needs the backend",
-    "\u3053\u306E\u30EA\u30F3\u30AF\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059"
+    "\u3053\u306E\u30EA\u30F3\u30AF\u306B\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059"
   );
 }
 function renderNoBackendCard(container, ctx, away) {
@@ -16745,6 +16827,7 @@ function renderNoBackendCard(container, ctx, away) {
     button.addEventListener("click", () => {
       if (action === "model") {
         openModelSetting(ctx);
+        if (away.page) done();
         return;
       }
       done();
@@ -16757,6 +16840,7 @@ function renderNoBackendCard(container, ctx, away) {
 function rowText(action, away) {
   switch (action) {
     case "model":
+      if (away.page) return "";
       if (away.fromNote) {
         return tr(
           "\u6269\u5C55\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B\u3002",
@@ -16771,7 +16855,7 @@ function rowText(action, away) {
       ) : tr(
         "\u8D34\u6587\u7A3F\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B\u3002",
         "A pasted transcript needs a summary model.",
-        "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308B\u306B\u306F\u8981\u7D04\u30E2\u30C7\u30EB\u304C\u5FC5\u8981\u3067\u3059\u3002"
+        "\u6587\u5B57\u8D77\u3053\u3057\u306E\u8CBC\u308A\u4ED8\u3051\u306B\u306F\u8981\u7D04\u30E2\u30C7\u30EB\u304C\u5FC5\u8981\u3067\u3059\u3002"
       );
     case "extension": {
       const keys = captureShortcut(import_obsidian13.Platform.isMacOS);
@@ -16798,7 +16882,7 @@ function buttonLabel(action) {
     case "extension":
       return tr("\u5B89\u88C5\u6269\u5C55", "Get the extension", "\u62E1\u5F35\u6A5F\u80FD\u3092\u5165\u624B");
     case "paste":
-      return tr("\u8D34\u6587\u7A3F", "Paste a transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308B");
+      return tr("\u8D34\u6587\u7A3F", "Paste a transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051");
     default:
       return tr("\u8BBE\u7F6E\u540E\u7AEF", "Set up backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8A2D\u5B9A");
   }
@@ -16845,7 +16929,7 @@ function noBackendHint(parent) {
     tr(
       "\u4E0D\u88C5\u540E\u7AEF\u4E5F\u884C\uFF1A\u5728\u4E0A\u9762\u8D34\u6587\u7A3F\uFF0C\u6216\u7528",
       "No backend? Paste a transcript above, or use the ",
-      "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306A\u3057\u3067\u3082\u3001\u4E0A\u306B\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308B\u304B\u3001"
+      "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u306A\u304F\u3066\u3082\u3001\u4E0A\u306B\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u308B\u304B\u3001"
     )
   );
   hint.createEl("a", {
@@ -16853,7 +16937,7 @@ function noBackendHint(parent) {
     href: CAPTURE_STORE_URL,
     attr: { target: "_blank", rel: "noopener" }
   });
-  hint.appendText(tr("\u3002", ".", "\u3092\u4F7F\u3048\u307E\u3059\u3002"));
+  hint.appendText(tr("\u3002", ".", "\u3067\u9001\u308C\u3070\u4F7F\u3048\u307E\u3059\u3002"));
   return hint;
 }
 function revealNoBackendCard(from) {
@@ -17830,7 +17914,7 @@ function renderOptions(container, ctx) {
     tr(
       "\u8F93\u51FA\u503C\u5F97\u770B\u3001\u5EFA\u8BAE\u7565\u8BFB\u6216\u53EF\u4EE5\u8DF3\u8FC7",
       "Say whether it is worth watching, worth skimming or skippable",
-      "\u5168\u90E8\u898B\u308B\u3079\u304D\u304B\u3001\u62FE\u3044\u898B\u3067\u3088\u3044\u304B\u3001\u98DB\u3070\u3057\u3066\u3088\u3044\u304B\u3092\u5224\u5B9A\u3057\u307E\u3059"
+      "\u5168\u90E8\u898B\u308B\u304B\u3001\u8981\u6240\u3060\u3051\u898B\u308B\u304B\u3001\u98DB\u3070\u3057\u3066\u3088\u3044\u304B\u3092\u5224\u5B9A\u3057\u307E\u3059"
     ),
     settings.attentionAssessmentEnabled,
     async (value) => {
@@ -18323,7 +18407,7 @@ function renderJobsPanel(container, ctx) {
       emptyState(
         container,
         "plug-zap",
-        tr("\u8FD8\u6CA1\u8FDE\u4E0A\u540E\u7AEF", "No backend connected yet", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u672A\u63A5\u7D9A"),
+        tr("\u8FD8\u6CA1\u8FDE\u4E0A\u540E\u7AEF", "No backend connected yet", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u672A\u8A2D\u5B9A"),
         void 0,
         {
           label: tr("\u6253\u5F00\u9996\u6B21\u914D\u7F6E", "Open first-run setup", "\u521D\u56DE\u8A2D\u5B9A\u3092\u958B\u304F"),
@@ -18714,7 +18798,7 @@ function renderNextStep(container, ctx, row) {
       "\u6587\u5B57\u8D77\u3053\u3057\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u8CBC\u308A\u4ED8\u3051\u308B\u3068\u5B8C\u4E86\u3067\u304D\u307E\u3059"
     )
   });
-  textButton(strip, tr("\u8D34\u6587\u7A3F \u2192", "Paste a transcript \u2192", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308B \u2192"), () => {
+  textButton(strip, tr("\u8D34\u6587\u7A3F \u2192", "Paste a transcript \u2192", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051 \u2192"), () => {
     if (row.job) {
       ctx.state.pasteForJob = row.job.id;
       ctx.openDetail({ kind: "job", id: row.job.id });
@@ -20195,7 +20279,7 @@ function renderSourceHealth(body, ctx, job) {
     };
     textButton(
       actions,
-      tr("\u8D34\u6587\u7A3F", "Paste a transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308B"),
+      tr("\u8D34\u6587\u7A3F", "Paste a transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051"),
       open,
       "is-primary is-fill"
     );
@@ -20957,7 +21041,7 @@ async function queueLearningUpgrade(ctx, job) {
 function attentionLabel(action) {
   return {
     watch: tr("\u503C\u5F97\u5B8C\u6574\u89C2\u770B", "Worth watching in full", "\u5168\u90E8\u898B\u308B\u4FA1\u5024\u3042\u308A"),
-    skim: tr("\u5EFA\u8BAE\u9009\u6BB5\u6D4F\u89C8", "Skim selected parts", "\u8981\u6240\u3060\u3051\u62FE\u3044\u898B"),
+    skim: tr("\u5EFA\u8BAE\u9009\u6BB5\u6D4F\u89C8", "Skim selected parts", "\u8981\u6240\u3060\u3051\u898B\u308B"),
     skip: tr("\u53EF\u4EE5\u8DF3\u8FC7", "Can skip", "\u98DB\u3070\u3057\u3066\u3088\u3044")
   }[action];
 }
@@ -22859,72 +22943,6 @@ var JobStore = class {
 
 // core/JobService.ts
 var import_obsidian26 = require("obsidian");
-
-// core/ArticleReader.ts
-function isArticleLink(url) {
-  if (!url) return false;
-  let parsed;
-  try {
-    parsed = new URL(url.trim());
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-  const platform = detectPlatform2(parsed.href);
-  if (platform !== "other" && platform !== "wechat") return false;
-  return !/\.(mp4|m4a|mp3|wav|webm|mov|mkv|flac|ogg|pdf|zip)$/i.test(parsed.pathname);
-}
-function wechatVideoKind(html) {
-  const block = html.split("mp_video_trans_info:").slice(1).map((part) => part.slice(0, Math.max(0, part.indexOf("]")))).find((part) => /url:\s*'https?:\/\/mpvideo\.qpic\.cn\//.test(part));
-  if (block && !/aDuration:\s*'0'/.test(block)) return "upload";
-  if (/<mp-common-videosnap\b/.test(html)) return "channels";
-  return null;
-}
-var MIN_ARTICLE_CHARS = 300;
-var DROP = [
-  "script, style, noscript, template, nav, header, footer, aside, form, iframe, svg, canvas",
-  'button, dialog, [aria-hidden="true"], [hidden]',
-  // Comments, sidebars and share or related blocks: on a short post they outweigh the post.
-  '#comments, [id^="comment"], [class*="comment"], .sidebar, .widget, [class*="related"], [class*="share"]'
-].join(", ");
-var CONTENT = ".entry-content, .post-content, .article-content, .post-body, .article-body, #js_content, .rich_media_content";
-var BLOCKS = "h1, h2, h3, h4, p, li, blockquote, pre, td";
-var clean = (text2) => (text2 || "").replace(/\s+/g, " ").trim();
-function extractArticle(doc) {
-  const meta = (selector) => clean(doc.querySelector(selector)?.getAttribute("content"));
-  const title2 = meta('meta[property="og:title"]') || meta('meta[name="twitter:title"]') || clean(doc.querySelector("h1")?.textContent) || clean(doc.title);
-  doc.querySelectorAll(DROP).forEach((element) => {
-    if (element === doc.body || element === doc.documentElement) return;
-    if (element.querySelector(`${CONTENT}, article, main`)) return;
-    element.remove();
-  });
-  const length = (element) => clean(element.textContent).length;
-  const longest = (selector) => Array.from(doc.querySelectorAll(selector)).sort((a, b) => length(b) - length(a))[0] || null;
-  let root = longest(CONTENT);
-  if (!root || length(root) < 200) root = longest('article, main, [role="main"]');
-  if (!root || length(root) < MIN_ARTICLE_CHARS) {
-    const score = /* @__PURE__ */ new Map();
-    doc.querySelectorAll("p").forEach((paragraph) => {
-      const parent = paragraph.parentElement;
-      if (parent) score.set(parent, (score.get(parent) || 0) + length(paragraph));
-    });
-    root = Array.from(score).sort((a, b) => b[1] - a[1])[0]?.[0] || doc.body;
-  }
-  if (!root) return { title: title2, text: "" };
-  const lines = [];
-  root.querySelectorAll(BLOCKS).forEach((element) => {
-    const outer = element.parentElement?.closest(BLOCKS);
-    if (outer && root?.contains(outer)) return;
-    const text2 = clean(element.textContent);
-    if (!text2) return;
-    const tag = element.tagName.toLowerCase();
-    if (/^h[1-4]$/.test(tag)) lines.push(`${"#".repeat(Number(tag[1]) + 1)} ${text2}`);
-    else if (tag === "li") lines.push(`- ${text2}`);
-    else if (tag === "blockquote") lines.push(`> ${text2}`);
-    else lines.push(text2);
-  });
-  return { title: title2, text: lines.join("\n\n") };
-}
 
 // core/LiteChat.ts
 function maxTokensFor(provider) {
@@ -25110,7 +25128,9 @@ var JobService = class {
         this.store.setTurnedAway(
           describeTurnedAway(
             away.map((draft) => draft.input),
-            options.mode
+            options.mode,
+            // readArticles reads a page only with a model ready.
+            { pagesUnread: !this.plugin.liteReady() }
           )
         );
       }
