@@ -34723,7 +34723,7 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
         `Backend ${statusWord(snapshot, this.plugin.liteReady(), "settings")}`
       );
       const lite = this.plugin.settings.liteTierEnabled ? tr("\u8F7B\u91CF\u6863\u5F00", "light tier on") : tr("\u8F7B\u91CF\u6863\u5173", "light tier off");
-      line.setDesc(`${word} \xB7 ${lite}`);
+      line.setDesc(/light tier|轻量档/.test(word) ? word : `${word} \xB7 ${lite}`);
     };
     paint();
     const off = backend.monitor.subscribe(() => {

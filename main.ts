@@ -3669,7 +3669,8 @@ class VideoSummarySettingTab extends PluginSettingTab {
       const lite = this.plugin.settings.liteTierEnabled
         ? tr('轻量档开', 'light tier on')
         : tr('轻量档关', 'light tier off');
-      line.setDesc(`${word} · ${lite}`);
+      // The status word already says the light tier is ready: do not say it twice.
+      line.setDesc(/light tier|轻量档/.test(word) ? word : `${word} · ${lite}`);
     };
     paint();
     const off = backend.monitor.subscribe(() => {

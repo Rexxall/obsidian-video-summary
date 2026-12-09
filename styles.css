@@ -1735,6 +1735,7 @@ body {
 .video-summary-view button.vs-backend-line {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 6px;
   flex: 1 1 auto;
   width: min-content;
