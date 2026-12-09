@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+- **Browser extension: a fresh install summarizes on the first press.** The main button and ⌘⇧S hand the video to the plugin ("Summarize in Obsidian") instead of only filing a pending note. Existing installs keep the main button they had.
+- **Browser extension: no dead end without a vault name.** The first press opens the extension's Settings at the vault name, and the video is sent as soon as you save it.
 - **Settings open on a sample note.** The page starts with one line of how the connection stands (model and backend settings fold under it until something needs fixing) and a sample video note. Click a part of the note (properties, the "worth watching" line, frames, timestamps, quotes) and the page jumps to the setting behind it; the note follows your changes as you make them. The written text depends on the model, so it is marked as an illustration.
 - **Settings are grouped by what you are deciding:** what notes say, where they go and how they open, the Ithaca theme, and Advanced. Nothing was removed; timeouts, parallelism, cache and the browser extension moved into Advanced.
 - **The writing style folds to one line** ("Ithaca notebook preset, edited") until you click **Edit**.
