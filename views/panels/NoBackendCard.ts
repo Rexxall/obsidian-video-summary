@@ -8,6 +8,7 @@ import {
   type NoBackendAction,
   type TurnedAway,
   noBackendActions,
+  overlayInset,
   revealOffset,
 } from '../../core/NoBackendPaths';
 import type { Job } from '../../core/JobStore';
@@ -235,7 +236,8 @@ export function noBackendHint(parent: HTMLElement) {
 
 /**
  * After Start (or See options): the card may be below the fold, in a short panel, so Start would
- * seem to do nothing. Scrolls it into view below the sticky tabs; instantly under reduced motion.
+ * seem to do nothing. Scrolls it into view below the sticky tabs and above Obsidian's floating
+ * status bar, measured now; instantly under reduced motion.
  */
 export function revealNoBackendCard(from: Element | null) {
   const view = from?.closest('.video-summary-view') ?? null;
@@ -243,11 +245,23 @@ export function revealNoBackendCard(from: Element | null) {
   if (!(view instanceof HTMLElement) || !card) return;
   const box = view.getBoundingClientRect();
   const rect = card.getBoundingClientRect();
-  const bar = view.querySelector('.vs-tab-row')?.getBoundingClientRect().height ?? 0;
+  const tabs = view.querySelector('.vs-tab-row');
+  // The tabs do not stick in a translucent window (see styles.css).
+  const bar =
+    tabs && getComputedStyle(tabs).position === 'sticky' ? tabs.getBoundingClientRect().height : 0;
+  const visible = {
+    left: box.left,
+    right: box.right,
+    top: box.top,
+    bottom: box.top + view.clientHeight,
+  };
+  const statusBar = view.ownerDocument.querySelector('.status-bar');
+  const inset = overlayInset(visible, statusBar ? statusBar.getBoundingClientRect() : null);
   const offset = revealOffset(
     { top: rect.top - box.top, bottom: rect.bottom - box.top },
     view.clientHeight,
     bar,
+    inset,
   );
   if (offset === 0) return;
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

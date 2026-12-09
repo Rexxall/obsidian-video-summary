@@ -10,6 +10,7 @@ import {
   localFilesField,
   mergeTurnedAway,
   noBackendActions,
+  overlayInset,
   revealOffset,
   routeJob,
   setupFactsOf,
@@ -351,4 +352,52 @@ void test('the card is brought into view below the sticky bar, and left alone wh
   assert.equal(revealOffset({ top: 20, bottom: 200 }, 400, 44), -32);
   // Taller than the room: the title goes right below the bar, not the bottom.
   assert.equal(revealOffset({ top: 380, bottom: 800 }, 400, 44), 328);
+});
+
+void test('the card clears what floats over the bottom of the view, such as the status bar', () => {
+  // 30 px covered at the bottom: the card's bottom stops above it.
+  assert.equal(revealOffset({ top: 380, bottom: 560 }, 400, 44, 30), 198);
+  // Shown whole but its last row under the overlay: still scrolled up.
+  assert.equal(revealOffset({ top: 200, bottom: 390 }, 400, 44, 30), 28);
+  // Clear of it: left alone.
+  assert.equal(revealOffset({ top: 120, bottom: 300 }, 400, 44, 30), 0);
+  // Taller than the room above the overlay: the title still goes under the bar.
+  assert.equal(revealOffset({ top: 380, bottom: 700 }, 400, 44, 30), 328);
+  // No sticky bar (translucent window): the title goes to the top.
+  assert.equal(revealOffset({ top: -100, bottom: 80 }, 400, 0), -108);
+});
+
+void test('the overlay inset is how far a floating element covers the bottom of the view', () => {
+  const view = { left: 700, right: 990, top: 420, bottom: 780 };
+  // The status bar at the bottom right, over the panel.
+  assert.equal(overlayInset(view, { left: 800, right: 1024, top: 752, bottom: 780 }), 28);
+  // Below the view or beside it: nothing covered.
+  assert.equal(overlayInset(view, { left: 800, right: 1024, top: 790, bottom: 812 }), 0);
+  assert.equal(overlayInset(view, { left: 0, right: 600, top: 752, bottom: 780 }), 0);
+  // Hidden (zero size) or absent.
+  assert.equal(overlayInset(view, { left: 0, right: 0, top: 0, bottom: 0 }), 0);
+  assert.equal(overlayInset(view, null), 0);
+  // Never more than the view itself.
+  assert.equal(overlayInset(view, { left: 700, right: 990, top: 100, bottom: 800 }), 360);
+});
+
+void test('a well-known video site the backend does not take is unsupported, not a page', () => {
+  for (const url of [
+    'https://vimeo.com/76979871',
+    'https://www.dailymotion.com/video/x8abc12',
+    'https://www.twitch.tv/videos/123456789',
+    'https://www.nicovideo.jp/watch/sm9',
+  ]) {
+    const away = describeTurnedAway([{ url }], 'summary', { pagesUnread: true });
+    assert.equal(away.unsupported, true, url);
+    assert.equal(away.page, undefined, url);
+    assert.deepEqual(noBackendActions(away, false), ['model', 'paste'], url);
+    assert.deepEqual(noBackendActions(away, true), ['paste'], url);
+  }
+  // An ordinary article stays on the page path.
+  const article = describeTurnedAway([{ url: 'https://example.com/blog/post' }], 'summary', {
+    pagesUnread: true,
+  });
+  assert.equal(article.page, true);
+  assert.equal(article.unsupported, undefined);
 });

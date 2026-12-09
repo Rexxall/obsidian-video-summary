@@ -208,20 +208,38 @@ export function asksForModel(away: TurnedAway): boolean {
 }
 
 /**
- * How far to scroll so a card shows whole below a sticky bar: 0 when it already does. A card
- * taller than the room left puts its title right under the bar. Positions are relative to the
- * top of the scrolling view.
+ * How far to scroll so a card shows whole below a sticky bar and above whatever floats over the
+ * bottom of the view (Obsidian's status bar): 0 when it already does. A card taller than the
+ * room left puts its title right under the bar. Positions are relative to the top of the
+ * scrolling view.
  */
 export function revealOffset(
   card: { top: number; bottom: number },
   viewHeight: number,
   barHeight: number,
+  bottomInset = 0,
   gap = 8,
 ): number {
-  const room = viewHeight - barHeight;
-  if (card.top >= barHeight && card.bottom <= viewHeight) return 0;
+  const bottom = viewHeight - Math.max(0, bottomInset);
+  const room = bottom - barHeight;
+  if (card.top >= barHeight && card.bottom <= bottom) return 0;
   if (card.top < barHeight || card.bottom - card.top + 2 * gap > room) {
     return card.top - barHeight - gap;
   }
-  return card.bottom - viewHeight + gap;
+  return card.bottom - bottom + gap;
+}
+
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** How much of the view's bottom a floating element (the status bar) covers, measured now. */
+export function overlayInset(view: Box, overlay: Box | null): number {
+  if (!overlay || overlay.right <= overlay.left || overlay.bottom <= overlay.top) return 0;
+  const across = overlay.left < view.right && overlay.right > view.left;
+  if (!across || overlay.top >= view.bottom || overlay.bottom <= view.top) return 0;
+  return Math.min(view.bottom - view.top, view.bottom - Math.max(overlay.top, view.top));
 }
