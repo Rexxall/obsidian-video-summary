@@ -50,6 +50,9 @@
   "toastFailed": {
     "message": "送れませんでした。拡張機能を開いて理由を確認してください"
   },
+  "toastNeedsVault": {
+    "message": "拡張機能で保管庫名を入れると、この動画を送ります"
+  },
   "toastSentCaptions": {
     "message": "字幕と一緒に送りました"
   },
@@ -73,6 +76,9 @@
   },
   "errVaultRequired": {
     "message": "設定で保管庫名を入力してください。"
+  },
+  "pendingVault": {
+    "message": "保管庫名を入れて保存すると、そのまま動画を送ります。"
   },
   "errAppendRequired": {
     "message": "設定で保管庫名とリストファイルを入力してください。"

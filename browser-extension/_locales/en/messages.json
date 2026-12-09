@@ -50,6 +50,9 @@
   "toastFailed": {
     "message": "Not sent. Open the extension to see why."
   },
+  "toastNeedsVault": {
+    "message": "Enter your vault name in the extension to send this video."
+  },
   "toastSentCaptions": {
     "message": "Sent with captions"
   },
@@ -73,6 +76,9 @@
   },
   "errVaultRequired": {
     "message": "Enter your vault name in Settings."
+  },
+  "pendingVault": {
+    "message": "Enter your vault name and press Save. The video goes right after."
   },
   "errAppendRequired": {
     "message": "Enter the vault name and the list file in Settings."

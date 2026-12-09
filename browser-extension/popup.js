@@ -7,6 +7,8 @@ const state = {
   batch: [],
   queue: [],
   history: [],
+  // A send that waits for the vault name: { count } or null.
+  pending: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -374,8 +376,18 @@ async function refreshState() {
   state.queue = response.queue || [];
   state.history = response.history || [];
   state.current = response.current;
+  state.pending = response.pending || null;
   renderAll();
   if (response.targetTab && els.views[response.targetTab]) switchView(response.targetTab);
+  if (response.targetTab === 'settings') askForVault();
+}
+
+/** A send is waiting for the vault name: open Settings on that field and say why. */
+function askForVault() {
+  if (!state.pending || state.settings.vaultName) return;
+  switchView('settings');
+  els.settings.vault.focus();
+  setStatus(t('pendingVault'), 'warning');
 }
 
 async function scanPage() {
@@ -412,10 +424,18 @@ async function sendItems(items, operation) {
   setStatus(t('sendingN', items.length, labelOperation(operation)));
   const response = await send('TRANSFER_ITEMS', { items, operation });
   const results = response.results || [];
+  await refreshState();
+  if (results.some((result) => result.needsVault)) {
+    askForVault();
+    return;
+  }
+  reportResults(results);
+}
+
+function reportResults(results) {
   const ok = results.filter((result) => result.status === 'success').length;
   const needsReview = results.filter((result) => result.status === 'needs-review').length;
   const failed = results.length - ok - needsReview;
-  await refreshState();
   if (failed) {
     const firstError =
       results.find((result) => result.status === 'error')?.error || t('unknownReason');
@@ -507,6 +527,12 @@ async function saveSettings() {
   state.settings = response.settings;
   renderSettings();
   setStatus(allowed ? t('saved') : t('savedNoPermission'), allowed ? 'success' : 'error');
+  // The video that was waiting for the vault name goes now.
+  if (state.pending && state.settings.vaultName) {
+    const sent = await send('SEND_PENDING');
+    await refreshState();
+    if ((sent.results || []).length) reportResults(sent.results);
+  }
 }
 
 /** The main button: send by the route chosen in Settings; the queue route only queues. */
