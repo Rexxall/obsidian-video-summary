@@ -5558,15 +5558,16 @@ var OTHER_VIDEO_HOSTS = [
   "kuaishou.com",
   "acfun.cn"
 ];
-function hostOf(url) {
+function parseLink(url) {
   const text2 = url.trim();
   try {
-    return new URL(
-      /^[a-z][a-z0-9+.-]*:/i.test(text2) ? text2 : `https://${text2}`
-    ).hostname.toLowerCase();
+    return new URL(/^[a-z][a-z0-9+.-]*:/i.test(text2) ? text2 : `https://${text2}`);
   } catch {
-    return "";
+    return null;
   }
+}
+function hostOf(url) {
+  return parseLink(url)?.hostname.toLowerCase() ?? "";
 }
 function onHost(host, entry) {
   return host === entry || host.endsWith(`.${entry}`);
@@ -5579,9 +5580,27 @@ function detectPlatform2(url) {
   }
   return "other";
 }
+var ARTICLE_SUBDOMAINS = /* @__PURE__ */ new Set([
+  "blog",
+  "news",
+  "help",
+  "support",
+  "docs",
+  "dev",
+  "developer",
+  "developers",
+  "dic",
+  "press"
+]);
+var ARTICLE_PATHS = /^\/(blog|news|help|support|docs|press)(\/|$)/i;
 function isOtherVideoSite(url) {
-  const host = hostOf(url);
-  return !!host && OTHER_VIDEO_HOSTS.some((entry) => onHost(host, entry));
+  const link = parseLink(url);
+  const host = link?.hostname.toLowerCase() ?? "";
+  const entry = host && OTHER_VIDEO_HOSTS.find((item) => onHost(host, item));
+  if (!link || !entry) return false;
+  const sub = host.slice(0, -entry.length).split(".").filter(Boolean);
+  if (sub.some((label) => ARTICLE_SUBDOMAINS.has(label))) return false;
+  return !ARTICLE_PATHS.test(link.pathname);
 }
 
 // core/InputParser.ts
