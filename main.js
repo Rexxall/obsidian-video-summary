@@ -15822,6 +15822,14 @@ function renderBackendLine(root, ctx) {
     paint();
   });
   ctx.registerHeaderCleanup?.(off);
+  const offLite = ctx.plugin.onLiteReadyChange(() => {
+    if (!line.isConnected) {
+      offLite();
+      return;
+    }
+    paint();
+  });
+  ctx.registerHeaderCleanup?.(offLite);
   status.addEventListener("click", () => new BackendHealthModal(ctx.plugin.app, ctx.plugin).open());
   start.addEventListener(
     "click",
@@ -24566,6 +24574,7 @@ var JobService = class {
     return this.store.waitingForModel().length > 0 || !!away && asksForModel(away) && !this.plugin.liteReady();
   }
   modelMaybeReady() {
+    this.plugin.noteLiteReady();
     if (!this.waitsForModel()) {
       this.stopModelWatch();
       const away = this.store.turnedAway();
@@ -31171,6 +31180,9 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
     this.historyWriteBlocked = false;
     this.saveWarned = false;
     this.settingsCheckTimer = null;
+    /** What the status bar and the side panel last showed for the light tier. */
+    this.liteReadyShown = null;
+    this.liteReadyListeners = /* @__PURE__ */ new Set();
     this.historyLookupCache = null;
     this.historyPathsFilled = false;
   }
@@ -32635,8 +32647,24 @@ Suggestion: ${result.hint}`) : "";
     this.queueHistorySave();
     if (this.settingsWriteBlocked) return;
     const payload = { ...this.settings, history: [], webhookHistory: [] };
+    this.noteLiteReady();
     await this.saveData(payload);
     this.checkSettingsSaved(JSON.parse(JSON.stringify(payload)));
+  }
+  /** Called when the light tier becomes ready or stops being ready. */
+  onLiteReadyChange(listener) {
+    this.liteReadyListeners.add(listener);
+    return () => this.liteReadyListeners.delete(listener);
+  }
+  /**
+   * After a change that can make the light tier ready or not (a saved setting, a key found
+   * while a job waits for one): repaints what shows it, only when it changed.
+   */
+  noteLiteReady() {
+    const ready = this.liteReady();
+    if (ready === this.liteReadyShown) return;
+    this.liteReadyShown = ready;
+    for (const listener of [...this.liteReadyListeners]) listener();
   }
   /** Reads data.json back once typing stops and says so if it does not hold what was saved. */
   checkSettingsSaved(expected) {
@@ -32900,6 +32928,7 @@ Suggestion: ${result.hint}`) : "";
     };
     paint();
     this.register(this.backend.monitor.subscribe(paint));
+    this.register(this.onLiteReadyChange(paint));
     const open = () => new BackendHealthModal(this.app, this).open();
     this.registerDomEvent(item, "click", open);
     this.registerDomEvent(item, "keydown", (event) => {

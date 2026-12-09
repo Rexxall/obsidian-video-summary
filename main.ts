@@ -2047,8 +2047,30 @@ export default class VideoSummaryPlugin extends Plugin {
     if (this.settingsWriteBlocked) return;
     // data.json 只存配置；history / webhookHistory 落在 history.json（见 queueHistorySave）
     const payload = { ...this.settings, history: [], webhookHistory: [] };
+    this.noteLiteReady();
     await this.saveData(payload);
     this.checkSettingsSaved(JSON.parse(JSON.stringify(payload)) as unknown);
+  }
+
+  /** What the status bar and the side panel last showed for the light tier. */
+  private liteReadyShown: boolean | null = null;
+  private readonly liteReadyListeners = new Set<() => void>();
+
+  /** Called when the light tier becomes ready or stops being ready. */
+  onLiteReadyChange(listener: () => void): () => void {
+    this.liteReadyListeners.add(listener);
+    return () => this.liteReadyListeners.delete(listener);
+  }
+
+  /**
+   * After a change that can make the light tier ready or not (a saved setting, a key found
+   * while a job waits for one): repaints what shows it, only when it changed.
+   */
+  noteLiteReady() {
+    const ready = this.liteReady();
+    if (ready === this.liteReadyShown) return;
+    this.liteReadyShown = ready;
+    for (const listener of [...this.liteReadyListeners]) listener();
   }
 
   /** Reads data.json back once typing stops and says so if it does not hold what was saved. */
@@ -2340,6 +2362,7 @@ export default class VideoSummaryPlugin extends Plugin {
     };
     paint();
     this.register(this.backend.monitor.subscribe(paint));
+    this.register(this.onLiteReadyChange(paint));
     const open = () => new BackendHealthModal(this.app, this).open();
     this.registerDomEvent(item, 'click', open);
     this.registerDomEvent(item, 'keydown', (event) => {

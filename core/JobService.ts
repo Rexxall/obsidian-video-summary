@@ -137,6 +137,8 @@ export class JobService {
   }
 
   private modelMaybeReady() {
+    // A key can be added in Obsidian's keychain without a settings save: show it.
+    this.plugin.noteLiteReady();
     if (!this.waitsForModel()) {
       // Either nothing waits any more, or the card that asked for a model can now offer the paths.
       this.stopModelWatch();

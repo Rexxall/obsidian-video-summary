@@ -242,6 +242,14 @@ function renderBackendLine(root: HTMLElement, ctx: ViewContext) {
     paint();
   });
   ctx.registerHeaderCleanup?.(off);
+  const offLite = ctx.plugin.onLiteReadyChange(() => {
+    if (!line.isConnected) {
+      offLite();
+      return;
+    }
+    paint();
+  });
+  ctx.registerHeaderCleanup?.(offLite);
 
   status.addEventListener('click', () => new BackendHealthModal(ctx.plugin.app, ctx.plugin).open());
   start.addEventListener(
