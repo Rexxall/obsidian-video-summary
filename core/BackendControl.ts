@@ -112,6 +112,7 @@ export class BackendControl {
         tr(
           `任务在等后端：${snapshot.step || '正在启动'}。后端应答后自动开始。`,
           `The job is waiting: ${snapshot.step || 'the backend is starting'}. It starts by itself once the backend answers.`,
+          `ジョブは待機中です：${snapshot.step || 'バックエンドを起動中'}。バックエンドが応答すると自動で始まります。`,
         ),
         8000,
       );
@@ -183,11 +184,16 @@ export class BackendControl {
     if (step === 'engine') {
       const app = dockerEngineApp();
       return app
-        ? tr(`正在打开 ${app.name}`, `Opening ${app.name}`)
-        : tr('正在等 Docker', 'Waiting for Docker');
+        ? tr(`正在打开 ${app.name}`, `Opening ${app.name}`, `${app.name} を開いています`)
+        : tr('正在等 Docker', 'Waiting for Docker', 'Docker を待っています');
     }
-    if (step === 'container') return tr('正在启动容器', 'Starting the container');
-    return tr('等后端应答', 'Waiting for the backend to answer');
+    if (step === 'container')
+      return tr('正在启动容器', 'Starting the container', 'コンテナを起動中');
+    return tr(
+      '等后端应答',
+      'Waiting for the backend to answer',
+      'バックエンドの応答を待っています',
+    );
   }
 
   private async launchOnce(backendDir: string): Promise<LaunchResult> {
@@ -222,13 +228,21 @@ export class BackendControl {
           tr(
             '选择后端文件夹（里面有 compose.yaml）',
             'Choose the backend folder (the one with compose.yaml)',
+            'バックエンドのフォルダ（compose.yaml があるフォルダ）を選んでください',
           ),
         );
         if (picked && pathExists(joinPath(picked, 'compose.yaml'))) {
           await this.rememberBackendDir(picked);
           result = await this.launchOnce(picked);
         } else if (picked) {
-          new Notice(tr('这个文件夹里没有 compose.yaml', 'That folder has no compose.yaml'), 6000);
+          new Notice(
+            tr(
+              '这个文件夹里没有 compose.yaml',
+              'That folder has no compose.yaml',
+              'そのフォルダには compose.yaml がありません',
+            ),
+            6000,
+          );
         }
       }
       if (result.backendDir) await this.rememberBackendDir(result.backendDir);
@@ -238,8 +252,9 @@ export class BackendControl {
             ? tr(
                 `后端已启动，${waiting} 个等待的任务开始处理`,
                 `Backend started; ${waiting} waiting ${waiting === 1 ? 'job is' : 'jobs are'} now running`,
+                `バックエンドを起動しました。待っていた ${waiting} 件のジョブを実行しています`,
               )
-            : tr('后端已启动', 'Backend started'),
+            : tr('后端已启动', 'Backend started', 'バックエンドを起動しました'),
           4000,
         );
         return true;
@@ -274,8 +289,12 @@ export class BackendControl {
     box.createDiv({
       cls: 'vs-backend-notice-title',
       text: held
-        ? tr(`任务在等后端：${reason}`, `The job is waiting: ${reason}`)
-        : tr(`没有发出：${reason}`, `Not sent: ${reason}`),
+        ? tr(
+            `任务在等后端：${reason}`,
+            `The job is waiting: ${reason}`,
+            `ジョブは待機中です：${reason}`,
+          )
+        : tr(`没有发出：${reason}`, `Not sent: ${reason}`, `送信していません：${reason}`),
     });
     box.createDiv({
       cls: 'vs-backend-notice-step',
@@ -283,6 +302,7 @@ export class BackendControl {
         ? tr(
             '“启动后端”会打开 Docker 并启动后端容器。',
             'Start backend opens Docker and starts the backend container.',
+            '「バックエンドを起動」を押すと、Docker を開いてバックエンドのコンテナを起動します。',
           )
         : faultNextStep(diagnosis, endpoint, false),
     });
@@ -293,13 +313,14 @@ export class BackendControl {
         text: tr(
           `不用后端：在 YouTube 或 B 站的视频页按 ${keys}，扩展会带上字幕，走轻量档。`,
           `No backend needed: press ${keys} on the YouTube or Bilibili page; the extension sends the captions and the light tier writes the note.`,
+          `バックエンドなしでも、YouTube か Bilibili のページで ${keys} を押せば、拡張機能が字幕を送り、ライトティアがノートを書きます。`,
         ),
       });
     }
     if (startable) {
       const button = box.createEl('button', {
         cls: 'mod-cta',
-        text: tr('启动后端', 'Start backend'),
+        text: tr('启动后端', 'Start backend', 'バックエンドを起動'),
         attr: { type: 'button' },
       });
       button.addEventListener(

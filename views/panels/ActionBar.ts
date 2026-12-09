@@ -58,8 +58,9 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
       placeholder: tr(
         '粘贴链接（一行一个）、拖入音视频，或粘贴文稿',
         'Paste links (one per line), drop audio or video, or paste a transcript',
+        'リンク（1 行に 1 つ）、音声・動画のドロップ、または文字起こしを貼り付け',
       ),
-      'aria-label': tr('添加视频', 'Add video'),
+      'aria-label': tr('添加视频', 'Add video', '動画を追加'),
     },
   });
   input.value = state.inputDraft;
@@ -71,12 +72,12 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
   iconButton(
     boxBar,
     'folder-open',
-    tr('选择本机音视频', 'Choose a local audio or video file'),
+    tr('选择本机音视频', 'Choose a local audio or video file', 'この PC の音声・動画を選ぶ'),
     () => pickLocalFiles(ctx, input),
     'vs-add-file',
   );
   const submitBtn = boxBar.createEl('button', {
-    text: tr('开始', 'Start'),
+    text: tr('开始', 'Start', '開始'),
     cls: 'vs-primary-btn',
     attr: { type: 'button' },
   });
@@ -85,21 +86,23 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
   // 模式、学习卡和其余默认值收进一行“选项”展开行，右侧写当前选择
   const quick = currentQuickMode(ctx);
   const quickLabels: Record<QuickMode, string> = {
-    transcript: tr('只要文稿', 'Transcript only'),
-    summary: tr('总结', 'Summary'),
-    evidence: tr('证据', 'Evidence'),
+    transcript: tr('只要文稿', 'Transcript only', '文字起こしのみ'),
+    summary: tr('总结', 'Summary', '要約'),
+    evidence: tr('证据', 'Evidence', '根拠付き'),
   };
   const fold = root.createDiv({ cls: `vs-fold${state.advancedOpen ? ' is-open' : ''}` });
   const foldToggle = fold.createEl('button', {
     cls: 'vs-fold-toggle',
     attr: { type: 'button', 'aria-expanded': state.advancedOpen ? 'true' : 'false' },
   });
-  foldToggle.createSpan({ text: tr('选项', 'Options'), cls: 'vs-fold-title' });
+  foldToggle.createSpan({ text: tr('选项', 'Options', 'オプション'), cls: 'vs-fold-title' });
   foldToggle.createSpan({
     cls: 'vs-fold-value',
     text: [
       quick ? quickLabels[quick] : modeLabel(ctx.plugin.settings.defaultMode),
-      ctx.plugin.settings.generateLearningArtifacts ? tr('学习卡', 'Study cards') : '',
+      ctx.plugin.settings.generateLearningArtifacts
+        ? tr('学习卡', 'Study cards', '学習カード')
+        : '',
     ]
       .filter(Boolean)
       .join(' · '),
@@ -116,7 +119,7 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
   const learn = controls.createEl('label', { cls: 'vs-check' });
   const learnBox = learn.createEl('input', { attr: { type: 'checkbox' } });
   learnBox.checked = ctx.plugin.settings.generateLearningArtifacts;
-  learn.createSpan({ text: tr('学习卡', 'Learning cards') });
+  learn.createSpan({ text: tr('学习卡', 'Learning cards', '学習カード') });
   learnBox.addEventListener(
     'change',
     fire(async () => {
@@ -188,11 +191,14 @@ function bindFileDrop(box: HTMLElement, ctx: ViewContext, input: HTMLTextAreaEle
 
 function renderHeader(root: HTMLElement, ctx: ViewContext) {
   const header = root.createDiv({ cls: 'vs-header' });
-  header.createSpan({ text: tr('视频总结', 'Video summary'), cls: 'vs-header-title' });
+  header.createSpan({
+    text: tr('视频总结', 'Video summary', 'Video Summary'),
+    cls: 'vs-header-title',
+  });
   iconButton(
     header,
     'more-horizontal',
-    tr('更多', 'More'),
+    tr('更多', 'More', 'その他'),
     (event) => showMoreMenu(ctx, event),
     'vs-header-more',
   );
@@ -215,10 +221,14 @@ function renderBackendLine(root: HTMLElement, ctx: ViewContext) {
   const label = status.createSpan();
   const start = line.createEl('button', {
     cls: 'vs-backend-start',
-    text: tr('启动后端', 'Start backend'),
+    text: tr('启动后端', 'Start backend', 'バックエンドを起動'),
     attr: {
       type: 'button',
-      'aria-label': tr('打开 Docker 并启动后端容器', 'Open Docker and start the backend container'),
+      'aria-label': tr(
+        '打开 Docker 并启动后端容器',
+        'Open Docker and start the backend container',
+        'Docker を開いてバックエンドのコンテナを起動します',
+      ),
     },
   });
 
@@ -229,6 +239,7 @@ function renderBackendLine(root: HTMLElement, ctx: ViewContext) {
     const word = tr(
       `后端${statusWord(snapshot, ctx.plugin.liteReady())}`,
       `Backend ${statusWord(snapshot, ctx.plugin.liteReady())}`,
+      `バックエンド：${statusWord(snapshot, ctx.plugin.liteReady())}`,
     );
     const reason =
       snapshot.status === 'offline' && snapshot.diagnosis?.fault !== 'not-configured'
@@ -239,7 +250,11 @@ function renderBackendLine(root: HTMLElement, ctx: ViewContext) {
     label.setText(reason ? `${word} · ${reason}` : word);
     status.setAttr(
       'aria-label',
-      tr(`${label.getText()}，打开后端体检`, `${label.getText()}; open the backend check-up`),
+      tr(
+        `${label.getText()}，打开后端体检`,
+        `${label.getText()}; open the backend check-up`,
+        `${label.getText()}。バックエンドの診断を開く`,
+      ),
     );
     start.toggle(
       backend.canStart() &&
@@ -285,42 +300,50 @@ function showMoreMenu(ctx: ViewContext, event: MouseEvent) {
   };
   showMenu(event, [
     {
-      title: tr('批量处理视频', 'Batch process videos'),
+      title: tr('批量处理视频', 'Batch process videos', '動画を一括処理'),
       icon: 'list-plus',
       onClick: () => run('batch'),
     },
     {
-      title: tr('处理所有待处理视频', 'Process all pending videos'),
+      title: tr('处理所有待处理视频', 'Process all pending videos', '未処理の動画をすべて処理'),
       icon: 'zap',
       onClick: () => run('process-all-pending'),
     },
     {
-      title: tr('复习到期的学习卡', 'Review due learning cards'),
+      title: tr('复习到期的学习卡', 'Review due learning cards', '期限の来た学習カードを復習'),
       icon: 'brain',
       onClick: () => run('learning-review-due'),
     },
     {
-      title: tr('搜索跨模态视频记忆', 'Search video memory across media'),
+      title: tr(
+        '搜索跨模态视频记忆',
+        'Search video memory across media',
+        'メディアをまたいで動画の記憶を検索',
+      ),
       icon: 'search',
       onClick: () => run('memory-search'),
     },
     {
-      title: tr('多视频论点实验室', 'Multi-video claim lab'),
+      title: tr('多视频论点实验室', 'Multi-video claim lab', '複数動画の主張ラボ'),
       icon: 'flask-conical',
       onClick: () => run('claim-lab'),
     },
     {
-      title: tr('生成或更新视频库 Base', 'Create or update the video library Base'),
+      title: tr(
+        '生成或更新视频库 Base',
+        'Create or update the video library Base',
+        '動画ライブラリの Base を作成・更新',
+      ),
       icon: 'table',
       onClick: () => run('generate-base'),
     },
     {
-      title: tr('测试处理后端', 'Test the backend'),
+      title: tr('测试处理后端', 'Test the backend', 'バックエンドをテスト'),
       icon: 'plug',
       onClick: () => run('test-connection'),
     },
     {
-      title: tr('插件设置', 'Plugin settings'),
+      title: tr('插件设置', 'Plugin settings', 'プラグインの設定'),
       icon: 'settings',
       onClick: () => openSettings(ctx),
     },
@@ -357,7 +380,7 @@ function renderContextStrip(root: HTMLElement, ctx: ViewContext) {
   const body = strip.createDiv({ cls: 'vs-context-body' });
   body.createDiv({ text: activeFile.basename, cls: 'vs-context-title' });
   const sub = body.createDiv({ cls: 'vs-context-sub' });
-  sub.createSpan({ text: tr('当前笔记 · ', 'Current note · ') });
+  sub.createSpan({ text: tr('当前笔记 · ', 'Current note · ', '現在のノート · ') });
   sub.createSpan({ text: meta.label, cls: `vs-state-text ${meta.cls}` });
   if (entry?.platform) {
     sub.createSpan({ text: ' · ' });
@@ -369,7 +392,7 @@ function renderContextStrip(root: HTMLElement, ctx: ViewContext) {
     const artifactId = entry.artifactId;
     textButton(
       strip,
-      tr('陪读', 'Read along'),
+      tr('陪读', 'Read along', '同期して読む'),
       () => ctx.openDetail({ kind: 'note', path: entry.path, artifactId }),
       'vs-context-action',
     );
@@ -377,7 +400,7 @@ function renderContextStrip(root: HTMLElement, ctx: ViewContext) {
   if (status === 'review' && liveJob) {
     textButton(
       strip,
-      tr('确认', 'Confirm'),
+      tr('确认', 'Confirm', '確定'),
       () => ctx.openDetail({ kind: 'job', id: liveJob.id }),
       'vs-context-action',
     );
@@ -385,8 +408,8 @@ function renderContextStrip(root: HTMLElement, ctx: ViewContext) {
     textButton(
       strip,
       status === 'success' || status === 'interrupted'
-        ? tr('重跑', 'Run again')
-        : tr('处理', 'Process'),
+        ? tr('重跑', 'Run again', 'もう一度実行')
+        : tr('处理', 'Process', '処理する'),
       fire(async () => {
         await ctx.plugin.jobService.submitRerun(activeFile, ctx.submitOptions());
         ctx.state.tab = 'jobs';
@@ -407,7 +430,7 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
     return el.createDiv({ cls: 'vs-opt-value' });
   };
 
-  const modeHost = row(tr('处理方式', 'Processing mode'));
+  const modeHost = row(tr('处理方式', 'Processing mode', '処理方法'));
   segmented<ProcessingMode>(
     modeHost,
     (['summary', 'transcript-only', 'info-only'] as ProcessingMode[]).map((mode) => ({
@@ -423,11 +446,11 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
   );
 
   const depthLabels: Record<'quick' | 'evidence', string> = {
-    quick: tr('极速', 'Fast'),
-    evidence: tr('证据', 'Evidence'),
+    quick: tr('极速', 'Fast', '高速'),
+    evidence: tr('证据', 'Evidence', '根拠付き'),
   };
   segmented<ProcessingDepth>(
-    row(tr('理解深度', 'Depth')),
+    row(tr('理解深度', 'Depth', '深さ')),
     (['quick', 'evidence'] as const).map((depth) => ({
       value: depth,
       label: depthLabels[depth],
@@ -442,7 +465,7 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
   );
 
   segmented<SupportedLanguage>(
-    row(tr('输出语言', 'Output language')),
+    row(tr('输出语言', 'Output language', '出力言語')),
     (['zh', 'en', 'ja'] as SupportedLanguage[]).map((language) => ({
       value: language,
       label: languageLabel(language),
@@ -456,16 +479,18 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
   );
 
   const contentLabels: Record<RequestedContentType, string> = {
-    auto: tr('自动识别', 'Auto-detect'),
-    course: tr('课程', 'Lecture'),
-    interview: tr('访谈', 'Interview'),
-    tutorial: tr('教程', 'Tutorial'),
-    news: tr('新闻', 'News'),
-    meeting: tr('会议', 'Meeting'),
-    review: tr('评测', 'Review'),
-    general: tr('通用', 'General'),
+    auto: tr('自动识别', 'Auto-detect', '自動判定'),
+    course: tr('课程', 'Lecture', '講義'),
+    interview: tr('访谈', 'Interview', 'インタビュー'),
+    tutorial: tr('教程', 'Tutorial', 'チュートリアル'),
+    news: tr('新闻', 'News', 'ニュース'),
+    meeting: tr('会议', 'Meeting', '会議'),
+    review: tr('评测', 'Review', 'レビュー'),
+    general: tr('通用', 'General', '一般'),
   };
-  const contentSelect = row(tr('内容类型', 'Content type')).createEl('select', { cls: 'dropdown' });
+  const contentSelect = row(tr('内容类型', 'Content type', '内容の種類')).createEl('select', {
+    cls: 'dropdown',
+  });
   (Object.keys(contentLabels) as RequestedContentType[]).forEach((value) =>
     contentSelect.createEl('option', { text: contentLabels[value], attr: { value } }),
   );
@@ -481,10 +506,15 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
     }),
   );
 
-  const folderBtn = row(tr('保存位置', 'Save to')).createEl('button', {
-    text: shortenPath(settings.outputFolder || tr('当前文件夹', 'Current folder')),
+  const folderBtn = row(tr('保存位置', 'Save to', '保存先')).createEl('button', {
+    text: shortenPath(
+      settings.outputFolder || tr('当前文件夹', 'Current folder', '現在のフォルダ'),
+    ),
     cls: 'vs-link-btn',
-    attr: { type: 'button', title: settings.outputFolder || tr('当前文件夹', 'Current folder') },
+    attr: {
+      type: 'button',
+      title: settings.outputFolder || tr('当前文件夹', 'Current folder', '現在のフォルダ'),
+    },
   });
   folderBtn.addEventListener('click', (event) => {
     event.preventDefault();
@@ -518,10 +548,11 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
     box.addEventListener('change', () => void onChange(box.checked));
   };
   check(
-    tr('先预览再写入', 'Preview before writing'),
+    tr('先预览再写入', 'Preview before writing', '書き込む前にプレビュー'),
     tr(
       '结果先预览，确认后才写入笔记',
       'Show the result first and write the note only after you confirm',
+      '結果を先に表示し、確認してからノートに書き込みます',
     ),
     settings.previewBeforeWrite === true,
     async (value) => {
@@ -530,10 +561,11 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
     },
   );
   check(
-    tr('观看判断', 'Watch verdict'),
+    tr('观看判断', 'Watch verdict', '視聴判定'),
     tr(
       '输出值得看、建议略读或可以跳过',
       'Say whether it is worth watching, worth skimming or skippable',
+      '全部見るべきか、拾い見でよいか、飛ばしてよいかを判定します',
     ),
     settings.attentionAssessmentEnabled,
     async (value) => {
@@ -543,10 +575,11 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
     },
   );
   check(
-    tr('这次跳过缓存', 'Skip the cache this time'),
+    tr('这次跳过缓存', 'Skip the cache this time', '今回はキャッシュを使わない'),
     tr(
       '强制重新处理，只对本次打开的侧栏有效',
       'Process again from scratch; applies only to this sidebar session',
+      '最初から処理し直します。このサイドバーを開いている間だけ有効です',
     ),
     ctx.state.ignoreCache,
     async (value) => {
@@ -572,7 +605,10 @@ function renderAdvanced(
   const profiles = plugin.settings.webhookProfiles || [];
   if (profiles.length > 1) {
     const backendRow = container.createDiv({ cls: 'vs-field' });
-    backendRow.createEl('label', { text: tr('处理后端', 'Backend'), cls: 'vs-field-label' });
+    backendRow.createEl('label', {
+      text: tr('处理后端', 'Backend', 'バックエンド'),
+      cls: 'vs-field-label',
+    });
     const backendSelect = backendRow.createEl('select', { cls: 'vs-field-input' });
     profiles.forEach((profile) => {
       backendSelect.createEl('option', {
@@ -592,7 +628,7 @@ function renderAdvanced(
 
   const transcriptRow = container.createDiv({ cls: 'vs-field' });
   transcriptRow.createEl('label', {
-    text: tr('手动文稿', 'Manual transcript'),
+    text: tr('手动文稿', 'Manual transcript', '文字起こし（手動）'),
     cls: 'vs-field-label',
   });
   const transcript = transcriptRow.createEl('textarea', {
@@ -612,7 +648,10 @@ function renderAdvanced(
   });
 
   const localRow = container.createDiv({ cls: 'vs-field' });
-  localRow.createEl('label', { text: tr('本地文件', 'Local file'), cls: 'vs-field-label' });
+  localRow.createEl('label', {
+    text: tr('本地文件', 'Local file', 'ローカルファイル'),
+    cls: 'vs-field-label',
+  });
   const localFile = localRow.createEl('input', {
     cls: 'vs-field-input',
     attr: {
@@ -620,6 +659,7 @@ function renderAdvanced(
       placeholder: tr(
         '例如 lecture-01.mp4，多个用逗号分隔',
         'For example lecture-01.mp4; separate several with commas',
+        '例：lecture-01.mp4（複数ならカンマ区切り）',
       ),
     },
   });
@@ -631,6 +671,7 @@ function renderAdvanced(
     text: tr(
       '先把文件放进后端文件夹的 uploads 里，这里只填文件名。',
       "Put the file in the backend's uploads folder first; type only its name here.",
+      '先にバックエンドのフォルダの uploads にファイルを入れ、ここにはファイル名だけを入力します。',
     ),
     cls: 'vs-field-hint',
   });
@@ -640,6 +681,7 @@ function renderAdvanced(
         tr(
           '这看起来是绝对路径。用 docker 时请改填 uploads 里的文件名或相对路径。',
           'This looks like an absolute path. With Docker, use the file name inside uploads or a relative path.',
+          '絶対パスのようです。Docker を使う場合は、uploads 内のファイル名か相対パスを入力してください。',
         ),
       );
     }
@@ -651,7 +693,7 @@ function renderAdvanced(
   });
   partsToggle.checked = ctx.state.partsEnabled;
   partsRow.createEl('label', {
-    text: tr('按分集范围展开', 'Expand by episode range'),
+    text: tr('按分集范围展开', 'Expand by episode range', 'エピソードの範囲で展開'),
     attr: { for: 'vs-parts-toggle' },
     cls: 'vs-field-label',
   });
@@ -659,7 +701,7 @@ function renderAdvanced(
     cls: 'vs-num-input',
     attr: { type: 'number', min: '1', max: '1000', value: String(ctx.state.partsStart) },
   });
-  partsRow.createSpan({ text: tr('到', 'to'), cls: 'vs-field-hint' });
+  partsRow.createSpan({ text: tr('到', 'to', '〜'), cls: 'vs-field-hint' });
   const partsEnd = partsRow.createEl('input', {
     cls: 'vs-num-input',
     attr: { type: 'number', min: '1', max: '1000', value: String(ctx.state.partsEnd) },
@@ -689,6 +731,7 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
       tr(
         '先粘贴一个链接、本地文件名或文稿',
         'Paste a link, a local file name or a transcript first',
+        '先にリンク、ローカルファイル名、または文字起こしを貼り付けてください',
       ),
     );
     return;
@@ -703,13 +746,25 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
   if (fields.partsToggle.checked) {
     const url = drafts.find((draft) => draft.source === 'url')?.input.url;
     if (!url) {
-      new Notice(tr('按分集展开需要一条视频链接', 'Expanding by episode needs a video link'));
+      new Notice(
+        tr(
+          '按分集展开需要一条视频链接',
+          'Expanding by episode needs a video link',
+          'エピソードごとに展開するには動画のリンクが必要です',
+        ),
+      );
       return;
     }
     const start = Math.max(1, parseInt(fields.partsStart.value, 10) || 1);
     const end = Math.max(start, parseInt(fields.partsEnd.value, 10) || start);
     if (end - start + 1 > 100) {
-      new Notice(tr('一次最多展开 100 集', 'At most 100 episodes at a time'));
+      new Notice(
+        tr(
+          '一次最多展开 100 集',
+          'At most 100 episodes at a time',
+          '一度に展開できるのは 100 話までです',
+        ),
+      );
       return;
     }
     const expanded = expandParts(url, start, end, { transcript, localFiles });
@@ -718,6 +773,7 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
         tr(
           '无法从链接里识别视频 ID，改用逐条链接吧',
           'Cannot find a video ID in the link; use one link per episode instead',
+          'リンクから動画 ID が見つかりません。1 話ずつリンクを入れてください',
         ),
       );
       return;
@@ -728,7 +784,13 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
   }
 
   if (drafts.length === 0) {
-    new Notice(tr('没解析出可处理的内容', 'Nothing to process was found'));
+    new Notice(
+      tr(
+        '没解析出可处理的内容',
+        'Nothing to process was found',
+        '処理できる内容が見つかりませんでした',
+      ),
+    );
     return;
   }
 
@@ -745,6 +807,7 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
       tr(
         `"${raw}" 不像链接或文件名。要当作文稿处理，请把内容贴进高级选项里的「手动文稿」。`,
         `"${raw}" does not look like a link or file name. To process it as a transcript, paste it into "Manual transcript" under the advanced options.`,
+        `「${raw}」はリンクやファイル名ではないようです。文字起こしとして処理するなら、オプションの「文字起こし（手動）」に貼り付けてください。`,
       ),
       8000,
     );
@@ -752,7 +815,7 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
   }
 
   if (drafts.length > 50) {
-    new Notice(tr('一次最多提交 50 条', 'At most 50 at a time'));
+    new Notice(tr('一次最多提交 50 条', 'At most 50 at a time', '一度に送れるのは 50 件までです'));
     return;
   }
 
@@ -835,6 +898,7 @@ function appendFileNames(ctx: ViewContext, input: HTMLTextAreaElement, names: st
     tr(
       `已填入 ${names.length} 个文件名，确认它们在后端可访问的目录里`,
       `Filled in ${names.length} file names; make sure they are in a folder the backend can read`,
+      `${names.length} 件のファイル名を入れました。バックエンドが読めるフォルダにあるか確認してください`,
     ),
   );
 }

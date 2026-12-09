@@ -2346,11 +2346,13 @@ export default class VideoSummaryPlugin extends Plugin {
       const label = tr(
         `视频后端${statusWord(snapshot, this.liteReady())}`,
         `Video backend ${statusWord(snapshot, this.liteReady())}`,
+        `動画のバックエンド：${statusWord(snapshot, this.liteReady())}`,
       );
       word.setText(
         tr(
           `视频 ${statusWord(snapshot, this.liteReady())}`,
           `Video ${statusWord(snapshot, this.liteReady())}`,
+          `動画：${statusWord(snapshot, this.liteReady())}`,
         ),
       );
       item.setAttr('aria-label', label);

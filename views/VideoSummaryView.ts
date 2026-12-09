@@ -58,7 +58,7 @@ export class VideoSummaryView extends ItemView {
   }
 
   getDisplayText(): string {
-    return tr('视频总结', 'Video summary');
+    return tr('视频总结', 'Video summary', 'Video Summary');
   }
 
   getIcon(): string {
@@ -314,8 +314,8 @@ export class VideoSummaryView extends ItemView {
       this.plugin.jobs.getActive().length + this.plugin.jobs.countByState('review');
     const libraryCount = this.plugin.noteIndex.getAll().length;
     const tabs: Array<[PanelTab, string, string | undefined]> = [
-      ['jobs', tr('任务', 'Jobs'), activeCount > 0 ? String(activeCount) : undefined],
-      ['library', tr('笔记库', 'Library'), String(libraryCount)],
+      ['jobs', tr('任务', 'Jobs', 'ジョブ'), activeCount > 0 ? String(activeCount) : undefined],
+      ['library', tr('笔记库', 'Library', 'ライブラリ'), String(libraryCount)],
     ];
 
     const wrapper = panel.createDiv({ cls: 'vs-tab-row ap-bar-glass' });
@@ -355,6 +355,7 @@ export class VideoSummaryView extends ItemView {
         tr(
           '笔记已移动或重命名，请从笔记库打开。',
           'The note was moved or renamed; open it from the library.',
+          'ノートが移動または名前変更されています。ライブラリから開いてください。',
         ),
       );
       return;
@@ -368,6 +369,7 @@ export class VideoSummaryView extends ItemView {
         tr(
           `打开笔记失败：${error instanceof Error ? errorMessage(error) : String(error)}`,
           `Could not open the note: ${error instanceof Error ? errorMessage(error) : String(error)}`,
+          `ノートを開けませんでした：${error instanceof Error ? errorMessage(error) : String(error)}`,
         ),
       );
     }

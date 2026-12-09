@@ -141,7 +141,7 @@ export async function runLiteJob(
   if (meta.duration) base.video_duration = meta.duration;
   if (meta.cover) base.video_cover = meta.cover;
   if (sourceUrl) base.video_platform = detectPlatform(sourceUrl);
-  report({ stageLabel: tr('读取文稿', 'Reading the transcript') });
+  report({ stageLabel: tr('读取文稿', 'Reading the transcript', '文字起こしを読み込み中') });
   const segments: LiteSegment[] = parseTranscriptSegments(input.transcript || '', sourceUrl).map(
     (segment) => ({
       id: segment.id,
@@ -151,7 +151,8 @@ export async function runLiteJob(
     }),
   );
   const timing = segments.some((segment) => segment.start !== null) ? 'exact' : 'none';
-  if (segments.length === 0) throw new Error(tr('文稿是空的', 'The transcript is empty'));
+  if (segments.length === 0)
+    throw new Error(tr('文稿是空的', 'The transcript is empty', '文字起こしが空です'));
   base.video_transcript = transcriptText(segments);
 
   const payload: Record<string, unknown> = {
@@ -217,11 +218,20 @@ export async function runLiteJob(
 /** The light tier's stage texts in the interface language. */
 function stageText(stage: string): string {
   const part = /^长视频，先压缩第 (\d+)\/(\d+) 段$/.exec(stage);
-  if (part) return tr(stage, `Long video: condensing part ${part[1]} of ${part[2]}`);
-  const english: Record<string, string> = {
-    正在读文稿: 'Reading the transcript',
-    正在写笔记: 'Writing the note',
-    '回复格式不对，重写一次': 'Reply was malformed, writing it again',
+  if (part) {
+    return tr(
+      stage,
+      `Long video: condensing part ${part[1]} of ${part[2]}`,
+      `長い動画のため、${part[2]} 区間中 ${part[1]} 区間目を要約中`,
+    );
+  }
+  const other: Record<string, [string, string]> = {
+    正在读文稿: ['Reading the transcript', '文字起こしを読み込み中'],
+    正在写笔记: ['Writing the note', 'ノートを書いています'],
+    '回复格式不对，重写一次': [
+      'Reply was malformed, writing it again',
+      '応答の形式が不正なため、書き直しています',
+    ],
   };
-  return english[stage] ? tr(stage, english[stage]) : stage;
+  return other[stage] ? tr(stage, other[stage][0], other[stage][1]) : stage;
 }

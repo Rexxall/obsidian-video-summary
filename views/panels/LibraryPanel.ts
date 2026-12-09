@@ -48,7 +48,7 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
   count.createSpan({ cls: 'vs-library-count-num ap-sig-num', text: String(entries.length) });
   count.createSpan({
     cls: 'vs-library-count-label',
-    text: tr('篇视频笔记', entries.length === 1 ? 'video note' : 'video notes'),
+    text: tr('篇视频笔记', entries.length === 1 ? 'video note' : 'video notes', '件の動画ノート'),
   });
 
   const header = container.createDiv({ cls: 'vs-library-header' });
@@ -59,19 +59,19 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
     cls: 'vs-search-input',
     attr: {
       type: 'text',
-      placeholder: tr('搜索笔记名…', 'Search note names…'),
+      placeholder: tr('搜索笔记名…', 'Search note names…', 'ノート名で検索…'),
       value: state.librarySearch,
     },
   });
 
-  iconButton(header, 'arrow-up-down', tr('排序方式', 'Sort by'), (event) => {
+  iconButton(header, 'arrow-up-down', tr('排序方式', 'Sort by', '並べ替え'), (event) => {
     showMenu(
       event,
       [
-        { value: 'mtime-desc', title: tr('最近修改', 'Recently modified') },
-        { value: 'ctime-desc', title: tr('最近创建', 'Recently created') },
-        { value: 'name-asc', title: tr('名称 A→Z', 'Name A→Z') },
-        { value: 'status', title: tr('按状态', 'By status') },
+        { value: 'mtime-desc', title: tr('最近修改', 'Recently modified', '更新が新しい順') },
+        { value: 'ctime-desc', title: tr('最近创建', 'Recently created', '作成が新しい順') },
+        { value: 'name-asc', title: tr('名称 A→Z', 'Name A→Z', '名前順（A→Z）') },
+        { value: 'status', title: tr('按状态', 'By status', '状態順') },
       ].map((option) => ({
         title: option.title + (state.librarySort === option.value ? ' ✓' : ''),
         onClick: async () => {
@@ -90,24 +90,45 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
       ? tr(
           `进行 ${counts.active} · 中断 ${counts.interrupted}`,
           `Running ${counts.active} · interrupted ${counts.interrupted}`,
+          `実行中 ${counts.active} · 中断 ${counts.interrupted}`,
         )
       : counts.active > 0
-        ? tr(`处理中 ${counts.active}`, `Processing ${counts.active}`)
+        ? tr(`处理中 ${counts.active}`, `Processing ${counts.active}`, `処理中 ${counts.active}`)
         : counts.interrupted > 0
-          ? tr(`已中断 ${counts.interrupted}`, `Interrupted ${counts.interrupted}`)
-          : tr('处理中 0', 'Processing 0');
+          ? tr(
+              `已中断 ${counts.interrupted}`,
+              `Interrupted ${counts.interrupted}`,
+              `中断 ${counts.interrupted}`,
+            )
+          : tr('处理中 0', 'Processing 0', '処理中 0');
   const filters = container.createDiv({ cls: 'vs-filter-row' });
   (
     [
-      ['all', tr(`全部 ${entries.length}`, `All ${entries.length}`), ''],
-      ['pending', tr(`待处理 ${counts.pending}`, `Pending ${counts.pending}`), 'is-pending'],
+      [
+        'all',
+        tr(`全部 ${entries.length}`, `All ${entries.length}`, `すべて ${entries.length}`),
+        '',
+      ],
+      [
+        'pending',
+        tr(`待处理 ${counts.pending}`, `Pending ${counts.pending}`, `未処理 ${counts.pending}`),
+        'is-pending',
+      ],
       [
         'running',
         runningLabel,
         counts.active === 0 && counts.interrupted > 0 ? 'is-interrupted' : 'is-running',
       ],
-      ['error', tr(`失败 ${counts.error}`, `Failed ${counts.error}`), 'is-error'],
-      ['success', tr(`已完成 ${counts.success}`, `Done ${counts.success}`), 'is-success'],
+      [
+        'error',
+        tr(`失败 ${counts.error}`, `Failed ${counts.error}`, `失敗 ${counts.error}`),
+        'is-error',
+      ],
+      [
+        'success',
+        tr(`已完成 ${counts.success}`, `Done ${counts.success}`, `完了 ${counts.success}`),
+        'is-success',
+      ],
     ] as Array<[LibraryFilter, string, string]>
   ).forEach(([value, label, tone]) => {
     const chip = filters.createEl('button', {
@@ -120,6 +141,7 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
             ? tr(
                 '查看本次会话中进行的任务和上次中断的笔记',
                 'Jobs from this session and notes that were interrupted last time',
+                'このセッションのジョブと、前回中断したノート',
               )
             : label,
       },
@@ -170,18 +192,23 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
         emptyState(
           listEl,
           'loader',
-          tr('正在建立索引…', 'Building the index…'),
+          tr('正在建立索引…', 'Building the index…', 'インデックスを作成中…'),
           tr(
             '第一次打开会扫一遍库，稍等几秒',
             'The first time scans the vault; wait a few seconds',
+            '初回は保管庫をスキャンします。数秒お待ちください',
           ),
         );
       } else {
         emptyState(
           listEl,
           'file-search',
-          tr('没有匹配的视频笔记', 'No matching video notes'),
-          tr('换个关键词，或清掉状态筛选', 'Try another word, or clear the status filter'),
+          tr('没有匹配的视频笔记', 'No matching video notes', '該当する動画ノートはありません'),
+          tr(
+            '换个关键词，或清掉状态筛选',
+            'Try another word, or clear the status filter',
+            '別の言葉で検索するか、状態の絞り込みを解除してください',
+          ),
         );
       }
       return;
@@ -201,6 +228,7 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
       text: tr(
         `显示更多 · 还有 ${filtered.length - visibleCount} 条`,
         `Show more · ${filtered.length - visibleCount} more`,
+        `さらに表示 · あと ${filtered.length - visibleCount} 件`,
       ),
       cls: 'vs-more-btn',
       attr: { type: 'button' },
@@ -256,7 +284,11 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
 
   if (plugin.noteIndex.isScanning() && filtered.length > 0) {
     container.createDiv({
-      text: tr('仍在后台扫描历史笔记…', 'Still scanning older notes in the background…'),
+      text: tr(
+        '仍在后台扫描历史笔记…',
+        'Still scanning older notes in the background…',
+        '古いノートをバックグラウンドでスキャン中…',
+      ),
       cls: 'vs-scan-hint',
     });
   }
@@ -297,7 +329,11 @@ function renderRow(
   body.setAttribute('role', 'button');
   body.setAttribute(
     'aria-label',
-    tr(`打开笔记：${entry.basename}`, `Open note: ${entry.basename}`),
+    tr(
+      `打开笔记：${entry.basename}`,
+      `Open note: ${entry.basename}`,
+      `ノートを開く：${entry.basename}`,
+    ),
   );
   body.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -316,10 +352,11 @@ function renderRow(
     },
     title:
       entry.status === 'running'
-        ? tr('只看进行中或已中断', 'Only running or interrupted')
+        ? tr('只看进行中或已中断', 'Only running or interrupted', '実行中・中断のみ')
         : tr(
             `只看${displayStatus === 'success' ? '已完成' : displayStatus === 'error' ? '失败' : '待处理'}`,
             `Only ${displayStatus === 'success' ? 'done' : displayStatus === 'error' ? 'failed' : 'pending'}`,
+            `${displayStatus === 'success' ? '完了' : displayStatus === 'error' ? '失敗' : '未処理'}のみ`,
           ),
   });
   statePill.addClass('vs-row-status');
@@ -330,7 +367,7 @@ function renderRow(
     iconButton(
       actions,
       'x',
-      tr('取消', 'Cancel'),
+      tr('取消', 'Cancel', 'キャンセル'),
       fire(async () => {
         if (liveJob) await ctx.plugin.jobService.cancel(liveJob);
         ctx.renderPanels();
@@ -341,7 +378,7 @@ function renderRow(
     iconButton(
       actions,
       'eye',
-      tr('确认结果', 'Confirm result'),
+      tr('确认结果', 'Confirm result', '結果を確定'),
       () => ctx.openDetail({ kind: 'job', id: liveJob.id }),
       'is-accent',
     );
@@ -350,8 +387,8 @@ function renderRow(
       actions,
       displayStatus === 'interrupted' ? 'refresh-cw' : 'play',
       displayStatus === 'success' || displayStatus === 'interrupted'
-        ? tr('重跑', 'Run again')
-        : tr('处理', 'Process'),
+        ? tr('重跑', 'Run again', 'もう一度実行')
+        : tr('处理', 'Process', '処理する'),
       fire(async () => {
         const file = fileOf(ctx, entry);
         if (!file) return;
@@ -368,7 +405,7 @@ function renderRow(
     iconButton(
       actions,
       'book-open',
-      tr('打开同步陪读', 'Open synced read-along'),
+      tr('打开同步陪读', 'Open synced read-along', '同期して読む'),
       () =>
         ctx.openDetail({
           kind: 'note',
@@ -379,83 +416,95 @@ function renderRow(
     );
   }
 
-  iconButton(actions, 'more-horizontal', tr('更多操作', 'More actions'), (event) => {
-    const menuItems = [
-      {
-        title: tr('打开笔记', 'Open note'),
-        icon: 'file-text',
-        onClick: () => ctx.openNote(entry.path),
-      },
-      ...(entry.artifactId
-        ? [
-            {
-              title: tr('同步陪读', 'Reader'),
-              icon: 'book-open',
-              onClick: () =>
-                ctx.openDetail({
-                  kind: 'note' as const,
-                  path: entry.path,
-                  artifactId: entry.artifactId!,
-                }),
-            },
-          ]
-        : []),
-      {
-        title: tr('重跑（跳过缓存）', 'Run again (skip cache)'),
-        icon: 'refresh-cw',
-        onClick: async () => {
-          const file = fileOf(ctx, entry);
-          if (!file) return;
-          await ctx.plugin.jobService.submitRerun(file, {
-            ...ctx.submitOptions(),
-            useCache: false,
-          });
-          ctx.state.tab = 'jobs';
-          ctx.renderPanels();
+  iconButton(
+    actions,
+    'more-horizontal',
+    tr('更多操作', 'More actions', 'その他の操作'),
+    (event) => {
+      const menuItems = [
+        {
+          title: tr('打开笔记', 'Open note', 'ノートを開く'),
+          icon: 'file-text',
+          onClick: () => ctx.openNote(entry.path),
         },
-      },
-      {
-        title: tr('复制链接', 'Copy link'),
-        icon: 'clipboard',
-        disabled: !entry.link,
-        onClick: () => {
-          void navigator.clipboard.writeText(entry.link || '');
-          new Notice(tr('已复制链接', 'Link copied'));
+        ...(entry.artifactId
+          ? [
+              {
+                title: tr('同步陪读', 'Reader', 'リーダー'),
+                icon: 'book-open',
+                onClick: () =>
+                  ctx.openDetail({
+                    kind: 'note' as const,
+                    path: entry.path,
+                    artifactId: entry.artifactId!,
+                  }),
+              },
+            ]
+          : []),
+        {
+          title: tr('重跑（跳过缓存）', 'Run again (skip cache)', 'もう一度実行（キャッシュなし）'),
+          icon: 'refresh-cw',
+          onClick: async () => {
+            const file = fileOf(ctx, entry);
+            if (!file) return;
+            await ctx.plugin.jobService.submitRerun(file, {
+              ...ctx.submitOptions(),
+              useCache: false,
+            });
+            ctx.state.tab = 'jobs';
+            ctx.renderPanels();
+          },
         },
-      },
-      {
-        title: tr('标记为待处理', 'Mark as pending'),
-        icon: 'rotate-ccw',
-        onClick: async () => {
-          const file = fileOf(ctx, entry);
-          if (file) await ctx.plugin.noteProcessor.setProcessingStatus(file, 'pending');
-          ctx.renderPanels();
+        {
+          title: tr('复制链接', 'Copy link', 'リンクをコピー'),
+          icon: 'clipboard',
+          disabled: !entry.link,
+          onClick: () => {
+            void navigator.clipboard.writeText(entry.link || '');
+            new Notice(tr('已复制链接', 'Link copied', 'リンクをコピーしました'));
+          },
         },
-      },
-      {
-        title: tr('删除笔记', 'Delete note'),
-        icon: 'trash-2',
-        onClick: () => confirmDelete(ctx, entry),
-      },
-    ];
-    showMenu(event, menuItems);
-  });
+        {
+          title: tr('标记为待处理', 'Mark as pending', '未処理に戻す'),
+          icon: 'rotate-ccw',
+          onClick: async () => {
+            const file = fileOf(ctx, entry);
+            if (file) await ctx.plugin.noteProcessor.setProcessingStatus(file, 'pending');
+            ctx.renderPanels();
+          },
+        },
+        {
+          title: tr('删除笔记', 'Delete note', 'ノートを削除'),
+          icon: 'trash-2',
+          onClick: () => confirmDelete(ctx, entry),
+        },
+      ];
+      showMenu(event, menuItems);
+    },
+  );
 }
 
 function confirmDelete(ctx: ViewContext, entry: VideoNoteEntry) {
   new ConfirmModal(
     ctx.plugin.app,
-    tr('删除笔记', 'Delete note'),
+    tr('删除笔记', 'Delete note', 'ノートを削除'),
     tr(
       `确定删除 "${entry.basename}"？会按 Obsidian 的“删除文件”设置移到回收站。`,
       `Delete "${entry.basename}"? It goes to the trash according to Obsidian's "Deleted files" setting.`,
+      `「${entry.basename}」を削除しますか？Obsidian の「削除したファイル」の設定に従ってゴミ箱に移動します。`,
     ),
     fire(async (confirmed: boolean) => {
       if (!confirmed) return;
       const file = fileOf(ctx, entry);
       if (!file) return;
       await ctx.plugin.app.fileManager.trashFile(file);
-      new Notice(tr(`已删除 ${entry.basename}`, `Deleted ${entry.basename}`));
+      new Notice(
+        tr(
+          `已删除 ${entry.basename}`,
+          `Deleted ${entry.basename}`,
+          `${entry.basename} を削除しました`,
+        ),
+      );
       ctx.renderPanels();
     }),
   ).open();

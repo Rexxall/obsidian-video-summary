@@ -7477,21 +7477,21 @@ function showMenu(event, items) {
 function statusMeta(status) {
   switch (status) {
     case "success":
-      return { label: tr("\u5DF2\u5B8C\u6210", "Done"), cls: "is-success" };
+      return { label: tr("\u5DF2\u5B8C\u6210", "Done", "\u5B8C\u4E86"), cls: "is-success" };
     case "running":
-      return { label: tr("\u5904\u7406\u4E2D", "Processing"), cls: "is-running" };
+      return { label: tr("\u5904\u7406\u4E2D", "Processing", "\u51E6\u7406\u4E2D"), cls: "is-running" };
     case "interrupted":
-      return { label: tr("\u5DF2\u4E2D\u65AD", "Interrupted"), cls: "is-interrupted" };
+      return { label: tr("\u5DF2\u4E2D\u65AD", "Interrupted", "\u4E2D\u65AD"), cls: "is-interrupted" };
     case "error":
-      return { label: tr("\u5931\u8D25", "Failed"), cls: "is-error" };
+      return { label: tr("\u5931\u8D25", "Failed", "\u5931\u6557"), cls: "is-error" };
     case "review":
-      return { label: tr("\u5F85\u786E\u8BA4", "To confirm"), cls: "is-review" };
+      return { label: tr("\u5F85\u786E\u8BA4", "To confirm", "\u78BA\u8A8D\u5F85\u3061"), cls: "is-review" };
     case "cancelled":
-      return { label: tr("\u5DF2\u53D6\u6D88", "Cancelled"), cls: "is-muted" };
+      return { label: tr("\u5DF2\u53D6\u6D88", "Cancelled", "\u30AD\u30E3\u30F3\u30BB\u30EB\u6E08\u307F"), cls: "is-muted" };
     case "queued":
-      return { label: tr("\u6392\u961F\u4E2D", "Queued"), cls: "is-queued" };
+      return { label: tr("\u6392\u961F\u4E2D", "Queued", "\u5F85\u6A5F\u4E2D"), cls: "is-queued" };
     default:
-      return { label: tr("\u5F85\u5904\u7406", "Pending"), cls: "is-pending" };
+      return { label: tr("\u5F85\u5904\u7406", "Pending", "\u672A\u51E6\u7406"), cls: "is-pending" };
   }
 }
 function statusPill(parent, status, options = {}) {
@@ -7627,11 +7627,11 @@ function platformIcon(platform) {
 function modeLabel(mode) {
   switch (mode) {
     case "transcript-only":
-      return tr("\u4EC5\u6587\u7A3F", "Transcript only");
+      return tr("\u4EC5\u6587\u7A3F", "Transcript only", "\u6587\u5B57\u8D77\u3053\u3057\u306E\u307F");
     case "info-only":
-      return tr("\u4EC5\u4FE1\u606F", "Info only");
+      return tr("\u4EC5\u4FE1\u606F", "Info only", "\u60C5\u5831\u306E\u307F");
     default:
-      return tr("\u5B8C\u6574\u603B\u7ED3", "Full summary");
+      return tr("\u5B8C\u6574\u603B\u7ED3", "Full summary", "\u30D5\u30EB\u8981\u7D04");
   }
 }
 function languageLabel(language2) {
@@ -7654,13 +7654,21 @@ function formatElapsed(ms) {
 }
 function formatRelative(timestamp) {
   const diff = Date.now() - timestamp;
-  if (diff < 6e4) return tr("\u521A\u521A", "Just now");
+  if (diff < 6e4) return tr("\u521A\u521A", "Just now", "\u305F\u3063\u305F\u4ECA");
   if (diff < 36e5)
-    return tr(`${Math.floor(diff / 6e4)} \u5206\u949F\u524D`, `${Math.floor(diff / 6e4)} min ago`);
+    return tr(
+      `${Math.floor(diff / 6e4)} \u5206\u949F\u524D`,
+      `${Math.floor(diff / 6e4)} min ago`,
+      `${Math.floor(diff / 6e4)} \u5206\u524D`
+    );
   if (diff < 864e5)
-    return tr(`${Math.floor(diff / 36e5)} \u5C0F\u65F6\u524D`, `${Math.floor(diff / 36e5)} h ago`);
+    return tr(
+      `${Math.floor(diff / 36e5)} \u5C0F\u65F6\u524D`,
+      `${Math.floor(diff / 36e5)} h ago`,
+      `${Math.floor(diff / 36e5)} \u6642\u9593\u524D`
+    );
   const days = Math.floor(diff / 864e5);
-  if (days < 30) return tr(`${days} \u5929\u524D`, `${days} days ago`);
+  if (days < 30) return tr(`${days} \u5929\u524D`, `${days} days ago`, `${days} \u65E5\u524D`);
   return new Date(timestamp).toLocaleDateString("zh-CN");
 }
 function parseLocaleTime(value) {
@@ -15037,7 +15045,7 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
   if (meta.duration) base.video_duration = meta.duration;
   if (meta.cover) base.video_cover = meta.cover;
   if (sourceUrl) base.video_platform = detectPlatform2(sourceUrl);
-  report({ stageLabel: tr("\u8BFB\u53D6\u6587\u7A3F", "Reading the transcript") });
+  report({ stageLabel: tr("\u8BFB\u53D6\u6587\u7A3F", "Reading the transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D") });
   const segments = parseTranscriptSegments(input.transcript || "", sourceUrl).map(
     (segment) => ({
       id: segment.id,
@@ -15047,7 +15055,8 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
     })
   );
   const timing = segments.some((segment) => segment.start !== null) ? "exact" : "none";
-  if (segments.length === 0) throw new Error(tr("\u6587\u7A3F\u662F\u7A7A\u7684", "The transcript is empty"));
+  if (segments.length === 0)
+    throw new Error(tr("\u6587\u7A3F\u662F\u7A7A\u7684", "The transcript is empty", "\u6587\u5B57\u8D77\u3053\u3057\u304C\u7A7A\u3067\u3059"));
   base.video_transcript = transcriptText(segments);
   const payload = {
     video_segments: segments.map((segment) => ({
@@ -15104,13 +15113,22 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
 }
 function stageText(stage) {
   const part = /^长视频，先压缩第 (\d+)\/(\d+) 段$/.exec(stage);
-  if (part) return tr(stage, `Long video: condensing part ${part[1]} of ${part[2]}`);
-  const english = {
-    \u6B63\u5728\u8BFB\u6587\u7A3F: "Reading the transcript",
-    \u6B63\u5728\u5199\u7B14\u8BB0: "Writing the note",
-    "\u56DE\u590D\u683C\u5F0F\u4E0D\u5BF9\uFF0C\u91CD\u5199\u4E00\u6B21": "Reply was malformed, writing it again"
+  if (part) {
+    return tr(
+      stage,
+      `Long video: condensing part ${part[1]} of ${part[2]}`,
+      `\u9577\u3044\u52D5\u753B\u306E\u305F\u3081\u3001${part[2]} \u533A\u9593\u4E2D ${part[1]} \u533A\u9593\u76EE\u3092\u8981\u7D04\u4E2D`
+    );
+  }
+  const other = {
+    \u6B63\u5728\u8BFB\u6587\u7A3F: ["Reading the transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D"],
+    \u6B63\u5728\u5199\u7B14\u8BB0: ["Writing the note", "\u30CE\u30FC\u30C8\u3092\u66F8\u3044\u3066\u3044\u307E\u3059"],
+    "\u56DE\u590D\u683C\u5F0F\u4E0D\u5BF9\uFF0C\u91CD\u5199\u4E00\u6B21": [
+      "Reply was malformed, writing it again",
+      "\u5FDC\u7B54\u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u306A\u305F\u3081\u3001\u66F8\u304D\u76F4\u3057\u3066\u3044\u307E\u3059"
+    ]
   };
-  return english[stage] ? tr(stage, english[stage]) : stage;
+  return other[stage] ? tr(stage, other[stage][0], other[stage][1]) : stage;
 }
 
 // core/NoBackendPaths.ts
@@ -17046,16 +17064,17 @@ async function launchBackend(deps) {
 function statusWord(snapshot, liteReady = false) {
   switch (snapshot.status) {
     case "online":
-      return tr("\u5728\u7EBF", "online");
+      return tr("\u5728\u7EBF", "online", "\u30AA\u30F3\u30E9\u30A4\u30F3");
     case "offline":
-      if (snapshot.diagnosis?.fault !== "not-configured") return tr("\u79BB\u7EBF", "offline");
-      return liteReady ? tr("\u672A\u5B89\u88C5 \xB7 \u8F7B\u91CF\u6863\u53EF\u7528", "not set up \xB7 light tier ready") : tr("\u672A\u5B89\u88C5", "not set up");
+      if (snapshot.diagnosis?.fault !== "not-configured")
+        return tr("\u79BB\u7EBF", "offline", "\u30AA\u30D5\u30E9\u30A4\u30F3");
+      return liteReady ? tr("\u672A\u5B89\u88C5 \xB7 \u8F7B\u91CF\u6863\u53EF\u7528", "not set up \xB7 light tier ready", "\u672A\u8A2D\u5B9A \xB7 \u30E9\u30A4\u30C8\u30C6\u30A3\u30A2\u5229\u7528\u53EF") : tr("\u672A\u5B89\u88C5", "not set up", "\u672A\u8A2D\u5B9A");
     case "starting":
-      return tr("\u542F\u52A8\u4E2D", "starting");
+      return tr("\u542F\u52A8\u4E2D", "starting", "\u8D77\u52D5\u4E2D");
     case "checking":
-      return tr("\u68C0\u67E5\u4E2D", "checking");
+      return tr("\u68C0\u67E5\u4E2D", "checking", "\u78BA\u8A8D\u4E2D");
     default:
-      return tr("\u672A\u68C0\u67E5", "not checked");
+      return tr("\u672A\u68C0\u67E5", "not checked", "\u672A\u78BA\u8A8D");
   }
 }
 function statusClass(snapshot, liteReady = false) {
@@ -17069,23 +17088,28 @@ function statusClass(snapshot, liteReady = false) {
 function faultReason(diagnosis, endpoint) {
   switch (diagnosis?.fault) {
     case "not-configured":
-      return tr("\u8FD8\u6CA1\u5B89\u88C5\u540E\u7AEF", "no backend yet");
+      return tr("\u8FD8\u6CA1\u5B89\u88C5\u540E\u7AEF", "no backend yet", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u307E\u3060\u3042\u308A\u307E\u305B\u3093");
     case "unreachable":
-      return isLocalEndpoint(endpoint) ? tr("\u540E\u7AEF\u6CA1\u5728\u8FD0\u884C", "the backend is not running") : tr("\u8FDE\u4E0D\u4E0A\u670D\u52A1\u5668", "the server cannot be reached");
+      return isLocalEndpoint(endpoint) ? tr("\u540E\u7AEF\u6CA1\u5728\u8FD0\u884C", "the backend is not running", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u52D5\u3044\u3066\u3044\u307E\u305B\u3093") : tr("\u8FDE\u4E0D\u4E0A\u670D\u52A1\u5668", "the server cannot be reached", "\u30B5\u30FC\u30D0\u30FC\u306B\u63A5\u7D9A\u3067\u304D\u307E\u305B\u3093");
     case "workflow-inactive":
-      return tr("\u5DE5\u4F5C\u6D41\u6CA1\u6FC0\u6D3B", "the workflow is not active");
+      return tr("\u5DE5\u4F5C\u6D41\u6CA1\u6FC0\u6D3B", "the workflow is not active", "\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u304C\u6709\u52B9\u306B\u306A\u3063\u3066\u3044\u307E\u305B\u3093");
     case "workflow-error":
-      return tr("\u5DE5\u4F5C\u6D41\u6267\u884C\u51FA\u9519", "the workflow failed");
+      return tr("\u5DE5\u4F5C\u6D41\u6267\u884C\u51FA\u9519", "the workflow failed", "\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u306E\u5B9F\u884C\u306B\u5931\u6557\u3057\u307E\u3057\u305F");
     case "empty-response":
-      return tr("\u5DE5\u4F5C\u6D41\u6CA1\u6709\u56DE\u5185\u5BB9", "the workflow sent nothing back");
+      return tr(
+        "\u5DE5\u4F5C\u6D41\u6CA1\u6709\u56DE\u5185\u5BB9",
+        "the workflow sent nothing back",
+        "\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u304B\u3089\u4F55\u3082\u8FD4\u3063\u3066\u304D\u307E\u305B\u3093"
+      );
     case "auth":
-      return tr("\u53E3\u4EE4\u4E0D\u5BF9", "wrong token");
+      return tr("\u53E3\u4EE4\u4E0D\u5BF9", "wrong token", "\u30C8\u30FC\u30AF\u30F3\u304C\u9055\u3044\u307E\u3059");
     case "timeout":
-      return tr("\u6CA1\u6709\u5E94\u7B54", "no answer");
+      return tr("\u6CA1\u6709\u5E94\u7B54", "no answer", "\u5FDC\u7B54\u304C\u3042\u308A\u307E\u305B\u3093");
     case "http":
       return tr(
         `\u5730\u5740\u4E0D\u5BF9\uFF08HTTP ${diagnosis.status ?? "?"}\uFF09`,
-        `wrong address (HTTP ${diagnosis.status ?? "?"})`
+        `wrong address (HTTP ${diagnosis.status ?? "?"})`,
+        `\u30A2\u30C9\u30EC\u30B9\u304C\u9055\u3044\u307E\u3059\uFF08HTTP ${diagnosis.status ?? "?"}\uFF09`
       );
     default:
       return "";
@@ -17096,46 +17120,60 @@ function faultNextStep(diagnosis, endpoint, canStart) {
     case "not-configured":
       return tr(
         "\u5230 \u8BBE\u7F6E \u2192 \u89C6\u9891\u603B\u7ED3 \u2192 \u540E\u7AEF \u91CC\u5B89\u88C5\u5E76\u542F\u52A8\u3002",
-        "Go to Settings \u2192 Video Summary \u2192 Backend to install and start it."
+        "Go to Settings \u2192 Video Summary \u2192 Backend to install and start it.",
+        "\u8A2D\u5B9A \u2192 Video Summary \u2192 Backend \u3067\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB\u3057\u3066\u8D77\u52D5\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     case "unreachable":
-      if (canStart) return tr("\u70B9\u201C\u542F\u52A8\u540E\u7AEF\u201D\u3002", "Choose Start backend.");
+      if (canStart)
+        return tr(
+          "\u70B9\u201C\u542F\u52A8\u540E\u7AEF\u201D\u3002",
+          "Choose Start backend.",
+          "\u300C\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5\u300D\u3092\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+        );
       return isLocalEndpoint(endpoint) ? tr(
         "\u6253\u5F00 Docker\uFF0C\u518D\u8FD0\u884C\u540E\u7AEF\u6587\u4EF6\u5939\u91CC\u7684\u542F\u52A8\u811A\u672C\u3002",
-        "Open Docker, then run the start script in the backend folder."
+        "Open Docker, then run the start script in the backend folder.",
+        "Docker \u3092\u958B\u3044\u3066\u3001\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30D5\u30A9\u30EB\u30C0\u3067\u8D77\u52D5\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       ) : tr(
         "\u786E\u8BA4\u670D\u52A1\u5668\u5F00\u7740\uFF0C\u8FD9\u53F0\u7535\u8111\u80FD\u8FDE\u5230\u5B83\u3002",
-        "Make sure the server is up and this computer can reach it."
+        "Make sure the server is up and this computer can reach it.",
+        "\u30B5\u30FC\u30D0\u30FC\u304C\u52D5\u3044\u3066\u3044\u3066\u3001\u3053\u306E PC \u304B\u3089\u63A5\u7D9A\u3067\u304D\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     case "workflow-inactive":
       return tr(
         "\u6253\u5F00 n8n\uFF0C\u628A\u89C6\u9891\u603B\u7ED3\u5DE5\u4F5C\u6D41\u53F3\u4E0A\u89D2\u7684\u5F00\u5173\u6253\u5F00\u3002",
-        "Open n8n and switch the video summary workflow on (top right)."
+        "Open n8n and switch the video summary workflow on (top right).",
+        "n8n \u3092\u958B\u3044\u3066\u3001\u52D5\u753B\u8981\u7D04\u306E\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u3092\u30AA\u30F3\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u53F3\u4E0A\uFF09\u3002"
       );
     case "workflow-error":
       return tr(
         "\u6253\u5F00 n8n \u7684 Executions\uFF0C\u770B\u6700\u8FD1\u4E00\u6B21\u6267\u884C\u5728\u54EA\u4E2A\u8282\u70B9\u62A5\u9519\u3002",
-        "Open Executions in n8n and see which node failed in the latest run."
+        "Open Executions in n8n and see which node failed in the latest run.",
+        "n8n \u306E Executions \u3092\u958B\u304D\u3001\u6700\u65B0\u306E\u5B9F\u884C\u3067\u3069\u306E\u30CE\u30FC\u30C9\u304C\u5931\u6557\u3057\u305F\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     case "empty-response":
       return tr(
         "\u6253\u5F00 n8n \u7684 Executions\uFF0C\u770B\u6700\u8FD1\u4E00\u6B21\u6267\u884C\u505C\u5728\u54EA\u4E2A\u8282\u70B9\uFF1B\u6CA1\u6709\u62A5\u9519\u5C31\u68C0\u67E5\u56DE\u590D\u8282\u70B9\u8FD8\u8FDE\u7740\u3002",
-        "Open Executions in n8n and see where the latest run stopped; with no error there, check that the Respond node is still connected."
+        "Open Executions in n8n and see where the latest run stopped; with no error there, check that the Respond node is still connected.",
+        "n8n \u306E Executions \u3092\u958B\u304D\u3001\u6700\u65B0\u306E\u5B9F\u884C\u304C\u3069\u3053\u3067\u6B62\u307E\u3063\u305F\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u30A8\u30E9\u30FC\u304C\u306A\u3051\u308C\u3070\u3001Respond \u30CE\u30FC\u30C9\u304C\u3064\u306A\u304C\u3063\u3066\u3044\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     case "auth":
       return tr(
         "\u91CD\u65B0\u8FD0\u884C\u542F\u52A8\u811A\u672C\uFF0C\u628A\u5B83\u663E\u793A\u7684\u8FDE\u63A5\u7801\u7C98\u8D34\u5230\u8BBE\u7F6E\u91CC\u3002",
-        "Run the start script again and paste the connection code it shows into settings."
+        "Run the start script again and paste the connection code it shows into settings.",
+        "\u8D77\u52D5\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\u3057\u3001\u8868\u793A\u3055\u308C\u305F\u63A5\u7D9A\u30B3\u30FC\u30C9\u3092\u8A2D\u5B9A\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     case "timeout":
       return tr(
         "\u540E\u7AEF\u53EF\u80FD\u8FD8\u5728\u542F\u52A8\uFF0C\u8FC7\u534A\u5206\u949F\u518D\u68C0\u67E5\u3002",
-        "The backend may still be starting; check again in half a minute."
+        "The backend may still be starting; check again in half a minute.",
+        "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306F\u307E\u3060\u8D77\u52D5\u4E2D\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u300230 \u79D2\u307B\u3069\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     case "http":
       return tr(
         "\u8FDE\u63A5\u7801\u6307\u5411\u7684\u4E0D\u662F\u89C6\u9891\u603B\u7ED3\u7684 webhook\uFF0C\u91CD\u65B0\u7C98\u8D34\u4E00\u6B21\u8FDE\u63A5\u7801\u3002",
-        "The connection code does not point at the video summary webhook; paste it again."
+        "The connection code does not point at the video summary webhook; paste it again.",
+        "\u63A5\u7D9A\u30B3\u30FC\u30C9\u304C\u52D5\u753B\u8981\u7D04\u306E Webhook \u3092\u6307\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u3082\u3046\u4E00\u5EA6\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     default:
       return "";
@@ -17148,27 +17186,32 @@ function launchFailureText(result, diagnosis, endpoint) {
     case "no-docker":
       return tr(
         "\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230 Docker\u3002\u5148\u88C5 OrbStack \u6216 Docker Desktop\uFF0C\u518D\u8FD0\u884C\u540E\u7AEF\u6587\u4EF6\u5939\u91CC\u7684\u542F\u52A8\u811A\u672C\u3002",
-        "Docker was not found on this computer. Install OrbStack or Docker Desktop, then run the start script in the backend folder."
+        "Docker was not found on this computer. Install OrbStack or Docker Desktop, then run the start script in the backend folder.",
+        "\u3053\u306E PC \u306B Docker \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002OrbStack \u304B Docker Desktop \u3092\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB\u3057\u3066\u304B\u3089\u3001\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30D5\u30A9\u30EB\u30C0\u3067\u8D77\u52D5\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     case "engine":
       return tr(
         "Docker \u5F15\u64CE\u6CA1\u8D77\u6765\u3002\u624B\u52A8\u6253\u5F00 OrbStack \u6216 Docker Desktop\uFF0C\u7B49\u5B83\u663E\u793A\u8FD0\u884C\u4E2D\uFF0C\u518D\u70B9\u4E00\u6B21\u3002",
-        "The Docker engine did not come up. Open OrbStack or Docker Desktop yourself, wait until it says running, then try again."
+        "The Docker engine did not come up. Open OrbStack or Docker Desktop yourself, wait until it says running, then try again.",
+        "Docker \u30A8\u30F3\u30B8\u30F3\u304C\u8D77\u52D5\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002OrbStack \u304B Docker Desktop \u3092\u81EA\u5206\u3067\u958B\u304D\u3001\u5B9F\u884C\u4E2D\u306B\u306A\u308B\u306E\u3092\u5F85\u3063\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
       );
     case "no-folder":
       return tr(
         "Docker \u5728\u8FD0\u884C\uFF0C\u4F46\u6CA1\u627E\u5230\u540E\u7AEF\u5BB9\u5668\u3002\u5728\u8BBE\u7F6E\u91CC\u586B\u540E\u7AEF\u6587\u4EF6\u5939\uFF0C\u6216\u8FD0\u884C\u4E00\u6B21\u91CC\u9762\u7684\u542F\u52A8\u811A\u672C\u3002",
-        "Docker is running, but no backend container was found. Set the backend folder in settings, or run the start script in it once."
+        "Docker is running, but no backend container was found. Set the backend folder in settings, or run the start script in it once.",
+        "Docker \u306F\u52D5\u3044\u3066\u3044\u307E\u3059\u304C\u3001\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30B3\u30F3\u30C6\u30CA\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002\u8A2D\u5B9A\u3067\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30D5\u30A9\u30EB\u30C0\u3092\u6307\u5B9A\u3059\u308B\u304B\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u3067\u8D77\u52D5\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u4E00\u5EA6\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     case "container":
       return tr(
         `\u540E\u7AEF\u5BB9\u5668\u6CA1\u8D77\u6765${detail}\u3002\u5728\u540E\u7AEF\u6587\u4EF6\u5939\u8FD0\u884C docker compose logs \u770B\u539F\u56E0\u3002`,
-        `The backend container did not start${detailEn}. Run docker compose logs in the backend folder to see why.`
+        `The backend container did not start${detailEn}. Run docker compose logs in the backend folder to see why.`,
+        `\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30B3\u30F3\u30C6\u30CA\u304C\u8D77\u52D5\u3057\u307E\u305B\u3093\u3067\u3057\u305F${detailEn}\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30D5\u30A9\u30EB\u30C0\u3067 docker compose logs \u3092\u5B9F\u884C\u3057\u3066\u539F\u56E0\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
       );
     default:
       return tr(
         `\u5BB9\u5668\u8D77\u6765\u4E86\uFF0C\u4F46${faultReason(diagnosis, endpoint)}\u3002${faultNextStep(diagnosis, endpoint, false)}`,
-        `The container is up, but ${faultReason(diagnosis, endpoint)}. ${faultNextStep(diagnosis, endpoint, false)}`
+        `The container is up, but ${faultReason(diagnosis, endpoint)}. ${faultNextStep(diagnosis, endpoint, false)}`,
+        `\u30B3\u30F3\u30C6\u30CA\u306F\u8D77\u52D5\u3057\u307E\u3057\u305F\u304C\u3001${faultReason(diagnosis, endpoint)}\u3002${faultNextStep(diagnosis, endpoint, false)}`
       );
   }
 }
@@ -17347,9 +17390,10 @@ function renderActionBar(container, ctx) {
       rows: "2",
       placeholder: tr(
         "\u7C98\u8D34\u94FE\u63A5\uFF08\u4E00\u884C\u4E00\u4E2A\uFF09\u3001\u62D6\u5165\u97F3\u89C6\u9891\uFF0C\u6216\u7C98\u8D34\u6587\u7A3F",
-        "Paste links (one per line), drop audio or video, or paste a transcript"
+        "Paste links (one per line), drop audio or video, or paste a transcript",
+        "\u30EA\u30F3\u30AF\uFF081 \u884C\u306B 1 \u3064\uFF09\u3001\u97F3\u58F0\u30FB\u52D5\u753B\u306E\u30C9\u30ED\u30C3\u30D7\u3001\u307E\u305F\u306F\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051"
       ),
-      "aria-label": tr("\u6DFB\u52A0\u89C6\u9891", "Add video")
+      "aria-label": tr("\u6DFB\u52A0\u89C6\u9891", "Add video", "\u52D5\u753B\u3092\u8FFD\u52A0")
     }
   });
   input.value = state.inputDraft;
@@ -17361,33 +17405,33 @@ function renderActionBar(container, ctx) {
   iconButton(
     boxBar,
     "folder-open",
-    tr("\u9009\u62E9\u672C\u673A\u97F3\u89C6\u9891", "Choose a local audio or video file"),
+    tr("\u9009\u62E9\u672C\u673A\u97F3\u89C6\u9891", "Choose a local audio or video file", "\u3053\u306E PC \u306E\u97F3\u58F0\u30FB\u52D5\u753B\u3092\u9078\u3076"),
     () => pickLocalFiles(ctx, input),
     "vs-add-file"
   );
   const submitBtn = boxBar.createEl("button", {
-    text: tr("\u5F00\u59CB", "Start"),
+    text: tr("\u5F00\u59CB", "Start", "\u958B\u59CB"),
     cls: "vs-primary-btn",
     attr: { type: "button" }
   });
   bindFileDrop(box, ctx, input);
   const quick = currentQuickMode(ctx);
   const quickLabels = {
-    transcript: tr("\u53EA\u8981\u6587\u7A3F", "Transcript only"),
-    summary: tr("\u603B\u7ED3", "Summary"),
-    evidence: tr("\u8BC1\u636E", "Evidence")
+    transcript: tr("\u53EA\u8981\u6587\u7A3F", "Transcript only", "\u6587\u5B57\u8D77\u3053\u3057\u306E\u307F"),
+    summary: tr("\u603B\u7ED3", "Summary", "\u8981\u7D04"),
+    evidence: tr("\u8BC1\u636E", "Evidence", "\u6839\u62E0\u4ED8\u304D")
   };
   const fold = root.createDiv({ cls: `vs-fold${state.advancedOpen ? " is-open" : ""}` });
   const foldToggle = fold.createEl("button", {
     cls: "vs-fold-toggle",
     attr: { type: "button", "aria-expanded": state.advancedOpen ? "true" : "false" }
   });
-  foldToggle.createSpan({ text: tr("\u9009\u9879", "Options"), cls: "vs-fold-title" });
+  foldToggle.createSpan({ text: tr("\u9009\u9879", "Options", "\u30AA\u30D7\u30B7\u30E7\u30F3"), cls: "vs-fold-title" });
   foldToggle.createSpan({
     cls: "vs-fold-value",
     text: [
       quick ? quickLabels[quick] : modeLabel(ctx.plugin.settings.defaultMode),
-      ctx.plugin.settings.generateLearningArtifacts ? tr("\u5B66\u4E60\u5361", "Study cards") : ""
+      ctx.plugin.settings.generateLearningArtifacts ? tr("\u5B66\u4E60\u5361", "Study cards", "\u5B66\u7FD2\u30AB\u30FC\u30C9") : ""
     ].filter(Boolean).join(" \xB7 ")
   });
   (0, import_obsidian16.setIcon)(foldToggle.createSpan({ cls: "vs-fold-chevron" }), "chevron-right");
@@ -17400,7 +17444,7 @@ function renderActionBar(container, ctx) {
   const learn = controls.createEl("label", { cls: "vs-check" });
   const learnBox = learn.createEl("input", { attr: { type: "checkbox" } });
   learnBox.checked = ctx.plugin.settings.generateLearningArtifacts;
-  learn.createSpan({ text: tr("\u5B66\u4E60\u5361", "Learning cards") });
+  learn.createSpan({ text: tr("\u5B66\u4E60\u5361", "Learning cards", "\u5B66\u7FD2\u30AB\u30FC\u30C9") });
   learnBox.addEventListener(
     "change",
     fire(async () => {
@@ -17461,11 +17505,14 @@ function bindFileDrop(box, ctx, input) {
 }
 function renderHeader(root, ctx) {
   const header = root.createDiv({ cls: "vs-header" });
-  header.createSpan({ text: tr("\u89C6\u9891\u603B\u7ED3", "Video summary"), cls: "vs-header-title" });
+  header.createSpan({
+    text: tr("\u89C6\u9891\u603B\u7ED3", "Video summary", "Video Summary"),
+    cls: "vs-header-title"
+  });
   iconButton(
     header,
     "more-horizontal",
-    tr("\u66F4\u591A", "More"),
+    tr("\u66F4\u591A", "More", "\u305D\u306E\u4ED6"),
     (event) => showMoreMenu(ctx, event),
     "vs-header-more"
   );
@@ -17482,10 +17529,14 @@ function renderBackendLine(root, ctx) {
   const label = status.createSpan();
   const start = line.createEl("button", {
     cls: "vs-backend-start",
-    text: tr("\u542F\u52A8\u540E\u7AEF", "Start backend"),
+    text: tr("\u542F\u52A8\u540E\u7AEF", "Start backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5"),
     attr: {
       type: "button",
-      "aria-label": tr("\u6253\u5F00 Docker \u5E76\u542F\u52A8\u540E\u7AEF\u5BB9\u5668", "Open Docker and start the backend container")
+      "aria-label": tr(
+        "\u6253\u5F00 Docker \u5E76\u542F\u52A8\u540E\u7AEF\u5BB9\u5668",
+        "Open Docker and start the backend container",
+        "Docker \u3092\u958B\u3044\u3066\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30B3\u30F3\u30C6\u30CA\u3092\u8D77\u52D5\u3057\u307E\u3059"
+      )
     }
   });
   const paint = () => {
@@ -17494,13 +17545,18 @@ function renderBackendLine(root, ctx) {
     dot.className = `vs-backend-dot ${statusClass(snapshot, ctx.plugin.liteReady())}`;
     const word = tr(
       `\u540E\u7AEF${statusWord(snapshot, ctx.plugin.liteReady())}`,
-      `Backend ${statusWord(snapshot, ctx.plugin.liteReady())}`
+      `Backend ${statusWord(snapshot, ctx.plugin.liteReady())}`,
+      `\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\uFF1A${statusWord(snapshot, ctx.plugin.liteReady())}`
     );
     const reason = snapshot.status === "offline" && snapshot.diagnosis?.fault !== "not-configured" ? faultReason(snapshot.diagnosis, endpoint) : snapshot.status === "starting" ? snapshot.step || "" : "";
     label.setText(reason ? `${word} \xB7 ${reason}` : word);
     status.setAttr(
       "aria-label",
-      tr(`${label.getText()}\uFF0C\u6253\u5F00\u540E\u7AEF\u4F53\u68C0`, `${label.getText()}; open the backend check-up`)
+      tr(
+        `${label.getText()}\uFF0C\u6253\u5F00\u540E\u7AEF\u4F53\u68C0`,
+        `${label.getText()}; open the backend check-up`,
+        `${label.getText()}\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u8A3A\u65AD\u3092\u958B\u304F`
+      )
     );
     start.toggle(
       backend.canStart() && snapshot.status === "offline" && snapshot.diagnosis?.fault === "unreachable"
@@ -17538,42 +17594,50 @@ function showMoreMenu(ctx, event) {
   };
   showMenu(event, [
     {
-      title: tr("\u6279\u91CF\u5904\u7406\u89C6\u9891", "Batch process videos"),
+      title: tr("\u6279\u91CF\u5904\u7406\u89C6\u9891", "Batch process videos", "\u52D5\u753B\u3092\u4E00\u62EC\u51E6\u7406"),
       icon: "list-plus",
       onClick: () => run("batch")
     },
     {
-      title: tr("\u5904\u7406\u6240\u6709\u5F85\u5904\u7406\u89C6\u9891", "Process all pending videos"),
+      title: tr("\u5904\u7406\u6240\u6709\u5F85\u5904\u7406\u89C6\u9891", "Process all pending videos", "\u672A\u51E6\u7406\u306E\u52D5\u753B\u3092\u3059\u3079\u3066\u51E6\u7406"),
       icon: "zap",
       onClick: () => run("process-all-pending")
     },
     {
-      title: tr("\u590D\u4E60\u5230\u671F\u7684\u5B66\u4E60\u5361", "Review due learning cards"),
+      title: tr("\u590D\u4E60\u5230\u671F\u7684\u5B66\u4E60\u5361", "Review due learning cards", "\u671F\u9650\u306E\u6765\u305F\u5B66\u7FD2\u30AB\u30FC\u30C9\u3092\u5FA9\u7FD2"),
       icon: "brain",
       onClick: () => run("learning-review-due")
     },
     {
-      title: tr("\u641C\u7D22\u8DE8\u6A21\u6001\u89C6\u9891\u8BB0\u5FC6", "Search video memory across media"),
+      title: tr(
+        "\u641C\u7D22\u8DE8\u6A21\u6001\u89C6\u9891\u8BB0\u5FC6",
+        "Search video memory across media",
+        "\u30E1\u30C7\u30A3\u30A2\u3092\u307E\u305F\u3044\u3067\u52D5\u753B\u306E\u8A18\u61B6\u3092\u691C\u7D22"
+      ),
       icon: "search",
       onClick: () => run("memory-search")
     },
     {
-      title: tr("\u591A\u89C6\u9891\u8BBA\u70B9\u5B9E\u9A8C\u5BA4", "Multi-video claim lab"),
+      title: tr("\u591A\u89C6\u9891\u8BBA\u70B9\u5B9E\u9A8C\u5BA4", "Multi-video claim lab", "\u8907\u6570\u52D5\u753B\u306E\u4E3B\u5F35\u30E9\u30DC"),
       icon: "flask-conical",
       onClick: () => run("claim-lab")
     },
     {
-      title: tr("\u751F\u6210\u6216\u66F4\u65B0\u89C6\u9891\u5E93 Base", "Create or update the video library Base"),
+      title: tr(
+        "\u751F\u6210\u6216\u66F4\u65B0\u89C6\u9891\u5E93 Base",
+        "Create or update the video library Base",
+        "\u52D5\u753B\u30E9\u30A4\u30D6\u30E9\u30EA\u306E Base \u3092\u4F5C\u6210\u30FB\u66F4\u65B0"
+      ),
       icon: "table",
       onClick: () => run("generate-base")
     },
     {
-      title: tr("\u6D4B\u8BD5\u5904\u7406\u540E\u7AEF", "Test the backend"),
+      title: tr("\u6D4B\u8BD5\u5904\u7406\u540E\u7AEF", "Test the backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u30C6\u30B9\u30C8"),
       icon: "plug",
       onClick: () => run("test-connection")
     },
     {
-      title: tr("\u63D2\u4EF6\u8BBE\u7F6E", "Plugin settings"),
+      title: tr("\u63D2\u4EF6\u8BBE\u7F6E", "Plugin settings", "\u30D7\u30E9\u30B0\u30A4\u30F3\u306E\u8A2D\u5B9A"),
       icon: "settings",
       onClick: () => openSettings(ctx)
     }
@@ -17601,7 +17665,7 @@ function renderContextStrip(root, ctx) {
   const body = strip.createDiv({ cls: "vs-context-body" });
   body.createDiv({ text: activeFile.basename, cls: "vs-context-title" });
   const sub = body.createDiv({ cls: "vs-context-sub" });
-  sub.createSpan({ text: tr("\u5F53\u524D\u7B14\u8BB0 \xB7 ", "Current note \xB7 ") });
+  sub.createSpan({ text: tr("\u5F53\u524D\u7B14\u8BB0 \xB7 ", "Current note \xB7 ", "\u73FE\u5728\u306E\u30CE\u30FC\u30C8 \xB7 ") });
   sub.createSpan({ text: meta.label, cls: `vs-state-text ${meta.cls}` });
   if (entry?.platform) {
     sub.createSpan({ text: " \xB7 " });
@@ -17612,7 +17676,7 @@ function renderContextStrip(root, ctx) {
     const artifactId = entry.artifactId;
     textButton(
       strip,
-      tr("\u966A\u8BFB", "Read along"),
+      tr("\u966A\u8BFB", "Read along", "\u540C\u671F\u3057\u3066\u8AAD\u3080"),
       () => ctx.openDetail({ kind: "note", path: entry.path, artifactId }),
       "vs-context-action"
     );
@@ -17620,14 +17684,14 @@ function renderContextStrip(root, ctx) {
   if (status === "review" && liveJob) {
     textButton(
       strip,
-      tr("\u786E\u8BA4", "Confirm"),
+      tr("\u786E\u8BA4", "Confirm", "\u78BA\u5B9A"),
       () => ctx.openDetail({ kind: "job", id: liveJob.id }),
       "vs-context-action"
     );
   } else if (status !== "running" && status !== "queued") {
     textButton(
       strip,
-      status === "success" || status === "interrupted" ? tr("\u91CD\u8DD1", "Run again") : tr("\u5904\u7406", "Process"),
+      status === "success" || status === "interrupted" ? tr("\u91CD\u8DD1", "Run again", "\u3082\u3046\u4E00\u5EA6\u5B9F\u884C") : tr("\u5904\u7406", "Process", "\u51E6\u7406\u3059\u308B"),
       fire(async () => {
         await ctx.plugin.jobService.submitRerun(activeFile, ctx.submitOptions());
         ctx.state.tab = "jobs";
@@ -17645,7 +17709,7 @@ function renderOptions(container, ctx) {
     el.createSpan({ text: label, cls: "vs-opt-label" });
     return el.createDiv({ cls: "vs-opt-value" });
   };
-  const modeHost = row(tr("\u5904\u7406\u65B9\u5F0F", "Processing mode"));
+  const modeHost = row(tr("\u5904\u7406\u65B9\u5F0F", "Processing mode", "\u51E6\u7406\u65B9\u6CD5"));
   segmented(
     modeHost,
     ["summary", "transcript-only", "info-only"].map((mode) => ({
@@ -17660,11 +17724,11 @@ function renderOptions(container, ctx) {
     })
   );
   const depthLabels = {
-    quick: tr("\u6781\u901F", "Fast"),
-    evidence: tr("\u8BC1\u636E", "Evidence")
+    quick: tr("\u6781\u901F", "Fast", "\u9AD8\u901F"),
+    evidence: tr("\u8BC1\u636E", "Evidence", "\u6839\u62E0\u4ED8\u304D")
   };
   segmented(
-    row(tr("\u7406\u89E3\u6DF1\u5EA6", "Depth")),
+    row(tr("\u7406\u89E3\u6DF1\u5EA6", "Depth", "\u6DF1\u3055")),
     ["quick", "evidence"].map((depth) => ({
       value: depth,
       label: depthLabels[depth]
@@ -17678,7 +17742,7 @@ function renderOptions(container, ctx) {
     })
   );
   segmented(
-    row(tr("\u8F93\u51FA\u8BED\u8A00", "Output language")),
+    row(tr("\u8F93\u51FA\u8BED\u8A00", "Output language", "\u51FA\u529B\u8A00\u8A9E")),
     ["zh", "en", "ja"].map((language2) => ({
       value: language2,
       label: languageLabel(language2)
@@ -17691,16 +17755,18 @@ function renderOptions(container, ctx) {
     })
   );
   const contentLabels = {
-    auto: tr("\u81EA\u52A8\u8BC6\u522B", "Auto-detect"),
-    course: tr("\u8BFE\u7A0B", "Lecture"),
-    interview: tr("\u8BBF\u8C08", "Interview"),
-    tutorial: tr("\u6559\u7A0B", "Tutorial"),
-    news: tr("\u65B0\u95FB", "News"),
-    meeting: tr("\u4F1A\u8BAE", "Meeting"),
-    review: tr("\u8BC4\u6D4B", "Review"),
-    general: tr("\u901A\u7528", "General")
+    auto: tr("\u81EA\u52A8\u8BC6\u522B", "Auto-detect", "\u81EA\u52D5\u5224\u5B9A"),
+    course: tr("\u8BFE\u7A0B", "Lecture", "\u8B1B\u7FA9"),
+    interview: tr("\u8BBF\u8C08", "Interview", "\u30A4\u30F3\u30BF\u30D3\u30E5\u30FC"),
+    tutorial: tr("\u6559\u7A0B", "Tutorial", "\u30C1\u30E5\u30FC\u30C8\u30EA\u30A2\u30EB"),
+    news: tr("\u65B0\u95FB", "News", "\u30CB\u30E5\u30FC\u30B9"),
+    meeting: tr("\u4F1A\u8BAE", "Meeting", "\u4F1A\u8B70"),
+    review: tr("\u8BC4\u6D4B", "Review", "\u30EC\u30D3\u30E5\u30FC"),
+    general: tr("\u901A\u7528", "General", "\u4E00\u822C")
   };
-  const contentSelect = row(tr("\u5185\u5BB9\u7C7B\u578B", "Content type")).createEl("select", { cls: "dropdown" });
+  const contentSelect = row(tr("\u5185\u5BB9\u7C7B\u578B", "Content type", "\u5185\u5BB9\u306E\u7A2E\u985E")).createEl("select", {
+    cls: "dropdown"
+  });
   Object.keys(contentLabels).forEach(
     (value) => contentSelect.createEl("option", { text: contentLabels[value], attr: { value } })
   );
@@ -17715,10 +17781,15 @@ function renderOptions(container, ctx) {
       await plugin.saveSettings();
     })
   );
-  const folderBtn = row(tr("\u4FDD\u5B58\u4F4D\u7F6E", "Save to")).createEl("button", {
-    text: shortenPath(settings.outputFolder || tr("\u5F53\u524D\u6587\u4EF6\u5939", "Current folder")),
+  const folderBtn = row(tr("\u4FDD\u5B58\u4F4D\u7F6E", "Save to", "\u4FDD\u5B58\u5148")).createEl("button", {
+    text: shortenPath(
+      settings.outputFolder || tr("\u5F53\u524D\u6587\u4EF6\u5939", "Current folder", "\u73FE\u5728\u306E\u30D5\u30A9\u30EB\u30C0")
+    ),
     cls: "vs-link-btn",
-    attr: { type: "button", title: settings.outputFolder || tr("\u5F53\u524D\u6587\u4EF6\u5939", "Current folder") }
+    attr: {
+      type: "button",
+      title: settings.outputFolder || tr("\u5F53\u524D\u6587\u4EF6\u5939", "Current folder", "\u73FE\u5728\u306E\u30D5\u30A9\u30EB\u30C0")
+    }
   });
   folderBtn.addEventListener("click", (event) => {
     event.preventDefault();
@@ -17742,10 +17813,11 @@ function renderOptions(container, ctx) {
     box.addEventListener("change", () => void onChange(box.checked));
   };
   check(
-    tr("\u5148\u9884\u89C8\u518D\u5199\u5165", "Preview before writing"),
+    tr("\u5148\u9884\u89C8\u518D\u5199\u5165", "Preview before writing", "\u66F8\u304D\u8FBC\u3080\u524D\u306B\u30D7\u30EC\u30D3\u30E5\u30FC"),
     tr(
       "\u7ED3\u679C\u5148\u9884\u89C8\uFF0C\u786E\u8BA4\u540E\u624D\u5199\u5165\u7B14\u8BB0",
-      "Show the result first and write the note only after you confirm"
+      "Show the result first and write the note only after you confirm",
+      "\u7D50\u679C\u3092\u5148\u306B\u8868\u793A\u3057\u3001\u78BA\u8A8D\u3057\u3066\u304B\u3089\u30CE\u30FC\u30C8\u306B\u66F8\u304D\u8FBC\u307F\u307E\u3059"
     ),
     settings.previewBeforeWrite === true,
     async (value) => {
@@ -17754,10 +17826,11 @@ function renderOptions(container, ctx) {
     }
   );
   check(
-    tr("\u89C2\u770B\u5224\u65AD", "Watch verdict"),
+    tr("\u89C2\u770B\u5224\u65AD", "Watch verdict", "\u8996\u8074\u5224\u5B9A"),
     tr(
       "\u8F93\u51FA\u503C\u5F97\u770B\u3001\u5EFA\u8BAE\u7565\u8BFB\u6216\u53EF\u4EE5\u8DF3\u8FC7",
-      "Say whether it is worth watching, worth skimming or skippable"
+      "Say whether it is worth watching, worth skimming or skippable",
+      "\u5168\u90E8\u898B\u308B\u3079\u304D\u304B\u3001\u62FE\u3044\u898B\u3067\u3088\u3044\u304B\u3001\u98DB\u3070\u3057\u3066\u3088\u3044\u304B\u3092\u5224\u5B9A\u3057\u307E\u3059"
     ),
     settings.attentionAssessmentEnabled,
     async (value) => {
@@ -17767,10 +17840,11 @@ function renderOptions(container, ctx) {
     }
   );
   check(
-    tr("\u8FD9\u6B21\u8DF3\u8FC7\u7F13\u5B58", "Skip the cache this time"),
+    tr("\u8FD9\u6B21\u8DF3\u8FC7\u7F13\u5B58", "Skip the cache this time", "\u4ECA\u56DE\u306F\u30AD\u30E3\u30C3\u30B7\u30E5\u3092\u4F7F\u308F\u306A\u3044"),
     tr(
       "\u5F3A\u5236\u91CD\u65B0\u5904\u7406\uFF0C\u53EA\u5BF9\u672C\u6B21\u6253\u5F00\u7684\u4FA7\u680F\u6709\u6548",
-      "Process again from scratch; applies only to this sidebar session"
+      "Process again from scratch; applies only to this sidebar session",
+      "\u6700\u521D\u304B\u3089\u51E6\u7406\u3057\u76F4\u3057\u307E\u3059\u3002\u3053\u306E\u30B5\u30A4\u30C9\u30D0\u30FC\u3092\u958B\u3044\u3066\u3044\u308B\u9593\u3060\u3051\u6709\u52B9\u3067\u3059"
     ),
     ctx.state.ignoreCache,
     async (value) => {
@@ -17783,7 +17857,10 @@ function renderAdvanced(container, ctx, mainInput) {
   const profiles = plugin.settings.webhookProfiles || [];
   if (profiles.length > 1) {
     const backendRow = container.createDiv({ cls: "vs-field" });
-    backendRow.createEl("label", { text: tr("\u5904\u7406\u540E\u7AEF", "Backend"), cls: "vs-field-label" });
+    backendRow.createEl("label", {
+      text: tr("\u5904\u7406\u540E\u7AEF", "Backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9"),
+      cls: "vs-field-label"
+    });
     const backendSelect = backendRow.createEl("select", { cls: "vs-field-input" });
     profiles.forEach((profile) => {
       backendSelect.createEl("option", {
@@ -17802,7 +17879,7 @@ function renderAdvanced(container, ctx, mainInput) {
   }
   const transcriptRow = container.createDiv({ cls: "vs-field" });
   transcriptRow.createEl("label", {
-    text: tr("\u624B\u52A8\u6587\u7A3F", "Manual transcript"),
+    text: tr("\u624B\u52A8\u6587\u7A3F", "Manual transcript", "\u6587\u5B57\u8D77\u3053\u3057\uFF08\u624B\u52D5\uFF09"),
     cls: "vs-field-label"
   });
   const transcript = transcriptRow.createEl("textarea", {
@@ -17821,14 +17898,18 @@ function renderAdvanced(container, ctx, mainInput) {
     ctx.state.transcriptDraft = transcript.value;
   });
   const localRow = container.createDiv({ cls: "vs-field" });
-  localRow.createEl("label", { text: tr("\u672C\u5730\u6587\u4EF6", "Local file"), cls: "vs-field-label" });
+  localRow.createEl("label", {
+    text: tr("\u672C\u5730\u6587\u4EF6", "Local file", "\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB"),
+    cls: "vs-field-label"
+  });
   const localFile = localRow.createEl("input", {
     cls: "vs-field-input",
     attr: {
       type: "text",
       placeholder: tr(
         "\u4F8B\u5982 lecture-01.mp4\uFF0C\u591A\u4E2A\u7528\u9017\u53F7\u5206\u9694",
-        "For example lecture-01.mp4; separate several with commas"
+        "For example lecture-01.mp4; separate several with commas",
+        "\u4F8B\uFF1Alecture-01.mp4\uFF08\u8907\u6570\u306A\u3089\u30AB\u30F3\u30DE\u533A\u5207\u308A\uFF09"
       )
     }
   });
@@ -17839,7 +17920,8 @@ function renderAdvanced(container, ctx, mainInput) {
   localRow.createDiv({
     text: tr(
       "\u5148\u628A\u6587\u4EF6\u653E\u8FDB\u540E\u7AEF\u6587\u4EF6\u5939\u7684 uploads \u91CC\uFF0C\u8FD9\u91CC\u53EA\u586B\u6587\u4EF6\u540D\u3002",
-      "Put the file in the backend's uploads folder first; type only its name here."
+      "Put the file in the backend's uploads folder first; type only its name here.",
+      "\u5148\u306B\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30D5\u30A9\u30EB\u30C0\u306E uploads \u306B\u30D5\u30A1\u30A4\u30EB\u3092\u5165\u308C\u3001\u3053\u3053\u306B\u306F\u30D5\u30A1\u30A4\u30EB\u540D\u3060\u3051\u3092\u5165\u529B\u3057\u307E\u3059\u3002"
     ),
     cls: "vs-field-hint"
   });
@@ -17848,7 +17930,8 @@ function renderAdvanced(container, ctx, mainInput) {
       new import_obsidian16.Notice(
         tr(
           "\u8FD9\u770B\u8D77\u6765\u662F\u7EDD\u5BF9\u8DEF\u5F84\u3002\u7528 docker \u65F6\u8BF7\u6539\u586B uploads \u91CC\u7684\u6587\u4EF6\u540D\u6216\u76F8\u5BF9\u8DEF\u5F84\u3002",
-          "This looks like an absolute path. With Docker, use the file name inside uploads or a relative path."
+          "This looks like an absolute path. With Docker, use the file name inside uploads or a relative path.",
+          "\u7D76\u5BFE\u30D1\u30B9\u306E\u3088\u3046\u3067\u3059\u3002Docker \u3092\u4F7F\u3046\u5834\u5408\u306F\u3001uploads \u5185\u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304B\u76F8\u5BFE\u30D1\u30B9\u3092\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
         )
       );
     }
@@ -17859,7 +17942,7 @@ function renderAdvanced(container, ctx, mainInput) {
   });
   partsToggle.checked = ctx.state.partsEnabled;
   partsRow.createEl("label", {
-    text: tr("\u6309\u5206\u96C6\u8303\u56F4\u5C55\u5F00", "Expand by episode range"),
+    text: tr("\u6309\u5206\u96C6\u8303\u56F4\u5C55\u5F00", "Expand by episode range", "\u30A8\u30D4\u30BD\u30FC\u30C9\u306E\u7BC4\u56F2\u3067\u5C55\u958B"),
     attr: { for: "vs-parts-toggle" },
     cls: "vs-field-label"
   });
@@ -17867,7 +17950,7 @@ function renderAdvanced(container, ctx, mainInput) {
     cls: "vs-num-input",
     attr: { type: "number", min: "1", max: "1000", value: String(ctx.state.partsStart) }
   });
-  partsRow.createSpan({ text: tr("\u5230", "to"), cls: "vs-field-hint" });
+  partsRow.createSpan({ text: tr("\u5230", "to", "\u301C"), cls: "vs-field-hint" });
   const partsEnd = partsRow.createEl("input", {
     cls: "vs-num-input",
     attr: { type: "number", min: "1", max: "1000", value: String(ctx.state.partsEnd) }
@@ -17892,7 +17975,8 @@ async function submit(ctx, input, fields) {
     new import_obsidian16.Notice(
       tr(
         "\u5148\u7C98\u8D34\u4E00\u4E2A\u94FE\u63A5\u3001\u672C\u5730\u6587\u4EF6\u540D\u6216\u6587\u7A3F",
-        "Paste a link, a local file name or a transcript first"
+        "Paste a link, a local file name or a transcript first",
+        "\u5148\u306B\u30EA\u30F3\u30AF\u3001\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB\u540D\u3001\u307E\u305F\u306F\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044"
       )
     );
     return;
@@ -17905,13 +17989,25 @@ async function submit(ctx, input, fields) {
   if (fields.partsToggle.checked) {
     const url = drafts.find((draft) => draft.source === "url")?.input.url;
     if (!url) {
-      new import_obsidian16.Notice(tr("\u6309\u5206\u96C6\u5C55\u5F00\u9700\u8981\u4E00\u6761\u89C6\u9891\u94FE\u63A5", "Expanding by episode needs a video link"));
+      new import_obsidian16.Notice(
+        tr(
+          "\u6309\u5206\u96C6\u5C55\u5F00\u9700\u8981\u4E00\u6761\u89C6\u9891\u94FE\u63A5",
+          "Expanding by episode needs a video link",
+          "\u30A8\u30D4\u30BD\u30FC\u30C9\u3054\u3068\u306B\u5C55\u958B\u3059\u308B\u306B\u306F\u52D5\u753B\u306E\u30EA\u30F3\u30AF\u304C\u5FC5\u8981\u3067\u3059"
+        )
+      );
       return;
     }
     const start = Math.max(1, parseInt(fields.partsStart.value, 10) || 1);
     const end = Math.max(start, parseInt(fields.partsEnd.value, 10) || start);
     if (end - start + 1 > 100) {
-      new import_obsidian16.Notice(tr("\u4E00\u6B21\u6700\u591A\u5C55\u5F00 100 \u96C6", "At most 100 episodes at a time"));
+      new import_obsidian16.Notice(
+        tr(
+          "\u4E00\u6B21\u6700\u591A\u5C55\u5F00 100 \u96C6",
+          "At most 100 episodes at a time",
+          "\u4E00\u5EA6\u306B\u5C55\u958B\u3067\u304D\u308B\u306E\u306F 100 \u8A71\u307E\u3067\u3067\u3059"
+        )
+      );
       return;
     }
     const expanded = expandParts(url, start, end, { transcript, localFiles });
@@ -17919,7 +18015,8 @@ async function submit(ctx, input, fields) {
       new import_obsidian16.Notice(
         tr(
           "\u65E0\u6CD5\u4ECE\u94FE\u63A5\u91CC\u8BC6\u522B\u89C6\u9891 ID\uFF0C\u6539\u7528\u9010\u6761\u94FE\u63A5\u5427",
-          "Cannot find a video ID in the link; use one link per episode instead"
+          "Cannot find a video ID in the link; use one link per episode instead",
+          "\u30EA\u30F3\u30AF\u304B\u3089\u52D5\u753B ID \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u30021 \u8A71\u305A\u3064\u30EA\u30F3\u30AF\u3092\u5165\u308C\u3066\u304F\u3060\u3055\u3044"
         )
       );
       return;
@@ -17929,7 +18026,13 @@ async function submit(ctx, input, fields) {
     ctx.state.partsEnd = end;
   }
   if (drafts.length === 0) {
-    new import_obsidian16.Notice(tr("\u6CA1\u89E3\u6790\u51FA\u53EF\u5904\u7406\u7684\u5185\u5BB9", "Nothing to process was found"));
+    new import_obsidian16.Notice(
+      tr(
+        "\u6CA1\u89E3\u6790\u51FA\u53EF\u5904\u7406\u7684\u5185\u5BB9",
+        "Nothing to process was found",
+        "\u51E6\u7406\u3067\u304D\u308B\u5185\u5BB9\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3067\u3057\u305F"
+      )
+    );
     return;
   }
   const looksAccidental = drafts.length === 1 && drafts[0].source === "transcript" && !transcript && raw.length > 0 && raw.length < 40 && !raw.includes("\n");
@@ -17937,14 +18040,15 @@ async function submit(ctx, input, fields) {
     new import_obsidian16.Notice(
       tr(
         `"${raw}" \u4E0D\u50CF\u94FE\u63A5\u6216\u6587\u4EF6\u540D\u3002\u8981\u5F53\u4F5C\u6587\u7A3F\u5904\u7406\uFF0C\u8BF7\u628A\u5185\u5BB9\u8D34\u8FDB\u9AD8\u7EA7\u9009\u9879\u91CC\u7684\u300C\u624B\u52A8\u6587\u7A3F\u300D\u3002`,
-        `"${raw}" does not look like a link or file name. To process it as a transcript, paste it into "Manual transcript" under the advanced options.`
+        `"${raw}" does not look like a link or file name. To process it as a transcript, paste it into "Manual transcript" under the advanced options.`,
+        `\u300C${raw}\u300D\u306F\u30EA\u30F3\u30AF\u3084\u30D5\u30A1\u30A4\u30EB\u540D\u3067\u306F\u306A\u3044\u3088\u3046\u3067\u3059\u3002\u6587\u5B57\u8D77\u3053\u3057\u3068\u3057\u3066\u51E6\u7406\u3059\u308B\u306A\u3089\u3001\u30AA\u30D7\u30B7\u30E7\u30F3\u306E\u300C\u6587\u5B57\u8D77\u3053\u3057\uFF08\u624B\u52D5\uFF09\u300D\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002`
       ),
       8e3
     );
     return;
   }
   if (drafts.length > 50) {
-    new import_obsidian16.Notice(tr("\u4E00\u6B21\u6700\u591A\u63D0\u4EA4 50 \u6761", "At most 50 at a time"));
+    new import_obsidian16.Notice(tr("\u4E00\u6B21\u6700\u591A\u63D0\u4EA4 50 \u6761", "At most 50 at a time", "\u4E00\u5EA6\u306B\u9001\u308C\u308B\u306E\u306F 50 \u4EF6\u307E\u3067\u3067\u3059"));
     return;
   }
   const waitingBefore = ctx.plugin.jobs.waitingForModel().length;
@@ -18016,7 +18120,8 @@ ${names.join("\n")}` : names.join("\n");
   new import_obsidian16.Notice(
     tr(
       `\u5DF2\u586B\u5165 ${names.length} \u4E2A\u6587\u4EF6\u540D\uFF0C\u786E\u8BA4\u5B83\u4EEC\u5728\u540E\u7AEF\u53EF\u8BBF\u95EE\u7684\u76EE\u5F55\u91CC`,
-      `Filled in ${names.length} file names; make sure they are in a folder the backend can read`
+      `Filled in ${names.length} file names; make sure they are in a folder the backend can read`,
+      `${names.length} \u4EF6\u306E\u30D5\u30A1\u30A4\u30EB\u540D\u3092\u5165\u308C\u307E\u3057\u305F\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u8AAD\u3081\u308B\u30D5\u30A9\u30EB\u30C0\u306B\u3042\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044`
     )
   );
 }
@@ -18105,7 +18210,11 @@ function renderJobsPanel(container, ctx) {
   if (active.length + review.length > 0) {
     section2(
       container,
-      tr(`\u8FDB\u884C\u4E2D ${active.length + review.length}`, `In progress ${active.length + review.length}`)
+      tr(
+        `\u8FDB\u884C\u4E2D ${active.length + review.length}`,
+        `In progress ${active.length + review.length}`,
+        `\u51E6\u7406\u4E2D ${active.length + review.length}`
+      )
     );
   }
   if (active.length > 0) {
@@ -18117,20 +18226,20 @@ function renderJobsPanel(container, ctx) {
   }
   const historyRows = buildHistoryRows(ctx, finished);
   if (historyRows.length > 0) {
-    const header = section2(container, tr("\u6700\u8FD1\u5B8C\u6210", "Recently finished"));
+    const header = section2(container, tr("\u6700\u8FD1\u5B8C\u6210", "Recently finished", "\u6700\u8FD1\u306E\u5B8C\u4E86"));
     iconButton(
       header,
       "history",
-      tr("\u4ECE webhook \u5386\u53F2\u7ED3\u679C\u91CC\u53D6\u56DE", "Fetched from webhook history"),
+      tr("\u4ECE webhook \u5386\u53F2\u7ED3\u679C\u91CC\u53D6\u56DE", "Fetched from webhook history", "Webhook \u306E\u5C65\u6B74\u304B\u3089\u53D6\u5F97"),
       (event) => {
         showWebhookHistoryMenu(ctx, event);
       }
     );
-    iconButton(header, "more-horizontal", tr("\u5217\u8868\u64CD\u4F5C", "List actions"), (event) => {
+    iconButton(header, "more-horizontal", tr("\u5217\u8868\u64CD\u4F5C", "List actions", "\u4E00\u89A7\u306E\u64CD\u4F5C"), (event) => {
       const missing = ctx.plugin.noteIndex.isScanning() ? 0 : ctx.plugin.missingHistory().length;
       showMenu(event, [
         {
-          title: tr("\u6E05\u6389\u5DF2\u5B8C\u6210\u7684\u4EFB\u52A1\u5361", "Clear finished job cards"),
+          title: tr("\u6E05\u6389\u5DF2\u5B8C\u6210\u7684\u4EFB\u52A1\u5361", "Clear finished job cards", "\u5B8C\u4E86\u3057\u305F\u30B8\u30E7\u30D6\u30AB\u30FC\u30C9\u3092\u6D88\u53BB"),
           icon: "eraser",
           onClick: () => {
             ctx.plugin.jobs.clearFinished();
@@ -18141,7 +18250,8 @@ function renderJobsPanel(container, ctx) {
           {
             title: tr(
               `\u6E05\u7406\u627E\u4E0D\u5230\u7B14\u8BB0\u7684\u8BB0\u5F55\uFF08${missing} \u6761\uFF09`,
-              `Remove records whose note is gone (${missing})`
+              `Remove records whose note is gone (${missing})`,
+              `\u30CE\u30FC\u30C8\u304C\u898B\u3064\u304B\u3089\u306A\u3044\u8A18\u9332\u3092\u524A\u9664\uFF08${missing} \u4EF6\uFF09`
             ),
             icon: "file-x",
             onClick: async () => {
@@ -18149,7 +18259,8 @@ function renderJobsPanel(container, ctx) {
               new import_obsidian17.Notice(
                 tr(
                   `\u5DF2\u6E05\u7406 ${removed} \u6761\u8BB0\u5F55\uFF0C\u7B14\u8BB0\u672C\u8EAB\u6CA1\u52A8`,
-                  `Removed ${removed} records; no note was touched`
+                  `Removed ${removed} records; no note was touched`,
+                  `${removed} \u4EF6\u306E\u8A18\u9332\u3092\u524A\u9664\u3057\u307E\u3057\u305F\u3002\u30CE\u30FC\u30C8\u306B\u306F\u89E6\u308C\u3066\u3044\u307E\u305B\u3093`
                 )
               );
               ctx.renderPanels();
@@ -18157,7 +18268,7 @@ function renderJobsPanel(container, ctx) {
           }
         ] : [],
         {
-          title: tr("\u6E05\u7A7A\u5904\u7406\u5386\u53F2", "Clear processing history"),
+          title: tr("\u6E05\u7A7A\u5904\u7406\u5386\u53F2", "Clear processing history", "\u51E6\u7406\u5C65\u6B74\u3092\u6D88\u53BB"),
           icon: "trash",
           onClick: async () => {
             await ctx.plugin.clearProcessingHistory();
@@ -18165,17 +18276,18 @@ function renderJobsPanel(container, ctx) {
           }
         },
         {
-          title: tr("\u6E05\u7A7A\u7ED3\u679C\u7F13\u5B58", "Clear result cache"),
+          title: tr("\u6E05\u7A7A\u7ED3\u679C\u7F13\u5B58", "Clear result cache", "\u7D50\u679C\u306E\u30AD\u30E3\u30C3\u30B7\u30E5\u3092\u6D88\u53BB"),
           icon: "database",
           onClick: async () => {
             try {
               ctx.plugin.api.clearCache();
-              new import_obsidian17.Notice(tr("\u7F13\u5B58\u5DF2\u6E05\u7A7A", "Cache cleared"));
+              new import_obsidian17.Notice(tr("\u7F13\u5B58\u5DF2\u6E05\u7A7A", "Cache cleared", "\u30AD\u30E3\u30C3\u30B7\u30E5\u3092\u6D88\u53BB\u3057\u307E\u3057\u305F"));
             } catch (error) {
               new import_obsidian17.Notice(
                 tr(
                   `\u6E05\u7A7A\u7F13\u5B58\u5931\u8D25: ${error instanceof Error ? errorMessage(error) : error}`,
-                  `Could not clear the cache: ${error instanceof Error ? errorMessage(error) : error}`
+                  `Could not clear the cache: ${error instanceof Error ? errorMessage(error) : error}`,
+                  `\u30AD\u30E3\u30C3\u30B7\u30E5\u3092\u6D88\u53BB\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${error instanceof Error ? errorMessage(error) : error}`
                 )
               );
             }
@@ -18188,9 +18300,10 @@ function renderJobsPanel(container, ctx) {
     visibleHistory.forEach((row) => renderHistoryRow(group, ctx, row));
     if (historyRows.length > RECENT_HISTORY_LIMIT) {
       const more = container.createEl("button", {
-        text: historyExpanded ? tr("\u6536\u8D77\u6700\u8FD1\u5B8C\u6210", "Hide recent jobs") : tr(
+        text: historyExpanded ? tr("\u6536\u8D77\u6700\u8FD1\u5B8C\u6210", "Hide recent jobs", "\u6700\u8FD1\u306E\u30B8\u30E7\u30D6\u3092\u96A0\u3059") : tr(
           `\u663E\u793A\u66F4\u591A \xB7 \u8FD8\u6709 ${historyRows.length - RECENT_HISTORY_LIMIT} \u6761`,
-          `Show more \xB7 ${historyRows.length - RECENT_HISTORY_LIMIT} more`
+          `Show more \xB7 ${historyRows.length - RECENT_HISTORY_LIMIT} more`,
+          `\u3055\u3089\u306B\u8868\u793A \xB7 \u3042\u3068 ${historyRows.length - RECENT_HISTORY_LIMIT} \u4EF6`
         ),
         cls: "vs-more-btn vs-history-more",
         attr: { type: "button" }
@@ -18227,10 +18340,11 @@ function renderJobsPanel(container, ctx) {
       emptyState(
         container,
         "inbox",
-        tr("\u8FD8\u6CA1\u6709\u4EFB\u52A1", "No jobs yet"),
+        tr("\u8FD8\u6CA1\u6709\u4EFB\u52A1", "No jobs yet", "\u30B8\u30E7\u30D6\u306F\u307E\u3060\u3042\u308A\u307E\u305B\u3093"),
         tr(
           "\u5728\u4E0A\u9762\u8D34\u4E00\u6761\u89C6\u9891\u94FE\u63A5\uFF0C\u6216\u8005\u5230\u7B14\u8BB0\u5E93\u91CC\u6311\u4E00\u7BC7\u5904\u7406\u3002",
-          "Paste a video link above, or pick a note from the library."
+          "Paste a video link above, or pick a note from the library.",
+          "\u4E0A\u306B\u52D5\u753B\u306E\u30EA\u30F3\u30AF\u3092\u8CBC\u308B\u304B\u3001\u30E9\u30A4\u30D6\u30E9\u30EA\u304B\u3089\u30CE\u30FC\u30C8\u3092\u9078\u3093\u3067\u51E6\u7406\u3057\u307E\u3059\u3002"
         ),
         demo
       );
@@ -18257,9 +18371,13 @@ function renderActiveJob(container, ctx, job) {
   platformText(sub, job.platform, platformLabel(job.platform));
   if (job.lite) {
     sub.createSpan({
-      text: tr("\u8F7B\u91CF\u6863", "Light tier"),
+      text: tr("\u8F7B\u91CF\u6863", "Light tier", "\u30E9\u30A4\u30C8\u30C6\u30A3\u30A2"),
       attr: {
-        title: tr("\u4E0D\u7ECF\u8FC7\u540E\u7AEF\uFF0C\u76F4\u63A5\u7528\u4F60\u7684\u603B\u7ED3\u6A21\u578B", "Straight to your summary model, no backend")
+        title: tr(
+          "\u4E0D\u7ECF\u8FC7\u540E\u7AEF\uFF0C\u76F4\u63A5\u7528\u4F60\u7684\u603B\u7ED3\u6A21\u578B",
+          "Straight to your summary model, no backend",
+          "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u4F7F\u308F\u305A\u3001\u8981\u7D04\u30E2\u30C7\u30EB\u306B\u76F4\u63A5\u9001\u308A\u307E\u3059"
+        )
       }
     });
   }
@@ -18267,24 +18385,26 @@ function renderActiveJob(container, ctx, job) {
     sub.createSpan({
       text: tr(
         `\u5DF2\u7528 ${formatClock(Date.now() - job.startedAt)}`,
-        `${formatClock(Date.now() - job.startedAt)} so far`
+        `${formatClock(Date.now() - job.startedAt)} so far`,
+        `\u7D4C\u904E ${formatClock(Date.now() - job.startedAt)}`
       ),
       cls: "vs-mono"
     });
   }
-  if (!job.useCache) sub.createSpan({ text: tr("\u8DF3\u8FC7\u7F13\u5B58", "Skip cache") });
+  if (!job.useCache) sub.createSpan({ text: tr("\u8DF3\u8FC7\u7F13\u5B58", "Skip cache", "\u30AD\u30E3\u30C3\u30B7\u30E5\u306A\u3057") });
   const side = body.createDiv({ cls: "vs-job-side" });
   statusPill(side, job.state === "queued" ? "queued" : "running", {
-    label: modelWaitLabel(job) ?? (job.state === "queued" ? ctx.plugin.jobs.isHeld() ? tr("\u7B49\u5F85\u540E\u7AEF", "Waiting for backend") : tr("\u6392\u961F\u4E2D", "Queued") : job.stageLabel || tr("\u5904\u7406\u4E2D", "Processing")),
+    label: modelWaitLabel(job) ?? (job.state === "queued" ? ctx.plugin.jobs.isHeld() ? tr("\u7B49\u5F85\u540E\u7AEF", "Waiting for backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u5F85\u3061") : tr("\u6392\u961F\u4E2D", "Queued", "\u5F85\u6A5F\u4E2D") : job.stageLabel || tr("\u5904\u7406\u4E2D", "Processing", "\u51E6\u7406\u4E2D")),
     title: job.stageLabel || job.lite || job.waitsForModel ? void 0 : tr(
       "\u8BE5\u540E\u7AEF\u4E0D\u4E0A\u62A5\u5904\u7406\u9636\u6BB5\uFF0C\u4EC5\u663E\u793A\u8BA1\u65F6",
-      "This backend does not report stages; only the timer is shown"
+      "This backend does not report stages; only the timer is shown",
+      "\u3053\u306E\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306F\u9032\u884C\u6BB5\u968E\u3092\u8FD4\u3055\u306A\u3044\u305F\u3081\u3001\u7D4C\u904E\u6642\u9593\u3060\u3051\u3092\u8868\u793A\u3057\u307E\u3059"
     )
   });
   iconButton(
     side,
     "x",
-    tr("\u53D6\u6D88", "Cancel"),
+    tr("\u53D6\u6D88", "Cancel", "\u30AD\u30E3\u30F3\u30BB\u30EB"),
     fire(async () => {
       await ctx.plugin.jobService.cancel(job);
       ctx.renderPanels();
@@ -18301,7 +18421,8 @@ function renderActiveJob(container, ctx, job) {
       cls: "vs-job-hint",
       text: tr(
         `\u4E0D\u60F3\u5F00\u540E\u7AEF\uFF1A\u53D6\u6D88\u8FD9\u6761\uFF0C\u5728\u89C6\u9891\u9875\u6309 ${captureShortcut(import_obsidian17.Platform.isMacOS)}\u3002`,
-        `No backend? Cancel this one and press ${captureShortcut(import_obsidian17.Platform.isMacOS)} on the video page.`
+        `No backend? Cancel this one and press ${captureShortcut(import_obsidian17.Platform.isMacOS)} on the video page.`,
+        `\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306A\u3057\u3067\u9032\u3081\u308B\u306A\u3089\u3001\u3053\u308C\u3092\u30AD\u30E3\u30F3\u30BB\u30EB\u3057\u3066\u52D5\u753B\u30DA\u30FC\u30B8\u3067 ${captureShortcut(import_obsidian17.Platform.isMacOS)} \u3092\u62BC\u3057\u307E\u3059\u3002`
       )
     });
   }
@@ -18309,7 +18430,7 @@ function renderActiveJob(container, ctx, job) {
     const live = card.createDiv({
       cls: "vs-job-live",
       attr: {
-        "aria-label": tr("\u6B63\u5728\u5199\u7684\u7B14\u8BB0", "The note being written"),
+        "aria-label": tr("\u6B63\u5728\u5199\u7684\u7B14\u8BB0", "The note being written", "\u66F8\u304D\u8FBC\u307F\u4E2D\u306E\u30CE\u30FC\u30C8"),
         "aria-busy": "true",
         "data-job": job.id
       }
@@ -18348,7 +18469,7 @@ function renderReviewJob(container, ctx, job) {
   statusPill(
     body.createDiv({ cls: "vs-job-side" }),
     "review",
-    job.writeFailed ? { label: tr("\u5F85\u5199\u5165", "Not written") } : {}
+    job.writeFailed ? { label: tr("\u5F85\u5199\u5165", "Not written", "\u672A\u66F8\u304D\u8FBC\u307F") } : {}
   );
   if (job.writeFailed && job.error) {
     card.createDiv({ cls: "vs-job-hint", text: job.error });
@@ -18356,16 +18477,16 @@ function renderReviewJob(container, ctx, job) {
   const actions = card.createDiv({ cls: "vs-job-actions" });
   textButton(
     actions,
-    tr("\u9884\u89C8", "Preview"),
+    tr("\u9884\u89C8", "Preview", "\u30D7\u30EC\u30D3\u30E5\u30FC"),
     () => ctx.openDetail({ kind: "job", id: job.id }),
     "is-primary is-fill"
   );
   textButton(
     actions,
-    job.writeFailed ? tr("\u91CD\u65B0\u5199\u5165\uFF08\u4E0D\u8C03 AI\uFF09", "Write again (no AI call)") : tr("\u76F4\u63A5\u5199\u5165", "Write now"),
+    job.writeFailed ? tr("\u91CD\u65B0\u5199\u5165\uFF08\u4E0D\u8C03 AI\uFF09", "Write again (no AI call)", "\u3082\u3046\u4E00\u5EA6\u66F8\u304D\u8FBC\u3080\uFF08AI \u306F\u547C\u3073\u307E\u305B\u3093\uFF09") : tr("\u76F4\u63A5\u5199\u5165", "Write now", "\u4ECA\u3059\u3050\u66F8\u304D\u8FBC\u3080"),
     fire(async () => {
       if (await ctx.plugin.jobService.writeResult(job)) {
-        new import_obsidian17.Notice(tr("\u5DF2\u5199\u5165\u7B14\u8BB0", "Written to the note"));
+        new import_obsidian17.Notice(tr("\u5DF2\u5199\u5165\u7B14\u8BB0", "Written to the note", "\u30CE\u30FC\u30C8\u306B\u66F8\u304D\u8FBC\u307F\u307E\u3057\u305F"));
         ctx.renderPanels();
       }
     }),
@@ -18374,7 +18495,7 @@ function renderReviewJob(container, ctx, job) {
   iconButton(
     actions,
     "trash-2",
-    tr("\u4E22\u5F03\u7ED3\u679C", "Discard result"),
+    tr("\u4E22\u5F03\u7ED3\u679C", "Discard result", "\u7D50\u679C\u3092\u7834\u68C4"),
     fire(async () => {
       await ctx.plugin.jobService.discardResult(job);
       ctx.renderPanels();
@@ -18455,13 +18576,25 @@ function renderHistoryRow(container, ctx, row) {
     body.createDiv({
       text: summarizeError(row.error),
       cls: "vs-row-sub is-error",
-      attr: { title: tr("\u70B9\u51FB\u4EFB\u52A1\u67E5\u770B\u5B8C\u6574\u5931\u8D25\u8BE6\u60C5", "Click the job for the full failure details") }
+      attr: {
+        title: tr(
+          "\u70B9\u51FB\u4EFB\u52A1\u67E5\u770B\u5B8C\u6574\u5931\u8D25\u8BE6\u60C5",
+          "Click the job for the full failure details",
+          "\u30B8\u30E7\u30D6\u3092\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068\u5931\u6557\u306E\u8A73\u7D30\u3092\u898B\u3089\u308C\u307E\u3059"
+        )
+      }
     });
   } else {
     const sub = body.createDiv({ cls: "vs-row-sub" });
     if (row.state === "success" && !noteFile) {
       sub.addClass("is-gone");
-      sub.createSpan({ text: tr("\u7B14\u8BB0\u5DF2\u6539\u540D\u6216\u5220\u9664", "Note renamed or deleted") });
+      sub.createSpan({
+        text: tr(
+          "\u7B14\u8BB0\u5DF2\u6539\u540D\u6216\u5220\u9664",
+          "Note renamed or deleted",
+          "\u30CE\u30FC\u30C8\u304C\u540D\u524D\u5909\u66F4\u307E\u305F\u306F\u524A\u9664\u3055\u308C\u3066\u3044\u307E\u3059"
+        )
+      });
     }
     if (row.time) sub.createSpan({ text: formatRelative(row.time) });
     if (row.durationMs) sub.createSpan({ text: formatElapsed(row.durationMs), cls: "vs-mono" });
@@ -18483,7 +18616,15 @@ function renderHistoryRow(container, ctx, row) {
   body.setAttribute("role", "button");
   body.setAttribute(
     "aria-label",
-    notePath ? tr(`\u6253\u5F00\u7B14\u8BB0\uFF1A${displayTitle}`, `Open the note: ${displayTitle}`) : tr(`\u67E5\u770B\u4EFB\u52A1\u8BE6\u60C5\uFF1A${displayTitle}`, `Job details: ${displayTitle}`)
+    notePath ? tr(
+      `\u6253\u5F00\u7B14\u8BB0\uFF1A${displayTitle}`,
+      `Open the note: ${displayTitle}`,
+      `\u30CE\u30FC\u30C8\u3092\u958B\u304F\uFF1A${displayTitle}`
+    ) : tr(
+      `\u67E5\u770B\u4EFB\u52A1\u8BE6\u60C5\uFF1A${displayTitle}`,
+      `Job details: ${displayTitle}`,
+      `\u30B8\u30E7\u30D6\u306E\u8A73\u7D30\uFF1A${displayTitle}`
+    )
   );
   body.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -18491,41 +18632,51 @@ function renderHistoryRow(container, ctx, row) {
     body.click();
   });
   const statePill = row.state === "error" ? statusPill(item, "error", {
-    label: tr("\u91CD\u8BD5", "Retry"),
-    title: tr("\u8DF3\u8FC7\u7F13\u5B58\u91CD\u65B0\u5904\u7406", "Process again, skipping the cache"),
+    label: tr("\u91CD\u8BD5", "Retry", "\u518D\u8A66\u884C"),
+    title: tr(
+      "\u8DF3\u8FC7\u7F13\u5B58\u91CD\u65B0\u5904\u7406",
+      "Process again, skipping the cache",
+      "\u30AD\u30E3\u30C3\u30B7\u30E5\u3092\u4F7F\u308F\u305A\u306B\u3082\u3046\u4E00\u5EA6\u51E6\u7406\u3057\u307E\u3059"
+    ),
     onClick: () => void rerun(ctx, row)
   }) : statusPill(item, row.state, {
-    label: row.state === "success" ? tr("\u5B8C\u6210", "Done") : tr("\u5DF2\u53D6\u6D88", "Cancelled")
+    label: row.state === "success" ? tr("\u5B8C\u6210", "Done", "\u5B8C\u4E86") : tr("\u5DF2\u53D6\u6D88", "Cancelled", "\u30AD\u30E3\u30F3\u30BB\u30EB\u6E08\u307F")
   });
   statePill.addClass("vs-row-status");
   if (row.state === "error" && row.error) renderNextStep(container, ctx, row);
   const actions = item.createDiv({ cls: "vs-row-actions" });
-  if (notePath) iconButton(actions, "info", tr("\u4EFB\u52A1\u8BE6\u60C5", "Job details"), openDetails);
-  iconButton(actions, "more-horizontal", tr("\u66F4\u591A\u64CD\u4F5C", "More actions"), (event) => {
-    showMenu(event, [
-      ...noteFile ? [
+  if (notePath)
+    iconButton(actions, "info", tr("\u4EFB\u52A1\u8BE6\u60C5", "Job details", "\u30B8\u30E7\u30D6\u306E\u8A73\u7D30"), openDetails);
+  iconButton(
+    actions,
+    "more-horizontal",
+    tr("\u66F4\u591A\u64CD\u4F5C", "More actions", "\u305D\u306E\u4ED6\u306E\u64CD\u4F5C"),
+    (event) => {
+      showMenu(event, [
+        ...noteFile ? [
+          {
+            title: tr("\u6253\u5F00\u7B14\u8BB0", "Open note", "\u30CE\u30FC\u30C8\u3092\u958B\u304F"),
+            icon: "file-text",
+            onClick: () => void ctx.openNote(noteFile.path)
+          }
+        ] : [],
         {
-          title: tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
-          icon: "file-text",
-          onClick: () => void ctx.openNote(noteFile.path)
+          title: tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)", "\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\uFF08\u30AD\u30E3\u30C3\u30B7\u30E5\u306A\u3057\uFF09"),
+          icon: "refresh-cw",
+          onClick: () => rerun(ctx, row)
+        },
+        {
+          title: tr("\u590D\u5236\u5931\u8D25\u539F\u56E0", "Copy the failure reason", "\u5931\u6557\u306E\u7406\u7531\u3092\u30B3\u30D4\u30FC"),
+          icon: "clipboard",
+          disabled: !row.error,
+          onClick: () => {
+            void navigator.clipboard.writeText(row.error || "");
+            new import_obsidian17.Notice(tr("\u5DF2\u590D\u5236", "Copied", "\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F"));
+          }
         }
-      ] : [],
-      {
-        title: tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)"),
-        icon: "refresh-cw",
-        onClick: () => rerun(ctx, row)
-      },
-      {
-        title: tr("\u590D\u5236\u5931\u8D25\u539F\u56E0", "Copy the failure reason"),
-        icon: "clipboard",
-        disabled: !row.error,
-        onClick: () => {
-          void navigator.clipboard.writeText(row.error || "");
-          new import_obsidian17.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
-        }
-      }
-    ]);
-  });
+      ]);
+    }
+  );
 }
 function renderNextStep(container, ctx, row) {
   const url = row.job?.input.url || row.record?.url || "";
@@ -18533,21 +18684,37 @@ function renderNextStep(container, ctx, row) {
   if (!diagnosis) return;
   const strip = container.createDiv({ cls: "vs-next-step" });
   if (diagnosis.problem === "backend") {
-    strip.createSpan({ text: tr("\u5904\u7406\u670D\u52A1\u6CA1\u6709\u8FDE\u4E0A", "The backend is not connected") });
-    textButton(strip, tr("\u91CD\u65B0\u68C0\u6D4B \u2192", "Check again \u2192"), () => {
+    strip.createSpan({
+      text: tr(
+        "\u5904\u7406\u670D\u52A1\u6CA1\u6709\u8FDE\u4E0A",
+        "The backend is not connected",
+        "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306B\u63A5\u7D9A\u3057\u3066\u3044\u307E\u305B\u3093"
+      )
+    });
+    textButton(strip, tr("\u91CD\u65B0\u68C0\u6D4B \u2192", "Check again \u2192", "\u3082\u3046\u4E00\u5EA6\u78BA\u8A8D \u2192"), () => {
       document.querySelector(".vs-backend-line")?.click();
     });
     return;
   }
   if (diagnosis.problem === "login" && (row.job?.platform || row.record?.platform) === "bilibili") {
-    strip.createSpan({ text: tr("\u9700\u8981\u767B\u5F55 B \u7AD9", "Needs a Bilibili login") });
-    textButton(strip, tr("\u6253\u5F00\u8BBE\u7F6E \u2192", "Open settings \u2192"), () => openSettings(ctx));
+    strip.createSpan({
+      text: tr("\u9700\u8981\u767B\u5F55 B \u7AD9", "Needs a Bilibili login", "Bilibili \u3078\u306E\u30ED\u30B0\u30A4\u30F3\u304C\u5FC5\u8981\u3067\u3059")
+    });
+    textButton(strip, tr("\u6253\u5F00\u8BBE\u7F6E \u2192", "Open settings \u2192", "\u8A2D\u5B9A\u3092\u958B\u304F \u2192"), () => openSettings(ctx));
     return;
   }
   strip.createSpan({
-    text: diagnosis.problem === "rate-limit" ? tr("\u8BF7\u6C42\u592A\u9891\u7E41\uFF0C\u8FC7 10 \u5206\u949F\u518D\u8BD5", "Too many requests; try again in 10 minutes") : tr("\u62FF\u4E0D\u5230\u6587\u7A3F\uFF0C\u53EF\u4EE5\u8D34\u4E00\u4EFD\u63A5\u7740\u603B\u7ED3", "No transcript; paste one to finish")
+    text: diagnosis.problem === "rate-limit" ? tr(
+      "\u8BF7\u6C42\u592A\u9891\u7E41\uFF0C\u8FC7 10 \u5206\u949F\u518D\u8BD5",
+      "Too many requests; try again in 10 minutes",
+      "\u30EA\u30AF\u30A8\u30B9\u30C8\u304C\u591A\u3059\u304E\u307E\u3059\u300210 \u5206\u5F8C\u306B\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044"
+    ) : tr(
+      "\u62FF\u4E0D\u5230\u6587\u7A3F\uFF0C\u53EF\u4EE5\u8D34\u4E00\u4EFD\u63A5\u7740\u603B\u7ED3",
+      "No transcript; paste one to finish",
+      "\u6587\u5B57\u8D77\u3053\u3057\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u8CBC\u308A\u4ED8\u3051\u308B\u3068\u5B8C\u4E86\u3067\u304D\u307E\u3059"
+    )
   });
-  textButton(strip, tr("\u8D34\u6587\u7A3F \u2192", "Paste a transcript \u2192"), () => {
+  textButton(strip, tr("\u8D34\u6587\u7A3F \u2192", "Paste a transcript \u2192", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308B \u2192"), () => {
     if (row.job) {
       ctx.state.pasteForJob = row.job.id;
       ctx.openDetail({ kind: "job", id: row.job.id });
@@ -18566,11 +18733,11 @@ function displayTaskTitle(raw) {
   const match = raw.match(/^(文稿(?:处理)?|本地文件|YouTube视频|B站视频)_(?:\d{8}_\d{6}_)?(.+)$/);
   if (!match) return raw;
   const sourceLabel2 = {
-    \u6587\u7A3F: tr("\u6587\u7A3F", "Transcript"),
-    \u6587\u7A3F\u5904\u7406: tr("\u6587\u7A3F", "Transcript"),
-    \u672C\u5730\u6587\u4EF6: tr("\u672C\u5730", "Local"),
+    \u6587\u7A3F: tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057"),
+    \u6587\u7A3F\u5904\u7406: tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057"),
+    \u672C\u5730\u6587\u4EF6: tr("\u672C\u5730", "Local", "\u30ED\u30FC\u30AB\u30EB"),
     YouTube\u89C6\u9891: "YouTube",
-    B\u7AD9\u89C6\u9891: tr("B\u7AD9", "Bilibili")
+    B\u7AD9\u89C6\u9891: tr("B\u7AD9", "Bilibili", "Bilibili")
   };
   const title2 = match[2].replace(/_\d{13}$/, "").replace(/_/g, " ").trim();
   return title2 ? `${sourceLabel2[match[1]]} \xB7 ${title2}` : raw;
@@ -18585,54 +18752,93 @@ function safeCoverUrl(value) {
 function summarizeError(raw) {
   const error = raw.toLowerCase();
   if (NO_TRANSCRIPT2.test(error)) {
-    return tr("\u6CA1\u6709\u5B57\u5E55", "No subtitles");
+    return tr("\u6CA1\u6709\u5B57\u5E55", "No subtitles", "\u5B57\u5E55\u306A\u3057");
   }
   if (/cookie|登录|login|session|需要验证|扫码|验证码/.test(error)) {
     return tr(
       "\u767B\u5F55\u72B6\u6001\u5DF2\u5931\u6548 \xB7 \u66F4\u65B0\u51ED\u8BC1\u540E\u91CD\u8BD5",
-      "Login expired \xB7 update the credentials and retry"
+      "Login expired \xB7 update the credentials and retry",
+      "\u30ED\u30B0\u30A4\u30F3\u306E\u671F\u9650\u5207\u308C \xB7 \u8A8D\u8A3C\u60C5\u5831\u3092\u66F4\u65B0\u3057\u3066\u518D\u8A66\u884C"
     );
   }
   if (/429|rate.?limit|too many requests|请求过于频繁|限流|quota/.test(error)) {
-    return tr("\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41 \xB7 \u7A0D\u540E\u91CD\u8BD5", "Too many requests \xB7 try again later");
+    return tr(
+      "\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41 \xB7 \u7A0D\u540E\u91CD\u8BD5",
+      "Too many requests \xB7 try again later",
+      "\u30EA\u30AF\u30A8\u30B9\u30C8\u304C\u591A\u3059\u304E\u307E\u3059 \xB7 \u6642\u9593\u3092\u304A\u3044\u3066\u518D\u8A66\u884C"
+    );
   }
   if (/401|unauthorized|api.?key|鉴权|授权失败|invalid.?key/.test(error)) {
-    return tr("\u670D\u52A1\u6388\u6743\u5931\u8D25 \xB7 \u68C0\u67E5\u5BC6\u94A5\u914D\u7F6E", "Auth failed \xB7 check the key");
+    return tr(
+      "\u670D\u52A1\u6388\u6743\u5931\u8D25 \xB7 \u68C0\u67E5\u5BC6\u94A5\u914D\u7F6E",
+      "Auth failed \xB7 check the key",
+      "\u8A8D\u8A3C\u306B\u5931\u6557 \xB7 \u30AD\u30FC\u3092\u78BA\u8A8D"
+    );
   }
   if (/403|forbidden|拒绝访问|access denied/.test(error)) {
-    return tr("\u8BBF\u95EE\u88AB\u62D2\u7EDD \xB7 \u68C0\u67E5\u8D26\u53F7\u6743\u9650", "Access denied \xB7 check the account's permissions");
+    return tr(
+      "\u8BBF\u95EE\u88AB\u62D2\u7EDD \xB7 \u68C0\u67E5\u8D26\u53F7\u6743\u9650",
+      "Access denied \xB7 check the account's permissions",
+      "\u30A2\u30AF\u30BB\u30B9\u304C\u62D2\u5426\u3055\u308C\u307E\u3057\u305F \xB7 \u30A2\u30AB\u30A6\u30F3\u30C8\u306E\u6A29\u9650\u3092\u78BA\u8A8D"
+    );
   }
   if (/404|webhook.*(?:不存在|not found)|workflow.*(?:未激活|inactive)/.test(error)) {
-    return tr("\u5904\u7406\u6D41\u7A0B\u672A\u542F\u7528 \xB7 \u68C0\u67E5 Webhook", "Workflow not active \xB7 check the webhook");
+    return tr(
+      "\u5904\u7406\u6D41\u7A0B\u672A\u542F\u7528 \xB7 \u68C0\u67E5 Webhook",
+      "Workflow not active \xB7 check the webhook",
+      "\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u304C\u7121\u52B9 \xB7 Webhook \u3092\u78BA\u8A8D"
+    );
   }
   if (/空响应|empty response|no response body/.test(error)) {
     return tr(
       "\u670D\u52A1\u7AEF\u672A\u8FD4\u56DE\u5185\u5BB9 \xB7 \u68C0\u67E5\u5904\u7406\u6D41\u7A0B",
-      "The backend returned nothing \xB7 check the workflow"
+      "The backend returned nothing \xB7 check the workflow",
+      "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304B\u3089\u4F55\u3082\u8FD4\u3063\u3066\u304D\u307E\u305B\u3093 \xB7 \u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u3092\u78BA\u8A8D"
     );
   }
   if (/json|返回格式|unexpected token|parse response/.test(error)) {
-    return tr("\u670D\u52A1\u8FD4\u56DE\u683C\u5F0F\u5F02\u5E38 \xB7 \u67E5\u770B\u8BE6\u60C5", "The backend returned a bad format \xB7 see details");
+    return tr(
+      "\u670D\u52A1\u8FD4\u56DE\u683C\u5F0F\u5F02\u5E38 \xB7 \u67E5\u770B\u8BE6\u60C5",
+      "The backend returned a bad format \xB7 see details",
+      "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u5FDC\u7B54\u5F62\u5F0F\u304C\u4E0D\u6B63 \xB7 \u8A73\u7D30\u3092\u8868\u793A"
+    );
   }
   if (/timeout|timed out|etimedout|超时|aborterror/.test(error)) {
-    return tr("\u8FDE\u63A5\u8D85\u65F6 \xB7 \u68C0\u67E5\u670D\u52A1\u6216\u7F51\u7EDC", "Timed out \xB7 check the backend or network");
+    return tr(
+      "\u8FDE\u63A5\u8D85\u65F6 \xB7 \u68C0\u67E5\u670D\u52A1\u6216\u7F51\u7EDC",
+      "Timed out \xB7 check the backend or network",
+      "\u30BF\u30A4\u30E0\u30A2\u30A6\u30C8 \xB7 \u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304B\u30CD\u30C3\u30C8\u30EF\u30FC\u30AF\u3092\u78BA\u8A8D"
+    );
   }
   if (/econnrefused|enotfound|network|failed to fetch|fetch failed|无法连接|连接失败/.test(error)) {
-    return tr("\u65E0\u6CD5\u8FDE\u63A5\u5904\u7406\u670D\u52A1 \xB7 \u68C0\u67E5\u540E\u7AEF", "Cannot reach the backend \xB7 check it");
+    return tr(
+      "\u65E0\u6CD5\u8FDE\u63A5\u5904\u7406\u670D\u52A1 \xB7 \u68C0\u67E5\u540E\u7AEF",
+      "Cannot reach the backend \xB7 check it",
+      "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306B\u63A5\u7D9A\u3067\u304D\u307E\u305B\u3093 \xB7 \u72B6\u614B\u3092\u78BA\u8A8D"
+    );
   }
   if (/cookie|download|下载|video unavailable|视频不可用|解析视频|提取视频/.test(error)) {
-    return tr("\u89C6\u9891\u8BFB\u53D6\u5931\u8D25 \xB7 \u67E5\u770B\u8BE6\u60C5", "Could not read the video \xB7 see details");
+    return tr(
+      "\u89C6\u9891\u8BFB\u53D6\u5931\u8D25 \xB7 \u67E5\u770B\u8BE6\u60C5",
+      "Could not read the video \xB7 see details",
+      "\u52D5\u753B\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093 \xB7 \u8A73\u7D30\u3092\u8868\u793A"
+    );
   }
   if (/enoent|eacces|permission denied|本地文件|local file|文件不存在/.test(error)) {
     return tr(
       "\u672C\u673A\u6587\u4EF6\u65E0\u6CD5\u8BFB\u53D6 \xB7 \u68C0\u67E5\u8DEF\u5F84\u6743\u9650",
-      "Cannot read the local file \xB7 check its path and permissions"
+      "Cannot read the local file \xB7 check its path and permissions",
+      "\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u3081\u307E\u305B\u3093 \xB7 \u30D1\u30B9\u3068\u6A29\u9650\u3092\u78BA\u8A8D"
     );
   }
   if (/model|模型|gemini|openai|anthropic/.test(error)) {
-    return tr("\u6A21\u578B\u5904\u7406\u5931\u8D25 \xB7 \u67E5\u770B\u8BE6\u60C5", "The model failed \xB7 see details");
+    return tr(
+      "\u6A21\u578B\u5904\u7406\u5931\u8D25 \xB7 \u67E5\u770B\u8BE6\u60C5",
+      "The model failed \xB7 see details",
+      "\u30E2\u30C7\u30EB\u3067\u30A8\u30E9\u30FC \xB7 \u8A73\u7D30\u3092\u8868\u793A"
+    );
   }
-  return tr("\u5904\u7406\u5931\u8D25 \xB7 \u70B9\u51FB\u67E5\u770B\u8BE6\u60C5", "Failed \xB7 click for details");
+  return tr("\u5904\u7406\u5931\u8D25 \xB7 \u70B9\u51FB\u67E5\u770B\u8BE6\u60C5", "Failed \xB7 click for details", "\u5931\u6557 \xB7 \u30AF\u30EA\u30C3\u30AF\u3067\u8A73\u7D30");
 }
 async function rerun(ctx, row) {
   if (row.job && row.job.state !== "success") {
@@ -18643,7 +18849,11 @@ async function rerun(ctx, row) {
   const file = noteFor(ctx, row);
   if (!file) {
     new import_obsidian17.Notice(
-      tr(`\u8FD9\u7BC7\u7B14\u8BB0\u5DF2\u6539\u540D\u6216\u5220\u9664\uFF1A${row.title}`, `This note was renamed or deleted: ${row.title}`)
+      tr(
+        `\u8FD9\u7BC7\u7B14\u8BB0\u5DF2\u6539\u540D\u6216\u5220\u9664\uFF1A${row.title}`,
+        `This note was renamed or deleted: ${row.title}`,
+        `\u3053\u306E\u30CE\u30FC\u30C8\u306F\u540D\u524D\u5909\u66F4\u307E\u305F\u306F\u524A\u9664\u3055\u308C\u3066\u3044\u307E\u3059\uFF1A${row.title}`
+      )
     );
     return;
   }
@@ -18662,25 +18872,42 @@ function noteFor(ctx, row) {
 }
 function summarize(job) {
   const result = job.result;
-  if (!result) return tr("\u7B49\u5F85\u786E\u8BA4", "Waiting for confirmation");
+  if (!result) return tr("\u7B49\u5F85\u786E\u8BA4", "Waiting for confirmation", "\u78BA\u8A8D\u5F85\u3061");
   const bits = [];
   if (result.video_title) bits.push(result.video_title);
   if (result.video_duration) bits.push(result.video_duration);
   if (result.summary)
-    bits.push(tr(`\u603B\u7ED3 ${result.summary.length} \u5B57`, `Summary ${result.summary.length} chars`));
+    bits.push(
+      tr(
+        `\u603B\u7ED3 ${result.summary.length} \u5B57`,
+        `Summary ${result.summary.length} chars`,
+        `\u8981\u7D04 ${result.summary.length} \u6587\u5B57`
+      )
+    );
   if (result.video_transcript)
     bits.push(
       tr(
         `\u6587\u7A3F ${result.video_transcript.length} \u5B57`,
-        `Transcript ${result.video_transcript.length} chars`
+        `Transcript ${result.video_transcript.length} chars`,
+        `\u6587\u5B57\u8D77\u3053\u3057 ${result.video_transcript.length} \u6587\u5B57`
       )
     );
-  return bits.join(" \xB7 ") || tr("\u7ED3\u679C\u5DF2\u5C31\u7EEA\uFF0C\u7B49\u5F85\u5199\u5165", "Result ready; waiting to be written");
+  return bits.join(" \xB7 ") || tr(
+    "\u7ED3\u679C\u5DF2\u5C31\u7EEA\uFF0C\u7B49\u5F85\u5199\u5165",
+    "Result ready; waiting to be written",
+    "\u7D50\u679C\u304C\u51FA\u307E\u3057\u305F\u3002\u66F8\u304D\u8FBC\u307F\u5F85\u3061\u3067\u3059"
+  );
 }
 function showWebhookHistoryMenu(ctx, event) {
   const history = ctx.plugin.api.getWebhookHistory();
   if (!history || history.length === 0) {
-    new import_obsidian17.Notice(tr("\u8FD8\u6CA1\u6709\u53EF\u590D\u7528\u7684 webhook \u7ED3\u679C", "No reusable webhook result yet"));
+    new import_obsidian17.Notice(
+      tr(
+        "\u8FD8\u6CA1\u6709\u53EF\u590D\u7528\u7684 webhook \u7ED3\u679C",
+        "No reusable webhook result yet",
+        "\u518D\u5229\u7528\u3067\u304D\u308B Webhook \u306E\u7D50\u679C\u306F\u307E\u3060\u3042\u308A\u307E\u305B\u3093"
+      )
+    );
     return;
   }
   showMenu(
@@ -18688,7 +18915,8 @@ function showWebhookHistoryMenu(ctx, event) {
     history.slice(0, 12).map((entry, index) => ({
       title: tr(
         `${index + 1}. ${entry.result.video_title || entry.input.url || "\u672A\u547D\u540D"}`,
-        `${index + 1}. ${entry.result.video_title || entry.input.url || "untitled"}`
+        `${index + 1}. ${entry.result.video_title || entry.input.url || "untitled"}`,
+        `${index + 1}. ${entry.result.video_title || entry.input.url || "\u7121\u984C"}`
       ),
       icon: "file-plus",
       onClick: () => showWebhookEntryActions(ctx, entry, event)
@@ -18698,7 +18926,7 @@ function showWebhookHistoryMenu(ctx, event) {
 function showWebhookEntryActions(ctx, entry, event) {
   showMenu(event, [
     {
-      title: tr("\u65B0\u5EFA\u7B14\u8BB0", "New note"),
+      title: tr("\u65B0\u5EFA\u7B14\u8BB0", "New note", "\u65B0\u3057\u3044\u30CE\u30FC\u30C8"),
       icon: "file-plus",
       onClick: async () => {
         await ctx.plugin.jobService.createNoteFromJson(
@@ -18709,7 +18937,7 @@ function showWebhookEntryActions(ctx, entry, event) {
       }
     },
     {
-      title: tr("\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Apply to the current note"),
+      title: tr("\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Apply to the current note", "\u73FE\u5728\u306E\u30CE\u30FC\u30C8\u306B\u9069\u7528"),
       icon: "save",
       onClick: async () => {
         await ctx.plugin.jobService.applyToActiveNote(entry.result, entry.mode);
@@ -18717,16 +18945,20 @@ function showWebhookEntryActions(ctx, entry, event) {
       }
     },
     {
-      title: tr("\u63D2\u5230\u5F53\u524D\u7B14\u8BB0\u672B\u5C3E", "Insert at the end of the current note"),
+      title: tr(
+        "\u63D2\u5230\u5F53\u524D\u7B14\u8BB0\u672B\u5C3E",
+        "Insert at the end of the current note",
+        "\u73FE\u5728\u306E\u30CE\u30FC\u30C8\u306E\u672B\u5C3E\u306B\u633F\u5165"
+      ),
       icon: "text-cursor-input",
       onClick: () => ctx.plugin.jobService.insertIntoActiveNote(entry.result)
     },
     {
-      title: tr("\u590D\u5236 JSON", "Copy JSON"),
+      title: tr("\u590D\u5236 JSON", "Copy JSON", "JSON \u3092\u30B3\u30D4\u30FC"),
       icon: "clipboard",
       onClick: () => {
         void navigator.clipboard.writeText(JSON.stringify(entry.result, null, 2));
-        new import_obsidian17.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
+        new import_obsidian17.Notice(tr("\u5DF2\u590D\u5236", "Copied", "\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F"));
       }
     }
   ]);
@@ -18755,7 +18987,7 @@ function renderLibraryPanel(container, ctx) {
   count2.createSpan({ cls: "vs-library-count-num ap-sig-num", text: String(entries2.length) });
   count2.createSpan({
     cls: "vs-library-count-label",
-    text: tr("\u7BC7\u89C6\u9891\u7B14\u8BB0", entries2.length === 1 ? "video note" : "video notes")
+    text: tr("\u7BC7\u89C6\u9891\u7B14\u8BB0", entries2.length === 1 ? "video note" : "video notes", "\u4EF6\u306E\u52D5\u753B\u30CE\u30FC\u30C8")
   });
   const header = container.createDiv({ cls: "vs-library-header" });
   const searchWrap = header.createDiv({ cls: "vs-search" });
@@ -18765,18 +18997,18 @@ function renderLibraryPanel(container, ctx) {
     cls: "vs-search-input",
     attr: {
       type: "text",
-      placeholder: tr("\u641C\u7D22\u7B14\u8BB0\u540D\u2026", "Search note names\u2026"),
+      placeholder: tr("\u641C\u7D22\u7B14\u8BB0\u540D\u2026", "Search note names\u2026", "\u30CE\u30FC\u30C8\u540D\u3067\u691C\u7D22\u2026"),
       value: state.librarySearch
     }
   });
-  iconButton(header, "arrow-up-down", tr("\u6392\u5E8F\u65B9\u5F0F", "Sort by"), (event) => {
+  iconButton(header, "arrow-up-down", tr("\u6392\u5E8F\u65B9\u5F0F", "Sort by", "\u4E26\u3079\u66FF\u3048"), (event) => {
     showMenu(
       event,
       [
-        { value: "mtime-desc", title: tr("\u6700\u8FD1\u4FEE\u6539", "Recently modified") },
-        { value: "ctime-desc", title: tr("\u6700\u8FD1\u521B\u5EFA", "Recently created") },
-        { value: "name-asc", title: tr("\u540D\u79F0 A\u2192Z", "Name A\u2192Z") },
-        { value: "status", title: tr("\u6309\u72B6\u6001", "By status") }
+        { value: "mtime-desc", title: tr("\u6700\u8FD1\u4FEE\u6539", "Recently modified", "\u66F4\u65B0\u304C\u65B0\u3057\u3044\u9806") },
+        { value: "ctime-desc", title: tr("\u6700\u8FD1\u521B\u5EFA", "Recently created", "\u4F5C\u6210\u304C\u65B0\u3057\u3044\u9806") },
+        { value: "name-asc", title: tr("\u540D\u79F0 A\u2192Z", "Name A\u2192Z", "\u540D\u524D\u9806\uFF08A\u2192Z\uFF09") },
+        { value: "status", title: tr("\u6309\u72B6\u6001", "By status", "\u72B6\u614B\u9806") }
       ].map((option) => ({
         title: option.title + (state.librarySort === option.value ? " \u2713" : ""),
         onClick: async () => {
@@ -18791,19 +19023,40 @@ function renderLibraryPanel(container, ctx) {
   const counts = countByStatus(entries2, ctx);
   const runningLabel = counts.active > 0 && counts.interrupted > 0 ? tr(
     `\u8FDB\u884C ${counts.active} \xB7 \u4E2D\u65AD ${counts.interrupted}`,
-    `Running ${counts.active} \xB7 interrupted ${counts.interrupted}`
-  ) : counts.active > 0 ? tr(`\u5904\u7406\u4E2D ${counts.active}`, `Processing ${counts.active}`) : counts.interrupted > 0 ? tr(`\u5DF2\u4E2D\u65AD ${counts.interrupted}`, `Interrupted ${counts.interrupted}`) : tr("\u5904\u7406\u4E2D 0", "Processing 0");
+    `Running ${counts.active} \xB7 interrupted ${counts.interrupted}`,
+    `\u5B9F\u884C\u4E2D ${counts.active} \xB7 \u4E2D\u65AD ${counts.interrupted}`
+  ) : counts.active > 0 ? tr(`\u5904\u7406\u4E2D ${counts.active}`, `Processing ${counts.active}`, `\u51E6\u7406\u4E2D ${counts.active}`) : counts.interrupted > 0 ? tr(
+    `\u5DF2\u4E2D\u65AD ${counts.interrupted}`,
+    `Interrupted ${counts.interrupted}`,
+    `\u4E2D\u65AD ${counts.interrupted}`
+  ) : tr("\u5904\u7406\u4E2D 0", "Processing 0", "\u51E6\u7406\u4E2D 0");
   const filters = container.createDiv({ cls: "vs-filter-row" });
   [
-    ["all", tr(`\u5168\u90E8 ${entries2.length}`, `All ${entries2.length}`), ""],
-    ["pending", tr(`\u5F85\u5904\u7406 ${counts.pending}`, `Pending ${counts.pending}`), "is-pending"],
+    [
+      "all",
+      tr(`\u5168\u90E8 ${entries2.length}`, `All ${entries2.length}`, `\u3059\u3079\u3066 ${entries2.length}`),
+      ""
+    ],
+    [
+      "pending",
+      tr(`\u5F85\u5904\u7406 ${counts.pending}`, `Pending ${counts.pending}`, `\u672A\u51E6\u7406 ${counts.pending}`),
+      "is-pending"
+    ],
     [
       "running",
       runningLabel,
       counts.active === 0 && counts.interrupted > 0 ? "is-interrupted" : "is-running"
     ],
-    ["error", tr(`\u5931\u8D25 ${counts.error}`, `Failed ${counts.error}`), "is-error"],
-    ["success", tr(`\u5DF2\u5B8C\u6210 ${counts.success}`, `Done ${counts.success}`), "is-success"]
+    [
+      "error",
+      tr(`\u5931\u8D25 ${counts.error}`, `Failed ${counts.error}`, `\u5931\u6557 ${counts.error}`),
+      "is-error"
+    ],
+    [
+      "success",
+      tr(`\u5DF2\u5B8C\u6210 ${counts.success}`, `Done ${counts.success}`, `\u5B8C\u4E86 ${counts.success}`),
+      "is-success"
+    ]
   ].forEach(([value, label, tone]) => {
     const chip = filters.createEl("button", {
       text: label,
@@ -18812,7 +19065,8 @@ function renderLibraryPanel(container, ctx) {
         type: "button",
         title: value === "running" ? tr(
           "\u67E5\u770B\u672C\u6B21\u4F1A\u8BDD\u4E2D\u8FDB\u884C\u7684\u4EFB\u52A1\u548C\u4E0A\u6B21\u4E2D\u65AD\u7684\u7B14\u8BB0",
-          "Jobs from this session and notes that were interrupted last time"
+          "Jobs from this session and notes that were interrupted last time",
+          "\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30B8\u30E7\u30D6\u3068\u3001\u524D\u56DE\u4E2D\u65AD\u3057\u305F\u30CE\u30FC\u30C8"
         ) : label
       }
     });
@@ -18859,18 +19113,23 @@ function renderLibraryPanel(container, ctx) {
         emptyState(
           listEl,
           "loader",
-          tr("\u6B63\u5728\u5EFA\u7ACB\u7D22\u5F15\u2026", "Building the index\u2026"),
+          tr("\u6B63\u5728\u5EFA\u7ACB\u7D22\u5F15\u2026", "Building the index\u2026", "\u30A4\u30F3\u30C7\u30C3\u30AF\u30B9\u3092\u4F5C\u6210\u4E2D\u2026"),
           tr(
             "\u7B2C\u4E00\u6B21\u6253\u5F00\u4F1A\u626B\u4E00\u904D\u5E93\uFF0C\u7A0D\u7B49\u51E0\u79D2",
-            "The first time scans the vault; wait a few seconds"
+            "The first time scans the vault; wait a few seconds",
+            "\u521D\u56DE\u306F\u4FDD\u7BA1\u5EAB\u3092\u30B9\u30AD\u30E3\u30F3\u3057\u307E\u3059\u3002\u6570\u79D2\u304A\u5F85\u3061\u304F\u3060\u3055\u3044"
           )
         );
       } else {
         emptyState(
           listEl,
           "file-search",
-          tr("\u6CA1\u6709\u5339\u914D\u7684\u89C6\u9891\u7B14\u8BB0", "No matching video notes"),
-          tr("\u6362\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u6E05\u6389\u72B6\u6001\u7B5B\u9009", "Try another word, or clear the status filter")
+          tr("\u6CA1\u6709\u5339\u914D\u7684\u89C6\u9891\u7B14\u8BB0", "No matching video notes", "\u8A72\u5F53\u3059\u308B\u52D5\u753B\u30CE\u30FC\u30C8\u306F\u3042\u308A\u307E\u305B\u3093"),
+          tr(
+            "\u6362\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u6E05\u6389\u72B6\u6001\u7B5B\u9009",
+            "Try another word, or clear the status filter",
+            "\u5225\u306E\u8A00\u8449\u3067\u691C\u7D22\u3059\u308B\u304B\u3001\u72B6\u614B\u306E\u7D5E\u308A\u8FBC\u307F\u3092\u89E3\u9664\u3057\u3066\u304F\u3060\u3055\u3044"
+          )
         );
       }
       return;
@@ -18885,7 +19144,8 @@ function renderLibraryPanel(container, ctx) {
     const more = listEl.createEl("button", {
       text: tr(
         `\u663E\u793A\u66F4\u591A \xB7 \u8FD8\u6709 ${filtered.length - visibleCount} \u6761`,
-        `Show more \xB7 ${filtered.length - visibleCount} more`
+        `Show more \xB7 ${filtered.length - visibleCount} more`,
+        `\u3055\u3089\u306B\u8868\u793A \xB7 \u3042\u3068 ${filtered.length - visibleCount} \u4EF6`
       ),
       cls: "vs-more-btn",
       attr: { type: "button" }
@@ -18936,7 +19196,11 @@ function renderLibraryPanel(container, ctx) {
   }
   if (plugin.noteIndex.isScanning() && filtered.length > 0) {
     container.createDiv({
-      text: tr("\u4ECD\u5728\u540E\u53F0\u626B\u63CF\u5386\u53F2\u7B14\u8BB0\u2026", "Still scanning older notes in the background\u2026"),
+      text: tr(
+        "\u4ECD\u5728\u540E\u53F0\u626B\u63CF\u5386\u53F2\u7B14\u8BB0\u2026",
+        "Still scanning older notes in the background\u2026",
+        "\u53E4\u3044\u30CE\u30FC\u30C8\u3092\u30D0\u30C3\u30AF\u30B0\u30E9\u30A6\u30F3\u30C9\u3067\u30B9\u30AD\u30E3\u30F3\u4E2D\u2026"
+      ),
       cls: "vs-scan-hint"
     });
   }
@@ -18969,7 +19233,11 @@ function renderRow(listEl, ctx, entry, observer) {
   body.setAttribute("role", "button");
   body.setAttribute(
     "aria-label",
-    tr(`\u6253\u5F00\u7B14\u8BB0\uFF1A${entry.basename}`, `Open note: ${entry.basename}`)
+    tr(
+      `\u6253\u5F00\u7B14\u8BB0\uFF1A${entry.basename}`,
+      `Open note: ${entry.basename}`,
+      `\u30CE\u30FC\u30C8\u3092\u958B\u304F\uFF1A${entry.basename}`
+    )
   );
   body.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -18984,9 +19252,10 @@ function renderRow(listEl, ctx, entry, observer) {
       resetLibraryPaging();
       ctx.renderPanels();
     },
-    title: entry.status === "running" ? tr("\u53EA\u770B\u8FDB\u884C\u4E2D\u6216\u5DF2\u4E2D\u65AD", "Only running or interrupted") : tr(
+    title: entry.status === "running" ? tr("\u53EA\u770B\u8FDB\u884C\u4E2D\u6216\u5DF2\u4E2D\u65AD", "Only running or interrupted", "\u5B9F\u884C\u4E2D\u30FB\u4E2D\u65AD\u306E\u307F") : tr(
       `\u53EA\u770B${displayStatus === "success" ? "\u5DF2\u5B8C\u6210" : displayStatus === "error" ? "\u5931\u8D25" : "\u5F85\u5904\u7406"}`,
-      `Only ${displayStatus === "success" ? "done" : displayStatus === "error" ? "failed" : "pending"}`
+      `Only ${displayStatus === "success" ? "done" : displayStatus === "error" ? "failed" : "pending"}`,
+      `${displayStatus === "success" ? "\u5B8C\u4E86" : displayStatus === "error" ? "\u5931\u6557" : "\u672A\u51E6\u7406"}\u306E\u307F`
     )
   });
   statePill.addClass("vs-row-status");
@@ -18996,7 +19265,7 @@ function renderRow(listEl, ctx, entry, observer) {
     iconButton(
       actions,
       "x",
-      tr("\u53D6\u6D88", "Cancel"),
+      tr("\u53D6\u6D88", "Cancel", "\u30AD\u30E3\u30F3\u30BB\u30EB"),
       fire(async () => {
         if (liveJob) await ctx.plugin.jobService.cancel(liveJob);
         ctx.renderPanels();
@@ -19007,7 +19276,7 @@ function renderRow(listEl, ctx, entry, observer) {
     iconButton(
       actions,
       "eye",
-      tr("\u786E\u8BA4\u7ED3\u679C", "Confirm result"),
+      tr("\u786E\u8BA4\u7ED3\u679C", "Confirm result", "\u7D50\u679C\u3092\u78BA\u5B9A"),
       () => ctx.openDetail({ kind: "job", id: liveJob.id }),
       "is-accent"
     );
@@ -19015,7 +19284,7 @@ function renderRow(listEl, ctx, entry, observer) {
     iconButton(
       actions,
       displayStatus === "interrupted" ? "refresh-cw" : "play",
-      displayStatus === "success" || displayStatus === "interrupted" ? tr("\u91CD\u8DD1", "Run again") : tr("\u5904\u7406", "Process"),
+      displayStatus === "success" || displayStatus === "interrupted" ? tr("\u91CD\u8DD1", "Run again", "\u3082\u3046\u4E00\u5EA6\u5B9F\u884C") : tr("\u5904\u7406", "Process", "\u51E6\u7406\u3059\u308B"),
       fire(async () => {
         const file = fileOf(ctx, entry);
         if (!file) return;
@@ -19030,7 +19299,7 @@ function renderRow(listEl, ctx, entry, observer) {
     iconButton(
       actions,
       "book-open",
-      tr("\u6253\u5F00\u540C\u6B65\u966A\u8BFB", "Open synced read-along"),
+      tr("\u6253\u5F00\u540C\u6B65\u966A\u8BFB", "Open synced read-along", "\u540C\u671F\u3057\u3066\u8AAD\u3080"),
       () => ctx.openDetail({
         kind: "note",
         path: entry.path,
@@ -19039,79 +19308,91 @@ function renderRow(listEl, ctx, entry, observer) {
       "is-accent"
     );
   }
-  iconButton(actions, "more-horizontal", tr("\u66F4\u591A\u64CD\u4F5C", "More actions"), (event) => {
-    const menuItems = [
-      {
-        title: tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
-        icon: "file-text",
-        onClick: () => ctx.openNote(entry.path)
-      },
-      ...entry.artifactId ? [
+  iconButton(
+    actions,
+    "more-horizontal",
+    tr("\u66F4\u591A\u64CD\u4F5C", "More actions", "\u305D\u306E\u4ED6\u306E\u64CD\u4F5C"),
+    (event) => {
+      const menuItems = [
         {
-          title: tr("\u540C\u6B65\u966A\u8BFB", "Reader"),
-          icon: "book-open",
-          onClick: () => ctx.openDetail({
-            kind: "note",
-            path: entry.path,
-            artifactId: entry.artifactId
-          })
+          title: tr("\u6253\u5F00\u7B14\u8BB0", "Open note", "\u30CE\u30FC\u30C8\u3092\u958B\u304F"),
+          icon: "file-text",
+          onClick: () => ctx.openNote(entry.path)
+        },
+        ...entry.artifactId ? [
+          {
+            title: tr("\u540C\u6B65\u966A\u8BFB", "Reader", "\u30EA\u30FC\u30C0\u30FC"),
+            icon: "book-open",
+            onClick: () => ctx.openDetail({
+              kind: "note",
+              path: entry.path,
+              artifactId: entry.artifactId
+            })
+          }
+        ] : [],
+        {
+          title: tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)", "\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\uFF08\u30AD\u30E3\u30C3\u30B7\u30E5\u306A\u3057\uFF09"),
+          icon: "refresh-cw",
+          onClick: async () => {
+            const file = fileOf(ctx, entry);
+            if (!file) return;
+            await ctx.plugin.jobService.submitRerun(file, {
+              ...ctx.submitOptions(),
+              useCache: false
+            });
+            ctx.state.tab = "jobs";
+            ctx.renderPanels();
+          }
+        },
+        {
+          title: tr("\u590D\u5236\u94FE\u63A5", "Copy link", "\u30EA\u30F3\u30AF\u3092\u30B3\u30D4\u30FC"),
+          icon: "clipboard",
+          disabled: !entry.link,
+          onClick: () => {
+            void navigator.clipboard.writeText(entry.link || "");
+            new import_obsidian18.Notice(tr("\u5DF2\u590D\u5236\u94FE\u63A5", "Link copied", "\u30EA\u30F3\u30AF\u3092\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F"));
+          }
+        },
+        {
+          title: tr("\u6807\u8BB0\u4E3A\u5F85\u5904\u7406", "Mark as pending", "\u672A\u51E6\u7406\u306B\u623B\u3059"),
+          icon: "rotate-ccw",
+          onClick: async () => {
+            const file = fileOf(ctx, entry);
+            if (file) await ctx.plugin.noteProcessor.setProcessingStatus(file, "pending");
+            ctx.renderPanels();
+          }
+        },
+        {
+          title: tr("\u5220\u9664\u7B14\u8BB0", "Delete note", "\u30CE\u30FC\u30C8\u3092\u524A\u9664"),
+          icon: "trash-2",
+          onClick: () => confirmDelete(ctx, entry)
         }
-      ] : [],
-      {
-        title: tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)"),
-        icon: "refresh-cw",
-        onClick: async () => {
-          const file = fileOf(ctx, entry);
-          if (!file) return;
-          await ctx.plugin.jobService.submitRerun(file, {
-            ...ctx.submitOptions(),
-            useCache: false
-          });
-          ctx.state.tab = "jobs";
-          ctx.renderPanels();
-        }
-      },
-      {
-        title: tr("\u590D\u5236\u94FE\u63A5", "Copy link"),
-        icon: "clipboard",
-        disabled: !entry.link,
-        onClick: () => {
-          void navigator.clipboard.writeText(entry.link || "");
-          new import_obsidian18.Notice(tr("\u5DF2\u590D\u5236\u94FE\u63A5", "Link copied"));
-        }
-      },
-      {
-        title: tr("\u6807\u8BB0\u4E3A\u5F85\u5904\u7406", "Mark as pending"),
-        icon: "rotate-ccw",
-        onClick: async () => {
-          const file = fileOf(ctx, entry);
-          if (file) await ctx.plugin.noteProcessor.setProcessingStatus(file, "pending");
-          ctx.renderPanels();
-        }
-      },
-      {
-        title: tr("\u5220\u9664\u7B14\u8BB0", "Delete note"),
-        icon: "trash-2",
-        onClick: () => confirmDelete(ctx, entry)
-      }
-    ];
-    showMenu(event, menuItems);
-  });
+      ];
+      showMenu(event, menuItems);
+    }
+  );
 }
 function confirmDelete(ctx, entry) {
   new ConfirmModal(
     ctx.plugin.app,
-    tr("\u5220\u9664\u7B14\u8BB0", "Delete note"),
+    tr("\u5220\u9664\u7B14\u8BB0", "Delete note", "\u30CE\u30FC\u30C8\u3092\u524A\u9664"),
     tr(
       `\u786E\u5B9A\u5220\u9664 "${entry.basename}"\uFF1F\u4F1A\u6309 Obsidian \u7684\u201C\u5220\u9664\u6587\u4EF6\u201D\u8BBE\u7F6E\u79FB\u5230\u56DE\u6536\u7AD9\u3002`,
-      `Delete "${entry.basename}"? It goes to the trash according to Obsidian's "Deleted files" setting.`
+      `Delete "${entry.basename}"? It goes to the trash according to Obsidian's "Deleted files" setting.`,
+      `\u300C${entry.basename}\u300D\u3092\u524A\u9664\u3057\u307E\u3059\u304B\uFF1FObsidian \u306E\u300C\u524A\u9664\u3057\u305F\u30D5\u30A1\u30A4\u30EB\u300D\u306E\u8A2D\u5B9A\u306B\u5F93\u3063\u3066\u30B4\u30DF\u7BB1\u306B\u79FB\u52D5\u3057\u307E\u3059\u3002`
     ),
     fire(async (confirmed) => {
       if (!confirmed) return;
       const file = fileOf(ctx, entry);
       if (!file) return;
       await ctx.plugin.app.fileManager.trashFile(file);
-      new import_obsidian18.Notice(tr(`\u5DF2\u5220\u9664 ${entry.basename}`, `Deleted ${entry.basename}`));
+      new import_obsidian18.Notice(
+        tr(
+          `\u5DF2\u5220\u9664 ${entry.basename}`,
+          `Deleted ${entry.basename}`,
+          `${entry.basename} \u3092\u524A\u9664\u3057\u307E\u3057\u305F`
+        )
+      );
       ctx.renderPanels();
     })
   ).open();
@@ -19198,14 +19479,15 @@ function renderReaderPanel(container, ctx, job) {
     cls: "vs-reader-search",
     attr: {
       type: "search",
-      placeholder: tr("\u641C\u7D22\u6587\u7A3F\u2026", "Search the transcript\u2026"),
-      "aria-label": tr("\u641C\u7D22\u6587\u7A3F", "Search the transcript")
+      placeholder: tr("\u641C\u7D22\u6587\u7A3F\u2026", "Search the transcript\u2026", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u691C\u7D22\u2026"),
+      "aria-label": tr("\u641C\u7D22\u6587\u7A3F", "Search the transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u691C\u7D22")
     }
   });
   const count2 = toolbar.createSpan({
     text: tr(
       `${segments.length.toLocaleString()} \u6BB5`,
-      `${segments.length.toLocaleString()} segments`
+      `${segments.length.toLocaleString()} segments`,
+      `${segments.length.toLocaleString()} \u533A\u9593`
     ),
     cls: "vs-reader-count"
   });
@@ -19214,7 +19496,8 @@ function renderReaderPanel(container, ctx, job) {
     reader.createDiv({
       text: tr(
         "\u5F53\u524D\u7ED3\u679C\u6CA1\u6709\u7ED3\u6784\u5316\u65F6\u95F4\u8F74\u3002\u91CD\u65B0\u5904\u7406\u65F6\u9009\u62E9\u201C\u8BC1\u636E\u6A21\u5F0F\u201D\u5373\u53EF\u751F\u6210\u3002",
-        'This result has no structured timeline. Process it again in "Evidence" mode to get one.'
+        'This result has no structured timeline. Process it again in "Evidence" mode to get one.',
+        "\u3053\u306E\u7D50\u679C\u306B\u306F\u69CB\u9020\u5316\u3055\u308C\u305F\u30BF\u30A4\u30E0\u30E9\u30A4\u30F3\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u300C\u6839\u62E0\u4ED8\u304D\u300D\u30E2\u30FC\u30C9\u3067\u3082\u3046\u4E00\u5EA6\u51E6\u7406\u3059\u308B\u3068\u4F5C\u3089\u308C\u307E\u3059\u3002"
       ),
       cls: "vs-hint"
     });
@@ -19245,7 +19528,8 @@ function renderReaderPanel(container, ctx, job) {
           draggable: "true",
           title: tr(
             "\u70B9\u51FB\u8DF3\u5230\u8FD9\u91CC \xB7 \u53F3\u952E\u590D\u5236\u5F15\u7528 \xB7 \u62D6\u8FDB\u7B14\u8BB0\u63D2\u5165\u5F15\u7528",
-            "Click to jump here \xB7 right-click to copy a quote \xB7 drag into a note to insert a quote"
+            "Click to jump here \xB7 right-click to copy a quote \xB7 drag into a note to insert a quote",
+            "\u30AF\u30EA\u30C3\u30AF\u3067\u3053\u3053\u3078\u79FB\u52D5 \xB7 \u53F3\u30AF\u30EA\u30C3\u30AF\u3067\u5F15\u7528\u3092\u30B3\u30D4\u30FC \xB7 \u30CE\u30FC\u30C8\u3078\u30C9\u30E9\u30C3\u30B0\u3067\u5F15\u7528\u3092\u633F\u5165"
           )
         }
       });
@@ -19263,12 +19547,16 @@ function renderReaderPanel(container, ctx, job) {
       content.createSpan({ text: segment.text, cls: "vs-reader-text" });
       if (segment.visual_text) {
         content.createSpan({
-          text: tr(`\u5C4F\u5E55\uFF1A${segment.visual_text}`, `On screen: ${segment.visual_text}`),
+          text: tr(
+            `\u5C4F\u5E55\uFF1A${segment.visual_text}`,
+            `On screen: ${segment.visual_text}`,
+            `\u753B\u9762\u306E\u6587\u5B57\uFF1A${segment.visual_text}`
+          ),
           cls: "vs-reader-visual-text"
         });
       }
       const highlighted = highlights.has(segment.id);
-      const highlightLabel = highlighted ? tr("\u53D6\u6D88\u91CD\u70B9", "Unmark highlight") : tr("\u6807\u8BB0\u91CD\u70B9", "Mark as highlight");
+      const highlightLabel = highlighted ? tr("\u53D6\u6D88\u91CD\u70B9", "Unmark highlight", "\u30CF\u30A4\u30E9\u30A4\u30C8\u3092\u5916\u3059") : tr("\u6807\u8BB0\u91CD\u70B9", "Mark as highlight", "\u30CF\u30A4\u30E9\u30A4\u30C8\u306B\u3059\u308B");
       const star = row.createSpan({
         cls: "vs-reader-highlight",
         attr: {
@@ -19297,14 +19585,14 @@ function renderReaderPanel(container, ctx, job) {
         const quote = quoteFor(ctx, job, sourceUrl, segment);
         showMenu(event, [
           {
-            title: tr("\u590D\u5236\u5F15\u7528", "Copy quote"),
+            title: tr("\u590D\u5236\u5F15\u7528", "Copy quote", "\u5F15\u7528\u3092\u30B3\u30D4\u30FC"),
             icon: "quote",
             onClick: () => {
-              void navigator.clipboard.writeText(quote).then(() => new import_obsidian19.Notice(tr("\u5DF2\u590D\u5236\u5F15\u7528", "Quote copied")));
+              void navigator.clipboard.writeText(quote).then(() => new import_obsidian19.Notice(tr("\u5DF2\u590D\u5236\u5F15\u7528", "Quote copied", "\u5F15\u7528\u3092\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F")));
             }
           },
           {
-            title: tr("\u63D2\u5165\u5230\u7B14\u8BB0", "Insert into note"),
+            title: tr("\u63D2\u5165\u5230\u7B14\u8BB0", "Insert into note", "\u30CE\u30FC\u30C8\u306B\u633F\u5165"),
             icon: "text-cursor-input",
             onClick: () => insertIntoRecentNote(ctx, quote)
           },
@@ -19318,7 +19606,11 @@ function renderReaderPanel(container, ctx, job) {
       row.addEventListener("click", () => {
         if (segment.start === null || segment.timing_quality === "none") {
           new import_obsidian19.Notice(
-            tr("\u8FD9\u6BB5\u6587\u7A3F\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This transcript line has no reliable timestamp")
+            tr(
+              "\u8FD9\u6BB5\u6587\u7A3F\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9",
+              "This transcript line has no reliable timestamp",
+              "\u3053\u306E\u884C\u306B\u306F\u4FE1\u983C\u3067\u304D\u308B\u30BF\u30A4\u30E0\u30B9\u30BF\u30F3\u30D7\u304C\u3042\u308A\u307E\u305B\u3093"
+            )
           );
           return;
         }
@@ -19331,7 +19623,8 @@ function renderReaderPanel(container, ctx, job) {
       const more = footer.createEl("button", {
         text: tr(
           `\u7EE7\u7EED\u52A0\u8F7D ${Math.min(PAGE_SIZE2, matching.length - visibleCount2)} \u6BB5`,
-          `Load ${Math.min(PAGE_SIZE2, matching.length - visibleCount2)} more`
+          `Load ${Math.min(PAGE_SIZE2, matching.length - visibleCount2)} more`,
+          `\u3055\u3089\u306B ${Math.min(PAGE_SIZE2, matching.length - visibleCount2)} \u533A\u9593\u3092\u8AAD\u307F\u8FBC\u3080`
         ),
         cls: "vs-text-btn",
         attr: { type: "button" }
@@ -19345,7 +19638,8 @@ function renderReaderPanel(container, ctx, job) {
       footer.createSpan({
         text: tr(
           `\u663E\u793A\u524D ${visible.length} \u6761\uFF0C\u5171 ${matching.length} \u6761\u5339\u914D`,
-          `Showing ${visible.length} of ${matching.length} matches`
+          `Showing ${visible.length} of ${matching.length} matches`,
+          `${matching.length} \u4EF6\u4E2D ${visible.length} \u4EF6\u3092\u8868\u793A`
         ),
         cls: "vs-hint"
       });
@@ -19378,7 +19672,8 @@ function renderReaderPanel(container, ctx, job) {
       toolbar.createSpan({
         text: tr(
           `${needsReview} \u4E2A\u65E7\u91CD\u70B9\u5F85\u91CD\u65B0\u5B9A\u4F4D`,
-          `${needsReview} older highlights need relocating`
+          `${needsReview} older highlights need relocating`,
+          `\u4EE5\u524D\u306E\u30CF\u30A4\u30E9\u30A4\u30C8 ${needsReview} \u4EF6\u306E\u4F4D\u7F6E\u3092\u5408\u308F\u305B\u76F4\u3059\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059`
         ),
         cls: "vs-hint is-warning"
       });
@@ -19405,7 +19700,8 @@ function insertIntoRecentNote(ctx, text2) {
     new import_obsidian19.Notice(
       tr(
         "\u5148\u5728\u4E3B\u7F16\u8F91\u533A\u6253\u5F00\u4E00\u7BC7\u7B14\u8BB0\uFF0C\u518D\u63D2\u5165\u5F15\u7528",
-        "Open a note in the main editor first, then insert the quote"
+        "Open a note in the main editor first, then insert the quote",
+        "\u5148\u306B\u30E1\u30A4\u30F3\u306E\u30A8\u30C7\u30A3\u30BF\u3067\u30CE\u30FC\u30C8\u3092\u958B\u3044\u3066\u304B\u3089\u3001\u5F15\u7528\u3092\u633F\u5165\u3057\u3066\u304F\u3060\u3055\u3044"
       )
     );
     return;
@@ -19415,7 +19711,8 @@ function insertIntoRecentNote(ctx, text2) {
   new import_obsidian19.Notice(
     tr(
       `\u5DF2\u63D2\u5165\u5230 ${view.file?.basename ?? "\u7B14\u8BB0"}`,
-      `Inserted into ${view.file?.basename ?? "the note"}`
+      `Inserted into ${view.file?.basename ?? "the note"}`,
+      `${view.file?.basename ?? "\u30CE\u30FC\u30C8"} \u306B\u633F\u5165\u3057\u307E\u3057\u305F`
     )
   );
 }
@@ -19431,7 +19728,11 @@ function createPlayer(container, ctx, job, sourceUrl, startAt) {
   const icon = fallback.createDiv({ cls: "vs-reader-player-icon" });
   (0, import_obsidian19.setIcon)(icon, "external-link");
   fallback.createDiv({
-    text: tr("\u5F53\u524D\u5E73\u53F0\u4F7F\u7528\u5916\u90E8\u64AD\u653E\u5668", "This platform uses an external player"),
+    text: tr(
+      "\u5F53\u524D\u5E73\u53F0\u4F7F\u7528\u5916\u90E8\u64AD\u653E\u5668",
+      "This platform uses an external player",
+      "\u3053\u306E\u30D7\u30E9\u30C3\u30C8\u30D5\u30A9\u30FC\u30E0\u306F\u5916\u90E8\u30D7\u30EC\u30FC\u30E4\u30FC\u3092\u4F7F\u3044\u307E\u3059"
+    ),
     cls: "vs-reader-player-title"
   });
   let listener = null;
@@ -19488,7 +19789,7 @@ function createYouTubePlayer(container, videoId, startAt) {
       src: `https://www.youtube.com/embed/${encodeURIComponent(
         videoId
       )}?enablejsapi=1&playsinline=1&rel=0${start}`,
-      title: tr("YouTube \u89C6\u9891", "YouTube video"),
+      title: tr("YouTube \u89C6\u9891", "YouTube video", "YouTube \u306E\u52D5\u753B"),
       allow: "accelerometer; autoplay; encrypted-media; picture-in-picture",
       allowfullscreen: "true"
     }
@@ -19544,7 +19845,7 @@ function createBilibiliPlayer(container, bvid, startAt, page = 1) {
   const iframe = container.createEl("iframe", {
     cls: "vs-reader-iframe",
     attr: {
-      title: tr("Bilibili \u89C6\u9891", "Bilibili video"),
+      title: tr("Bilibili \u89C6\u9891", "Bilibili video", "Bilibili \u306E\u52D5\u753B"),
       allow: "autoplay; fullscreen",
       allowfullscreen: "true"
     }
@@ -19552,7 +19853,8 @@ function createBilibiliPlayer(container, bvid, startAt, page = 1) {
   container.createDiv({
     text: tr(
       "B\u7AD9\u5D4C\u5165\u64AD\u653E\u5668\u4E0D\u63D0\u4F9B\u7A33\u5B9A\u7684\u64AD\u653E\u65F6\u95F4\u4E8B\u4EF6\uFF1A\u70B9\u51FB\u6587\u7A3F\u53EF\u8DF3\u8F6C\uFF0C\u64AD\u653E\u65F6\u6682\u4E0D\u81EA\u52A8\u8DDF\u968F\u3002",
-      "The Bilibili embedded player has no reliable playback time: clicking the transcript jumps, but it does not follow along while playing."
+      "The Bilibili embedded player has no reliable playback time: clicking the transcript jumps, but it does not follow along while playing.",
+      "Bilibili \u306E\u57CB\u3081\u8FBC\u307F\u30D7\u30EC\u30FC\u30E4\u30FC\u306F\u518D\u751F\u4F4D\u7F6E\u3092\u6B63\u3057\u304F\u8FD4\u3057\u307E\u305B\u3093\u3002\u6587\u5B57\u8D77\u3053\u3057\u3092\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068\u79FB\u52D5\u3057\u307E\u3059\u304C\u3001\u518D\u751F\u4E2D\u306F\u8FFD\u5F93\u3057\u307E\u305B\u3093\u3002"
     ),
     cls: "vs-hint is-warning"
   });
@@ -19679,7 +19981,8 @@ async function toggleHighlight(ctx, job, segment, highlights) {
     new import_obsidian19.Notice(
       tr(
         `\u4FDD\u5B58\u91CD\u70B9\u5931\u8D25\uFF1A${error instanceof Error ? errorMessage(error) : String(error)}`,
-        `Could not save the highlight: ${error instanceof Error ? errorMessage(error) : String(error)}`
+        `Could not save the highlight: ${error instanceof Error ? errorMessage(error) : String(error)}`,
+        `\u30CF\u30A4\u30E9\u30A4\u30C8\u3092\u4FDD\u5B58\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${error instanceof Error ? errorMessage(error) : String(error)}`
       )
     );
   }
@@ -19691,13 +19994,13 @@ function cssEscape(value) {
 // utils/labels.ts
 function contentTypeLabel(type) {
   return {
-    course: tr("\u8BFE\u7A0B", "Lecture"),
-    interview: tr("\u8BBF\u8C08", "Interview"),
-    tutorial: tr("\u6559\u7A0B", "Tutorial"),
-    news: tr("\u65B0\u95FB", "News"),
-    meeting: tr("\u4F1A\u8BAE", "Meeting"),
-    review: tr("\u8BC4\u6D4B", "Review"),
-    general: tr("\u901A\u7528", "General")
+    course: tr("\u8BFE\u7A0B", "Lecture", "\u8B1B\u7FA9"),
+    interview: tr("\u8BBF\u8C08", "Interview", "\u30A4\u30F3\u30BF\u30D3\u30E5\u30FC"),
+    tutorial: tr("\u6559\u7A0B", "Tutorial", "\u30C1\u30E5\u30FC\u30C8\u30EA\u30A2\u30EB"),
+    news: tr("\u65B0\u95FB", "News", "\u30CB\u30E5\u30FC\u30B9"),
+    meeting: tr("\u4F1A\u8BAE", "Meeting", "\u4F1A\u8B70"),
+    review: tr("\u8BC4\u6D4B", "Review", "\u30EC\u30D3\u30E5\u30FC"),
+    general: tr("\u901A\u7528", "General", "\u4E00\u822C")
   }[type] || type;
 }
 
@@ -19722,21 +20025,33 @@ function speechConfigured(ctx) {
 function subtitlesText(diagnosis) {
   switch (diagnosis.subtitles) {
     case "missing":
-      return tr("\u8FD9\u6761\u89C6\u9891\u6CA1\u6709", "None for this video");
+      return tr("\u8FD9\u6761\u89C6\u9891\u6CA1\u6709", "None for this video", "\u3053\u306E\u52D5\u753B\u306B\u306F\u3042\u308A\u307E\u305B\u3093");
     case "login":
-      return tr("\u9700\u8981\u767B\u5F55", "Needs a login");
+      return tr("\u9700\u8981\u767B\u5F55", "Needs a login", "\u30ED\u30B0\u30A4\u30F3\u304C\u5FC5\u8981\u3067\u3059");
     case "rate-limit":
-      return tr("\u8BF7\u6C42\u592A\u9891\u7E41\uFF0C\u88AB\u6682\u65F6\u6321\u4F4F", "Blocked for now: too many requests");
+      return tr(
+        "\u8BF7\u6C42\u592A\u9891\u7E41\uFF0C\u88AB\u6682\u65F6\u6321\u4F4F",
+        "Blocked for now: too many requests",
+        "\u30EA\u30AF\u30A8\u30B9\u30C8\u304C\u591A\u3059\u304E\u308B\u305F\u3081\u4E00\u6642\u7684\u306B\u30D6\u30ED\u30C3\u30AF\u3055\u308C\u3066\u3044\u307E\u3059"
+      );
     case "blocked":
-      return tr("\u5E73\u53F0\u4E0D\u8BA9\u8BFB\u53D6", "The platform does not allow reading it");
+      return tr(
+        "\u5E73\u53F0\u4E0D\u8BA9\u8BFB\u53D6",
+        "The platform does not allow reading it",
+        "\u3053\u306E\u30D7\u30E9\u30C3\u30C8\u30D5\u30A9\u30FC\u30E0\u3067\u306F\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093"
+      );
     default:
-      return tr("\u6CA1\u62FF\u5230", "Not received");
+      return tr("\u6CA1\u62FF\u5230", "Not received", "\u53D7\u4FE1\u3057\u3066\u3044\u307E\u305B\u3093");
   }
 }
 function speechText(diagnosis) {
-  if (diagnosis.speech === "off") return tr("\u6CA1\u6709\u914D\u7F6E", "Not set up");
-  if (diagnosis.speech === "on") return tr("\u5DF2\u914D\u7F6E", "Set up");
-  return speechCheck.pending ? tr("\u6B63\u5728\u68C0\u67E5\u2026", "Checking\u2026") : tr("\u540E\u7AEF\u6CA1\u8FDE\u4E0A\uFF0C\u67E5\u4E0D\u5230", "Unknown: the backend is not connected");
+  if (diagnosis.speech === "off") return tr("\u6CA1\u6709\u914D\u7F6E", "Not set up", "\u672A\u8A2D\u5B9A");
+  if (diagnosis.speech === "on") return tr("\u5DF2\u914D\u7F6E", "Set up", "\u8A2D\u5B9A\u6E08\u307F");
+  return speechCheck.pending ? tr("\u6B63\u5728\u68C0\u67E5\u2026", "Checking\u2026", "\u78BA\u8A8D\u4E2D\u2026") : tr(
+    "\u540E\u7AEF\u6CA1\u8FDE\u4E0A\uFF0C\u67E5\u4E0D\u5230",
+    "Unknown: the backend is not connected",
+    "\u4E0D\u660E\uFF1A\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306B\u63A5\u7D9A\u3057\u3066\u3044\u307E\u305B\u3093"
+  );
 }
 function nextStep(diagnosis, platform) {
   switch (diagnosis.problem) {
@@ -19744,7 +20059,8 @@ function nextStep(diagnosis, platform) {
       return {
         text: tr(
           "\u8FC7 10 \u5206\u949F\u518D\u8BD5\u3002\u73B0\u5728\u91CD\u8BD5\u8FD8\u4F1A\u88AB\u6321\uFF1B\u6025\u7528\u5C31\u8D34\u6587\u7A3F\u3002",
-          "Try again in 10 minutes; retrying now gets blocked again. If it is urgent, paste a transcript."
+          "Try again in 10 minutes; retrying now gets blocked again. If it is urgent, paste a transcript.",
+          "10 \u5206\u5F8C\u306B\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u4ECA\u3059\u3050\u518D\u8A66\u884C\u3059\u308B\u3068\u3001\u307E\u305F\u30D6\u30ED\u30C3\u30AF\u3055\u308C\u307E\u3059\u3002\u6025\u3050\u306A\u3089\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002"
         ),
         action: "paste"
       };
@@ -19752,24 +20068,31 @@ function nextStep(diagnosis, platform) {
       return platform === "bilibili" ? {
         text: tr(
           "\u5728\u9996\u6B21\u914D\u7F6E\u91CC\u626B\u7801\u767B\u5F55 B \u7AD9\uFF0C\u518D\u91CD\u8BD5\u3002",
-          "Log in to Bilibili in first-run setup, then retry."
+          "Log in to Bilibili in first-run setup, then retry.",
+          "\u8A2D\u5B9A\u306E\u300CFirst-run setup\u300D\u3067 Bilibili \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3066\u304B\u3089\u3001\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
         ),
         action: "settings"
       } : platform === "x" || platform === "douyin" ? {
         text: tr(
           `\u5728 Chrome \u91CC\u767B\u5F55${platform === "x" ? " x.com" : "\u6296\u97F3"}\uFF0C\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u8BBE\u7F6E\u91CC\u70B9\u201C${platform === "x" ? "X" : "\u6296\u97F3"}\u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002`,
-          `Sign in at ${platform === "x" ? "x.com" : "douyin.com"} in Chrome, press ${platform === "x" ? "X" : "Douyin"} sign-in \xB7 Sync in the browser extension settings, then retry.`
+          `Sign in at ${platform === "x" ? "x.com" : "douyin.com"} in Chrome, press ${platform === "x" ? "X" : "Douyin"} sign-in \xB7 Sync in the browser extension settings, then retry.`,
+          `Chrome \u3067 ${platform === "x" ? "x.com" : "douyin.com"} \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3001\u30D6\u30E9\u30A6\u30B6\u62E1\u5F35\u6A5F\u80FD\u306E\u8A2D\u5B9A\u3067\u300C${platform === "x" ? "X" : "Douyin"} sign-in \xB7 Sync\u300D\u3092\u62BC\u3057\u3066\u304B\u3089\u3001\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
         ),
         action: "paste"
       } : {
-        text: tr("\u767B\u5F55\u540E\u518D\u91CD\u8BD5\uFF0C\u6216\u8005\u8D34\u6587\u7A3F\u3002", "Log in and retry, or paste a transcript."),
+        text: tr(
+          "\u767B\u5F55\u540E\u518D\u91CD\u8BD5\uFF0C\u6216\u8005\u8D34\u6587\u7A3F\u3002",
+          "Log in and retry, or paste a transcript.",
+          "\u30ED\u30B0\u30A4\u30F3\u3057\u3066\u518D\u8A66\u884C\u3059\u308B\u304B\u3001\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002"
+        ),
         action: "paste"
       };
     case "blocked":
       return {
         text: tr(
           "\u628A\u6587\u6848\u8D34\u8FDB\u6765\u603B\u7ED3\uFF1B\u4E5F\u53EF\u4EE5\u624B\u52A8\u4E0B\u8F7D\u89C6\u9891\uFF0C\u62D6\u8FDB\u4FA7\u680F\u3002",
-          "Paste the text to summarise it, or download the video yourself and drop it into the side panel."
+          "Paste the text to summarise it, or download the video yourself and drop it into the side panel.",
+          "\u672C\u6587\u3092\u8CBC\u308A\u4ED8\u3051\u3066\u8981\u7D04\u3059\u308B\u304B\u3001\u52D5\u753B\u3092\u81EA\u5206\u3067\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9\u3057\u3066\u30B5\u30A4\u30C9\u30D1\u30CD\u30EB\u306B\u30C9\u30ED\u30C3\u30D7\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
         ),
         action: "paste"
       };
@@ -19777,21 +20100,27 @@ function nextStep(diagnosis, platform) {
       return {
         text: tr(
           "\u8D34\u4E00\u4EFD\u6587\u7A3F\uFF1B\u6216\u8005\u5728\u540E\u7AEF\u6587\u4EF6\u5939\u8FD0\u884C ./vs-backend.sh keys \u586B\u4E0A\u8BED\u97F3\u8F6C\u5199\u5BC6\u94A5\uFF0C\u4EE5\u540E\u6CA1\u5B57\u5E55\u7684\u89C6\u9891\u4E5F\u80FD\u8F6C\u5199\u3002",
-          "Paste a transcript, or run ./vs-backend.sh keys in the backend folder and add a speech-to-text key so videos without subtitles get transcribed."
+          "Paste a transcript, or run ./vs-backend.sh keys in the backend folder and add a speech-to-text key so videos without subtitles get transcribed.",
+          "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u308B\u304B\u3001\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30D5\u30A9\u30EB\u30C0\u3067 ./vs-backend.sh keys \u3092\u5B9F\u884C\u3057\u3066\u97F3\u58F0\u8A8D\u8B58\u306E\u30AD\u30FC\u3092\u8FFD\u52A0\u3059\u308B\u3068\u3001\u5B57\u5E55\u306E\u306A\u3044\u52D5\u753B\u3082\u6587\u5B57\u8D77\u3053\u3057\u3067\u304D\u307E\u3059\u3002"
         ),
         action: "paste"
       };
     case "no-subtitles":
       if (diagnosis.speech !== "on") {
         return {
-          text: tr("\u8D34\u4E00\u4EFD\u6587\u7A3F\u5C31\u80FD\u63A5\u7740\u603B\u7ED3\u3002", "Paste a transcript to finish."),
+          text: tr(
+            "\u8D34\u4E00\u4EFD\u6587\u7A3F\u5C31\u80FD\u63A5\u7740\u603B\u7ED3\u3002",
+            "Paste a transcript to finish.",
+            "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u308B\u3068\u5B8C\u4E86\u3067\u304D\u307E\u3059\u3002"
+          ),
           action: "paste"
         };
       }
       return {
         text: tr(
           "\u8BED\u97F3\u8F6C\u5199\u4E5F\u6CA1\u6210\u529F\u3002\u8D34\u4E00\u4EFD\u6587\u7A3F\u5C31\u80FD\u63A5\u7740\u603B\u7ED3\u3002",
-          "Speech-to-text did not work either. Paste a transcript to finish."
+          "Speech-to-text did not work either. Paste a transcript to finish.",
+          "\u97F3\u58F0\u8A8D\u8B58\u3067\u3082\u53D6\u5F97\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u308B\u3068\u5B8C\u4E86\u3067\u304D\u307E\u3059\u3002"
         ),
         action: "paste"
       };
@@ -19799,7 +20128,8 @@ function nextStep(diagnosis, platform) {
       return {
         text: tr(
           "\u540E\u7AEF\u6CA1\u6709\u8FDE\u4E0A\u3002\u6253\u5F00 Docker\uFF0C\u518D\u8FD0\u884C\u542F\u52A8\u811A\u672C\u3002",
-          "The backend is not connected. Open Docker, then run the start script."
+          "The backend is not connected. Open Docker, then run the start script.",
+          "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306B\u63A5\u7D9A\u3057\u3066\u3044\u307E\u305B\u3093\u3002Docker \u3092\u958B\u3044\u3066\u3001\u8D77\u52D5\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
         )
       };
   }
@@ -19823,9 +20153,14 @@ function renderSourceHealth(body, ctx, job) {
       el.createDiv({ cls: "ap-row-main" }).createDiv({ cls: "ap-row-title", text: title2 });
       el.createDiv({ cls: `ap-row-value${bad ? " is-bad" : ""}`, text: value });
     };
-    if (isLink) row(tr("\u89C6\u9891\u5B57\u5E55", "Video subtitles"), subtitlesText(diagnosis), true);
+    if (isLink)
+      row(tr("\u89C6\u9891\u5B57\u5E55", "Video subtitles", "\u52D5\u753B\u306E\u5B57\u5E55"), subtitlesText(diagnosis), true);
     if (speechMatters) {
-      row(tr("\u8BED\u97F3\u8F6C\u5199", "Speech-to-text"), speechText(diagnosis), diagnosis.speech === "off");
+      row(
+        tr("\u8BED\u97F3\u8F6C\u5199", "Speech-to-text", "\u97F3\u58F0\u8A8D\u8B58"),
+        speechText(diagnosis),
+        diagnosis.speech === "off"
+      );
     }
   }
   const step2 = nextStep(diagnosis, job.platform);
@@ -19836,14 +20171,16 @@ function renderSourceHealth(body, ctx, job) {
   if (step2.action === "paste" && diagnosis.canPaste) {
     const area = pasteBox.createEl("textarea", {
       cls: "vs-field-input",
-      attr: { rows: "6", "aria-label": tr("\u6587\u7A3F", "Transcript") }
+      attr: { rows: "6", "aria-label": tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057") }
     });
     const run = textButton(
       pasteBox,
-      tr("\u7528\u8FD9\u4EFD\u6587\u7A3F\u603B\u7ED3", "Summarise this transcript"),
+      tr("\u7528\u8FD9\u4EFD\u6587\u7A3F\u603B\u7ED3", "Summarise this transcript", "\u3053\u306E\u6587\u5B57\u8D77\u3053\u3057\u3092\u8981\u7D04"),
       () => {
         if (!area.value.trim()) {
-          new import_obsidian20.Notice(tr("\u5148\u8D34\u4E00\u4EFD\u6587\u7A3F", "Paste a transcript first"));
+          new import_obsidian20.Notice(
+            tr("\u5148\u8D34\u4E00\u4EFD\u6587\u7A3F", "Paste a transcript first", "\u5148\u306B\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044")
+          );
           return;
         }
         ctx.plugin.jobService.retryWithTranscript(job, area.value);
@@ -19856,7 +20193,12 @@ function renderSourceHealth(body, ctx, job) {
       pasteBox.show();
       area.focus();
     };
-    textButton(actions, tr("\u8D34\u6587\u7A3F", "Paste a transcript"), open, "is-primary is-fill");
+    textButton(
+      actions,
+      tr("\u8D34\u6587\u7A3F", "Paste a transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308B"),
+      open,
+      "is-primary is-fill"
+    );
     if (ctx.state.pasteForJob === job.id) {
       ctx.state.pasteForJob = void 0;
       window.setTimeout(open, 0);
@@ -19864,20 +20206,20 @@ function renderSourceHealth(body, ctx, job) {
   } else if (step2.action === "settings") {
     textButton(
       actions,
-      tr("\u6253\u5F00\u9996\u6B21\u914D\u7F6E", "Open first-run setup"),
+      tr("\u6253\u5F00\u9996\u6B21\u914D\u7F6E", "Open first-run setup", "\u521D\u56DE\u8A2D\u5B9A\u3092\u958B\u304F"),
       () => openSettings(ctx),
       "is-primary is-fill"
     );
   }
   if (!diagnosis.retryUseless) {
-    textButton(actions, tr("\u91CD\u8BD5", "Retry"), () => {
+    textButton(actions, tr("\u91CD\u8BD5", "Retry", "\u518D\u8A66\u884C"), () => {
       ctx.plugin.jobs.retry(job.id);
       ctx.closeDetail();
     });
   }
-  textButton(actions, tr("\u590D\u5236\u9519\u8BEF", "Copy error"), () => {
+  textButton(actions, tr("\u590D\u5236\u9519\u8BEF", "Copy error", "\u30A8\u30E9\u30FC\u3092\u30B3\u30D4\u30FC"), () => {
     void navigator.clipboard.writeText(job.error || "");
-    new import_obsidian20.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
+    new import_obsidian20.Notice(tr("\u5DF2\u590D\u5236", "Copied", "\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F"));
   });
   return true;
 }
@@ -20083,7 +20425,7 @@ function renderBanner(container, ctx, options) {
   iconButton(
     banner,
     "arrow-left",
-    tr("\u8FD4\u56DE\u5217\u8868", "Back to list"),
+    tr("\u8FD4\u56DE\u5217\u8868", "Back to list", "\u4E00\u89A7\u306B\u623B\u308B"),
     () => ctx.closeDetail(),
     "vs-banner-back"
   );
@@ -20125,7 +20467,8 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
     meta.createSpan({
       text: tr(
         `\u8017\u65F6 ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`,
-        `Took ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`
+        `Took ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`,
+        `\u6240\u8981\u6642\u9593 ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`
       ),
       cls: "vs-meta-pill"
     });
@@ -20147,21 +20490,21 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
     const errorActions = body.createDiv({ cls: "vs-detail-actions" });
     textButton(
       errorActions,
-      tr("\u91CD\u8BD5\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Retry (skip cache)"),
+      tr("\u91CD\u8BD5\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Retry (skip cache)", "\u518D\u8A66\u884C\uFF08\u30AD\u30E3\u30C3\u30B7\u30E5\u306A\u3057\uFF09"),
       () => {
         ctx.plugin.jobs.retry(job.id);
         ctx.closeDetail();
       },
       "is-primary is-fill"
     );
-    textButton(errorActions, tr("\u590D\u5236\u9519\u8BEF", "Copy error"), () => {
+    textButton(errorActions, tr("\u590D\u5236\u9519\u8BEF", "Copy error", "\u30A8\u30E9\u30FC\u3092\u30B3\u30D4\u30FC"), () => {
       void navigator.clipboard.writeText(job.error || "");
-      new import_obsidian21.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
+      new import_obsidian21.Notice(tr("\u5DF2\u590D\u5236", "Copied", "\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F"));
     });
     if (isCookieError(job.error)) {
       textButton(
         errorActions,
-        tr("\u6253\u5F00 cookies \u76EE\u5F55", "Open cookies folder"),
+        tr("\u6253\u5F00 cookies \u76EE\u5F55", "Open cookies folder", "cookies \u30D5\u30A9\u30EB\u30C0\u3092\u958B\u304F"),
         () => openCookiesFolder(ctx)
       );
     }
@@ -20176,12 +20519,12 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
   segmented(
     body,
     [
-      { value: "reader", label: tr("\u966A\u8BFB", "Reader") },
-      { value: "evidence", label: tr("\u8BC1\u636E", "Evidence") },
-      { value: "preview", label: tr("\u9884\u89C8", "Preview") },
-      { value: "transcript", label: tr("\u6587\u7A3F", "Transcript") },
-      { value: "meta", label: tr("\u5143\u6570\u636E", "Metadata") },
-      { value: "logs", label: tr("\u65E5\u5FD7", "Log") }
+      { value: "reader", label: tr("\u966A\u8BFB", "Reader", "\u30EA\u30FC\u30C0\u30FC") },
+      { value: "evidence", label: tr("\u8BC1\u636E", "Evidence", "\u6839\u62E0") },
+      { value: "preview", label: tr("\u9884\u89C8", "Preview", "\u30D7\u30EC\u30D3\u30E5\u30FC") },
+      { value: "transcript", label: tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057") },
+      { value: "meta", label: tr("\u5143\u6570\u636E", "Metadata", "\u30E1\u30BF\u30C7\u30FC\u30BF") },
+      { value: "logs", label: tr("\u65E5\u5FD7", "Log", "\u30ED\u30B0") }
     ],
     ctx.state.detailTab,
     (value) => {
@@ -20201,14 +20544,18 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
       renderText(
         pane,
         job.result.video_transcript,
-        tr("\u8FD9\u6B21\u6CA1\u6709\u8FD4\u56DE\u6587\u7A3F", "No transcript came back this time")
+        tr(
+          "\u8FD9\u6B21\u6CA1\u6709\u8FD4\u56DE\u6587\u7A3F",
+          "No transcript came back this time",
+          "\u4ECA\u56DE\u306F\u6587\u5B57\u8D77\u3053\u3057\u304C\u8FD4\u3063\u3066\u304D\u307E\u305B\u3093\u3067\u3057\u305F"
+        )
       );
       break;
     case "meta":
       renderText(
         pane,
         JSON.stringify(job.result, null, 2).slice(0, 8e3),
-        tr("\u6CA1\u6709\u5143\u6570\u636E", "No metadata")
+        tr("\u6CA1\u6709\u5143\u6570\u636E", "No metadata", "\u30E1\u30BF\u30C7\u30FC\u30BF\u306A\u3057")
       );
       break;
     case "logs":
@@ -20220,10 +20567,10 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
   if (job.state === "review") {
     const write = textButton(
       actions,
-      tr("\u5199\u5165\u7B14\u8BB0", "Write note"),
+      tr("\u5199\u5165\u7B14\u8BB0", "Write note", "\u30CE\u30FC\u30C8\u306B\u66F8\u304D\u8FBC\u3080"),
       fire(async () => {
         if (await ctx.plugin.jobService.writeResult(job)) {
-          new import_obsidian21.Notice(tr("\u5DF2\u5199\u5165\u7B14\u8BB0", "Written to the note"));
+          new import_obsidian21.Notice(tr("\u5DF2\u5199\u5165\u7B14\u8BB0", "Written to the note", "\u30CE\u30FC\u30C8\u306B\u66F8\u304D\u8FBC\u307F\u307E\u3057\u305F"));
           ctx.closeDetail();
         }
       }),
@@ -20233,24 +20580,30 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
   } else if (job.notePath) {
     const open = textButton(
       actions,
-      tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
+      tr("\u6253\u5F00\u7B14\u8BB0", "Open note", "\u30CE\u30FC\u30C8\u3092\u958B\u304F"),
       fire(() => ctx.openNote(job.notePath)),
       "is-primary is-fill has-icon"
     );
     prependIcon(open, "file-text");
   }
   if (persistedArtifact) {
-    const copy = textButton(actions, tr("\u590D\u5236\u5DE5\u4EF6 JSON", "Copy artifact JSON"), () => {
-      void navigator.clipboard.writeText(JSON.stringify(job.result, null, 2));
-      new import_obsidian21.Notice(tr("\u5DF2\u590D\u5236\u5DE5\u4EF6 JSON", "Artifact JSON copied"));
-    });
+    const copy = textButton(
+      actions,
+      tr("\u590D\u5236\u5DE5\u4EF6 JSON", "Copy artifact JSON", "\u30A2\u30FC\u30C6\u30A3\u30D5\u30A1\u30AF\u30C8\u306E JSON \u3092\u30B3\u30D4\u30FC"),
+      () => {
+        void navigator.clipboard.writeText(JSON.stringify(job.result, null, 2));
+        new import_obsidian21.Notice(
+          tr("\u5DF2\u590D\u5236\u5DE5\u4EF6 JSON", "Artifact JSON copied", "\u30A2\u30FC\u30C6\u30A3\u30D5\u30A1\u30AF\u30C8\u306E JSON \u3092\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F")
+        );
+      }
+    );
     prependIcon(copy, "clipboard");
   } else {
-    const more = textButton(actions, tr("\u66F4\u591A", "More"), () => void 0, "has-caret");
+    const more = textButton(actions, tr("\u66F4\u591A", "More", "\u305D\u306E\u4ED6"), () => void 0, "has-caret");
     more.addEventListener("click", (event) => {
       showMenu(event, [
         {
-          title: tr("\u65B0\u5EFA\u7B14\u8BB0", "New note"),
+          title: tr("\u65B0\u5EFA\u7B14\u8BB0", "New note", "\u65B0\u3057\u3044\u30CE\u30FC\u30C8"),
           icon: "file-plus",
           onClick: async () => {
             await ctx.plugin.jobService.createNoteFromResult(job);
@@ -20258,25 +20611,29 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
           }
         },
         {
-          title: tr("\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Apply to the current note"),
+          title: tr("\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Apply to the current note", "\u73FE\u5728\u306E\u30CE\u30FC\u30C8\u306B\u9069\u7528"),
           icon: "save",
           onClick: async () => {
             if (job.result) await ctx.plugin.jobService.applyToActiveNote(job.result, job.mode);
           }
         },
         {
-          title: tr("\u63D2\u5165\u5F53\u524D\u7B14\u8BB0\u672B\u5C3E", "Insert at the end of the current note"),
+          title: tr(
+            "\u63D2\u5165\u5F53\u524D\u7B14\u8BB0\u672B\u5C3E",
+            "Insert at the end of the current note",
+            "\u73FE\u5728\u306E\u30CE\u30FC\u30C8\u306E\u672B\u5C3E\u306B\u633F\u5165"
+          ),
           icon: "text-cursor-input",
           onClick: async () => {
             if (job.result) await ctx.plugin.jobService.insertIntoActiveNote(job.result);
           }
         },
         {
-          title: tr("\u590D\u5236 JSON", "Copy JSON"),
+          title: tr("\u590D\u5236 JSON", "Copy JSON", "JSON \u3092\u30B3\u30D4\u30FC"),
           icon: "clipboard",
           onClick: () => {
             void navigator.clipboard.writeText(JSON.stringify(job.result, null, 2));
-            new import_obsidian21.Notice(tr("\u5DF2\u590D\u5236 JSON", "JSON copied"));
+            new import_obsidian21.Notice(tr("\u5DF2\u590D\u5236 JSON", "JSON copied", "JSON \u3092\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F"));
           }
         }
       ]);
@@ -20286,7 +20643,7 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
       iconButton(
         actions,
         "trash-2",
-        tr("\u4E22\u5F03\u7ED3\u679C", "Discard result"),
+        tr("\u4E22\u5F03\u7ED3\u679C", "Discard result", "\u7D50\u679C\u3092\u7834\u68C4"),
         fire(async () => {
           await ctx.plugin.jobService.discardResult(job);
           ctx.closeDetail();
@@ -20300,10 +20657,11 @@ function renderStoredArtifactDetail(container, ctx, notePath, artifactId) {
   emptyState(
     container,
     "loader",
-    tr("\u6B63\u5728\u52A0\u8F7D\u540C\u6B65\u966A\u8BFB\u2026", "Loading the reader\u2026"),
+    tr("\u6B63\u5728\u52A0\u8F7D\u540C\u6B65\u966A\u8BFB\u2026", "Loading the reader\u2026", "\u30EA\u30FC\u30C0\u30FC\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"),
     tr(
       "\u4ECE\u672C\u5730 sidecar \u6062\u590D\u65F6\u95F4\u8F74\u548C\u91CD\u70B9",
-      "Restoring the timeline and highlights from the local sidecar"
+      "Restoring the timeline and highlights from the local sidecar",
+      "\u30ED\u30FC\u30AB\u30EB\u306E\u8A18\u9332\u304B\u3089\u30BF\u30A4\u30E0\u30E9\u30A4\u30F3\u3068\u30CF\u30A4\u30E9\u30A4\u30C8\u3092\u5FA9\u5143\u3057\u3066\u3044\u307E\u3059"
     )
   );
   let active = true;
@@ -20323,19 +20681,19 @@ function renderStoredArtifactDetail(container, ctx, notePath, artifactId) {
     emptyState(
       container,
       "alert-triangle",
-      tr("\u65E0\u6CD5\u6253\u5F00\u540C\u6B65\u966A\u8BFB", "Cannot open the reader"),
+      tr("\u65E0\u6CD5\u6253\u5F00\u540C\u6B65\u966A\u8BFB", "Cannot open the reader", "\u30EA\u30FC\u30C0\u30FC\u3092\u958B\u3051\u307E\u305B\u3093"),
       error instanceof Error ? errorMessage(error) : String(error)
     );
     const actions = container.createDiv({ cls: "vs-detail-actions" });
     textButton(
       actions,
-      tr("\u8FD4\u56DE\u7B14\u8BB0\u5E93", "Back to library"),
+      tr("\u8FD4\u56DE\u7B14\u8BB0\u5E93", "Back to library", "\u30E9\u30A4\u30D6\u30E9\u30EA\u306B\u623B\u308B"),
       () => ctx.closeDetail(),
       "is-primary"
     );
     textButton(
       actions,
-      tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
+      tr("\u6253\u5F00\u7B14\u8BB0", "Open note", "\u30CE\u30FC\u30C8\u3092\u958B\u304F"),
       fire(() => ctx.openNote(notePath))
     );
   });
@@ -20345,7 +20703,7 @@ function artifactToJob(artifact, notePath) {
   const endedAt = Date.parse(artifact.updated_at) || createdAt;
   return {
     id: `artifact-${artifact.artifact_id}`,
-    title: artifact.title || notePath.split("/").pop()?.replace(/\.md$/i, "") || tr("\u89C6\u9891\u5DE5\u4EF6", "Video artifact"),
+    title: artifact.title || notePath.split("/").pop()?.replace(/\.md$/i, "") || tr("\u89C6\u9891\u5DE5\u4EF6", "Video artifact", "\u52D5\u753B\u30A2\u30FC\u30C6\u30A3\u30D5\u30A1\u30AF\u30C8"),
     notePath,
     input: {
       url: artifact.source.url,
@@ -20399,7 +20757,8 @@ function renderKnowledgeSignals(body, ctx, job) {
     route.createSpan({
       text: tr(
         `\u7ED3\u6784 \xB7 ${contentTypeLabel(result.content_type)}`,
-        `Structure \xB7 ${contentTypeLabel(result.content_type)}`
+        `Structure \xB7 ${contentTypeLabel(result.content_type)}`,
+        `\u69CB\u6210 \xB7 ${contentTypeLabel(result.content_type)}`
       )
     });
   }
@@ -20422,7 +20781,8 @@ function renderKnowledgeSignals(body, ctx, job) {
     visual.createSpan({
       text: tr(
         `\u771F\u5B9E\u753B\u9762\u8BC1\u636E \xB7 ${result.visual_evidence.length}`,
-        `Real visual evidence \xB7 ${result.visual_evidence.length}`
+        `Real visual evidence \xB7 ${result.visual_evidence.length}`,
+        `\u753B\u9762\u304B\u3089\u306E\u6839\u62E0 \xB7 ${result.visual_evidence.length}`
       )
     });
   }
@@ -20432,7 +20792,11 @@ function renderKnowledgeSignals(body, ctx, job) {
     const icon = learning.createSpan({ cls: "vs-signal-icon" });
     (0, import_obsidian21.setIcon)(icon, "graduation-cap");
     learning.createSpan({
-      text: tr(`\u5B66\u4E60\u7EC3\u4E60 \xB7 ${learningCount}`, `Learning exercises \xB7 ${learningCount}`)
+      text: tr(
+        `\u5B66\u4E60\u7EC3\u4E60 \xB7 ${learningCount}`,
+        `Learning exercises \xB7 ${learningCount}`,
+        `\u5B66\u7FD2\u554F\u984C \xB7 ${learningCount}`
+      )
     });
   }
   if (result.attention) {
@@ -20445,7 +20809,8 @@ function renderKnowledgeSignals(body, ctx, job) {
       heading.createSpan({
         text: tr(
           `\u7F6E\u4FE1 ${Math.round(result.attention.confidence * 100)}%`,
-          `Confidence ${Math.round(result.attention.confidence * 100)}%`
+          `Confidence ${Math.round(result.attention.confidence * 100)}%`,
+          `\u78BA\u4FE1\u5EA6 ${Math.round(result.attention.confidence * 100)}%`
         ),
         cls: "vs-attention-confidence"
       });
@@ -20456,7 +20821,8 @@ function renderKnowledgeSignals(body, ctx, job) {
       card.createDiv({
         text: tr(
           `\u4F18\u5148\u770B ${ranges.slice(0, 3).map((range) => `${formatShortTime(range.start)}\u2013${formatShortTime(range.end)}`).join("\u3001")}`,
-          `Watch first ${ranges.slice(0, 3).map((range) => `${formatShortTime(range.start)}\u2013${formatShortTime(range.end)}`).join(", ")}`
+          `Watch first ${ranges.slice(0, 3).map((range) => `${formatShortTime(range.start)}\u2013${formatShortTime(range.end)}`).join(", ")}`,
+          `\u5148\u306B\u898B\u308B\uFF1A${ranges.slice(0, 3).map((range) => `${formatShortTime(range.start)}\u2013${formatShortTime(range.end)}`).join("\u3001")}`
         ),
         cls: "vs-attention-ranges"
       });
@@ -20465,7 +20831,8 @@ function renderKnowledgeSignals(body, ctx, job) {
       card.createDiv({
         text: tr(
           `\u9650\u5236\uFF1A${result.attention.limitations.slice(0, 2).join("\uFF1B")}`,
-          `Limits: ${result.attention.limitations.slice(0, 2).join("; ")}`
+          `Limits: ${result.attention.limitations.slice(0, 2).join("; ")}`,
+          `\u9650\u754C\uFF1A${result.attention.limitations.slice(0, 2).join("\u3001")}`
         ),
         cls: "vs-hint"
       });
@@ -20476,7 +20843,7 @@ function renderKnowledgeSignals(body, ctx, job) {
   if (!result.attention) {
     textButton(
       actionRow,
-      tr("\u5148\u505A\u89C2\u770B\u5224\u65AD", "Get a watch verdict first"),
+      tr("\u5148\u505A\u89C2\u770B\u5224\u65AD", "Get a watch verdict first", "\u5148\u306B\u8996\u8074\u5224\u5B9A\u3092\u51FA\u3059"),
       fire(() => queueKnowledgeUpgrade(ctx, job, "quick")),
       "has-icon"
     );
@@ -20484,11 +20851,21 @@ function renderKnowledgeSignals(body, ctx, job) {
   if (learningCount > 0 && job.notePath) {
     const review = textButton(
       actionRow,
-      tr(`\u5F00\u59CB\u590D\u4E60 \xB7 ${learningCount}`, `Start review \xB7 ${learningCount}`),
+      tr(
+        `\u5F00\u59CB\u590D\u4E60 \xB7 ${learningCount}`,
+        `Start review \xB7 ${learningCount}`,
+        `\u5FA9\u7FD2\u3092\u59CB\u3081\u308B \xB7 ${learningCount}`
+      ),
       () => {
         const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath || "");
         if (!(file instanceof import_obsidian21.TFile)) {
-          new import_obsidian21.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
+          new import_obsidian21.Notice(
+            tr(
+              "\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728",
+              "The target note no longer exists",
+              "\u5BFE\u8C61\u306E\u30CE\u30FC\u30C8\u304C\u3082\u3046\u3042\u308A\u307E\u305B\u3093"
+            )
+          );
           return;
         }
         void ctx.plugin.openLearningReviewForFile(file);
@@ -20499,7 +20876,7 @@ function renderKnowledgeSignals(body, ctx, job) {
   } else if (learningCount === 0 && job.notePath) {
     const generate = textButton(
       actionRow,
-      tr("\u751F\u6210\u5B66\u4E60\u5361", "Make study cards"),
+      tr("\u751F\u6210\u5B66\u4E60\u5361", "Make study cards", "\u5B66\u7FD2\u30AB\u30FC\u30C9\u3092\u4F5C\u308B"),
       fire(() => queueLearningUpgrade(ctx, job)),
       "has-icon"
     );
@@ -20510,13 +20887,19 @@ function renderKnowledgeSignals(body, ctx, job) {
 async function queueKnowledgeUpgrade(ctx, job, depth) {
   if (!job.notePath) {
     new import_obsidian21.Notice(
-      tr("\u5148\u628A\u7ED3\u679C\u4FDD\u5B58\u4E3A\u7B14\u8BB0\uFF0C\u624D\u80FD\u8FFD\u52A0\u5904\u7406", "Save the result as a note before adding processing")
+      tr(
+        "\u5148\u628A\u7ED3\u679C\u4FDD\u5B58\u4E3A\u7B14\u8BB0\uFF0C\u624D\u80FD\u8FFD\u52A0\u5904\u7406",
+        "Save the result as a note before adding processing",
+        "\u51E6\u7406\u3092\u8FFD\u52A0\u3059\u308B\u524D\u306B\u3001\u7D50\u679C\u3092\u30CE\u30FC\u30C8\u3068\u3057\u3066\u4FDD\u5B58\u3057\u3066\u304F\u3060\u3055\u3044"
+      )
     );
     return;
   }
   const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath);
   if (!(file instanceof import_obsidian21.TFile)) {
-    new import_obsidian21.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
+    new import_obsidian21.Notice(
+      tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists", "\u5BFE\u8C61\u306E\u30CE\u30FC\u30C8\u304C\u3082\u3046\u3042\u308A\u307E\u305B\u3093")
+    );
     return;
   }
   const queued = await ctx.plugin.jobService.submitFile(file, {
@@ -20530,21 +20913,30 @@ async function queueKnowledgeUpgrade(ctx, job, depth) {
   if (!queued) return;
   ctx.state.tab = "jobs";
   ctx.closeDetail();
-  new import_obsidian21.Notice(tr("\u5DF2\u63D0\u4EA4\u5FEB\u901F\u89C2\u770B\u5224\u65AD", "Sent for a quick worth-watching check"));
+  new import_obsidian21.Notice(
+    tr(
+      "\u5DF2\u63D0\u4EA4\u5FEB\u901F\u89C2\u770B\u5224\u65AD",
+      "Sent for a quick worth-watching check",
+      "\u898B\u308B\u4FA1\u5024\u306E\u7C21\u6613\u5224\u5B9A\u306B\u9001\u308A\u307E\u3057\u305F"
+    )
+  );
 }
 async function queueLearningUpgrade(ctx, job) {
   if (!job.notePath) {
     new import_obsidian21.Notice(
       tr(
         "\u5148\u628A\u7ED3\u679C\u4FDD\u5B58\u4E3A\u7B14\u8BB0\uFF0C\u624D\u80FD\u751F\u6210\u5B66\u4E60\u5361",
-        "Save the result as a note before generating learning cards"
+        "Save the result as a note before generating learning cards",
+        "\u5B66\u7FD2\u30AB\u30FC\u30C9\u3092\u4F5C\u308B\u524D\u306B\u3001\u7D50\u679C\u3092\u30CE\u30FC\u30C8\u3068\u3057\u3066\u4FDD\u5B58\u3057\u3066\u304F\u3060\u3055\u3044"
       )
     );
     return;
   }
   const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath);
   if (!(file instanceof import_obsidian21.TFile)) {
-    new import_obsidian21.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
+    new import_obsidian21.Notice(
+      tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists", "\u5BFE\u8C61\u306E\u30CE\u30FC\u30C8\u304C\u3082\u3046\u3042\u308A\u307E\u305B\u3093")
+    );
     return;
   }
   const queued = await ctx.plugin.jobService.submitFile(file, {
@@ -20558,13 +20950,15 @@ async function queueLearningUpgrade(ctx, job) {
   if (!queued) return;
   ctx.state.tab = "jobs";
   ctx.closeDetail();
-  new import_obsidian21.Notice(tr("\u5DF2\u63D0\u4EA4\u5B66\u4E60\u5361\u751F\u6210\u4EFB\u52A1", "Sent to generate learning cards"));
+  new import_obsidian21.Notice(
+    tr("\u5DF2\u63D0\u4EA4\u5B66\u4E60\u5361\u751F\u6210\u4EFB\u52A1", "Sent to generate learning cards", "\u5B66\u7FD2\u30AB\u30FC\u30C9\u306E\u751F\u6210\u306B\u9001\u308A\u307E\u3057\u305F")
+  );
 }
 function attentionLabel(action) {
   return {
-    watch: tr("\u503C\u5F97\u5B8C\u6574\u89C2\u770B", "Worth watching in full"),
-    skim: tr("\u5EFA\u8BAE\u9009\u6BB5\u6D4F\u89C8", "Skim selected parts"),
-    skip: tr("\u53EF\u4EE5\u8DF3\u8FC7", "Can skip")
+    watch: tr("\u503C\u5F97\u5B8C\u6574\u89C2\u770B", "Worth watching in full", "\u5168\u90E8\u898B\u308B\u4FA1\u5024\u3042\u308A"),
+    skim: tr("\u5EFA\u8BAE\u9009\u6BB5\u6D4F\u89C8", "Skim selected parts", "\u8981\u6240\u3060\u3051\u62FE\u3044\u898B"),
+    skip: tr("\u53EF\u4EE5\u8DF3\u8FC7", "Can skip", "\u98DB\u3070\u3057\u3066\u3088\u3044")
   }[action];
 }
 function formatShortTime(seconds) {
@@ -20606,12 +21000,15 @@ function renderPreview(body, ctx, job, persisted = false) {
     const card = body.createDiv({ cls: "vs-write-card" });
     (0, import_obsidian21.setIcon)(card.createDiv({ cls: "vs-write-icon" }), "file-text");
     const text2 = card.createDiv({ cls: "vs-write-text" });
-    text2.createDiv({ text: tr("\u6B63\u6587\u5728\u7B14\u8BB0\u91CC", "The body is in the note") });
+    text2.createDiv({
+      text: tr("\u6B63\u6587\u5728\u7B14\u8BB0\u91CC", "The body is in the note", "\u672C\u6587\u306F\u30CE\u30FC\u30C8\u306B\u3042\u308A\u307E\u3059")
+    });
     if (result.video_transcript) {
       text2.createDiv({
         text: tr(
           `\u8FD9\u91CC\u5B58\u7740\u65F6\u95F4\u8F74\u548C\u6587\u7A3F\uFF08${result.video_transcript.length.toLocaleString()} \u5B57\uFF09`,
-          `Kept here: the timeline and transcript (${result.video_transcript.length.toLocaleString()} characters)`
+          `Kept here: the timeline and transcript (${result.video_transcript.length.toLocaleString()} characters)`,
+          `\u3053\u3053\u306B\u306F\u30BF\u30A4\u30E0\u30E9\u30A4\u30F3\u3068\u6587\u5B57\u8D77\u3053\u3057\uFF08${result.video_transcript.length.toLocaleString()} \u6587\u5B57\uFF09\u3092\u4FDD\u5B58\u3057\u3066\u3044\u307E\u3059`
         )
       });
     }
@@ -20629,13 +21026,15 @@ function renderPreview(body, ctx, job, persisted = false) {
   diffText.createDiv({
     text: tr(
       `\u5C06\u5199\u5165 frontmatter\uFF1A${fields.join(" \xB7 ") || "\u65E0"}`,
-      `Will write to frontmatter: ${fields.join(" \xB7 ") || "nothing"}`
+      `Will write to frontmatter: ${fields.join(" \xB7 ") || "nothing"}`,
+      `frontmatter \u306B\u66F8\u304D\u8FBC\u3080\u9805\u76EE\uFF1A${fields.join(" \xB7 ") || "\u306A\u3057"}`
     )
   });
   diffText.createDiv({
     text: tr(
       `\u6B63\u6587 ${(result.note || result.summary || "").length.toLocaleString()} \u5B57${result.video_transcript ? ` \xB7 \u6587\u7A3F ${result.video_transcript.length.toLocaleString()} \u5B57` : ""}`,
-      `Body ${(result.note || result.summary || "").length.toLocaleString()} characters${result.video_transcript ? ` \xB7 transcript ${result.video_transcript.length.toLocaleString()} characters` : ""}`
+      `Body ${(result.note || result.summary || "").length.toLocaleString()} characters${result.video_transcript ? ` \xB7 transcript ${result.video_transcript.length.toLocaleString()} characters` : ""}`,
+      `\u672C\u6587 ${(result.note || result.summary || "").length.toLocaleString()} \u6587\u5B57${result.video_transcript ? ` \xB7 \u6587\u5B57\u8D77\u3053\u3057 ${result.video_transcript.length.toLocaleString()} \u6587\u5B57` : ""}`
     )
   });
   const markdown = sanitizeGeneratedMarkdownActiveResources(
@@ -20654,7 +21053,13 @@ ${result.note}`) : ""
   );
   const markdownEl = body.createDiv({ cls: "vs-markdown" });
   if (!markdown) {
-    markdownEl.setText(tr("\u8FD9\u6B21\u6CA1\u6709\u8FD4\u56DE\u53EF\u5199\u5165\u7684\u6B63\u6587", "Nothing writable came back this time"));
+    markdownEl.setText(
+      tr(
+        "\u8FD9\u6B21\u6CA1\u6709\u8FD4\u56DE\u53EF\u5199\u5165\u7684\u6B63\u6587",
+        "Nothing writable came back this time",
+        "\u4ECA\u56DE\u306F\u66F8\u304D\u8FBC\u3081\u308B\u5185\u5BB9\u304C\u8FD4\u3063\u3066\u304D\u307E\u305B\u3093\u3067\u3057\u305F"
+      )
+    );
     return;
   }
   void import_obsidian21.MarkdownRenderer.render(
@@ -20695,7 +21100,8 @@ function renderRecordDetail(container, ctx, record) {
     meta.createSpan({
       text: tr(
         `\u8017\u65F6 ${formatElapsed(record.durationMs)}`,
-        `Took ${formatElapsed(record.durationMs)}`
+        `Took ${formatElapsed(record.durationMs)}`,
+        `\u6240\u8981\u6642\u9593 ${formatElapsed(record.durationMs)}`
       ),
       cls: "vs-meta-pill"
     });
@@ -20710,7 +21116,8 @@ function renderRecordDetail(container, ctx, record) {
     body.createDiv({
       text: tr(
         "\u8FD9\u6761\u8BB0\u5F55\u662F\u65E7\u7248\u672C\u5199\u7684\uFF0C\u6CA1\u6709\u4FDD\u5B58\u5931\u8D25\u539F\u56E0\u3002\u91CD\u8DD1\u4E00\u6B21\u5C31\u80FD\u770B\u5230\u5177\u4F53\u9519\u8BEF\u3002",
-        "This record was written by an older version without the failure reason. Run it again to see the error."
+        "This record was written by an older version without the failure reason. Run it again to see the error.",
+        "\u3053\u306E\u8A18\u9332\u306F\u5931\u6557\u306E\u7406\u7531\u3092\u6B8B\u3055\u306A\u3044\u65E7\u30D0\u30FC\u30B8\u30E7\u30F3\u3067\u66F8\u304B\u308C\u307E\u3057\u305F\u3002\u30A8\u30E9\u30FC\u3092\u898B\u308B\u306B\u306F\u3001\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       ),
       cls: "vs-hint"
     });
@@ -20720,13 +21127,13 @@ function renderRecordDetail(container, ctx, record) {
   if (file) {
     textButton(
       actions,
-      tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
+      tr("\u6253\u5F00\u7B14\u8BB0", "Open note", "\u30CE\u30FC\u30C8\u3092\u958B\u304F"),
       fire(() => ctx.openNote(file.path)),
       "is-primary is-fill"
     );
     textButton(
       actions,
-      tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)"),
+      tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)", "\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\uFF08\u30AD\u30E3\u30C3\u30B7\u30E5\u306A\u3057\uFF09"),
       fire(async () => {
         await ctx.plugin.jobService.submitRerun(file, { ...ctx.submitOptions(), useCache: false });
         ctx.closeDetail();
@@ -20736,7 +21143,8 @@ function renderRecordDetail(container, ctx, record) {
     body.createDiv({
       text: tr(
         `\u8FD9\u7BC7\u7B14\u8BB0\u540E\u6765\u6539\u540D\u3001\u79FB\u8D70\u6216\u5220\u6389\u4E86\uFF0C\u8BB0\u5F55\u91CC\u53EA\u7559\u4E86\u5F53\u65F6\u7684\u540D\u5B57\uFF1A${record.file}`,
-        `The note was renamed, moved or deleted since; the record only kept its name then: ${record.file}`
+        `The note was renamed, moved or deleted since; the record only kept its name then: ${record.file}`,
+        `\u30CE\u30FC\u30C8\u306F\u305D\u306E\u5F8C\u3001\u540D\u524D\u5909\u66F4\u30FB\u79FB\u52D5\u30FB\u524A\u9664\u3055\u308C\u3066\u3044\u307E\u3059\u3002\u8A18\u9332\u306B\u306F\u5F53\u6642\u306E\u540D\u524D\u3060\u3051\u304C\u6B8B\u3063\u3066\u3044\u307E\u3059\uFF1A${record.file}`
       ),
       cls: "vs-hint"
     });
@@ -20754,8 +21162,12 @@ function renderLogs(container, job) {
     emptyState(
       box,
       "file-clock",
-      tr("\u6CA1\u6709\u65E5\u5FD7", "No log"),
-      tr("\u53EA\u6709\u4F1A\u4E0A\u62A5\u8FDB\u5EA6\u7684\u540E\u7AEF\u624D\u4F1A\u5199\u65E5\u5FD7", "Only backends that report progress write a log")
+      tr("\u6CA1\u6709\u65E5\u5FD7", "No log", "\u30ED\u30B0\u306A\u3057"),
+      tr(
+        "\u53EA\u6709\u4F1A\u4E0A\u62A5\u8FDB\u5EA6\u7684\u540E\u7AEF\u624D\u4F1A\u5199\u65E5\u5FD7",
+        "Only backends that report progress write a log",
+        "\u9032\u884C\u72B6\u6CC1\u3092\u8FD4\u3059\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3060\u3051\u304C\u30ED\u30B0\u3092\u66F8\u304D\u307E\u3059"
+      )
     );
     return;
   }
@@ -20784,13 +21196,14 @@ function openCookiesFolder(ctx) {
     new import_obsidian21.Notice(
       tr(
         "\u8FD8\u6CA1\u914D\u7F6E cookies \u76EE\u5F55\uFF0C\u5148\u53BB\u63D2\u4EF6\u8BBE\u7F6E\u91CC\u586B",
-        "No cookies folder yet; set it in the plugin settings first"
+        "No cookies folder yet; set it in the plugin settings first",
+        "cookies \u30D5\u30A9\u30EB\u30C0\u304C\u307E\u3060\u3042\u308A\u307E\u305B\u3093\u3002\u5148\u306B\u30D7\u30E9\u30B0\u30A4\u30F3\u306E\u8A2D\u5B9A\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044"
       )
     );
     return;
   }
   if (!openPathInSystem(path)) {
-    new import_obsidian21.Notice(tr(`cookies \u76EE\u5F55\uFF1A${path}`, `Cookies folder: ${path}`));
+    new import_obsidian21.Notice(tr(`cookies \u76EE\u5F55\uFF1A${path}`, `Cookies folder: ${path}`, `cookies \u30D5\u30A9\u30EB\u30C0\uFF1A${path}`));
   }
 }
 function panelComponent(ctx) {
@@ -20840,7 +21253,7 @@ var VideoSummaryView = class extends import_obsidian22.ItemView {
     return VIDEO_SUMMARY_VIEW_TYPE;
   }
   getDisplayText() {
-    return tr("\u89C6\u9891\u603B\u7ED3", "Video summary");
+    return tr("\u89C6\u9891\u603B\u7ED3", "Video summary", "Video Summary");
   }
   getIcon() {
     return "video";
@@ -21051,8 +21464,8 @@ var VideoSummaryView = class extends import_obsidian22.ItemView {
     const activeCount = this.plugin.jobs.getActive().length + this.plugin.jobs.countByState("review");
     const libraryCount = this.plugin.noteIndex.getAll().length;
     const tabs = [
-      ["jobs", tr("\u4EFB\u52A1", "Jobs"), activeCount > 0 ? String(activeCount) : void 0],
-      ["library", tr("\u7B14\u8BB0\u5E93", "Library"), String(libraryCount)]
+      ["jobs", tr("\u4EFB\u52A1", "Jobs", "\u30B8\u30E7\u30D6"), activeCount > 0 ? String(activeCount) : void 0],
+      ["library", tr("\u7B14\u8BB0\u5E93", "Library", "\u30E9\u30A4\u30D6\u30E9\u30EA"), String(libraryCount)]
     ];
     const wrapper = panel.createDiv({ cls: "vs-tab-row ap-bar-glass" });
     segmented(
@@ -21087,7 +21500,8 @@ var VideoSummaryView = class extends import_obsidian22.ItemView {
       new import_obsidian22.Notice(
         tr(
           "\u7B14\u8BB0\u5DF2\u79FB\u52A8\u6216\u91CD\u547D\u540D\uFF0C\u8BF7\u4ECE\u7B14\u8BB0\u5E93\u6253\u5F00\u3002",
-          "The note was moved or renamed; open it from the library."
+          "The note was moved or renamed; open it from the library.",
+          "\u30CE\u30FC\u30C8\u304C\u79FB\u52D5\u307E\u305F\u306F\u540D\u524D\u5909\u66F4\u3055\u308C\u3066\u3044\u307E\u3059\u3002\u30E9\u30A4\u30D6\u30E9\u30EA\u304B\u3089\u958B\u3044\u3066\u304F\u3060\u3055\u3044\u3002"
         )
       );
       return;
@@ -21100,7 +21514,8 @@ var VideoSummaryView = class extends import_obsidian22.ItemView {
       new import_obsidian22.Notice(
         tr(
           `\u6253\u5F00\u7B14\u8BB0\u5931\u8D25\uFF1A${error instanceof Error ? errorMessage(error) : String(error)}`,
-          `Could not open the note: ${error instanceof Error ? errorMessage(error) : String(error)}`
+          `Could not open the note: ${error instanceof Error ? errorMessage(error) : String(error)}`,
+          `\u30CE\u30FC\u30C8\u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${error instanceof Error ? errorMessage(error) : String(error)}`
         )
       );
     }
@@ -24721,7 +25136,13 @@ var JobService = class {
         successStatusValue: this.plugin.settings.successStatusValue ?? "success"
       });
       if (!file) {
-        new import_obsidian26.Notice(tr(`\u521B\u5EFA\u7B14\u8BB0\u5931\u8D25: ${draft.title}`, `Could not create the note: ${draft.title}`));
+        new import_obsidian26.Notice(
+          tr(
+            `\u521B\u5EFA\u7B14\u8BB0\u5931\u8D25: ${draft.title}`,
+            `Could not create the note: ${draft.title}`,
+            `\u30CE\u30FC\u30C8\u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${draft.title}`
+          )
+        );
         continue;
       }
       this.store.enqueue({
@@ -24774,7 +25195,8 @@ var JobService = class {
     new import_obsidian26.Notice(
       tr(
         `\u65B0\u7ED3\u679C\u5199\u8FDB\u300C${copy.basename}\u300D\uFF0C\u539F\u7B14\u8BB0\u4FDD\u7559`,
-        `The new result goes to \u201C${copy.basename}\u201D; the original note stays`
+        `The new result goes to \u201C${copy.basename}\u201D; the original note stays`,
+        `\u65B0\u3057\u3044\u7D50\u679C\u306F\u300C${copy.basename}\u300D\u306B\u66F8\u304D\u8FBC\u307F\u307E\u3059\u3002\u5143\u306E\u30CE\u30FC\u30C8\u306F\u305D\u306E\u307E\u307E\u6B8B\u308A\u307E\u3059`
       )
     );
     return job;
@@ -24786,7 +25208,11 @@ var JobService = class {
   async submitPreparedFile(file, input, options) {
     if (!input.url && !input.transcript && !input.localFile && !input.localFiles?.length) {
       new import_obsidian26.Notice(
-        tr("\u7B14\u8BB0\u91CC\u6CA1\u6709\u94FE\u63A5\u3001\u6587\u7A3F\u6216\u672C\u5730\u6587\u4EF6", "The note has no link, transcript or local file")
+        tr(
+          "\u7B14\u8BB0\u91CC\u6CA1\u6709\u94FE\u63A5\u3001\u6587\u7A3F\u6216\u672C\u5730\u6587\u4EF6",
+          "The note has no link, transcript or local file",
+          "\u30CE\u30FC\u30C8\u306B\u30EA\u30F3\u30AF\u3001\u6587\u5B57\u8D77\u3053\u3057\u3001\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB\u306E\u3069\u308C\u3082\u3042\u308A\u307E\u305B\u3093"
+        )
       );
       return null;
     }
@@ -24931,7 +25357,9 @@ var JobService = class {
     if (!job.result) return false;
     const file = this.fileFor(job);
     if (!file) {
-      new import_obsidian26.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
+      new import_obsidian26.Notice(
+        tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists", "\u5BFE\u8C61\u306E\u30CE\u30FC\u30C8\u304C\u3082\u3046\u3042\u308A\u307E\u305B\u3093")
+      );
       return false;
     }
     try {
@@ -24958,7 +25386,13 @@ var JobService = class {
       });
       return true;
     } catch (error) {
-      new import_obsidian26.Notice(tr(`\u5199\u5165\u5931\u8D25: ${messageOf3(error)}`, `Could not write: ${messageOf3(error)}`));
+      new import_obsidian26.Notice(
+        tr(
+          `\u5199\u5165\u5931\u8D25: ${messageOf3(error)}`,
+          `Could not write: ${messageOf3(error)}`,
+          `\u66F8\u304D\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${messageOf3(error)}`
+        )
+      );
       return false;
     }
   }
@@ -24989,7 +25423,7 @@ var JobService = class {
   async applyToActiveNote(result, mode) {
     const activeFile = this.plugin.app.workspace.getActiveFile();
     if (!activeFile) {
-      new import_obsidian26.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first"));
+      new import_obsidian26.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first", "\u5148\u306B\u30CE\u30FC\u30C8\u3092\u958B\u3044\u3066\u304F\u3060\u3055\u3044"));
       return;
     }
     try {
@@ -25012,16 +25446,24 @@ var JobService = class {
       const saved = await this.persistArtifact(context, result);
       await this.applyResult(activeFile, result, mode, context);
       await this.updateCourseProgressForFile(activeFile, "complete", 100, saved.artifact_id);
-      new import_obsidian26.Notice(tr("\u5DF2\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Applied to the current note"));
+      new import_obsidian26.Notice(
+        tr("\u5DF2\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Applied to the current note", "\u73FE\u5728\u306E\u30CE\u30FC\u30C8\u306B\u9069\u7528\u3057\u307E\u3057\u305F")
+      );
     } catch (error) {
-      new import_obsidian26.Notice(tr(`\u5E94\u7528\u5931\u8D25: ${messageOf3(error)}`, `Could not apply: ${messageOf3(error)}`));
+      new import_obsidian26.Notice(
+        tr(
+          `\u5E94\u7528\u5931\u8D25: ${messageOf3(error)}`,
+          `Could not apply: ${messageOf3(error)}`,
+          `\u9069\u7528\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${messageOf3(error)}`
+        )
+      );
     }
   }
   /** 把结果插到当前打开的笔记末尾 */
   async insertIntoActiveNote(result) {
     const activeFile = this.plugin.app.workspace.getActiveFile();
     if (!activeFile) {
-      new import_obsidian26.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first"));
+      new import_obsidian26.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first", "\u5148\u306B\u30CE\u30FC\u30C8\u3092\u958B\u3044\u3066\u304F\u3060\u3055\u3044"));
       return;
     }
     await this.plugin.app.vault.process(
@@ -25030,7 +25472,9 @@ var JobService = class {
 
 ${buildInsertionContent(result)}`
     );
-    new import_obsidian26.Notice(tr("\u5DF2\u63D2\u5165\u5F53\u524D\u7B14\u8BB0", "Inserted into the current note"));
+    new import_obsidian26.Notice(
+      tr("\u5DF2\u63D2\u5165\u5F53\u524D\u7B14\u8BB0", "Inserted into the current note", "\u73FE\u5728\u306E\u30CE\u30FC\u30C8\u306B\u633F\u5165\u3057\u307E\u3057\u305F")
+    );
   }
   /** 用结果新建一篇笔记 */
   async createNoteFromResult(job) {
@@ -25048,7 +25492,14 @@ ${buildInsertionContent(result)}`
         successStatusValue: this.plugin.settings.successStatusValue ?? "success"
       }
     );
-    if (file) new import_obsidian26.Notice(tr(`\u5DF2\u521B\u5EFA\u7B14\u8BB0: ${file.basename}`, `Created note: ${file.basename}`));
+    if (file)
+      new import_obsidian26.Notice(
+        tr(
+          `\u5DF2\u521B\u5EFA\u7B14\u8BB0: ${file.basename}`,
+          `Created note: ${file.basename}`,
+          `\u30CE\u30FC\u30C8\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\uFF1A${file.basename}`
+        )
+      );
   }
   async createNoteFromJson(jsonText, language2) {
     let parsed;
@@ -25060,7 +25511,11 @@ ${buildInsertionContent(result)}`
       input = extractVideoInputFromPayload(parsed);
     } catch (error) {
       new import_obsidian26.Notice(
-        tr(`JSON \u89E3\u6790\u5931\u8D25: ${messageOf3(error)}`, `Could not parse the JSON: ${messageOf3(error)}`)
+        tr(
+          `JSON \u89E3\u6790\u5931\u8D25: ${messageOf3(error)}`,
+          `Could not parse the JSON: ${messageOf3(error)}`,
+          `JSON \u3092\u89E3\u6790\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${messageOf3(error)}`
+        )
       );
       return null;
     }
@@ -25103,7 +25558,8 @@ ${buildInsertionContent(result)}`
           new import_obsidian26.Notice(
             tr(
               `${existingFile ? "\u5DF2\u66F4\u65B0" : "\u5DF2\u6839\u636E JSON \u521B\u5EFA"}\u7B14\u8BB0: ${file.basename}`,
-              `${existingFile ? "Updated" : "Created from JSON"}: ${file.basename}`
+              `${existingFile ? "Updated" : "Created from JSON"}: ${file.basename}`,
+              `${existingFile ? "\u66F4\u65B0\u3057\u307E\u3057\u305F" : "JSON \u304B\u3089\u4F5C\u6210\u3057\u307E\u3057\u305F"}\uFF1A${file.basename}`
             )
           );
           return file;
@@ -25116,7 +25572,8 @@ ${buildInsertionContent(result)}`
           new import_obsidian26.Notice(
             tr(
               `JSON \u7B14\u8BB0\u5199\u5165\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u4E3A\u9519\u8BEF\u72B6\u6001: ${messageOf3(error)}`,
-              `Could not write the JSON note; kept as an error: ${messageOf3(error)}`
+              `Could not write the JSON note; kept as an error: ${messageOf3(error)}`,
+              `JSON \u306E\u30CE\u30FC\u30C8\u3092\u66F8\u304D\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30A8\u30E9\u30FC\u3068\u3057\u3066\u6B8B\u3057\u3066\u3044\u307E\u3059\uFF1A${messageOf3(error)}`
             ),
             8e3
           );
@@ -25128,7 +25585,8 @@ ${buildInsertionContent(result)}`
       new import_obsidian26.Notice(
         tr(
           `JSON \u5DE5\u4EF6\u6216\u7B14\u8BB0\u521B\u5EFA\u5931\u8D25: ${messageOf3(error)}`,
-          `Could not create the JSON artifact or note: ${messageOf3(error)}`
+          `Could not create the JSON artifact or note: ${messageOf3(error)}`,
+          `JSON \u306E\u30A2\u30FC\u30C6\u30A3\u30D5\u30A1\u30AF\u30C8\u307E\u305F\u306F\u30CE\u30FC\u30C8\u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${messageOf3(error)}`
         ),
         8e3
       );
@@ -25161,11 +25619,17 @@ ${buildInsertionContent(result)}`
     const screenFirst = !!file && canReadScreen(sourceUrl) && wantsVisualBefore(this.plugin.settings.visualReader, requestedType);
     if (file && sourceUrl && screenFirst) {
       try {
-        report({ stageLabel: tr("\u8BFB\u753B\u9762", "Reading the screen"), progress: 5 });
+        report({ stageLabel: tr("\u8BFB\u753B\u9762", "Reading the screen", "\u753B\u9762\u3092\u8AAD\u307F\u53D6\u308A\u4E2D"), progress: 5 });
         screens = await this.plugin.visualReader.collectQueued(
           file,
           sourceUrl,
-          (step2) => report({ stageLabel: tr(`\u8BFB\u753B\u9762 \xB7 ${step2}`, `Reading the screen \xB7 ${step2}`) })
+          (step2) => report({
+            stageLabel: tr(
+              `\u8BFB\u753B\u9762 \xB7 ${step2}`,
+              `Reading the screen \xB7 ${step2}`,
+              `\u753B\u9762\u3092\u8AAD\u307F\u53D6\u308A\u4E2D \xB7 ${step2}`
+            )
+          })
         );
         this.assertNotCancelled(job);
         if (screens.length) {
@@ -25177,7 +25641,8 @@ ${buildInsertionContent(result)}`
         new import_obsidian26.Notice(
           tr(
             `\u8BFB\u753B\u9762\u6CA1\u6210\u529F\uFF0C\u8FD9\u7BC7\u5148\u53EA\u7528\u6587\u7A3F\u5199\uFF1A${messageOf3(error)}`,
-            `Could not read the screen; this note is written from the speech only: ${messageOf3(error)}`
+            `Could not read the screen; this note is written from the speech only: ${messageOf3(error)}`,
+            `\u753B\u9762\u3092\u8AAD\u307F\u53D6\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u3053\u306E\u30CE\u30FC\u30C8\u306F\u97F3\u58F0\u3060\u3051\u304B\u3089\u66F8\u3044\u3066\u3044\u307E\u3059\uFF1A${messageOf3(error)}`
           ),
           1e4
         );
@@ -25234,11 +25699,16 @@ ${buildInsertionContent(result)}`
         }
         const message = error instanceof NoteChangedError ? tr(
           "\u7ED3\u679C\u56DE\u6765\u524D\uFF0C\u8FD9\u7BC7\u7B14\u8BB0\u88AB\u79FB\u8D70\u6216\u6362\u6210\u4E86\u53E6\u4E00\u4E2A\u6587\u4EF6",
-          "The note was moved or replaced by another file before the result came back"
+          "The note was moved or replaced by another file before the result came back",
+          "\u7D50\u679C\u304C\u8FD4\u308B\u524D\u306B\u3001\u30CE\u30FC\u30C8\u304C\u79FB\u52D5\u3055\u308C\u305F\u304B\u5225\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u7F6E\u304D\u63DB\u3048\u3089\u308C\u307E\u3057\u305F"
         ) : messageOf3(error);
         await this.pending.save(job, result, message).catch(() => void 0);
         throw new WriteFailedError(
-          tr(`\u7B14\u8BB0\u6CA1\u5199\u8FDB\u53BB\uFF1A${message}`, `The note could not be written: ${message}`),
+          tr(
+            `\u7B14\u8BB0\u6CA1\u5199\u8FDB\u53BB\uFF1A${message}`,
+            `The note could not be written: ${message}`,
+            `\u30CE\u30FC\u30C8\u3092\u66F8\u304D\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${message}`
+          ),
           result
         );
       }
@@ -25297,7 +25767,10 @@ ${buildInsertionContent(result)}`
       (draft) => isArticleLink(draft.input.url) && !draft.input.transcript?.trim() && !draft.input.localFile && !draft.input.localFiles?.length
     );
     if (pages.length === 0) return;
-    const notice = new import_obsidian26.Notice(tr("\u6B63\u5728\u8BFB\u53D6\u7F51\u9875\u6B63\u6587\u2026", "Reading the page\u2026"), 0);
+    const notice = new import_obsidian26.Notice(
+      tr("\u6B63\u5728\u8BFB\u53D6\u7F51\u9875\u6B63\u6587\u2026", "Reading the page\u2026", "\u30DA\u30FC\u30B8\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"),
+      0
+    );
     try {
       await Promise.all(
         pages.map(async (draft) => {
@@ -25345,7 +25818,8 @@ ${buildInsertionContent(result)}`
     new import_obsidian26.Notice(
       tr(
         "\u8FD9\u6761\u8981\u5B8C\u6574\u6863\uFF1A\u53EA\u6709\u94FE\u63A5\u6216\u672C\u5730\u6587\u4EF6\u65F6\uFF0C\u7531\u540E\u7AEF\u4E0B\u8F7D\u5E76\u8F6C\u5199\u3002\u88C5\u597D\u540E\u7AEF\u540E\u5B83\u4F1A\u81EA\u52A8\u5F00\u59CB\u3002\n\u4E0D\u88C5\u540E\u7AEF\uFF1A\u5728 YouTube \u6216 B \u7AD9\u7684\u89C6\u9891\u9875\u7528\u6D4F\u89C8\u5668\u6269\u5C55\u53D1\u9001\uFF0C\u6216\u8D34\u6587\u7A3F\u3002",
-        "This one needs the full tier: with only a link or a local file, the backend downloads and transcribes it. It starts by itself once a backend is installed.\nWithout a backend: send from the YouTube or Bilibili page with the browser extension, or paste a transcript."
+        "This one needs the full tier: with only a link or a local file, the backend downloads and transcribes it. It starts by itself once a backend is installed.\nWithout a backend: send from the YouTube or Bilibili page with the browser extension, or paste a transcript.",
+        "\u3053\u308C\u306B\u306F\u30D5\u30EB\u30C6\u30A3\u30A2\u304C\u5FC5\u8981\u3067\u3059\u3002\u30EA\u30F3\u30AF\u3084\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB\u3060\u3051\u306E\u3068\u304D\u306F\u3001\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9\u3057\u3066\u6587\u5B57\u8D77\u3053\u3057\u3057\u307E\u3059\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB\u3059\u308B\u3068\u81EA\u52D5\u3067\u59CB\u307E\u308A\u307E\u3059\u3002\n\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306A\u3057\u306A\u3089\u3001YouTube \u304B Bilibili \u306E\u30DA\u30FC\u30B8\u304B\u3089\u30D6\u30E9\u30A6\u30B6\u62E1\u5F35\u6A5F\u80FD\u3067\u9001\u308B\u304B\u3001\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002"
       ),
       12e3
     );
@@ -25408,7 +25882,13 @@ ${buildInsertionContent(result)}`
       let images = [];
       const source = job.input.url || job.input.sourceUrl;
       if (job.mode === "summary" && bilibiliRef(source) && job.notePath) {
-        throttled({ stageLabel: tr("\u4FDD\u5B58\u5C01\u9762\u548C\u622A\u5E27", "Saving the cover and frames") });
+        throttled({
+          stageLabel: tr(
+            "\u4FDD\u5B58\u5C01\u9762\u548C\u622A\u5E27",
+            "Saving the cover and frames",
+            "\u30AB\u30D0\u30FC\u3068\u30D5\u30EC\u30FC\u30E0\u3092\u4FDD\u5B58\u4E2D"
+          )
+        });
         try {
           const meta = await this.videoMetaFor(job);
           images = await bilibiliNoteImages(
@@ -25828,7 +26308,8 @@ function stripBackendMediaAssetPaths(result) {
 function backendLostText() {
   return tr(
     "\u5904\u7406\u5230\u4E00\u534A\u540E\u7AEF\u505C\u4E86\uFF0C\u4EFB\u52A1\u5DF2\u4E2D\u6B62\u3002\u542F\u52A8\u540E\u7AEF\u540E\u70B9\u201C\u91CD\u8BD5\u201D\u3002",
-    "The backend stopped in the middle of this job. Start the backend, then choose Retry."
+    "The backend stopped in the middle of this job. Start the backend, then choose Retry.",
+    "\u3053\u306E\u30B8\u30E7\u30D6\u306E\u9014\u4E2D\u3067\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u6B62\u307E\u308A\u307E\u3057\u305F\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5\u3057\u3066\u304B\u3089\u300C\u518D\u8A66\u884C\u300D\u3092\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
   );
 }
 function messageOf3(error) {
@@ -25951,7 +26432,8 @@ var BackendControl = class {
       this.notice = new import_obsidian27.Notice(
         tr(
           `\u4EFB\u52A1\u5728\u7B49\u540E\u7AEF\uFF1A${snapshot.step || "\u6B63\u5728\u542F\u52A8"}\u3002\u540E\u7AEF\u5E94\u7B54\u540E\u81EA\u52A8\u5F00\u59CB\u3002`,
-          `The job is waiting: ${snapshot.step || "the backend is starting"}. It starts by itself once the backend answers.`
+          `The job is waiting: ${snapshot.step || "the backend is starting"}. It starts by itself once the backend answers.`,
+          `\u30B8\u30E7\u30D6\u306F\u5F85\u6A5F\u4E2D\u3067\u3059\uFF1A${snapshot.step || "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5\u4E2D"}\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FDC\u7B54\u3059\u308B\u3068\u81EA\u52D5\u3067\u59CB\u307E\u308A\u307E\u3059\u3002`
         ),
         8e3
       );
@@ -26013,10 +26495,15 @@ var BackendControl = class {
   stepText(step2) {
     if (step2 === "engine") {
       const app = dockerEngineApp();
-      return app ? tr(`\u6B63\u5728\u6253\u5F00 ${app.name}`, `Opening ${app.name}`) : tr("\u6B63\u5728\u7B49 Docker", "Waiting for Docker");
+      return app ? tr(`\u6B63\u5728\u6253\u5F00 ${app.name}`, `Opening ${app.name}`, `${app.name} \u3092\u958B\u3044\u3066\u3044\u307E\u3059`) : tr("\u6B63\u5728\u7B49 Docker", "Waiting for Docker", "Docker \u3092\u5F85\u3063\u3066\u3044\u307E\u3059");
     }
-    if (step2 === "container") return tr("\u6B63\u5728\u542F\u52A8\u5BB9\u5668", "Starting the container");
-    return tr("\u7B49\u540E\u7AEF\u5E94\u7B54", "Waiting for the backend to answer");
+    if (step2 === "container")
+      return tr("\u6B63\u5728\u542F\u52A8\u5BB9\u5668", "Starting the container", "\u30B3\u30F3\u30C6\u30CA\u3092\u8D77\u52D5\u4E2D");
+    return tr(
+      "\u7B49\u540E\u7AEF\u5E94\u7B54",
+      "Waiting for the backend to answer",
+      "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u5FDC\u7B54\u3092\u5F85\u3063\u3066\u3044\u307E\u3059"
+    );
   }
   async launchOnce(backendDir) {
     return launchBackend({
@@ -26048,14 +26535,22 @@ var BackendControl = class {
         const picked = await pickFolderInSystem(
           tr(
             "\u9009\u62E9\u540E\u7AEF\u6587\u4EF6\u5939\uFF08\u91CC\u9762\u6709 compose.yaml\uFF09",
-            "Choose the backend folder (the one with compose.yaml)"
+            "Choose the backend folder (the one with compose.yaml)",
+            "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30D5\u30A9\u30EB\u30C0\uFF08compose.yaml \u304C\u3042\u308B\u30D5\u30A9\u30EB\u30C0\uFF09\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044"
           )
         );
         if (picked && pathExists(joinPath(picked, "compose.yaml"))) {
           await this.rememberBackendDir(picked);
           result = await this.launchOnce(picked);
         } else if (picked) {
-          new import_obsidian27.Notice(tr("\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\u6CA1\u6709 compose.yaml", "That folder has no compose.yaml"), 6e3);
+          new import_obsidian27.Notice(
+            tr(
+              "\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\u6CA1\u6709 compose.yaml",
+              "That folder has no compose.yaml",
+              "\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306B\u306F compose.yaml \u304C\u3042\u308A\u307E\u305B\u3093"
+            ),
+            6e3
+          );
         }
       }
       if (result.backendDir) await this.rememberBackendDir(result.backendDir);
@@ -26063,8 +26558,9 @@ var BackendControl = class {
         new import_obsidian27.Notice(
           waiting > 0 ? tr(
             `\u540E\u7AEF\u5DF2\u542F\u52A8\uFF0C${waiting} \u4E2A\u7B49\u5F85\u7684\u4EFB\u52A1\u5F00\u59CB\u5904\u7406`,
-            `Backend started; ${waiting} waiting ${waiting === 1 ? "job is" : "jobs are"} now running`
-          ) : tr("\u540E\u7AEF\u5DF2\u542F\u52A8", "Backend started"),
+            `Backend started; ${waiting} waiting ${waiting === 1 ? "job is" : "jobs are"} now running`,
+            `\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5\u3057\u307E\u3057\u305F\u3002\u5F85\u3063\u3066\u3044\u305F ${waiting} \u4EF6\u306E\u30B8\u30E7\u30D6\u3092\u5B9F\u884C\u3057\u3066\u3044\u307E\u3059`
+          ) : tr("\u540E\u7AEF\u5DF2\u542F\u52A8", "Backend started", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5\u3057\u307E\u3057\u305F"),
           4e3
         );
         return true;
@@ -26095,13 +26591,18 @@ var BackendControl = class {
     const reason = faultReason(diagnosis, endpoint);
     box.createDiv({
       cls: "vs-backend-notice-title",
-      text: held ? tr(`\u4EFB\u52A1\u5728\u7B49\u540E\u7AEF\uFF1A${reason}`, `The job is waiting: ${reason}`) : tr(`\u6CA1\u6709\u53D1\u51FA\uFF1A${reason}`, `Not sent: ${reason}`)
+      text: held ? tr(
+        `\u4EFB\u52A1\u5728\u7B49\u540E\u7AEF\uFF1A${reason}`,
+        `The job is waiting: ${reason}`,
+        `\u30B8\u30E7\u30D6\u306F\u5F85\u6A5F\u4E2D\u3067\u3059\uFF1A${reason}`
+      ) : tr(`\u6CA1\u6709\u53D1\u51FA\uFF1A${reason}`, `Not sent: ${reason}`, `\u9001\u4FE1\u3057\u3066\u3044\u307E\u305B\u3093\uFF1A${reason}`)
     });
     box.createDiv({
       cls: "vs-backend-notice-step",
       text: startable ? tr(
         "\u201C\u542F\u52A8\u540E\u7AEF\u201D\u4F1A\u6253\u5F00 Docker \u5E76\u542F\u52A8\u540E\u7AEF\u5BB9\u5668\u3002",
-        "Start backend opens Docker and starts the backend container."
+        "Start backend opens Docker and starts the backend container.",
+        "\u300C\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5\u300D\u3092\u62BC\u3059\u3068\u3001Docker \u3092\u958B\u3044\u3066\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30B3\u30F3\u30C6\u30CA\u3092\u8D77\u52D5\u3057\u307E\u3059\u3002"
       ) : faultNextStep(diagnosis, endpoint, false)
     });
     if (fromPage) {
@@ -26110,14 +26611,15 @@ var BackendControl = class {
         cls: "vs-backend-notice-step",
         text: tr(
           `\u4E0D\u7528\u540E\u7AEF\uFF1A\u5728 YouTube \u6216 B \u7AD9\u7684\u89C6\u9891\u9875\u6309 ${keys}\uFF0C\u6269\u5C55\u4F1A\u5E26\u4E0A\u5B57\u5E55\uFF0C\u8D70\u8F7B\u91CF\u6863\u3002`,
-          `No backend needed: press ${keys} on the YouTube or Bilibili page; the extension sends the captions and the light tier writes the note.`
+          `No backend needed: press ${keys} on the YouTube or Bilibili page; the extension sends the captions and the light tier writes the note.`,
+          `\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306A\u3057\u3067\u3082\u3001YouTube \u304B Bilibili \u306E\u30DA\u30FC\u30B8\u3067 ${keys} \u3092\u62BC\u305B\u3070\u3001\u62E1\u5F35\u6A5F\u80FD\u304C\u5B57\u5E55\u3092\u9001\u308A\u3001\u30E9\u30A4\u30C8\u30C6\u30A3\u30A2\u304C\u30CE\u30FC\u30C8\u3092\u66F8\u304D\u307E\u3059\u3002`
         )
       });
     }
     if (startable) {
       const button = box.createEl("button", {
         cls: "mod-cta",
-        text: tr("\u542F\u52A8\u540E\u7AEF", "Start backend"),
+        text: tr("\u542F\u52A8\u540E\u7AEF", "Start backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5"),
         attr: { type: "button" }
       });
       button.addEventListener(
@@ -32996,12 +33498,14 @@ Suggestion: ${result.hint}`) : "";
       dot.className = `vs-backend-dot ${statusClass(snapshot, this.liteReady())}`;
       const label = tr(
         `\u89C6\u9891\u540E\u7AEF${statusWord(snapshot, this.liteReady())}`,
-        `Video backend ${statusWord(snapshot, this.liteReady())}`
+        `Video backend ${statusWord(snapshot, this.liteReady())}`,
+        `\u52D5\u753B\u306E\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\uFF1A${statusWord(snapshot, this.liteReady())}`
       );
       word.setText(
         tr(
           `\u89C6\u9891 ${statusWord(snapshot, this.liteReady())}`,
-          `Video ${statusWord(snapshot, this.liteReady())}`
+          `Video ${statusWord(snapshot, this.liteReady())}`,
+          `\u52D5\u753B\uFF1A${statusWord(snapshot, this.liteReady())}`
         )
       );
       item.setAttr("aria-label", label);

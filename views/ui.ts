@@ -95,21 +95,21 @@ export function showMenu(event: MouseEvent, items: MenuItemSpec[]) {
 export function statusMeta(status: string): { label: string; cls: string } {
   switch (status) {
     case 'success':
-      return { label: tr('已完成', 'Done'), cls: 'is-success' };
+      return { label: tr('已完成', 'Done', '完了'), cls: 'is-success' };
     case 'running':
-      return { label: tr('处理中', 'Processing'), cls: 'is-running' };
+      return { label: tr('处理中', 'Processing', '処理中'), cls: 'is-running' };
     case 'interrupted':
-      return { label: tr('已中断', 'Interrupted'), cls: 'is-interrupted' };
+      return { label: tr('已中断', 'Interrupted', '中断'), cls: 'is-interrupted' };
     case 'error':
-      return { label: tr('失败', 'Failed'), cls: 'is-error' };
+      return { label: tr('失败', 'Failed', '失敗'), cls: 'is-error' };
     case 'review':
-      return { label: tr('待确认', 'To confirm'), cls: 'is-review' };
+      return { label: tr('待确认', 'To confirm', '確認待ち'), cls: 'is-review' };
     case 'cancelled':
-      return { label: tr('已取消', 'Cancelled'), cls: 'is-muted' };
+      return { label: tr('已取消', 'Cancelled', 'キャンセル済み'), cls: 'is-muted' };
     case 'queued':
-      return { label: tr('排队中', 'Queued'), cls: 'is-queued' };
+      return { label: tr('排队中', 'Queued', '待機中'), cls: 'is-queued' };
     default:
-      return { label: tr('待处理', 'Pending'), cls: 'is-pending' };
+      return { label: tr('待处理', 'Pending', '未処理'), cls: 'is-pending' };
   }
 }
 
@@ -287,11 +287,11 @@ export function platformIcon(platform?: string): string {
 export function modeLabel(mode: string): string {
   switch (mode) {
     case 'transcript-only':
-      return tr('仅文稿', 'Transcript only');
+      return tr('仅文稿', 'Transcript only', '文字起こしのみ');
     case 'info-only':
-      return tr('仅信息', 'Info only');
+      return tr('仅信息', 'Info only', '情報のみ');
     default:
-      return tr('完整总结', 'Full summary');
+      return tr('完整总结', 'Full summary', 'フル要約');
   }
 }
 
@@ -317,13 +317,21 @@ export function formatElapsed(ms: number): string {
 
 export function formatRelative(timestamp: number): string {
   const diff = Date.now() - timestamp;
-  if (diff < 60_000) return tr('刚刚', 'Just now');
+  if (diff < 60_000) return tr('刚刚', 'Just now', 'たった今');
   if (diff < 3_600_000)
-    return tr(`${Math.floor(diff / 60_000)} 分钟前`, `${Math.floor(diff / 60_000)} min ago`);
+    return tr(
+      `${Math.floor(diff / 60_000)} 分钟前`,
+      `${Math.floor(diff / 60_000)} min ago`,
+      `${Math.floor(diff / 60_000)} 分前`,
+    );
   if (diff < 86_400_000)
-    return tr(`${Math.floor(diff / 3_600_000)} 小时前`, `${Math.floor(diff / 3_600_000)} h ago`);
+    return tr(
+      `${Math.floor(diff / 3_600_000)} 小时前`,
+      `${Math.floor(diff / 3_600_000)} h ago`,
+      `${Math.floor(diff / 3_600_000)} 時間前`,
+    );
   const days = Math.floor(diff / 86_400_000);
-  if (days < 30) return tr(`${days} 天前`, `${days} days ago`);
+  if (days < 30) return tr(`${days} 天前`, `${days} days ago`, `${days} 日前`);
   return new Date(timestamp).toLocaleDateString('zh-CN');
 }
 

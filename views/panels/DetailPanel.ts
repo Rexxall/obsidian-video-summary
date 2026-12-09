@@ -120,7 +120,7 @@ function renderBanner(
   iconButton(
     banner,
     'arrow-left',
-    tr('返回列表', 'Back to list'),
+    tr('返回列表', 'Back to list', '一覧に戻る'),
     () => ctx.closeDetail(),
     'vs-banner-back',
   );
@@ -172,6 +172,7 @@ function renderJobDetail(
       text: tr(
         `耗时 ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`,
         `Took ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`,
+        `所要時間 ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`,
       ),
       cls: 'vs-meta-pill',
     });
@@ -198,20 +199,22 @@ function renderJobDetail(
     const errorActions = body.createDiv({ cls: 'vs-detail-actions' });
     textButton(
       errorActions,
-      tr('重试（跳过缓存）', 'Retry (skip cache)'),
+      tr('重试（跳过缓存）', 'Retry (skip cache)', '再試行（キャッシュなし）'),
       () => {
         ctx.plugin.jobs.retry(job.id);
         ctx.closeDetail();
       },
       'is-primary is-fill',
     );
-    textButton(errorActions, tr('复制错误', 'Copy error'), () => {
+    textButton(errorActions, tr('复制错误', 'Copy error', 'エラーをコピー'), () => {
       void navigator.clipboard.writeText(job.error || '');
-      new Notice(tr('已复制', 'Copied'));
+      new Notice(tr('已复制', 'Copied', 'コピーしました'));
     });
     if (isCookieError(job.error)) {
-      textButton(errorActions, tr('打开 cookies 目录', 'Open cookies folder'), () =>
-        openCookiesFolder(ctx),
+      textButton(
+        errorActions,
+        tr('打开 cookies 目录', 'Open cookies folder', 'cookies フォルダを開く'),
+        () => openCookiesFolder(ctx),
       );
     }
     renderLogs(body, job);
@@ -227,12 +230,12 @@ function renderJobDetail(
   segmented(
     body,
     [
-      { value: 'reader', label: tr('陪读', 'Reader') },
-      { value: 'evidence', label: tr('证据', 'Evidence') },
-      { value: 'preview', label: tr('预览', 'Preview') },
-      { value: 'transcript', label: tr('文稿', 'Transcript') },
-      { value: 'meta', label: tr('元数据', 'Metadata') },
-      { value: 'logs', label: tr('日志', 'Log') },
+      { value: 'reader', label: tr('陪读', 'Reader', 'リーダー') },
+      { value: 'evidence', label: tr('证据', 'Evidence', '根拠') },
+      { value: 'preview', label: tr('预览', 'Preview', 'プレビュー') },
+      { value: 'transcript', label: tr('文稿', 'Transcript', '文字起こし') },
+      { value: 'meta', label: tr('元数据', 'Metadata', 'メタデータ') },
+      { value: 'logs', label: tr('日志', 'Log', 'ログ') },
     ],
     ctx.state.detailTab,
     (value) => {
@@ -253,14 +256,18 @@ function renderJobDetail(
       renderText(
         pane,
         job.result.video_transcript,
-        tr('这次没有返回文稿', 'No transcript came back this time'),
+        tr(
+          '这次没有返回文稿',
+          'No transcript came back this time',
+          '今回は文字起こしが返ってきませんでした',
+        ),
       );
       break;
     case 'meta':
       renderText(
         pane,
         JSON.stringify(job.result, null, 2).slice(0, 8000),
-        tr('没有元数据', 'No metadata'),
+        tr('没有元数据', 'No metadata', 'メタデータなし'),
       );
       break;
     case 'logs':
@@ -273,10 +280,10 @@ function renderJobDetail(
   if (job.state === 'review') {
     const write = textButton(
       actions,
-      tr('写入笔记', 'Write note'),
+      tr('写入笔记', 'Write note', 'ノートに書き込む'),
       fire(async () => {
         if (await ctx.plugin.jobService.writeResult(job)) {
-          new Notice(tr('已写入笔记', 'Written to the note'));
+          new Notice(tr('已写入笔记', 'Written to the note', 'ノートに書き込みました'));
           ctx.closeDetail();
         }
       }),
@@ -286,7 +293,7 @@ function renderJobDetail(
   } else if (job.notePath) {
     const open = textButton(
       actions,
-      tr('打开笔记', 'Open note'),
+      tr('打开笔记', 'Open note', 'ノートを開く'),
       fire(() => ctx.openNote(job.notePath!)),
       'is-primary is-fill has-icon',
     );
@@ -294,18 +301,24 @@ function renderJobDetail(
   }
 
   if (persistedArtifact) {
-    const copy = textButton(actions, tr('复制工件 JSON', 'Copy artifact JSON'), () => {
-      void navigator.clipboard.writeText(JSON.stringify(job.result, null, 2));
-      new Notice(tr('已复制工件 JSON', 'Artifact JSON copied'));
-    });
+    const copy = textButton(
+      actions,
+      tr('复制工件 JSON', 'Copy artifact JSON', 'アーティファクトの JSON をコピー'),
+      () => {
+        void navigator.clipboard.writeText(JSON.stringify(job.result, null, 2));
+        new Notice(
+          tr('已复制工件 JSON', 'Artifact JSON copied', 'アーティファクトの JSON をコピーしました'),
+        );
+      },
+    );
     prependIcon(copy, 'clipboard');
   } else {
     // 四个低频写入动作收进"更多"，不再六个按钮平铺
-    const more = textButton(actions, tr('更多', 'More'), () => undefined, 'has-caret');
+    const more = textButton(actions, tr('更多', 'More', 'その他'), () => undefined, 'has-caret');
     more.addEventListener('click', (event) => {
       showMenu(event, [
         {
-          title: tr('新建笔记', 'New note'),
+          title: tr('新建笔记', 'New note', '新しいノート'),
           icon: 'file-plus',
           onClick: async () => {
             await ctx.plugin.jobService.createNoteFromResult(job);
@@ -313,25 +326,29 @@ function renderJobDetail(
           },
         },
         {
-          title: tr('应用到当前笔记', 'Apply to the current note'),
+          title: tr('应用到当前笔记', 'Apply to the current note', '現在のノートに適用'),
           icon: 'save',
           onClick: async () => {
             if (job.result) await ctx.plugin.jobService.applyToActiveNote(job.result, job.mode);
           },
         },
         {
-          title: tr('插入当前笔记末尾', 'Insert at the end of the current note'),
+          title: tr(
+            '插入当前笔记末尾',
+            'Insert at the end of the current note',
+            '現在のノートの末尾に挿入',
+          ),
           icon: 'text-cursor-input',
           onClick: async () => {
             if (job.result) await ctx.plugin.jobService.insertIntoActiveNote(job.result);
           },
         },
         {
-          title: tr('复制 JSON', 'Copy JSON'),
+          title: tr('复制 JSON', 'Copy JSON', 'JSON をコピー'),
           icon: 'clipboard',
           onClick: () => {
             void navigator.clipboard.writeText(JSON.stringify(job.result, null, 2));
-            new Notice(tr('已复制 JSON', 'JSON copied'));
+            new Notice(tr('已复制 JSON', 'JSON copied', 'JSON をコピーしました'));
           },
         },
       ]);
@@ -342,7 +359,7 @@ function renderJobDetail(
       iconButton(
         actions,
         'trash-2',
-        tr('丢弃结果', 'Discard result'),
+        tr('丢弃结果', 'Discard result', '結果を破棄'),
         fire(async () => {
           await ctx.plugin.jobService.discardResult(job);
           ctx.closeDetail();
@@ -362,10 +379,11 @@ function renderStoredArtifactDetail(
   emptyState(
     container,
     'loader',
-    tr('正在加载同步陪读…', 'Loading the reader…'),
+    tr('正在加载同步陪读…', 'Loading the reader…', 'リーダーを読み込み中…'),
     tr(
       '从本地 sidecar 恢复时间轴和重点',
       'Restoring the timeline and highlights from the local sidecar',
+      'ローカルの記録からタイムラインとハイライトを復元しています',
     ),
   );
   let active = true;
@@ -394,19 +412,19 @@ function renderStoredArtifactDetail(
       emptyState(
         container,
         'alert-triangle',
-        tr('无法打开同步陪读', 'Cannot open the reader'),
+        tr('无法打开同步陪读', 'Cannot open the reader', 'リーダーを開けません'),
         error instanceof Error ? errorMessage(error) : String(error),
       );
       const actions = container.createDiv({ cls: 'vs-detail-actions' });
       textButton(
         actions,
-        tr('返回笔记库', 'Back to library'),
+        tr('返回笔记库', 'Back to library', 'ライブラリに戻る'),
         () => ctx.closeDetail(),
         'is-primary',
       );
       textButton(
         actions,
-        tr('打开笔记', 'Open note'),
+        tr('打开笔记', 'Open note', 'ノートを開く'),
         fire(() => ctx.openNote(notePath)),
       );
     });
@@ -420,7 +438,7 @@ function artifactToJob(artifact: VideoKnowledgeArtifact, notePath: string): Job 
     title:
       artifact.title ||
       notePath.split('/').pop()?.replace(/\.md$/i, '') ||
-      tr('视频工件', 'Video artifact'),
+      tr('视频工件', 'Video artifact', '動画アーティファクト'),
     notePath,
     input: {
       url: artifact.source.url,
@@ -482,6 +500,7 @@ function renderKnowledgeSignals(body: HTMLElement, ctx: ViewContext, job: Job) {
       text: tr(
         `结构 · ${contentTypeLabel(result.content_type)}`,
         `Structure · ${contentTypeLabel(result.content_type)}`,
+        `構成 · ${contentTypeLabel(result.content_type)}`,
       ),
     });
   }
@@ -512,6 +531,7 @@ function renderKnowledgeSignals(body: HTMLElement, ctx: ViewContext, job: Job) {
       text: tr(
         `真实画面证据 · ${result.visual_evidence.length}`,
         `Real visual evidence · ${result.visual_evidence.length}`,
+        `画面からの根拠 · ${result.visual_evidence.length}`,
       ),
     });
   }
@@ -522,7 +542,11 @@ function renderKnowledgeSignals(body: HTMLElement, ctx: ViewContext, job: Job) {
     const icon = learning.createSpan({ cls: 'vs-signal-icon' });
     setIcon(icon, 'graduation-cap');
     learning.createSpan({
-      text: tr(`学习练习 · ${learningCount}`, `Learning exercises · ${learningCount}`),
+      text: tr(
+        `学习练习 · ${learningCount}`,
+        `Learning exercises · ${learningCount}`,
+        `学習問題 · ${learningCount}`,
+      ),
     });
   }
 
@@ -537,6 +561,7 @@ function renderKnowledgeSignals(body: HTMLElement, ctx: ViewContext, job: Job) {
         text: tr(
           `置信 ${Math.round(result.attention.confidence * 100)}%`,
           `Confidence ${Math.round(result.attention.confidence * 100)}%`,
+          `確信度 ${Math.round(result.attention.confidence * 100)}%`,
         ),
         cls: 'vs-attention-confidence',
       });
@@ -554,6 +579,10 @@ function renderKnowledgeSignals(body: HTMLElement, ctx: ViewContext, job: Job) {
             .slice(0, 3)
             .map((range) => `${formatShortTime(range.start)}–${formatShortTime(range.end)}`)
             .join(', ')}`,
+          `先に見る：${ranges
+            .slice(0, 3)
+            .map((range) => `${formatShortTime(range.start)}–${formatShortTime(range.end)}`)
+            .join('、')}`,
         ),
         cls: 'vs-attention-ranges',
       });
@@ -563,6 +592,7 @@ function renderKnowledgeSignals(body: HTMLElement, ctx: ViewContext, job: Job) {
         text: tr(
           `限制：${result.attention.limitations.slice(0, 2).join('；')}`,
           `Limits: ${result.attention.limitations.slice(0, 2).join('; ')}`,
+          `限界：${result.attention.limitations.slice(0, 2).join('、')}`,
         ),
         cls: 'vs-hint',
       });
@@ -574,7 +604,7 @@ function renderKnowledgeSignals(body: HTMLElement, ctx: ViewContext, job: Job) {
   if (!result.attention) {
     textButton(
       actionRow,
-      tr('先做观看判断', 'Get a watch verdict first'),
+      tr('先做观看判断', 'Get a watch verdict first', '先に視聴判定を出す'),
       fire(() => queueKnowledgeUpgrade(ctx, job, 'quick')),
       'has-icon',
     );
@@ -582,11 +612,21 @@ function renderKnowledgeSignals(body: HTMLElement, ctx: ViewContext, job: Job) {
   if (learningCount > 0 && job.notePath) {
     const review = textButton(
       actionRow,
-      tr(`开始复习 · ${learningCount}`, `Start review · ${learningCount}`),
+      tr(
+        `开始复习 · ${learningCount}`,
+        `Start review · ${learningCount}`,
+        `復習を始める · ${learningCount}`,
+      ),
       () => {
         const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath || '');
         if (!(file instanceof TFile)) {
-          new Notice(tr('目标笔记已不存在', 'The target note no longer exists'));
+          new Notice(
+            tr(
+              '目标笔记已不存在',
+              'The target note no longer exists',
+              '対象のノートがもうありません',
+            ),
+          );
           return;
         }
         void ctx.plugin.openLearningReviewForFile(file);
@@ -597,7 +637,7 @@ function renderKnowledgeSignals(body: HTMLElement, ctx: ViewContext, job: Job) {
   } else if (learningCount === 0 && job.notePath) {
     const generate = textButton(
       actionRow,
-      tr('生成学习卡', 'Make study cards'),
+      tr('生成学习卡', 'Make study cards', '学習カードを作る'),
       fire(() => queueLearningUpgrade(ctx, job)),
       'has-icon',
     );
@@ -609,13 +649,19 @@ function renderKnowledgeSignals(body: HTMLElement, ctx: ViewContext, job: Job) {
 async function queueKnowledgeUpgrade(ctx: ViewContext, job: Job, depth: 'quick') {
   if (!job.notePath) {
     new Notice(
-      tr('先把结果保存为笔记，才能追加处理', 'Save the result as a note before adding processing'),
+      tr(
+        '先把结果保存为笔记，才能追加处理',
+        'Save the result as a note before adding processing',
+        '処理を追加する前に、結果をノートとして保存してください',
+      ),
     );
     return;
   }
   const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath);
   if (!(file instanceof TFile)) {
-    new Notice(tr('目标笔记已不存在', 'The target note no longer exists'));
+    new Notice(
+      tr('目标笔记已不存在', 'The target note no longer exists', '対象のノートがもうありません'),
+    );
     return;
   }
   const queued = await ctx.plugin.jobService.submitFile(file, {
@@ -629,7 +675,13 @@ async function queueKnowledgeUpgrade(ctx: ViewContext, job: Job, depth: 'quick')
   if (!queued) return;
   ctx.state.tab = 'jobs';
   ctx.closeDetail();
-  new Notice(tr('已提交快速观看判断', 'Sent for a quick worth-watching check'));
+  new Notice(
+    tr(
+      '已提交快速观看判断',
+      'Sent for a quick worth-watching check',
+      '見る価値の簡易判定に送りました',
+    ),
+  );
 }
 
 async function queueLearningUpgrade(ctx: ViewContext, job: Job) {
@@ -638,13 +690,16 @@ async function queueLearningUpgrade(ctx: ViewContext, job: Job) {
       tr(
         '先把结果保存为笔记，才能生成学习卡',
         'Save the result as a note before generating learning cards',
+        '学習カードを作る前に、結果をノートとして保存してください',
       ),
     );
     return;
   }
   const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath);
   if (!(file instanceof TFile)) {
-    new Notice(tr('目标笔记已不存在', 'The target note no longer exists'));
+    new Notice(
+      tr('目标笔记已不存在', 'The target note no longer exists', '対象のノートがもうありません'),
+    );
     return;
   }
   const queued = await ctx.plugin.jobService.submitFile(file, {
@@ -658,14 +713,16 @@ async function queueLearningUpgrade(ctx: ViewContext, job: Job) {
   if (!queued) return;
   ctx.state.tab = 'jobs';
   ctx.closeDetail();
-  new Notice(tr('已提交学习卡生成任务', 'Sent to generate learning cards'));
+  new Notice(
+    tr('已提交学习卡生成任务', 'Sent to generate learning cards', '学習カードの生成に送りました'),
+  );
 }
 
 function attentionLabel(action: 'watch' | 'skim' | 'skip'): string {
   return {
-    watch: tr('值得完整观看', 'Worth watching in full'),
-    skim: tr('建议选段浏览', 'Skim selected parts'),
-    skip: tr('可以跳过', 'Can skip'),
+    watch: tr('值得完整观看', 'Worth watching in full', '全部見る価値あり'),
+    skim: tr('建议选段浏览', 'Skim selected parts', '要所だけ拾い見'),
+    skip: tr('可以跳过', 'Can skip', '飛ばしてよい'),
   }[action];
 }
 
@@ -718,12 +775,15 @@ function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job, persisted 
     const card = body.createDiv({ cls: 'vs-write-card' });
     setIcon(card.createDiv({ cls: 'vs-write-icon' }), 'file-text');
     const text = card.createDiv({ cls: 'vs-write-text' });
-    text.createDiv({ text: tr('正文在笔记里', 'The body is in the note') });
+    text.createDiv({
+      text: tr('正文在笔记里', 'The body is in the note', '本文はノートにあります'),
+    });
     if (result.video_transcript) {
       text.createDiv({
         text: tr(
           `这里存着时间轴和文稿（${result.video_transcript.length.toLocaleString()} 字）`,
           `Kept here: the timeline and transcript (${result.video_transcript.length.toLocaleString()} characters)`,
+          `ここにはタイムラインと文字起こし（${result.video_transcript.length.toLocaleString()} 文字）を保存しています`,
         ),
       });
     }
@@ -744,6 +804,7 @@ function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job, persisted 
     text: tr(
       `将写入 frontmatter：${fields.join(' · ') || '无'}`,
       `Will write to frontmatter: ${fields.join(' · ') || 'nothing'}`,
+      `frontmatter に書き込む項目：${fields.join(' · ') || 'なし'}`,
     ),
   });
   diffText.createDiv({
@@ -756,6 +817,11 @@ function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job, persisted 
       `Body ${(result.note || result.summary || '').length.toLocaleString()} characters${
         result.video_transcript
           ? ` · transcript ${result.video_transcript.length.toLocaleString()} characters`
+          : ''
+      }`,
+      `本文 ${(result.note || result.summary || '').length.toLocaleString()} 文字${
+        result.video_transcript
+          ? ` · 文字起こし ${result.video_transcript.length.toLocaleString()} 文字`
           : ''
       }`,
     ),
@@ -772,7 +838,13 @@ function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job, persisted 
 
   const markdownEl = body.createDiv({ cls: 'vs-markdown' });
   if (!markdown) {
-    markdownEl.setText(tr('这次没有返回可写入的正文', 'Nothing writable came back this time'));
+    markdownEl.setText(
+      tr(
+        '这次没有返回可写入的正文',
+        'Nothing writable came back this time',
+        '今回は書き込める内容が返ってきませんでした',
+      ),
+    );
     return;
   }
   void MarkdownRenderer.render(
@@ -817,6 +889,7 @@ function renderRecordDetail(container: HTMLElement, ctx: ViewContext, record: Pr
       text: tr(
         `耗时 ${formatElapsed(record.durationMs)}`,
         `Took ${formatElapsed(record.durationMs)}`,
+        `所要時間 ${formatElapsed(record.durationMs)}`,
       ),
       cls: 'vs-meta-pill',
     });
@@ -833,6 +906,7 @@ function renderRecordDetail(container: HTMLElement, ctx: ViewContext, record: Pr
       text: tr(
         '这条记录是旧版本写的，没有保存失败原因。重跑一次就能看到具体错误。',
         'This record was written by an older version without the failure reason. Run it again to see the error.',
+        'この記録は失敗の理由を残さない旧バージョンで書かれました。エラーを見るには、もう一度実行してください。',
       ),
       cls: 'vs-hint',
     });
@@ -843,13 +917,13 @@ function renderRecordDetail(container: HTMLElement, ctx: ViewContext, record: Pr
   if (file) {
     textButton(
       actions,
-      tr('打开笔记', 'Open note'),
+      tr('打开笔记', 'Open note', 'ノートを開く'),
       fire(() => ctx.openNote(file.path)),
       'is-primary is-fill',
     );
     textButton(
       actions,
-      tr('重跑（跳过缓存）', 'Run again (skip cache)'),
+      tr('重跑（跳过缓存）', 'Run again (skip cache)', 'もう一度実行（キャッシュなし）'),
       fire(async () => {
         await ctx.plugin.jobService.submitRerun(file, { ...ctx.submitOptions(), useCache: false });
         ctx.closeDetail();
@@ -860,6 +934,7 @@ function renderRecordDetail(container: HTMLElement, ctx: ViewContext, record: Pr
       text: tr(
         `这篇笔记后来改名、移走或删掉了，记录里只留了当时的名字：${record.file}`,
         `The note was renamed, moved or deleted since; the record only kept its name then: ${record.file}`,
+        `ノートはその後、名前変更・移動・削除されています。記録には当時の名前だけが残っています：${record.file}`,
       ),
       cls: 'vs-hint',
     });
@@ -879,8 +954,12 @@ function renderLogs(container: HTMLElement, job: Job) {
     emptyState(
       box,
       'file-clock',
-      tr('没有日志', 'No log'),
-      tr('只有会上报进度的后端才会写日志', 'Only backends that report progress write a log'),
+      tr('没有日志', 'No log', 'ログなし'),
+      tr(
+        '只有会上报进度的后端才会写日志',
+        'Only backends that report progress write a log',
+        '進行状況を返すバックエンドだけがログを書きます',
+      ),
     );
     return;
   }
@@ -916,13 +995,14 @@ function openCookiesFolder(ctx: ViewContext) {
       tr(
         '还没配置 cookies 目录，先去插件设置里填',
         'No cookies folder yet; set it in the plugin settings first',
+        'cookies フォルダがまだありません。先にプラグインの設定で指定してください',
       ),
     );
     return;
   }
   // 桌面端才有 shell；移动端直接提示
   if (!openPathInSystem(path)) {
-    new Notice(tr(`cookies 目录：${path}`, `Cookies folder: ${path}`));
+    new Notice(tr(`cookies 目录：${path}`, `Cookies folder: ${path}`, `cookies フォルダ：${path}`));
   }
 }
 

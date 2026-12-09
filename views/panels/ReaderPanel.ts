@@ -47,14 +47,15 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
     cls: 'vs-reader-search',
     attr: {
       type: 'search',
-      placeholder: tr('搜索文稿…', 'Search the transcript…'),
-      'aria-label': tr('搜索文稿', 'Search the transcript'),
+      placeholder: tr('搜索文稿…', 'Search the transcript…', '文字起こしを検索…'),
+      'aria-label': tr('搜索文稿', 'Search the transcript', '文字起こしを検索'),
     },
   });
   const count = toolbar.createSpan({
     text: tr(
       `${segments.length.toLocaleString()} 段`,
       `${segments.length.toLocaleString()} segments`,
+      `${segments.length.toLocaleString()} 区間`,
     ),
     cls: 'vs-reader-count',
   });
@@ -65,6 +66,7 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
       text: tr(
         '当前结果没有结构化时间轴。重新处理时选择“证据模式”即可生成。',
         'This result has no structured timeline. Process it again in "Evidence" mode to get one.',
+        'この結果には構造化されたタイムラインがありません。「根拠付き」モードでもう一度処理すると作られます。',
       ),
       cls: 'vs-hint',
     });
@@ -106,6 +108,7 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
           title: tr(
             '点击跳到这里 · 右键复制引用 · 拖进笔记插入引用',
             'Click to jump here · right-click to copy a quote · drag into a note to insert a quote',
+            'クリックでここへ移動 · 右クリックで引用をコピー · ノートへドラッグで引用を挿入',
           ),
         },
       });
@@ -123,14 +126,18 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
       content.createSpan({ text: segment.text, cls: 'vs-reader-text' });
       if (segment.visual_text) {
         content.createSpan({
-          text: tr(`屏幕：${segment.visual_text}`, `On screen: ${segment.visual_text}`),
+          text: tr(
+            `屏幕：${segment.visual_text}`,
+            `On screen: ${segment.visual_text}`,
+            `画面の文字：${segment.visual_text}`,
+          ),
           cls: 'vs-reader-visual-text',
         });
       }
       const highlighted = highlights.has(segment.id);
       const highlightLabel = highlighted
-        ? tr('取消重点', 'Unmark highlight')
-        : tr('标记重点', 'Mark as highlight');
+        ? tr('取消重点', 'Unmark highlight', 'ハイライトを外す')
+        : tr('标记重点', 'Mark as highlight', 'ハイライトにする');
       const star = row.createSpan({
         cls: 'vs-reader-highlight',
         attr: {
@@ -159,16 +166,16 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
         const quote = quoteFor(ctx, job, sourceUrl, segment);
         showMenu(event, [
           {
-            title: tr('复制引用', 'Copy quote'),
+            title: tr('复制引用', 'Copy quote', '引用をコピー'),
             icon: 'quote',
             onClick: () => {
               void navigator.clipboard
                 .writeText(quote)
-                .then(() => new Notice(tr('已复制引用', 'Quote copied')));
+                .then(() => new Notice(tr('已复制引用', 'Quote copied', '引用をコピーしました')));
             },
           },
           {
-            title: tr('插入到笔记', 'Insert into note'),
+            title: tr('插入到笔记', 'Insert into note', 'ノートに挿入'),
             icon: 'text-cursor-input',
             onClick: () => insertIntoRecentNote(ctx, quote),
           },
@@ -182,7 +189,11 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
       row.addEventListener('click', () => {
         if (segment.start === null || segment.timing_quality === 'none') {
           new Notice(
-            tr('这段文稿没有可靠时间点', 'This transcript line has no reliable timestamp'),
+            tr(
+              '这段文稿没有可靠时间点',
+              'This transcript line has no reliable timestamp',
+              'この行には信頼できるタイムスタンプがありません',
+            ),
           );
           return;
         }
@@ -197,6 +208,7 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
         text: tr(
           `继续加载 ${Math.min(PAGE_SIZE, matching.length - visibleCount)} 段`,
           `Load ${Math.min(PAGE_SIZE, matching.length - visibleCount)} more`,
+          `さらに ${Math.min(PAGE_SIZE, matching.length - visibleCount)} 区間を読み込む`,
         ),
         cls: 'vs-text-btn',
         attr: { type: 'button' },
@@ -211,6 +223,7 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
         text: tr(
           `显示前 ${visible.length} 条，共 ${matching.length} 条匹配`,
           `Showing ${visible.length} of ${matching.length} matches`,
+          `${matching.length} 件中 ${visible.length} 件を表示`,
         ),
         cls: 'vs-hint',
       });
@@ -247,6 +260,7 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
         text: tr(
           `${needsReview} 个旧重点待重新定位`,
           `${needsReview} older highlights need relocating`,
+          `以前のハイライト ${needsReview} 件の位置を合わせ直す必要があります`,
         ),
         cls: 'vs-hint is-warning',
       });
@@ -277,6 +291,7 @@ function insertIntoRecentNote(ctx: ViewContext, text: string) {
       tr(
         '先在主编辑区打开一篇笔记，再插入引用',
         'Open a note in the main editor first, then insert the quote',
+        '先にメインのエディタでノートを開いてから、引用を挿入してください',
       ),
     );
     return;
@@ -286,6 +301,7 @@ function insertIntoRecentNote(ctx: ViewContext, text: string) {
     tr(
       `已插入到 ${view.file?.basename ?? '笔记'}`,
       `Inserted into ${view.file?.basename ?? 'the note'}`,
+      `${view.file?.basename ?? 'ノート'} に挿入しました`,
     ),
   );
 }
@@ -311,7 +327,11 @@ function createPlayer(
   const icon = fallback.createDiv({ cls: 'vs-reader-player-icon' });
   setIcon(icon, 'external-link');
   fallback.createDiv({
-    text: tr('当前平台使用外部播放器', 'This platform uses an external player'),
+    text: tr(
+      '当前平台使用外部播放器',
+      'This platform uses an external player',
+      'このプラットフォームは外部プレーヤーを使います',
+    ),
     cls: 'vs-reader-player-title',
   });
   let listener: ((seconds: number) => void) | null = null;
@@ -375,7 +395,7 @@ function createYouTubePlayer(
       src: `https://www.youtube.com/embed/${encodeURIComponent(
         videoId,
       )}?enablejsapi=1&playsinline=1&rel=0${start}`,
-      title: tr('YouTube 视频', 'YouTube video'),
+      title: tr('YouTube 视频', 'YouTube video', 'YouTube の動画'),
       allow: 'accelerometer; autoplay; encrypted-media; picture-in-picture',
       allowfullscreen: 'true',
     },
@@ -437,7 +457,7 @@ function createBilibiliPlayer(
   const iframe = container.createEl('iframe', {
     cls: 'vs-reader-iframe',
     attr: {
-      title: tr('Bilibili 视频', 'Bilibili video'),
+      title: tr('Bilibili 视频', 'Bilibili video', 'Bilibili の動画'),
       allow: 'autoplay; fullscreen',
       allowfullscreen: 'true',
     },
@@ -446,6 +466,7 @@ function createBilibiliPlayer(
     text: tr(
       'B站嵌入播放器不提供稳定的播放时间事件：点击文稿可跳转，播放时暂不自动跟随。',
       'The Bilibili embedded player has no reliable playback time: clicking the transcript jumps, but it does not follow along while playing.',
+      'Bilibili の埋め込みプレーヤーは再生位置を正しく返しません。文字起こしをクリックすると移動しますが、再生中は追従しません。',
     ),
     cls: 'vs-hint is-warning',
   });
@@ -587,6 +608,7 @@ async function toggleHighlight(
       tr(
         `保存重点失败：${error instanceof Error ? errorMessage(error) : String(error)}`,
         `Could not save the highlight: ${error instanceof Error ? errorMessage(error) : String(error)}`,
+        `ハイライトを保存できませんでした：${error instanceof Error ? errorMessage(error) : String(error)}`,
       ),
     );
   }
