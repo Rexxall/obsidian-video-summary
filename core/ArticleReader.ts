@@ -1,4 +1,4 @@
-import { detectPlatform } from './Platform';
+import { detectPlatform, isOtherVideoSite } from './Platform';
 
 /**
  * A link to an ordinary web page: an article, a blog post, a paper's page. Its text is read
@@ -17,6 +17,8 @@ export function isArticleLink(url: string | undefined): boolean {
   // A WeChat article is read as a page; one with a video in it goes to the backend instead.
   const platform = detectPlatform(parsed.href);
   if (platform !== 'other' && platform !== 'wechat') return false;
+  // A video site the backend does not take: its page is a player, not an article.
+  if (isOtherVideoSite(parsed.href)) return false;
   // Media and documents the backend or a reader handles better than a page parser.
   return !/\.(mp4|m4a|mp3|wav|webm|mov|mkv|flac|ogg|pdf|zip)$/i.test(parsed.pathname);
 }
