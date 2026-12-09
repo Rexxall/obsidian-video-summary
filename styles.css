@@ -2157,8 +2157,15 @@ body {
   justify-content: flex-end;
   gap: 6px 10px;
   padding: 8px 12px;
+  position: relative;
 }
-.video-summary-view .vs-nobackend-row + .vs-nobackend-row {
+/* Separators start under the text, as in an iOS list */
+.video-summary-view .vs-nobackend-row + .vs-nobackend-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 12px;
   border-top: 1px solid var(--vs-line);
 }
 .video-summary-view .vs-nobackend-text {
