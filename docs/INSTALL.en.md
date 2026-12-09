@@ -6,20 +6,31 @@ Video Summary has two parts: the Obsidian plugin, and a backend that runs on you
 Docker and fetches subtitles or audio, transcribes, and asks a model for the summary. A start script
 sets the backend up; no coding is needed.
 
-**About 10 minutes in all.** The backend is a ready-made image of about 550 MB; the first
-download usually takes 1–5 minutes.
+Captioned YouTube and Bilibili videos and pasted transcripts need no backend: one summary model
+and the browser extension are enough, see [path A in the README](../README.md#a-no-backend).
+
+**How long:** about 10 minutes with Docker running and a key in hand; the backend image is about
+550 MB and usually downloads in 1–5 minutes. Starting from nothing (installing Docker, signing up
+with a model provider and paying), allow 30–60 minutes. If the image cannot be downloaded and is
+built locally instead, add about 10 minutes.
 
 ## On macOS: set it up from the settings page
 
-Tested on macOS only. On Windows use the start script below; on Linux either works.
+Tested on macOS only. On Windows and Linux use the start script below.
 
 1. Install the plugin and [OrbStack](https://orbstack.dev) or
    [Docker Desktop](https://www.docker.com/products/docker-desktop/), and open Docker. If it is
    missing or not running, the settings page says so and links to the downloads.
-2. Open **Settings → Video Summary → Backend**. Choose the **Summary model** (DeepSeek by default;
-   SiliconFlow, Qwen, Kimi, Gemini or your own address), then add the **Summary key** and the
-   **Speech-to-text key**. Keys are kept in Obsidian's secret storage (Obsidian 1.11.4 or newer),
-   not in the vault and not in `data.json`.
+2. Open **Settings → Video Summary → Connection** (press **Manage** if it is folded). Under
+   **Model**, choose a **Provider**: a new install preselects Anthropic, or the first of Anthropic,
+   OpenAI, Gemini and DeepSeek whose key is already in the Keychain. DeepSeek is the cheapest we
+   measured (see the [README](../README.md#a-no-backend)). The backend runs in Docker and cannot use
+   Claude Code or Codex on this computer, so pick a provider. Add its **API key**, then the
+   **Speech-to-text key** from [SiliconFlow](https://cloud.siliconflow.cn/account/ak) (China site),
+   used only for videos without captions and for local audio and video; its free model is refused
+   while the balance is zero, so top up a small amount once, or leave the key empty for now. Keys
+   are kept in Obsidian's secret storage (Obsidian 1.11.4 or newer), not in the vault and not in
+   `data.json`.
 3. Press **Install and start**. The plugin writes the backend folder (`~/video-summary-backend`:
    `compose.yaml`, `.env` with a random token, `uploads`, `cookies`) and remembers the address and
    token itself, so there is no connection code to copy. It then opens a Terminal window that
@@ -39,7 +50,7 @@ in about half a minute; `.env` is not involved. The plugin hands keys to the bac
 record; the backend keeps them in its own Docker volume. Other backends, the port, the backend
 folder and a mirror for the image are under **Advanced**.
 
-## With the start script (Windows, or by choice)
+## With the start script (Windows, Linux, or by choice)
 
 A backend installed this way is adopted by the plugin as it is; its connection code keeps working.
 On macOS the connection-code steps are under **Settings → Video Summary → Advanced**.
@@ -52,9 +63,10 @@ On macOS the connection-code steps are under **Settings → Video Summary → Ad
   `<vault>/.obsidian/plugins/video-summary/`.
 - **Docker:** install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows,
   macOS) or [OrbStack](https://orbstack.dev) (macOS) and start it.
-- **Keys:** one for an OpenAI-compatible chat model (default DeepSeek, `deepseek-flash`), and
-  optionally a [SiliconFlow](https://cloud.siliconflow.cn/account/ak) key for speech-to-text of
-  videos without subtitles (its SenseVoice model is free).
+- **Keys:** one for an OpenAI-compatible chat model (the script's default is DeepSeek,
+  `deepseek-flash`), and, for videos without subtitles and local files, a
+  [SiliconFlow](https://cloud.siliconflow.cn/account/ak) key for speech-to-text (its SenseVoice
+  model is free, but refused while the balance is zero).
 
 ### 2. Download the backend and start it
 
@@ -80,7 +92,8 @@ copies it to the clipboard. The code is the backend's password; keep it private.
 
 ### 3. Paste the code, check, trial run
 
-In Obsidian, open **Settings → Video Summary → First-run setup**: paste the code, run the
+In Obsidian, open **Settings → Video Summary → Advanced → First-run setup** (on Windows it sits
+under **Connection**): paste the code, run the
 **Full check**, then the **Trial run**. Each failing check says what to change. Bilibili login is
 optional; after it, Bilibili videos use their own subtitles instead of speech-to-text.
 
