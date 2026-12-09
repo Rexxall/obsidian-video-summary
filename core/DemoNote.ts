@@ -327,6 +327,21 @@ function demoContent(): DemoContent {
 
 export const DEMO_NOTE_NAME = () => demoContent().name;
 
+/** Before the Japanese example existed, a Japanese UI got the English one under this name. */
+const EARLIER_JA_NAME = 'Video Summary example (demo, safe to delete).md';
+
+/**
+ * Where the example note is or goes: an example a Japanese UI already made under the earlier
+ * English name is opened again instead of making a second one.
+ */
+export function demoNotePath(exists: (path: string) => boolean): string {
+  const name = DEMO_NOTE_NAME();
+  if (interfaceLanguage() === 'ja' && !exists(name) && exists(EARLIER_JA_NAME)) {
+    return EARLIER_JA_NAME;
+  }
+  return name;
+}
+
 export function demoNoteContent(): string {
   const demo = demoContent();
   return [

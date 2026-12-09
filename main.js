@@ -5260,6 +5260,14 @@ function demoContent() {
   }
 }
 var DEMO_NOTE_NAME = () => demoContent().name;
+var EARLIER_JA_NAME = "Video Summary example (demo, safe to delete).md";
+function demoNotePath(exists) {
+  const name = DEMO_NOTE_NAME();
+  if (interfaceLanguage() === "ja" && !exists(name) && exists(EARLIER_JA_NAME)) {
+    return EARLIER_JA_NAME;
+  }
+  return name;
+}
 function demoNoteContent() {
   const demo = demoContent();
   return [
@@ -32718,7 +32726,9 @@ Suggestion: ${result.hint}`) : "";
   }
   /** Open (or create) the demo note: a real processed result, made without any backend. */
   async openDemoNote() {
-    const path = DEMO_NOTE_NAME();
+    const path = demoNotePath(
+      (name) => this.app.vault.getAbstractFileByPath(name) instanceof import_obsidian35.TFile
+    );
     let file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof import_obsidian35.TFile)) {
       const created = await this.app.vault.create(path, demoNoteContent());

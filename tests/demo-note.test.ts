@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { demoNoteContent, DEMO_NOTE_NAME } from '../core/DemoNote';
+import { demoNoteContent, demoNotePath, DEMO_NOTE_NAME } from '../core/DemoNote';
 import { setInterfaceLanguage } from '../utils/i18n';
 
 test('the demo note is marked as a demo and carries a full processed result', () => {
@@ -91,4 +91,40 @@ test('the demo note points to the Connection settings, in every language', () =>
       setInterfaceLanguage('zh');
     }
   }
+});
+
+test('a Japanese UI opens the example note made earlier under the English name', () => {
+  const earlier = 'Video Summary example (demo, safe to delete).md';
+  setInterfaceLanguage('ja');
+  try {
+    assert.equal(
+      demoNotePath((path) => path === earlier),
+      earlier,
+    );
+    // No earlier note: a new one gets the Japanese name.
+    assert.equal(
+      demoNotePath(() => false),
+      DEMO_NOTE_NAME(),
+    );
+    // A Japanese note already there is the one opened.
+    assert.equal(
+      demoNotePath(() => true),
+      DEMO_NOTE_NAME(),
+    );
+  } finally {
+    setInterfaceLanguage('zh');
+  }
+  setInterfaceLanguage('en');
+  try {
+    assert.equal(
+      demoNotePath(() => false),
+      earlier,
+    );
+  } finally {
+    setInterfaceLanguage('zh');
+  }
+  assert.equal(
+    demoNotePath((path) => path === earlier),
+    DEMO_NOTE_NAME(),
+  );
 });

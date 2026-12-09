@@ -37,7 +37,7 @@ import {
   type SettingDefinitionItem,
 } from 'obsidian';
 import { setInterfaceLanguage } from './utils/i18n';
-import { DEMO_NOTE_NAME, demoNoteContent } from './core/DemoNote';
+import { demoNoteContent, demoNotePath } from './core/DemoNote';
 import { VideoSummaryModal } from './modals';
 import { BatchProcessingModal } from './BatchProcessingModal';
 import {
@@ -2392,7 +2392,9 @@ export default class VideoSummaryPlugin extends Plugin {
 
   /** Open (or create) the demo note: a real processed result, made without any backend. */
   async openDemoNote() {
-    const path = DEMO_NOTE_NAME();
+    const path = demoNotePath(
+      (name) => this.app.vault.getAbstractFileByPath(name) instanceof TFile,
+    );
     let file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
       const created = await this.app.vault.create(path, demoNoteContent());
