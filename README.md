@@ -17,7 +17,7 @@
 ## Start in three steps
 
 1. Install **Video Summary** from _Settings → Community plugins → Browse_ and enable it. **See an example note** in the side panel shows a finished note before you set anything up.
-2. Set up the backend in _Settings → Video Summary → Backend_ (macOS): choose a model, add your keys, press **Install and start**, and press Return once in the Terminal window that opens to download the backend. The check and a trial run follow by themselves. On Windows, use the [start script](INSTALL.md).
+2. Set up the backend in _Settings → Video Summary → Connection_ (macOS): choose a model, add your keys, press **Install and start**, and press Return once in the Terminal window that opens to download the backend. The check and a trial run follow by themselves. On Windows, use the [start script](INSTALL.md).
 3. Paste a link into the side panel and press **Start**.
 
 **Needs** Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END -->+ on desktop and Docker Desktop or OrbStack. **Costs** nothing for the plugin and the backend; the summary model is billed by your provider (eight summaries, one of them 47 minutes, cost about ¥0.4 with DeepSeek off-peak on 2026-10-29). Step-by-step guide: [INSTALL.md](INSTALL.md) ([English](docs/INSTALL.en.md), [日本語](docs/INSTALL.ja.md)).
@@ -35,7 +35,7 @@ In Obsidian desktop, enable **Settings → General → Command line interface**.
 
 1. Install and enable Video Summary, then run **Open the Video Summary side panel** from the command palette.
 2. Press **See an example note**. It writes one finished note (an interview on reading papers in three passes), marked as a demo, so you can see the result before setting anything up.
-3. To process your own videos, install Docker Desktop or OrbStack and open **Settings → Video Summary → Backend**. On macOS: choose the summary model, add the summary key and the speech-to-text key (kept in Obsidian's secret storage), and press **Install and start**. The plugin writes the backend folder (`~/video-summary-backend`) and opens Terminal, which shows the command it will run and waits for you to press Return before downloading the 550 MB backend image. The plugin never downloads or updates anything by itself.
+3. To process your own videos, install Docker Desktop or OrbStack and open **Settings → Video Summary → Connection**. On macOS: choose the summary model, add the summary key and the speech-to-text key (kept in Obsidian's secret storage), and press **Install and start**. The plugin writes the backend folder (`~/video-summary-backend`) and opens Terminal, which shows the command it will run and waits for you to press Return before downloading the 550 MB backend image. The plugin never downloads or updates anything by itself.
 4. Back in Obsidian the page carries on alone: it hands the model and keys to the backend, runs the full check and a trial run. On Windows (not tested with this flow) use the start script and the connection code instead; see the [step-by-step guide](INSTALL.md) ([English](docs/INSTALL.en.md), [日本語](docs/INSTALL.ja.md)).
 5. Paste a link into the side panel and press **Start**.
 
@@ -46,23 +46,24 @@ In Obsidian desktop, enable **Settings → General → Command line interface**.
 
 - **Input:** one link, several links (one per line), a file in the backend's `uploads/` folder, a pasted transcript, or a note with a `link` property. The `obsidian://video-summary` URI and the [browser extension](browser-extension/README.md) capture a link from outside Obsidian.
 - **Transcript:** a pasted transcript first, then the video's own subtitles (Bilibili: uploader subtitles, then Bilibili AI subtitles; danmaku are never used; TikTok: its captions), then speech-to-text. YouTube and Bilibili work best; Douyin, TikTok, X and Xiaohongshu often need cookies. A WeChat article with an uploaded video is transcribed; one without becomes an article note. Details: [platform matrix](docs/PLATFORM_CAPABILITY_MATRIX.md).
-- **Note:** summary, key points and a timestamped transcript, shaped for the kind of video (course, interview, tutorial, news, meeting, review). Reprocessing replaces only the plugin's own blocks; if you edit the note while it runs, the plugin stops instead of overwriting.
+- **Note:** summary, key points and a timestamped transcript, shaped for the kind of video (course, interview, tutorial, news, meeting, review). Running a finished video again, from the note or its library row, writes a copy beside it and keeps the old note; reprocessing an unfinished note replaces only the plugin's own blocks, and stops if you edit the note while it runs. Notes keep their records through renames, moves, copies and sync; **Reconnect this note to its video record** joins one that lost it.
 - **Evidence mode:** timed segments, claims with their source and confidence, and a watch, skim or skip verdict with the best ranges.
-- **Reader:** the video beside its transcript, click a line to seek, keep highlights. Local media and YouTube follow playback; Bilibili seeks on click.
+- **Reader:** the video beside its transcript, click a line to seek, keep highlights. Local media and YouTube follow playback; Bilibili seeks on click. A time in a note plays that second in the reader beside it; Cmd/Ctrl-click opens the browser.
 - **Learning:** optional flashcards and questions with a local review schedule.
 - **Across videos:** one search over transcripts and evidence, a claim matrix for two or more videos, and playlists compiled into a course without calling the model.
 - **Side panel:** the open note, the input, jobs with their stage, elapsed time, cancel and retry, and a library of every video note. Turn on preview to confirm each result before it touches a note.
+- **Settings:** open on a sample note; click its properties, frames, times or quotes to jump to the setting behind them. In a video note, right-click a part, such as a quote or a frame, to change its setting. A writing style or quote format you edited stays yours when the preset improves: **Compare** shows both, then **Keep mine**, **Edit merged** or **Use new preset**.
 
 The note reads what is said. With **Read the screen (agy on this computer)** on, for tutorials and courses or for every video, agy (Antigravity) also watches the picture at 720p, and the note is written from both: code, interfaces and slide text sit next to the part of the summary they belong to, each with its frame. Each frame folds to one line with a thumbnail until you open it. It needs Antigravity and a backend on this computer and uses your own Gemini quota; off by default. What the backend does, what the n8n workflow looks like and where to find errors: [backend capability matrix](docs/BACKEND_CAPABILITY_MATRIX.md).
 
 <table>
 <tr>
 <td width="50%"><img src="docs/screenshots/first-open.png" alt="Side panel before a backend is connected"><br>Before setup, the side panel offers the first-run setup or an example note.</td>
-<td width="50%"><img src="docs/screenshots/setup.png" alt="First-run setup in the settings"><br>First-run setup: paste the connection code, check, trial run, optional Bilibili login.</td>
+<td width="50%"><img src="docs/screenshots/setup.png" alt="Settings page with the connection line and a sample note"><br>Settings open on a sample note; click a part to reach its setting.</td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/setup-check.jpg" alt="Full check results"><br>The full check names each failing part and what to change.</td>
-<td width="50%"><img src="docs/screenshots/batch.jpg" alt="Batch processing"><br>Several links at once, one per line, each with its own progress.</td>
+<td width="50%"><img src="docs/screenshots/setup-check.jpg" alt="Backend check-up"><br>The backend check-up: Docker, the container, the service and the workflow.</td>
+<td width="50%"><img src="docs/screenshots/batch.jpg" alt="Batch processing"><br>Batch: pick video notes in the vault, or import a playlist as a course.</td>
 </tr>
 </table>
 
@@ -71,12 +72,12 @@ The note reads what is said. With **Read the screen (agy on this computer)** on,
 <details>
 <summary><b>What you need and what it costs</b></summary>
 
-| Part            | What it is                                                                                         | Cost                                                                                                                                                                |
-| --------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The plugin      | Obsidian desktop                                                                                   | Free, no account                                                                                                                                                    |
-| Backend hosting | n8n with yt-dlp and ffmpeg in Docker on your own computer, started by the script                   | Free: Docker Desktop or OrbStack, free for personal use; no server to rent                                                                                          |
-| Speech-to-text  | SiliconFlow `SenseVoiceSmall`, used only for videos without subtitles and for local audio or video | The model is free, but SiliconFlow refuses even free models while the account balance is zero; top up a small amount once                                           |
-| Summary model   | DeepSeek `deepseek-flash` by default, or any OpenAI-compatible model                               | Billed per token by the provider. In our test on 2026-10-29, eight summaries including a 47-minute video cost about ¥0.4 off-peak. Check the provider's price page. |
+| Part            | What it is                                                                                                                        | Cost                                                                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The plugin      | Obsidian desktop                                                                                                                  | Free, no account                                                                                                                                                    |
+| Backend hosting | n8n with yt-dlp and ffmpeg in Docker on your own computer, started by the script                                                  | Free: Docker Desktop or OrbStack, free for personal use; no server to rent                                                                                          |
+| Speech-to-text  | SiliconFlow `SenseVoiceSmall`, used only for videos without subtitles and for local audio or video                                | The model is free, but SiliconFlow refuses even free models while the account balance is zero; top up a small amount once                                           |
+| Summary model   | The model you choose: OpenAI, Anthropic, Gemini, DeepSeek, Ollama and more, or Claude Code or Codex on this computer (light tier) | Billed per token by the provider. In our test on 2026-10-29, eight summaries including a 47-minute video cost about ¥0.4 off-peak. Check the provider's price page. |
 
 Bilibili login is optional and free: scan a QR code in the setup wizard to let the backend read Bilibili subtitles and AI subtitles.
 
@@ -85,21 +86,19 @@ Bilibili login is optional and free: scan a QR code in the setup wizard to let t
 <details>
 <summary><b>Commands and settings</b></summary>
 
-Run these from the command palette:
+Run these from the command palette (names follow Obsidian's language):
 
-- `快速总结当前笔记` (quick summary of the current note)
-- `将当前笔记全文作为文稿总结` (summarise the note's text as a transcript)
-- `快速提取文稿` (transcript only)
-- `收集当前笔记里的视频链接到侧栏` (collect the note's video links into the side panel)
-- `更新视频信息（不改正文）` (refresh video details without touching the body)
-- `批量处理视频` (batch)
-- `搜索跨模态视频记忆`, `生成多视频论点实验室`, `复习当前视频的学习卡`, `复习所有到期的视频学习卡`
-- `读画面：把视频画面要点补进当前笔记` (read the screen into the current note)
-- `用本地可复现工件重新处理`, `生成或安全更新视频库 Base`, `标记为非视频笔记`
+- **Quick summary of the current note**, **Summarise the whole note as a transcript**, **Quick transcript**
+- **Process the current note again**, **Process all pending videos**, **Batch process videos**, **Test the current video backend**
+- **Collect the video links in this note into the side panel**
+- **Update video info (body unchanged)**, **Update video info and rename**
+- **Read the screen into the current note**
+- **Search video memory across media**, **Build a multi-video claim lab**, **Review this video's learning cards**, **Review all due video learning cards**
+- **Reconnect this note to its video record**, **Process again from the local reproducible artifact**, **Create or safely update the video library view (.base file)**, **Mark as not a video note**
 
 Command IDs changed in 2.6.0; hotkeys set on a manually installed 2.4.1 need setting again.
 
-Settings cover the backend and webhook profiles (each with its own Header Auth secret, which the bundled workflow requires), output folder and file names, language, depth, content type, cache, batch concurrency, cookies, and request field names for custom n8n workflows. The cache reuses a result only when the source and every processing option match.
+Settings start with one line on the connection (model and backend fold under it until something needs fixing) and the sample note, then group by what you decide: what notes say, where they go and how they open, the Ithaca theme, and Advanced (timeouts, parallelism, cache, browser extension, other backends and their Header Auth secrets, connection code, cookies, request field names for custom n8n workflows, debug log). The cache reuses a result only when the source and every processing option match.
 
 </details>
 
@@ -128,9 +127,9 @@ The plugin does not include client-side telemetry, analytics, advertising or a s
 
 **Local cache.** Processing results, evidence, learning progress and Bilibili cover addresses are kept as files under the plugin's `data/` folder (results and covers in `data/cache/`), not in `data.json` and not in the browser's local storage. **Clear all** in the cache settings removes cached results.
 
-**Local port for the browser extension.** Off until you turn on **Receive in the background**. Then, on desktop, the plugin listens on `127.0.0.1` (port 27183 by default, changeable) so the browser extension can hand it a video without bringing Obsidian forward. It accepts a request only with the pairing code shown under **Settings → Video Summary → Browser extension**, refuses requests from web pages, and does nothing but what an `obsidian://video-summary` link does. Turn it off there.
+**Local port for the browser extension.** Off until you turn on **Receive in the background**. Then, on desktop, the plugin listens on `127.0.0.1` (port 27183 by default, changeable) so the browser extension can hand it a video without bringing Obsidian forward. It accepts a request only with the pairing code shown under **Settings → Video Summary → Advanced**, refuses requests from web pages, and does nothing but what an `obsidian://video-summary` link does. Turn it off there.
 
-**Network use.** Besides your backend, the plugin contacts your summary model's address for light-tier jobs (only when a job carries a transcript and the light tier is on), and video platforms directly for playlist import (`youtube.com`, `api.bilibili.com`), Bilibili covers (`api.bilibili.com`), short-link expansion, the QR login in first-run setup (`passport.bilibili.com`; the resulting login goes only to your backend) and the embedded YouTube or Bilibili player; those hosts see your IP address. Covers load only over HTTPS from known platform media hosts. Markdown written by the model has its images, embeds and active HTML neutralised before it is shown or saved.
+**Network use.** Besides your backend, the plugin contacts your summary model's address for light-tier jobs (only when a job carries a transcript and the light tier is on), and video platforms directly for playlist import (`youtube.com`, `api.bilibili.com`), Bilibili covers (`api.bilibili.com`), short-link expansion, the QR login in first-run setup (`passport.bilibili.com`; the resulting login goes only to your backend) and the embedded YouTube or Bilibili player; those hosts see your IP address. **Report a problem** and **Suggest a feature** at the bottom of the settings open GitHub's issue form in your browser with the plugin version, Obsidian version and operating system filled in, and nothing from your vault. Covers load only over HTTPS from known platform media hosts. Markdown written by the model has its images, embeds and active HTML neutralised before it is shown or saved.
 
 **Node and Electron access** (desktop only). `fs` and `path` list the files in the cookies folder and read their size and age, never their contents. `http` and `https` send one request to a short link and read only its `Location` header, and stream the summary model's reply for light-tier jobs. Electron's `shell.openPath` shows a folder in Finder or Explorer.
 
