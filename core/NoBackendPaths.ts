@@ -4,6 +4,7 @@
  */
 import type { ProcessingMode, VideoInput } from '../types';
 import { youTubeVideoId } from './NoteStyle';
+import { detectPlatform } from './Platform';
 import { type LiteDecision, linkWantsPageCapture } from './LiteRunner';
 
 /** Video Summary Capture in the Chrome Web Store (Chrome, Edge, Brave and other Chromium browsers). */
@@ -103,6 +104,13 @@ export interface TurnedAway {
   infoOnly?: boolean;
   /** Transcript-only mode: the light tier takes a transcript without a summary model. */
   modelFree?: boolean;
+  /** Only links from sites the backend does not take either ("Unsupported video platform"). */
+  unsupported?: boolean;
+}
+
+/** The backend takes links from the platforms it knows; any other site it turns down. */
+export function backendTakesLink(url: string): boolean {
+  return detectPlatform(url) !== 'other';
 }
 
 export function describeTurnedAway(
@@ -125,6 +133,7 @@ export function describeTurnedAway(
   if (options.fromNote) away.fromNote = true;
   if (mode === 'info-only') away.infoOnly = true;
   if (mode === 'transcript-only') away.modelFree = true;
+  if (!away.local && urls.length > 0 && !urls.some(backendTakesLink)) away.unsupported = true;
   return away;
 }
 
@@ -147,6 +156,7 @@ export function mergeTurnedAway(a: TurnedAway, b: TurnedAway): TurnedAway {
   if (a.fromNote && b.fromNote) merged.fromNote = true;
   if (a.infoOnly && b.infoOnly) merged.infoOnly = true;
   if (a.modelFree && b.modelFree) merged.modelFree = true;
+  if (a.unsupported && b.unsupported) merged.unsupported = true;
   return merged;
 }
 
@@ -160,9 +170,15 @@ export type NoBackendAction = 'model' | 'extension' | 'paste' | 'backend';
 /**
  * At most three, the most direct first. Both no-backend paths need a summary model, so without
  * one choosing it comes first and the paste path waits until the card is drawn again. A note run
- * again has no box to paste into, so only the extension is offered there.
+ * again has no box to paste into, so only the extension is offered there. A site the backend
+ * does not take is offered only the paste box.
  */
 export function noBackendActions(away: TurnedAway, modelReady: boolean): NoBackendAction[] {
+  // A site the backend does not take: setting one up would not help, only a pasted transcript.
+  if (away.unsupported) {
+    if (away.fromNote || away.infoOnly) return [];
+    return modelReady ? ['paste'] : ['model', 'paste'];
+  }
   if (away.infoOnly) return ['backend'];
   const paths: NoBackendAction[] = away.fromNote
     ? away.capture

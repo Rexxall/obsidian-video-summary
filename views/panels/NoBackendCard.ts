@@ -27,6 +27,15 @@ function openStorePage() {
 }
 
 function title(away: TurnedAway): string {
+  if (away.unsupported) {
+    return away.count > 1
+      ? tr(
+          `${away.count} 条链接的网站不支持`,
+          `${away.count} links are from sites that are not supported`,
+          `${away.count} 件のリンクは対応していないサイトです`,
+        )
+      : tr('不支持这个网站', 'This site is not supported', 'このサイトには対応していません');
+  }
   if (away.count > 1) {
     return tr(
       `${away.count} 条要后端才能处理`,

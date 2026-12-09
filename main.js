@@ -15116,6 +15116,9 @@ function routeJob(decision2, neverSetUp) {
   if (!neverSetUp) return "backend";
   return decision2.why === "no-key" ? "model" : "away";
 }
+function backendTakesLink(url) {
+  return detectPlatform2(url) !== "other";
+}
 function describeTurnedAway(inputs, mode, options = {}) {
   const urls = inputs.map((input) => (input.url || "").trim()).filter(Boolean);
   const files = inputs.flatMap(
@@ -15132,6 +15135,7 @@ function describeTurnedAway(inputs, mode, options = {}) {
   if (options.fromNote) away.fromNote = true;
   if (mode === "info-only") away.infoOnly = true;
   if (mode === "transcript-only") away.modelFree = true;
+  if (!away.local && urls.length > 0 && !urls.some(backendTakesLink)) away.unsupported = true;
   return away;
 }
 function mergeTurnedAway(a, b) {
@@ -15148,12 +15152,17 @@ function mergeTurnedAway(a, b) {
   if (a.fromNote && b.fromNote) merged.fromNote = true;
   if (a.infoOnly && b.infoOnly) merged.infoOnly = true;
   if (a.modelFree && b.modelFree) merged.modelFree = true;
+  if (a.unsupported && b.unsupported) merged.unsupported = true;
   return merged;
 }
 function localFilesField(away) {
   return [...new Set(away?.files ?? [])].join(", ");
 }
 function noBackendActions(away, modelReady) {
+  if (away.unsupported) {
+    if (away.fromNote || away.infoOnly) return [];
+    return modelReady ? ["paste"] : ["model", "paste"];
+  }
   if (away.infoOnly) return ["backend"];
   const paths = away.fromNote ? away.capture ? ["extension"] : [] : away.capture ? ["extension", "paste"] : ["paste"];
   if (paths.length === 0) return ["backend"];
@@ -17853,6 +17862,13 @@ function openStorePage() {
   window.open(CAPTURE_STORE_URL, "_blank", "noopener,noreferrer");
 }
 function title(away) {
+  if (away.unsupported) {
+    return away.count > 1 ? tr(
+      `${away.count} \u6761\u94FE\u63A5\u7684\u7F51\u7AD9\u4E0D\u652F\u6301`,
+      `${away.count} links are from sites that are not supported`,
+      `${away.count} \u4EF6\u306E\u30EA\u30F3\u30AF\u306F\u5BFE\u5FDC\u3057\u3066\u3044\u306A\u3044\u30B5\u30A4\u30C8\u3067\u3059`
+    ) : tr("\u4E0D\u652F\u6301\u8FD9\u4E2A\u7F51\u7AD9", "This site is not supported", "\u3053\u306E\u30B5\u30A4\u30C8\u306B\u306F\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093");
+  }
   if (away.count > 1) {
     return tr(
       `${away.count} \u6761\u8981\u540E\u7AEF\u624D\u80FD\u5904\u7406`,
@@ -24762,7 +24778,15 @@ var JobService = class {
     const box = fragment.createDiv({ cls: "vs-backend-notice" });
     box.createDiv({
       cls: "vs-backend-notice-title",
-      text: away.count > 1 ? tr(
+      text: away.unsupported ? away.count > 1 ? tr(
+        `${away.count} \u7BC7\u6CA1\u6709\u5F00\u59CB\uFF1A\u7F51\u7AD9\u4E0D\u652F\u6301`,
+        `${away.count} notes not started: their sites are not supported`,
+        `${away.count} \u4EF6\u306F\u958B\u59CB\u3057\u3066\u3044\u307E\u305B\u3093\uFF1A\u5BFE\u5FDC\u3057\u3066\u3044\u306A\u3044\u30B5\u30A4\u30C8\u3067\u3059`
+      ) : tr(
+        "\u6CA1\u6709\u5F00\u59CB\uFF1A\u4E0D\u652F\u6301\u8FD9\u4E2A\u7F51\u7AD9",
+        "Not started: this site is not supported",
+        "\u958B\u59CB\u3057\u3066\u3044\u307E\u305B\u3093\uFF1A\u3053\u306E\u30B5\u30A4\u30C8\u306B\u306F\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093"
+      ) : away.count > 1 ? tr(
         `${away.count} \u7BC7\u6CA1\u6709\u5F00\u59CB\uFF1A\u8981\u540E\u7AEF`,
         `${away.count} notes not started: they need the backend`,
         `${away.count} \u4EF6\u306F\u958B\u59CB\u3057\u3066\u3044\u307E\u305B\u3093\uFF1A\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059`
@@ -24772,15 +24796,17 @@ var JobService = class {
         "\u958B\u59CB\u3057\u3066\u3044\u307E\u305B\u3093\uFF1A\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059"
       )
     });
-    const button = box.createEl("button", {
-      text: tr("\u67E5\u770B\u529E\u6CD5", "See options", "\u65B9\u6CD5\u3092\u898B\u308B"),
-      attr: { type: "button" }
-    });
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      this.awayNotice?.hide();
-      void this.plugin.showJobsPanel();
-    });
+    if (noBackendActions(away, true).length > 0) {
+      const button = box.createEl("button", {
+        text: tr("\u67E5\u770B\u529E\u6CD5", "See options", "\u65B9\u6CD5\u3092\u898B\u308B"),
+        attr: { type: "button" }
+      });
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.awayNotice?.hide();
+        void this.plugin.showJobsPanel();
+      });
+    }
     this.awayNotice = new import_obsidian26.Notice(fragment, AWAY_NOTICE_MS);
   }
   /**

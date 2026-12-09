@@ -97,7 +97,10 @@ void test('turned-away inputs say what kind they are and whether the extension c
   assert.equal(bili.capture, true);
   assert.equal(bili.youtube, false);
 
-  const other = describeTurnedAway([{ url: 'https://vimeo.com/76979871' }], 'summary');
+  const other = describeTurnedAway(
+    [{ url: 'https://www.tiktok.com/@someone/video/7300000000000000000' }],
+    'summary',
+  );
   assert.equal(other.capture, false);
   assert.equal(other.local, false);
 
@@ -121,7 +124,10 @@ void test('the card offers at most three actions, a model first when none is rea
   assert.deepEqual(noBackendActions(yt, true), ['extension', 'paste', 'backend']);
   assert.deepEqual(noBackendActions(yt, false), ['model', 'extension', 'backend']);
 
-  const other = describeTurnedAway([{ url: 'https://vimeo.com/76979871' }], 'summary');
+  const other = describeTurnedAway(
+    [{ url: 'https://www.tiktok.com/@someone/video/7300000000000000000' }],
+    'summary',
+  );
   assert.deepEqual(noBackendActions(other, true), ['paste', 'backend']);
   assert.deepEqual(noBackendActions(other, false), ['model', 'paste', 'backend']);
 
@@ -166,11 +172,14 @@ void test('a job goes to the light tier, the backend, a model wait, or is not qu
 
 void test('turned-away local files keep their names, to be put back in the box', () => {
   const mixed = describeTurnedAway(
-    [{ localFile: 'lecture-01.mp4' }, { url: 'https://vimeo.com/76979871' }],
+    [
+      { localFile: 'lecture-01.mp4' },
+      { url: 'https://www.tiktok.com/@someone/video/7300000000000000000' },
+    ],
     'summary',
   );
   assert.deepEqual(mixed.files, ['lecture-01.mp4']);
-  assert.deepEqual(mixed.urls, ['https://vimeo.com/76979871']);
+  assert.deepEqual(mixed.urls, ['https://www.tiktok.com/@someone/video/7300000000000000000']);
 });
 
 void test('a note run from the library or the extension is not offered the paste box', () => {
@@ -181,9 +190,13 @@ void test('a note run from the library or the extension is not offered the paste
   assert.deepEqual(noBackendActions(yt, true), ['extension', 'backend']);
   assert.deepEqual(noBackendActions(yt, false), ['model', 'extension', 'backend']);
 
-  const other = describeTurnedAway([{ url: 'https://vimeo.com/76979871' }], 'summary', {
-    fromNote: true,
-  });
+  const other = describeTurnedAway(
+    [{ url: 'https://www.tiktok.com/@someone/video/7300000000000000000' }],
+    'summary',
+    {
+      fromNote: true,
+    },
+  );
   assert.deepEqual(noBackendActions(other, true), ['backend']);
   assert.deepEqual(noBackendActions(other, false), ['backend']);
 
@@ -192,9 +205,13 @@ void test('a note run from the library or the extension is not offered the paste
 });
 
 void test('notes turned away one after another add up on one card', () => {
-  const a = describeTurnedAway([{ url: 'https://vimeo.com/76979871' }], 'summary', {
-    fromNote: true,
-  });
+  const a = describeTurnedAway(
+    [{ url: 'https://www.tiktok.com/@someone/video/7300000000000000000' }],
+    'summary',
+    {
+      fromNote: true,
+    },
+  );
   const b = describeTurnedAway([{ url: 'https://youtu.be/dQw4w9WgXcQ' }], 'summary', {
     fromNote: true,
   });
@@ -205,18 +222,25 @@ void test('notes turned away one after another add up on one card', () => {
   assert.equal(all.youtube, true);
   assert.equal(all.local, true);
   assert.equal(all.fromNote, true);
-  assert.deepEqual(all.urls, ['https://vimeo.com/76979871', 'https://youtu.be/dQw4w9WgXcQ']);
+  assert.deepEqual(all.urls, [
+    'https://www.tiktok.com/@someone/video/7300000000000000000',
+    'https://youtu.be/dQw4w9WgXcQ',
+  ]);
   assert.deepEqual(all.files, ['a.mp4']);
   assert.equal(all.infoOnly, undefined);
 });
 
 void test('the same note turned away twice in a row counts once', () => {
-  const a = describeTurnedAway([{ url: 'https://vimeo.com/76979871' }], 'summary', {
-    fromNote: true,
-  });
+  const a = describeTurnedAway(
+    [{ url: 'https://www.tiktok.com/@someone/video/7300000000000000000' }],
+    'summary',
+    {
+      fromNote: true,
+    },
+  );
   const again = mergeTurnedAway(a, a);
   assert.equal(again.count, 1);
-  assert.deepEqual(again.urls, ['https://vimeo.com/76979871']);
+  assert.deepEqual(again.urls, ['https://www.tiktok.com/@someone/video/7300000000000000000']);
   const file = describeTurnedAway([{ localFile: 'a.mp4' }], 'summary', { fromNote: true });
   assert.equal(mergeTurnedAway(mergeTurnedAway(a, file), file).count, 2);
 });
@@ -245,4 +269,40 @@ void test('only a card that offers Choose a model waits for one', () => {
   assert.equal(asksForModel(modelFree), false);
   const other = describeTurnedAway([{ url: 'https://vimeo.com/1' }], 'summary', { fromNote: true });
   assert.equal(asksForModel(other), false);
+});
+
+void test('a site the backend does not take is offered only the paste box', () => {
+  for (const url of ['https://example.com/watch/12345', 'https://vimeo.com/76979871']) {
+    const away = describeTurnedAway([{ url }], 'summary');
+    assert.equal(away.unsupported, true, url);
+    assert.deepEqual(noBackendActions(away, true), ['paste']);
+    assert.deepEqual(noBackendActions(away, false), ['model', 'paste']);
+    assert.equal(asksForModel(away), true);
+    // Run from a note or info-only: nothing would help, so nothing is offered.
+    const note = describeTurnedAway([{ url }], 'summary', { fromNote: true });
+    assert.deepEqual(noBackendActions(note, false), []);
+    assert.equal(asksForModel(note), false);
+    assert.deepEqual(noBackendActions(describeTurnedAway([{ url }], 'info-only'), true), []);
+  }
+  // Supported sites, short links included, and local files still get the backend.
+  for (const url of [
+    'https://www.tiktok.com/@someone/video/7300000000000000000',
+    'https://b23.tv/abc123',
+    'https://vm.tiktok.com/ZM123/',
+    'youtube.com/watch?v=dQw4w9WgXcQ',
+  ]) {
+    assert.equal(describeTurnedAway([{ url }], 'summary').unsupported, undefined, url);
+  }
+  assert.equal(describeTurnedAway([{ localFile: 'a.mp4' }], 'summary').unsupported, undefined);
+  // One supported link in the set: the backend is still worth setting up.
+  const mixed = describeTurnedAway(
+    [{ url: 'https://example.com/a' }, { url: 'https://youtu.be/dQw4w9WgXcQ' }],
+    'summary',
+  );
+  assert.equal(mixed.unsupported, undefined);
+  const both = mergeTurnedAway(
+    describeTurnedAway([{ url: 'https://example.com/a' }], 'summary', { fromNote: true }),
+    describeTurnedAway([{ url: 'https://example.com/b' }], 'summary', { fromNote: true }),
+  );
+  assert.equal(both.unsupported, true);
 });

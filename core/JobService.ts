@@ -22,6 +22,7 @@ import {
   backendNeverSetUp,
   describeTurnedAway,
   mergeTurnedAway,
+  noBackendActions,
   routeJob,
   setupFactsOf,
 } from './NoBackendPaths';
@@ -387,8 +388,19 @@ export class JobService {
     const box = fragment.createDiv({ cls: 'vs-backend-notice' });
     box.createDiv({
       cls: 'vs-backend-notice-title',
-      text:
-        away.count > 1
+      text: away.unsupported
+        ? away.count > 1
+          ? tr(
+              `${away.count} 篇没有开始：网站不支持`,
+              `${away.count} notes not started: their sites are not supported`,
+              `${away.count} 件は開始していません：対応していないサイトです`,
+            )
+          : tr(
+              '没有开始：不支持这个网站',
+              'Not started: this site is not supported',
+              '開始していません：このサイトには対応していません',
+            )
+        : away.count > 1
           ? tr(
               `${away.count} 篇没有开始：要后端`,
               `${away.count} notes not started: they need the backend`,
@@ -400,15 +412,18 @@ export class JobService {
               '開始していません：バックエンドが必要です',
             ),
     });
-    const button = box.createEl('button', {
-      text: tr('查看办法', 'See options', '方法を見る'),
-      attr: { type: 'button' },
-    });
-    button.addEventListener('click', (event) => {
-      event.stopPropagation();
-      this.awayNotice?.hide();
-      void this.plugin.showJobsPanel();
-    });
+    // A site nobody can process: there are no options to see.
+    if (noBackendActions(away, true).length > 0) {
+      const button = box.createEl('button', {
+        text: tr('查看办法', 'See options', '方法を見る'),
+        attr: { type: 'button' },
+      });
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.awayNotice?.hide();
+        void this.plugin.showJobsPanel();
+      });
+    }
     this.awayNotice = new Notice(fragment, AWAY_NOTICE_MS);
   }
 
