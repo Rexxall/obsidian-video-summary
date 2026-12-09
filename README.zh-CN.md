@@ -13,20 +13,40 @@
 
 <img src="assets/readme/demo-light-tier.webp" width="100%" alt="在 Chrome 里看 YouTube 视频，按 Command Shift S，扩展提示已用字幕发送。Obsidian 侧栏里任务不经后端就跑完，从“最近完成”点开笔记往下滚。">
 
-<p align="center"><b>YouTube 不用开后端。</b>在有字幕的视频上按 ⌘⇧S，<a href="https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn">浏览器扩展</a>把字幕直接交给你的总结模型。</p>
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-zh-dark.svg">
   <img src="assets/readme/cards-zh-light.svg" width="100%" alt="什么都能放：链接、录音录像，或者一份文稿。直接成笔记：总结、要点和完整文稿。后端在你手里：在自己电脑上跑，用自己的密钥。">
 </picture>
 
-## 三步上手
+## 两种用法，选一种
 
-1. 在“设置 → 第三方插件 → 浏览”里搜索 **Video Summary**，安装并启用。侧栏里点 **看示例笔记**，不用配置就能先看到成品。
-2. 装后端（macOS）：在“设置 → Video Summary → 连接”里选模型、填密钥，点“安装并启动”，在弹出的终端窗口里按一次回车下载后端。之后的检查和试跑自动完成。Windows 用[启动脚本](INSTALL.md)。
-3. 在侧栏贴一个链接，点 **开始**。
+|            | **A. 不装后端**                           | **B. 装后端**                                                  |
+| ---------- | ----------------------------------------- | -------------------------------------------------------------- |
+| **能处理** | 有字幕的 YouTube 和 B 站视频；粘贴的文稿  | 另外还有没字幕的视频、本地音视频、抖音、TikTok、X、小红书      |
+| **要准备** | 一个总结模型                              | A 的全部，加 Docker Desktop 或 OrbStack                        |
+| **要多久** | 已有密钥约 5 分钟；现注册再加约 5–15 分钟 | Docker 已在运行、已有密钥约 10 分钟；什么都没有按 30–60 分钟算 |
 
-**需要** 桌面版 Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END --> 或更新，和 Docker Desktop 或 OrbStack。**费用** 插件和后端不要钱；总结模型由服务商按用量收费（2026-10-29 实测：8 次总结，其中一段 47 分钟，DeepSeek 非高峰时段共约 0.4 元）。详细步骤见 [安装教程](INSTALL.md)。
+### A. 不装后端
+
+1. 在“设置 → 第三方插件 → 浏览”里搜索 **Video Summary**，安装并启用。
+2. 打开“设置 → Video Summary → 连接 → 模型”，选 **服务商**，在 **API 密钥** 里添一把密钥（存进 Obsidian 的钥匙串）。服务商的密钥按用量收费：我们实测 DeepSeek 8 次总结共约 0.4 元人民币（2026-10-29），Gemini 有免费额度。本机的模型不用密钥：在 **本机** 一组里选已登录的 Claude Code、Codex；选 Ollama、LM Studio 的，还要在 **模型** 里选或填一个已经下载好的模型。**轻量档** 保持打开。
+3. 在 Chrome、Edge、Brave 等 Chromium 浏览器里装 [Video Summary Capture](https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn)（Firefox、Safari 不支持）。打不开应用商店时，到 [最新 Release](https://github.com/Rexxall/obsidian-video-summary/releases/latest) 的 **Other downloads** 下载 `video-summary-capture-<版本>.zip`，解压，打开 `chrome://extensions`，开 **开发者模式**，点 **加载已解压的扩展程序**，选这个文件夹。
+4. 打开扩展的 **设置**，填 **库名**，把 **主按钮** 改成 **在 Obsidian 里总结**，点 **保存**。
+5. 在有字幕的 YouTube 或 B 站视频页按 ⌘⇧S（Windows、Linux 是 Ctrl+Shift+S），笔记就写进库里。B 站的 AI 字幕要先在这个浏览器里登录 bilibili.com。
+
+**手里有文稿？** 在命令面板运行“打开视频总结侧栏”，把文稿贴进输入框，点 **开始**。想让笔记保留视频链接，就把链接贴进输入框，文稿贴进 **选项 → 手动文稿**。侧栏里只贴一个链接，要走后端。
+
+### B. 装后端
+
+后端自己取字幕和音频、转写语音，还能读它 `uploads/` 文件夹里的文件。
+
+1. 照 A 的第 1、2 步做，用服务商的密钥。后端跑在 Docker 里，用不了本机的 Claude Code 和 Codex。
+2. 要处理没字幕的视频和本地文件，在模型下面再填 **语音转写密钥**：[硅基流动](https://cloud.siliconflow.cn/account/ak) 的密钥。它的 SenseVoiceSmall 模型免费，但账户余额为 0 时会被拒绝，充值一两元即可。有字幕的视频用不到这把密钥。
+3. 装 [OrbStack](https://orbstack.dev) 或 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，打开它。
+4. macOS：在“连接 → 后端”里点 **安装并启动**，在弹出的终端窗口里按一次回车，下载约 550 MB 的后端镜像。之后的检查和试跑自动完成。Windows、Linux 用 [启动脚本](INSTALL.md#windows或者想用脚本安装)。
+5. 在侧栏贴一个链接，点 **开始**。
+
+**需要** 桌面版 Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END --> 或更新。**费用** 插件和后端不要钱；模型由服务商收费。详细步骤见 [安装教程](INSTALL.md)。
 
 截图和动图是英文界面。Obsidian 设为中文时，插件界面也是中文。
 
@@ -39,25 +59,25 @@
 ## 其余内容
 
 <details>
-<summary><b>第一次使用的完整步骤</b></summary>
+<summary><b>Windows 和 Linux：用启动脚本</b></summary>
 
-1. 安装并启用 Video Summary，在命令面板运行“打开视频总结侧栏”。
-2. 点 **看示例笔记**：插件会写一篇已经完成的笔记（一期讲“论文三遍读法”的访谈），标着“演示，可删除”，不用装任何东西就能先看到成品。
-3. 想处理自己的视频，先装 Docker Desktop 或 OrbStack，再打开 **设置 → Video Summary → 连接**。macOS 上：选总结模型，填总结密钥和语音转写密钥（存在 Obsidian 的钥匙串里），点 **安装并启动**。插件写好后端文件夹（`~/video-summary-backend`）并打开终端；终端先写明要运行的命令，等你按回车才下载约 550 MB 的后端镜像。插件不会自己下载或更新任何东西。
-4. 回到 Obsidian，设置页会自己把模型和密钥交给后端，做完整检查和一次试跑。Windows 还没有实测这条流程，请用启动脚本和连接码，见 [安装教程](INSTALL.md)。
-5. 在侧栏贴一个链接，点 **开始**。
+1. 到 [最新 Release](https://github.com/Rexxall/obsidian-video-summary/releases/latest) 的 **Other downloads** 下载 `video-summary-backend-<版本>.zip`，解压到笔记库以外的地方。
+2. 打开 Docker，运行 `start-windows.cmd`（Windows）或 `./vs-backend.sh`（Linux）。脚本会问总结密钥和语音转写密钥（直接回车跳过），下载后端，最后给出 **连接码**，已经复制到剪贴板。
+3. 在“设置 → Video Summary”里打开 **首次配置**（Windows 上在“连接”里，其他系统在“高级”里），点 **从剪贴板粘贴**，再点 **完整检查** 和 **试运行**。
+
+详细步骤和排错见 [安装教程](INSTALL.md#windows或者想用脚本安装)。
 
 </details>
 
 <details>
 <summary><b>需要什么、花多少钱</b></summary>
 
-| 部分       | 是什么                                                                                                                                                                           | 费用                                                                                                             |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| 插件本身   | Obsidian 桌面版插件                                                                                                                                                              | 免费，不用注册账号                                                                                               |
-| 后端运行   | 在你自己电脑的 Docker 里跑 n8n、yt-dlp 和 ffmpeg，由启动脚本装好                                                                                                                 | 免费：Docker Desktop 或 OrbStack 个人使用免费，不用租服务器                                                      |
-| 语音转文字 | 硅基流动 `SenseVoiceSmall`，只在视频没有字幕、或处理本地音视频时用                                                                                                               | 模型免费，但硅基流动账户余额为 0 时连免费模型也会拒绝，充值一两元即可                                            |
-| 总结模型   | 自己选：OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、通义千问、Kimi、智谱、硅基流动、Ollama、LM Studio 或任何兼容 OpenAI 格式的服务；轻量档还能用本机的 Claude Code 或 Codex | 服务商按词元收费。2026-10-29 实测：8 次总结（含一段 47 分钟的视频）在非高峰时段共约 0.4 元。以服务商价格页为准。 |
+| 部分       | 是什么                                                                                                                                                                           | 费用                                                                                                                                  |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 插件本身   | Obsidian 桌面版插件                                                                                                                                                              | 免费，不用注册账号                                                                                                                    |
+| 后端运行   | 在你自己电脑的 Docker 里跑 n8n、yt-dlp 和 ffmpeg，由启动脚本装好                                                                                                                 | 免费：Docker Desktop 或 OrbStack 个人使用免费，不用租服务器                                                                           |
+| 语音转文字 | 硅基流动 `SenseVoiceSmall`，只在视频没有字幕、或处理本地音视频时用                                                                                                               | 模型免费，但硅基流动账户余额为 0 时连免费模型也会拒绝，充值一两元即可                                                                 |
+| 总结模型   | 自己选：OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、通义千问、Kimi、智谱、硅基流动、Ollama、LM Studio 或任何兼容 OpenAI 格式的服务；轻量档还能用本机的 Claude Code 或 Codex | 服务商按词元收费。2026-10-29 实测：用 DeepSeek 跑 8 次总结（含一段 47 分钟的视频），非高峰时段共约 0.4 元人民币。以服务商价格页为准。 |
 
 B 站登录可选、免费：在“设置 → Video Summary → 连接”的“哔哩哔哩登录”里用哔哩哔哩手机客户端扫码，后端就能读取 B 站字幕和 AI 字幕。
 
@@ -82,7 +102,7 @@ B 站登录可选、免费：在“设置 → Video Summary → 连接”的“�
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/first-open.png" alt="还没连后端时的侧栏"><br>还没配置时，侧栏给出“打开首次配置”和“看示例笔记”。</td>
+<td width="50%"><img src="docs/screenshots/first-open.png" alt="还没连后端时的侧栏"><br>还没配置时，侧栏给出配置入口和“看示例笔记”。</td>
 <td width="50%"><img src="docs/screenshots/setup.png" alt="设置页：连接状态和一篇示例笔记"><br>设置页从示例笔记开始，点哪一块就跳到哪项设置。</td>
 </tr>
 <tr>

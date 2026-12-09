@@ -16,6 +16,7 @@ All notable changes to this project are documented here.
 
 - **New installs write notes in Obsidian's language.** On a first install, the output language (and the one-step summary and transcript commands) follows the interface: Chinese, Japanese or English, and English for any other language. Existing installs keep the language they had.
 - **The example note is written in English or Japanese** when Obsidian is, not only its title, and points to **Settings → Video Summary → Connection**.
+- **The README starts with two setup paths:** captioned YouTube and Bilibili videos and pasted transcripts with one summary model and the browser extension, no backend; everything else with the Docker backend. Each has its steps, what it costs and how long it takes, in English, Chinese and Japanese. The install guides no longer say DeepSeek is the default model in settings.
 
 ## 2.17.0
 
