@@ -3029,15 +3029,24 @@ function cloneProfile(profile) {
 }
 
 // utils/i18n.ts
-var chinese = true;
+var language = "zh";
+function interfaceLanguageOf(code) {
+  if (/^zh\b/i.test(code ?? "")) return "zh";
+  if (/^ja\b/i.test(code ?? "")) return "ja";
+  return "en";
+}
 function setInterfaceLanguage(code) {
-  chinese = /^zh\b/i.test(code ?? "");
+  language = interfaceLanguageOf(code);
+}
+function interfaceLanguage() {
+  return language;
 }
 function isChinese() {
-  return chinese;
+  return language === "zh";
 }
-function tr(zh2, en2) {
-  return chinese ? zh2 : en2;
+function tr(zh2, en2, ja2) {
+  if (language === "zh") return zh2;
+  return language === "ja" && ja2 !== void 0 ? ja2 : en2;
 }
 
 // core/KnowledgeModel.ts
@@ -4960,8 +4969,299 @@ var import_obsidian34 = require("obsidian");
 var DEMO_TRANSCRIPT = "\u4E3B\u6301\u4EBA\uFF1A\u6B22\u8FCE\u6536\u542C\u672C\u671F\u8282\u76EE\u3002\u4ECA\u5929\u6211\u4EEC\u804A\u4E00\u804A\u201C\u5982\u4F55\u8BFB\u4E00\u7BC7\u8BBA\u6587\u201D\u3002\u5F88\u591A\u540C\u5B66\u62FF\u5230\u8BBA\u6587\u5C31\u4ECE\u7B2C\u4E00\u9875\u8BFB\u5230\u6700\u540E\u4E00\u9875\uFF0C\u7ED3\u679C\u4E00\u4E0B\u5348\u8FC7\u53BB\u4E86\uFF0C\u4EC0\u4E48\u4E5F\u6CA1\u8BB0\u4F4F\u3002\n\n\u5609\u5BBE\uFF1A\u5BF9\uFF0C\u6211\u63A8\u8350\u4E09\u904D\u8BFB\u6CD5\u3002\u7B2C\u4E00\u904D\u53EA\u82B1\u4E94\u5230\u5341\u5206\u949F\uFF0C\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u548C\u7ED3\u8BBA\uFF0C\u518D\u626B\u4E00\u773C\u56FE\u8868\u3002\u8BFB\u5B8C\u8981\u80FD\u56DE\u7B54\u4E94\u4E2A\u95EE\u9898\uFF1A\u8FD9\u7BC7\u5C5E\u4E8E\u4EC0\u4E48\u7C7B\u578B\uFF0C\u548C\u54EA\u4E9B\u5DF2\u6709\u5DE5\u4F5C\u76F8\u5173\uFF0C\u7ED3\u8BBA\u770B\u8D77\u6765\u5BF9\u4E0D\u5BF9\uFF0C\u4E3B\u8981\u8D21\u732E\u662F\u4EC0\u4E48\uFF0C\u5199\u5F97\u6E05\u4E0D\u6E05\u695A\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E8C\u904D\u5462\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E8C\u904D\u5927\u7EA6\u4E00\u5C0F\u65F6\uFF0C\u8BA4\u771F\u770B\u56FE\u548C\u8868\uFF0C\u6CE8\u610F\u5750\u6807\u8F74\u548C\u8BEF\u5DEE\u7EBF\uFF0C\u628A\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E\u6807\u51FA\u6765\u3002\u8FD9\u4E00\u904D\u4E0D\u7528\u7BA1\u8BC1\u660E\u7EC6\u8282\u3002\u8BFB\u5B8C\u4E4B\u540E\uFF0C\u4F60\u5E94\u8BE5\u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E09\u904D\u662F\u4E0D\u662F\u5C31\u662F\u9010\u5B57\u9010\u53E5\u4E86\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E09\u904D\u662F\u201C\u865A\u62DF\u590D\u73B0\u201D\uFF1A\u5047\u8BBE\u4F60\u662F\u4F5C\u8005\uFF0C\u81EA\u5DF1\u4ECE\u5934\u628A\u5DE5\u4F5C\u91CD\u505A\u4E00\u904D\uFF0C\u518D\u548C\u539F\u6587\u5BF9\u6BD4\u3002\u8FD9\u6837\u6700\u5BB9\u6613\u53D1\u73B0\u9690\u85CF\u7684\u5047\u8BBE\u548C\u7F3A\u9677\u3002\u4E00\u822C\u8981\u56DB\u5230\u4E94\u4E2A\u5C0F\u65F6\uFF0C\u53EA\u6709\u5BA1\u7A3F\u6216\u8005\u8981\u5728\u8FD9\u7BC7\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6\u624D\u9700\u8981\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u6700\u540E\u7ED9\u5927\u5BB6\u4E00\u4E2A\u5EFA\u8BAE\uFF1F\n\n\u5609\u5BBE\uFF1A\u8BFB\u5B8C\u6BCF\u7BC7\u8BBA\u6587\uFF0C\u90FD\u7528\u4E09\u53E5\u8BDD\u5199\u4E0B\u5B83\u89E3\u51B3\u4E86\u4EC0\u4E48\u95EE\u9898\u3001\u600E\u4E48\u89E3\u51B3\u3001\u8FD8\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3\u3002\u79EF\u7D2F\u4E0B\u6765\u5C31\u662F\u4F60\u81EA\u5DF1\u7684\u6587\u732E\u7EFC\u8FF0\u3002";
 var DEMO_SUMMARY = "\u5609\u5BBE\u63D0\u51FA\u8BBA\u6587\u4E09\u904D\u8BFB\u6CD5\uFF1A\u7B2C\u4E00\u904D 5\u201310 \u5206\u949F\u53EA\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\u5E76\u626B\u56FE\u8868\uFF0C\u7528\u4E94\u4E2A\u95EE\u9898\u5B8C\u6210\u7B5B\u9009\uFF1B\u7B2C\u4E8C\u904D\u7EA6 1 \u5C0F\u65F6\u7CBE\u8BFB\u56FE\u8868\u3001\u6838\u67E5\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\u3001\u6807\u8BB0\u5F85\u67E5\u6587\u732E\uFF0C\u76EE\u6807\u662F\u80FD\u590D\u8FF0\u4E3B\u8981\u8BBA\u8BC1\uFF1B\u7B2C\u4E09\u904D 4\u20135 \u5C0F\u65F6\u505A\u865A\u62DF\u590D\u73B0\uFF0C\u4EC5\u5728\u5BA1\u7A3F\u6216\u9700\u5728\u6B64\u57FA\u7840\u4E0A\u7814\u7A76\u65F6\u4F7F\u7528\uFF1B\u6700\u540E\u7528\u4E09\u53E5\u8BDD\u6C89\u6DC0\u4E3A\u6587\u732E\u7EFC\u8FF0\u3002";
 var DEMO_BODY = "<!-- video-summary-generated:start -->\n> [!summary] \u6838\u5FC3\u6458\u8981\n> \u672C\u671F\u64AD\u5BA2\u4EE5\u4E3B\u6301\u4EBA\u4E0E\u5609\u5BBE\u95EE\u7B54\u7684\u5F62\u5F0F\uFF0C\u7ED9\u51FA\u4E00\u5957\u6309\u6295\u5165\u6210\u672C\u5206\u5C42\u7684\u8BBA\u6587\u9605\u8BFB\u65B9\u6CD5 \u2014\u2014 ==\u4E09\u904D\u8BFB\u6CD5==\u3002\u7B2C\u4E00\u904D 5\u201310 \u5206\u949F\u53EA\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\u5E76\u626B\u56FE\u8868\uFF0C\u7528\u4E94\u4E2A\u56FA\u5B9A\u95EE\u9898\u5B8C\u6210\u7B5B\u9009\uFF1B\u7B2C\u4E8C\u904D\u7EA6 1 \u5C0F\u65F6\u7CBE\u8BFB\u56FE\u8868\u3001\u6838\u67E5\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\u3001\u6807\u8BB0\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E\uFF0C\u76EE\u6807\u662F\u80FD\u590D\u8FF0\u4E3B\u8981\u8BBA\u8BC1\uFF1B\u7B2C\u4E09\u904D 4\u20135 \u5C0F\u65F6\u505A [[\u865A\u62DF\u590D\u73B0]]\uFF0C\u4EC5\u5728\u5BA1\u7A3F\u6216\u8981\u5728\u6B64\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6\u4F7F\u7528\u3002\u6536\u5C3E\u7ED9\u51FA\u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\uFF0C\u7528\u4E8E\u957F\u671F\u79EF\u7D2F [[\u6587\u732E\u7EFC\u8FF0]] \u7D20\u6750\u3002\n\n---\n\n## \u4E00\u3001\u4EBA\u7269\u4E0E\u8BED\u5883\n\n### \u5BF9\u8BDD\u53CC\u65B9\u4E0E\u89D2\u8272\u5206\u5DE5\n\n| \u89D2\u8272 | \u5728\u672C\u6B21\u5BF9\u8C08\u4E2D\u7684\u5B9A\u4F4D | \u4E3B\u8981\u8F93\u51FA |\n| :--- | :--- | :--- |\n| **\u4E3B\u6301\u4EBA** | \u63A8\u8FDB\u6D41\u7A0B\u3001\u8FFD\u95EE\u904D\u6B21\u7EC6\u8282\u3001\u6536\u675F\u7ED3\u8BBA | \u63D0\u51FA\u7B2C\u4E8C\u904D\u505A\u6CD5\u3001\u7B2C\u4E09\u904D\u662F\u5426\u9010\u5B57\u9010\u53E5\u3001\u6700\u7EC8\u5EFA\u8BAE\u4E09\u7C7B\u95EE\u9898 |\n| **\u5609\u5BBE** | \u65B9\u6CD5\u7684\u63D0\u51FA\u8005\u4E0E\u89E3\u91CA\u8005 | ==\u4E09\u904D\u8BFB\u6CD5== \u7684\u65F6\u95F4\u9884\u7B97\u3001\u9605\u8BFB\u5BF9\u8C61\u3001\u5B8C\u6210\u6807\u51C6\u4E0E\u9002\u7528\u573A\u666F |\n\n### \u5BF9\u8C08\u4E3B\u9898\n\n- **\u8D77\u70B9\u75DB\u70B9**\uFF1A\u5F88\u591A\u540C\u5B66\u62FF\u5230\u8BBA\u6587\u5C31\u4ECE\u7B2C\u4E00\u9875\u8BFB\u5230\u6700\u540E\u4E00\u9875\uFF0C\u7ED3\u679C\u4E00\u4E0B\u5348\u8FC7\u53BB\u4E86\uFF0C\u4EC0\u4E48\u4E5F\u6CA1\u8BB0\u4F4F\u3002\n- **\u5609\u5BBE\u65B9\u6848**\uFF1A\u6309\u9605\u8BFB\u76EE\u7684\u5206\u5C42\u6295\u5165\u65F6\u95F4\u7684\u4E09\u904D\u8BFB\u6CD5\u3002\n- **\u6700\u7EC8\u843D\u70B9**\uFF1A\u6BCF\u8BFB\u4E00\u7BC7\u8BBA\u6587\uFF0C\u7528\u4E09\u53E5\u8BDD\u6C89\u6DC0\u4E0B\u6765\uFF0C\u79EF\u7D2F\u6210\u81EA\u5DF1\u7684 [[\u6587\u732E\u7EFC\u8FF0]]\u3002\n\n---\n\n## \u4E8C\u3001\u6309\u8BF4\u8BDD\u8005\u5F52\u5C5E\u7684\u89C2\u70B9\n\n### \u5609\u5BBE\uFF1A\u4E09\u904D\u8BFB\u6CD5\u603B\u89C8\n\n| \u904D\u6B21 | \u65F6\u95F4\u9884\u7B97 | \u6838\u5FC3\u52A8\u4F5C | \u5B8C\u6210\u6807\u51C6\uFF08\u8BFB\u5B8C\u5FC5\u987B\u80FD\u505A\u5230\uFF09 | \u9002\u7528\u573A\u666F |\n| :--- | :--- | :--- | :--- | :--- |\n| **\u7B2C\u4E00\u904D** | 5\u201310 \u5206\u949F | \u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u518D\u626B\u4E00\u773C\u56FE\u8868 | \u56DE\u7B54\u4E94\u4E2A\u56FA\u5B9A\u95EE\u9898 | \u6240\u6709\u8BBA\u6587\u7684\u521D\u7B5B |\n| **\u7B2C\u4E8C\u904D** | \u7EA6 1 \u5C0F\u65F6 | \u8BA4\u771F\u770B\u56FE\u548C\u8868\uFF0C\u6CE8\u610F\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\uFF0C\u6807\u8BB0\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E | \u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C | \u5224\u65AD\u662F\u5426\u503C\u5F97\u7EE7\u7EED\u6DF1\u6316 |\n| **\u7B2C\u4E09\u904D** | 4\u20135 \u5C0F\u65F6 | [[\u865A\u62DF\u590D\u73B0]]\uFF1A\u5047\u8BBE\u81EA\u5DF1\u662F\u4F5C\u8005\u91CD\u505A\u4E00\u904D\uFF0C\u518D\u4E0E\u539F\u6587\u5BF9\u6BD4 | \u627E\u51FA\u9690\u85CF\u5047\u8BBE\u4E0E\u7F3A\u9677 | \u5BA1\u7A3F\uFF0C\u6216\u8981\u5728\u8FD9\u7BC7\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76 |\n\n#### \u7B2C\u4E00\u904D\uFF1A\u7528\u5341\u5206\u949F\u5224\u65AD\u4E00\u7BC7\u8BBA\u6587\u503C\u4E0D\u503C\u5F97\u8BFB\n\n> [!example] \u7B2C\u4E00\u904D\u7684\u4E94\u4E2A\u5FC5\u7B54\u95EE\u9898\n> 1. \u8FD9\u7BC7\u5C5E\u4E8E\u4EC0\u4E48**\u7C7B\u578B**\uFF1F\n> 2. \u5B83\u548C\u54EA\u4E9B**\u5DF2\u6709\u5DE5\u4F5C**\u76F8\u5173\uFF1F\n> 3. **\u7ED3\u8BBA**\u770B\u8D77\u6765\u5BF9\u4E0D\u5BF9\uFF1F\n> 4. \u4E3B\u8981**\u8D21\u732E**\u662F\u4EC0\u4E48\uFF1F\n> 5. \u5199\u5F97**\u6E05\u4E0D\u6E05\u695A**\uFF1F\n\n- **\u9605\u8BFB\u8303\u56F4\u4E25\u683C\u9650\u5B9A**\uFF1A\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u5916\u52A0\u626B\u4E00\u773C\u56FE\u8868\u3002\n- **\u76EE\u7684\u4E0D\u662F\u7406\u89E3\uFF0C\u800C\u662F\u5206\u6D41**\uFF1A\u51B3\u5B9A\u8FD9\u7BC7\u8BBA\u6587\u503C\u5F97\u518D\u82B1\u4E00\u5C0F\u65F6\uFF0C\u8FD8\u662F\u5230\u6B64\u4E3A\u6B62\u3002\n- \u5609\u5BBE\u5F3A\u8C03\u8FD9\u4E00\u904D\u53EA\u9700 5\u201310 \u5206\u949F\uFF0C\u65F6\u95F4\u76D2\u672C\u8EAB\u5C31\u662F\u65B9\u6CD5\u7684\u4E00\u90E8\u5206\u3002\n\n#### \u7B2C\u4E8C\u904D\uFF1A\u4E00\u5C0F\u65F6\u6293\u4F4F\u8BBA\u8BC1\u9AA8\u67B6\n\n- \u8BA4\u771F\u770B **\u56FE** \u548C **\u8868**\u3002\n- \u6CE8\u610F **\u5750\u6807\u8F74** \u4E0E ==\u8BEF\u5DEE\u7EBF== \u2014\u2014 \u8FD9\u662F\u5609\u5BBE\u660E\u786E\u70B9\u540D\u7684\u4E24\u4E2A\u6838\u67E5\u4F4D\u7F6E\u3002\n- \u628A **\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E** \u6807\u51FA\u6765\uFF0C\u7559\u5F85\u540E\u7EED\u8FFD\u6EAF\uFF0C\u4E0D\u5728\u8FD9\u4E00\u904D\u89E3\u51B3\u3002\n- \u8FD9\u4E00\u904D **\u4E0D\u7528\u7BA1\u8BC1\u660E\u7EC6\u8282**\u3002\n- **\u5B8C\u6210\u6807\u5FD7**\uFF1A\u8BFB\u5B8C\u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C\u3002\n\n#### \u7B2C\u4E09\u904D\uFF1A\u56DB\u5230\u4E94\u5C0F\u65F6\u7684\u865A\u62DF\u590D\u73B0\n\n> [!info]- \u865A\u62DF\u590D\u73B0\u7684\u64CD\u4F5C\u5B9A\u4E49\u3001\u6536\u76CA\u4E0E\u95E8\u69DB\n> **\u3010\u505A\u6CD5\u3011**\n> - \u5047\u8BBE\u4F60\u662F\u4F5C\u8005\uFF0C\u81EA\u5DF1\u4ECE\u5934\u628A\u8FD9\u9879\u5DE5\u4F5C\u91CD\u505A\u4E00\u904D\u3002\n> - \u505A\u5B8C\u4E4B\u540E\uFF0C\u518D\u548C\u539F\u6587\u9010\u70B9\u5BF9\u6BD4\u3002\n> \n> **\u3010\u6536\u76CA\u3011**\n> - \u6700\u5BB9\u6613\u53D1\u73B0\u539F\u6587\u7684 **\u9690\u85CF\u5047\u8BBE** \u548C **\u7F3A\u9677**\u3002\n> - \u539F\u56E0\u5728\u4E8E\uFF1A\u53EA\u6709\u771F\u6B63\u91CD\u505A\u4E00\u904D\uFF0C\u672A\u8A00\u660E\u7684\u524D\u63D0\u624D\u4F1A\u66B4\u9732\u51FA\u6765\u3002\n> \n> **\u3010\u6210\u672C\u4E0E\u9002\u7528\u95E8\u69DB\u3011**\n> - \u4E00\u822C\u9700\u8981 4\u20135 \u5C0F\u65F6\u3002\n> - \u5609\u5BBE\u660E\u786E\u9650\u5B9A\uFF1A==\u53EA\u6709\u5BA1\u7A3F==\uFF0C\u6216\u8005 ==\u8981\u5728\u8FD9\u7BC7\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76== \u65F6\u624D\u9700\u8981\u505A\u7B2C\u4E09\u904D\u3002\n\n### \u5609\u5BBE\uFF1A\u6536\u5C3E\u5EFA\u8BAE \u2014\u2014 \u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\n\n| \u4E09\u53E5\u8BDD\u7ED3\u6784 | \u5BF9\u5E94\u8981\u56DE\u7B54\u7684\u95EE\u9898 |\n| :--- | :--- |\n| \u7B2C\u4E00\u53E5 | \u5B83 **\u89E3\u51B3\u4E86\u4EC0\u4E48\u95EE\u9898** |\n| \u7B2C\u4E8C\u53E5 | \u5B83 **\u600E\u4E48\u89E3\u51B3** |\n| \u7B2C\u4E09\u53E5 | \u5B83\u8FD8 **\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3** |\n\n- \u5609\u5BBE\u7684\u5224\u65AD\uFF1A\u8FD9\u6837\u4E00\u7BC7\u7BC7\u79EF\u7D2F\u4E0B\u6765\uFF0C==\u5C31\u662F\u4F60\u81EA\u5DF1\u7684\u6587\u732E\u7EFC\u8FF0==\u3002\n- \u8BE5\u65B9\u6CD5\u4E0E\u4E09\u904D\u8BFB\u6CD5\u914D\u5957\uFF1A\u8BFB\u5B8C\u5373\u5199\uFF0C\u907F\u514D\u8BFB\u5B8C\u5373\u5FD8\u3002\n\n### \u4E3B\u6301\u4EBA\uFF1A\u8FFD\u95EE\u4E0E\u6D41\u7A0B\u63A7\u5236\n\n| \u4E3B\u6301\u4EBA\u7684\u63D0\u95EE | \u63D0\u95EE\u610F\u56FE | \u5609\u5BBE\u7684\u56DE\u5E94\u8981\u70B9 |\n| :--- | :--- | :--- |\n| \u300C\u7B2C\u4E8C\u904D\u5462\uFF1F\u300D | \u7D22\u8981\u7B2C\u4E8C\u904D\u7684\u65F6\u95F4\u4E0E\u5177\u4F53\u52A8\u4F5C | \u7EA6 1 \u5C0F\u65F6\uFF0C\u91CD\u5728\u770B\u56FE\u548C\u8868\uFF0C\u4E0D\u7BA1\u8BC1\u660E\u7EC6\u8282 |\n| \u300C\u7B2C\u4E09\u904D\u662F\u4E0D\u662F\u5C31\u662F\u9010\u5B57\u9010\u53E5\u4E86\uFF1F\u300D | \u7528\u5E38\u89C1\u8BEF\u89E3\u53BB\u8BD5\u63A2\u65B9\u6CD5\u8FB9\u754C | \u4E0D\u662F\u9010\u5B57\u9010\u53E5\uFF0C\u800C\u662F\u865A\u62DF\u590D\u73B0 |\n| \u300C\u6700\u540E\u7ED9\u5927\u5BB6\u4E00\u4E2A\u5EFA\u8BAE\uFF1F\u300D | \u628A\u65B9\u6CD5\u6536\u675F\u4E3A\u4E00\u4E2A\u53EF\u6267\u884C\u7684\u6C89\u6DC0\u52A8\u4F5C | \u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\uFF0C\u957F\u671F\u79EF\u7D2F\u6210\u6587\u732E\u7EFC\u8FF0 |\n\n- **\u5F52\u5C5E\u63D0\u9192**\uFF1A\u4EE5\u4E0A\u4E09\u53E5\u5747\u4E3A ==\u4E3B\u6301\u4EBA\u63D0\u95EE==\uFF0C\u4E0D\u662F\u5609\u5BBE\u4E3B\u5F20\uFF1B\u5609\u5BBE\u7684\u4E3B\u5F20\u4EE5\u4E0A\u4E24\u8282\u4E3A\u51C6\u3002\n\n---\n\n## \u4E09\u3001\u5173\u952E\u95EE\u7B54\n\n| \u95EE\u9898 | \u7B54\u6848 | \u5173\u952E\u7EA6\u675F |\n| :--- | :--- | :--- |\n| \u4E00\u7BC7\u8BBA\u6587\u8BE5\u600E\u4E48\u8BFB\uFF1F | \u5206\u4E09\u904D\u8BFB\uFF0C\u6309\u76EE\u7684\u5206\u914D\u65F6\u95F4 | \u4E0D\u662F\u4ECE\u5934\u8BFB\u5230\u5C3E |\n| \u7B2C\u4E00\u904D\u8BFB\u4EC0\u4E48\uFF1F | \u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u518D\u626B\u56FE\u8868 | \u9650\u65F6 5\u201310 \u5206\u949F |\n| \u7B2C\u4E00\u904D\u8BFB\u5B8C\u8981\u8FBE\u6210\u4EC0\u4E48\uFF1F | \u56DE\u7B54\u7C7B\u578B\u3001\u76F8\u5173\u5DE5\u4F5C\u3001\u7ED3\u8BBA\u662F\u5426\u53EF\u4FE1\u3001\u4E3B\u8981\u8D21\u732E\u3001\u5199\u4F5C\u6E05\u6670\u5EA6\u4E94\u4E2A\u95EE\u9898 | \u4E94\u95EE\u7F3A\u4E00\u4E0D\u53EF |\n| \u7B2C\u4E8C\u904D\u8BFB\u591A\u4E45\u3001\u8BFB\u4EC0\u4E48\uFF1F | \u7EA6 1 \u5C0F\u65F6\uFF0C\u8BA4\u771F\u770B\u56FE\u548C\u8868 | \u6CE8\u610F\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\uFF0C\u4E0D\u7BA1\u8BC1\u660E\u7EC6\u8282 |\n| \u7B2C\u4E8C\u904D\u7684\u4EA7\u51FA\u662F\u4EC0\u4E48\uFF1F | \u80FD\u628A\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C | \u4EE5\u590D\u8FF0\u4E3A\u9A8C\u6536\u6807\u51C6 |\n| \u7B2C\u4E09\u904D\u662F\u9010\u5B57\u9010\u53E5\u8BFB\u5417\uFF1F | \u4E0D\u662F\uFF0C\u662F\u865A\u62DF\u590D\u73B0 | \u81EA\u5DF1\u662F\u4F5C\u8005\uFF0C\u91CD\u505A\u4E00\u904D\u518D\u5BF9\u6BD4\u539F\u6587 |\n| \u7B2C\u4E09\u904D\u4EC0\u4E48\u65F6\u5019\u505A\uFF1F | \u5BA1\u7A3F\uFF0C\u6216\u8981\u5728\u6B64\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6 | \u6210\u672C 4\u20135 \u5C0F\u65F6\uFF0C\u4E0D\u4F5C\u4E3A\u9ED8\u8BA4\u52A8\u4F5C |\n| \u8BFB\u5B8C\u600E\u4E48\u6C89\u6DC0\uFF1F | \u4E09\u53E5\u8BDD\uFF1A\u89E3\u51B3\u4EC0\u4E48\u95EE\u9898\u3001\u600E\u4E48\u89E3\u51B3\u3001\u8FD8\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3 | \u957F\u671F\u79EF\u7D2F\u5373\u6587\u732E\u7EFC\u8FF0 |\n<!-- video-summary-generated:end -->\n";
-var DEMO_NOTE_NAME = () => tr("\u89C6\u9891\u603B\u7ED3\u793A\u4F8B\uFF08\u6F14\u793A\uFF0C\u53EF\u5220\u9664\uFF09.md", "Video Summary example (demo, safe to delete).md");
+var EN_TRANSCRIPT = [
+  "Host: Welcome back. Today's question is how to read a research paper. A lot of students open a paper and read it from the first page to the last. An afternoon goes by and almost nothing sticks.",
+  "",
+  "Guest: Right. I recommend three passes. The first takes five to ten minutes: the title, the abstract, the introduction and the conclusion, plus a quick look at the figures. When you finish, you should be able to answer five questions. What kind of paper is it? Which earlier work does it build on? Do the conclusions look sound? What is the main contribution? Is it clearly written?",
+  "",
+  "Host: And the second pass?",
+  "",
+  "Guest: About an hour. Look carefully at the figures and tables, check the axes and the error bars, and mark the references you don't know. Leave the proofs for later. Afterwards you should be able to explain the paper's main argument to someone else.",
+  "",
+  "Host: So the third pass is where you go line by line?",
+  "",
+  "Guest: The third pass is a virtual re-implementation. You pretend you're the author, redo the work from scratch, then compare your version with the paper. That's where hidden assumptions and flaws show up. It usually takes four or five hours, and you only need it when you're reviewing the paper or building your own research on it.",
+  "",
+  "Host: One last piece of advice?",
+  "",
+  "Guest: After every paper, write three sentences: what problem it solves, how it solves it, and what it leaves unsolved. Keep that up and you'll end up with your own literature review."
+].join("\n");
+var EN_SUMMARY = "The guest reads a paper in three passes: 5\u201310 minutes on the title, abstract, introduction, conclusion and figures, screened with five questions; about an hour on figures and tables, checking axes and error bars and marking unknown references, until the main argument can be retold; and 4\u20135 hours of virtual re-implementation, only for reviewing or building on the paper. Three sentences per paper add up to a literature review.";
+var EN_BODY = [
+  "<!-- video-summary-generated:start -->",
+  "> [!summary] Summary",
+  "> In a host-and-guest conversation, the guest lays out a way of reading papers that spends time in layers: the ==three-pass method==. The first pass takes 5\u201310 minutes on the title, abstract, introduction, conclusion and figures, and ends with five fixed questions that decide whether to go on. The second pass takes about an hour on figures and tables, checks the axes and error bars, and marks unknown references, until you can retell the main argument. The third pass is a 4\u20135 hour [[virtual re-implementation]], used only for reviewing or for building research on the paper. The conversation closes with a three-sentence note per paper that grows into a [[literature review]].",
+  "",
+  "---",
+  "",
+  "## 1. Who is talking",
+  "",
+  "### Roles in the conversation",
+  "",
+  "| Role | Part in the conversation | What they contribute |",
+  "| :--- | :--- | :--- |",
+  "| **Host** | Moves the talk along, probes each pass, wraps up | Asks about the second pass, whether the third is line by line, and for a closing tip |",
+  "| **Guest** | Proposes and explains the method | Time budget, what to read, when each pass is done and when it is worth it for the ==three-pass method== |",
+  "",
+  "### Topic",
+  "",
+  "- **Starting problem**: many students read a paper from the first page to the last, and an afternoon later almost nothing sticks.",
+  "- **Guest's answer**: three passes, each given the time its purpose deserves.",
+  "- **Where it ends**: three sentences after every paper, which add up to your own [[literature review]].",
+  "",
+  "---",
+  "",
+  "## 2. Points by speaker",
+  "",
+  "### Guest: the three passes at a glance",
+  "",
+  "| Pass | Time | What you do | Done when you can | Use it for |",
+  "| :--- | :--- | :--- | :--- | :--- |",
+  "| **First** | 5\u201310 min | Read the title, abstract, introduction and conclusion; glance at the figures | Answer five fixed questions | Screening every paper |",
+  "| **Second** | About 1 hour | Study the figures and tables, check axes and error bars, mark unknown references | Explain the main argument to someone else | Deciding whether to dig deeper |",
+  "| **Third** | 4\u20135 hours | [[Virtual re-implementation]]: redo the work as if you were the author, then compare with the paper | Name its hidden assumptions and flaws | Reviewing, or building research on the paper |",
+  "",
+  "#### First pass: ten minutes to decide whether a paper is worth reading",
+  "",
+  "> [!example] Five questions to answer after the first pass",
+  "> 1. What **kind** of paper is it?",
+  "> 2. Which **earlier work** does it build on?",
+  "> 3. Do the **conclusions** look sound?",
+  "> 4. What is the main **contribution**?",
+  "> 5. Is it **clearly written**?",
+  "",
+  "- **Strictly limited reading**: title, abstract, introduction and conclusion, plus a glance at the figures.",
+  "- **Sorting, not understanding**: the pass decides whether the paper earns another hour or stops here.",
+  "- The guest keeps it to 5\u201310 minutes; the time box is part of the method.",
+  "",
+  "#### Second pass: an hour for the shape of the argument",
+  "",
+  "- Look carefully at the **figures** and **tables**.",
+  "- Check the **axes** and the ==error bars==, the two places the guest names.",
+  "- Mark **references you do not know** to follow up later, not in this pass.",
+  "- **Leave the proofs** for now.",
+  "- **Done when**: you can explain the paper's main argument to someone else.",
+  "",
+  "#### Third pass: four to five hours of virtual re-implementation",
+  "",
+  "> [!info]- What virtual re-implementation means, what it gives and when it pays off",
+  "> **How**",
+  "> - Pretend you are the author and redo the work from scratch.",
+  "> - Then compare your version with the paper point by point.",
+  "> ",
+  "> **What it gives**",
+  "> - The paper's **hidden assumptions** and **flaws** are easiest to find this way.",
+  "> - Only redoing the work brings the unstated premises to the surface.",
+  "> ",
+  "> **Cost and when to use it**",
+  "> - Usually 4\u20135 hours.",
+  "> - The guest limits it to ==reviewing the paper== or ==building your own research on it==.",
+  "",
+  "### Guest: closing tip, three sentences per paper",
+  "",
+  "| Sentence | Question it answers |",
+  "| :--- | :--- |",
+  "| First | What **problem** does it solve? |",
+  "| Second | **How** does it solve it? |",
+  "| Third | What does it **leave unsolved**? |",
+  "",
+  "- The guest's view: kept up paper after paper, this ==becomes your own literature review==.",
+  "- It pairs with the three passes: write right after reading, before it fades.",
+  "",
+  "### Host: questions that steer the talk",
+  "",
+  "| Host's question | Why it is asked | Guest's answer |",
+  "| :--- | :--- | :--- |",
+  '| "And the second pass?" | Gets the time and steps for the second pass | About an hour on figures and tables; proofs can wait |',
+  '| "So the third pass is where you go line by line?" | Tests the method against a common assumption | Not line by line: a virtual re-implementation |',
+  '| "One last piece of advice?" | Turns the method into one habit to keep | Three sentences per paper, building into a literature review |',
+  "",
+  "- **Who said what**: all three lines are ==the host's questions==, not the guest's claims; the guest's claims are in the sections above.",
+  "",
+  "---",
+  "",
+  "## 3. Key questions",
+  "",
+  "| Question | Answer | Condition |",
+  "| :--- | :--- | :--- |",
+  "| How should you read a paper? | In three passes, with time set by purpose | Not front to back |",
+  "| What does the first pass cover? | Title, abstract, introduction, conclusion and a glance at the figures | 5\u201310 minutes |",
+  "| What should the first pass give you? | Answers on kind, related work, soundness, contribution and clarity | All five questions |",
+  "| How long is the second pass, and on what? | About an hour on figures and tables | Check axes and error bars; skip the proofs |",
+  "| What comes out of the second pass? | You can retell the main argument | Retelling is the test |",
+  "| Is the third pass a line-by-line read? | No, a virtual re-implementation | Redo it as the author, then compare |",
+  "| When is the third pass worth it? | When reviewing, or building research on the paper | 4\u20135 hours; not the default |",
+  "| How do you keep what you read? | Three sentences: the problem, the method, what is left | Kept up, it becomes a literature review |",
+  "<!-- video-summary-generated:end -->",
+  ""
+].join("\n");
+var JA_TRANSCRIPT = [
+  "\u53F8\u4F1A\uFF1A\u4ECA\u56DE\u306E\u30C6\u30FC\u30DE\u306F\u300C\u8AD6\u6587\u306E\u8AAD\u307F\u65B9\u300D\u3067\u3059\u3002\u8AD6\u6587\u3092\u624B\u306B\u53D6\u308B\u3068\u3001\u6700\u521D\u306E\u30DA\u30FC\u30B8\u304B\u3089\u6700\u5F8C\u307E\u3067\u9806\u756A\u306B\u8AAD\u3093\u3067\u3057\u307E\u3046\u5B66\u751F\u304C\u591A\u3044\u3093\u3067\u3059\u3088\u306D\u3002\u6C17\u3065\u3051\u3070\u5348\u5F8C\u304C\u307E\u308B\u3054\u3068\u7D42\u308F\u3063\u3066\u3044\u3066\u3001\u307B\u3068\u3093\u3069\u982D\u306B\u6B8B\u3063\u3066\u3044\u306A\u3044\u3002",
+  "",
+  "\u30B2\u30B9\u30C8\uFF1A\u305D\u3046\u3067\u3059\u306D\u3002\u79C1\u306F\u4E09\u56DE\u306B\u5206\u3051\u3066\u8AAD\u3080\u65B9\u6CD5\u3092\u3059\u3059\u3081\u3066\u3044\u307E\u3059\u3002\u4E00\u56DE\u76EE\u306F\u4E94\u5206\u304B\u3089\u5341\u5206\u3060\u3051\u3002\u30BF\u30A4\u30C8\u30EB\u3001\u30A2\u30D6\u30B9\u30C8\u30E9\u30AF\u30C8\u3001\u5E8F\u8AD6\u3001\u7D50\u8AD6\u3092\u8AAD\u3093\u3067\u3001\u56F3\u8868\u306B\u3056\u3063\u3068\u76EE\u3092\u901A\u3057\u307E\u3059\u3002\u8AAD\u307F\u7D42\u3048\u305F\u3089\u3001\u4E94\u3064\u306E\u554F\u3044\u306B\u7B54\u3048\u3089\u308C\u308B\u3088\u3046\u306B\u3057\u3066\u304A\u304D\u307E\u3059\u3002\u3069\u3093\u306A\u7A2E\u985E\u306E\u8AD6\u6587\u304B\u3001\u3069\u306E\u5148\u884C\u7814\u7A76\u3068\u3064\u306A\u304C\u3063\u3066\u3044\u308B\u304B\u3001\u7D50\u8AD6\u306F\u59A5\u5F53\u305D\u3046\u304B\u3001\u4E3B\u306A\u8CA2\u732E\u306F\u4F55\u304B\u3001\u308F\u304B\u308A\u3084\u3059\u304F\u66F8\u304B\u308C\u3066\u3044\u308B\u304B\u3002",
+  "",
+  "\u53F8\u4F1A\uFF1A\u4E8C\u56DE\u76EE\u306F\uFF1F",
+  "",
+  "\u30B2\u30B9\u30C8\uFF1A\u4E00\u6642\u9593\u307B\u3069\u304B\u3051\u3066\u3001\u56F3\u3068\u8868\u3092\u3057\u3063\u304B\u308A\u898B\u307E\u3059\u3002\u8EF8\u306E\u53D6\u308A\u65B9\u3084\u30A8\u30E9\u30FC\u30D0\u30FC\u306B\u6CE8\u610F\u3057\u3066\u3001\u77E5\u3089\u306A\u3044\u53C2\u8003\u6587\u732E\u306B\u306F\u5370\u3092\u3064\u3051\u3066\u304A\u304F\u3002\u8A3C\u660E\u306E\u7D30\u304B\u3044\u3068\u3053\u308D\u306F\u307E\u3060\u8FFD\u308F\u306A\u304F\u3066\u5927\u4E08\u592B\u3067\u3059\u3002\u8AAD\u307F\u7D42\u3048\u305F\u3089\u3001\u8AD6\u6587\u306E\u4E3B\u306A\u4E3B\u5F35\u3092\u4EBA\u306B\u8AAC\u660E\u3067\u304D\u308B\u72B6\u614B\u3092\u76EE\u6307\u3057\u307E\u3059\u3002",
+  "",
+  "\u53F8\u4F1A\uFF1A\u4E09\u56DE\u76EE\u306F\u3001\u4E00\u5B57\u4E00\u53E5\u3058\u3063\u304F\u308A\u8AAD\u3080\u3068\u3044\u3046\u3053\u3068\u3067\u3059\u304B\uFF1F",
+  "",
+  "\u30B2\u30B9\u30C8\uFF1A\u4E09\u56DE\u76EE\u306F\u300C\u982D\u306E\u4E2D\u3067\u306E\u518D\u73FE\u300D\u3067\u3059\u3002\u81EA\u5206\u304C\u8457\u8005\u306B\u306A\u3063\u305F\u3064\u3082\u308A\u3067\u7814\u7A76\u3092\u4E00\u304B\u3089\u3084\u308A\u76F4\u3057\u3066\u307F\u3066\u3001\u305D\u308C\u304B\u3089\u539F\u6587\u3068\u7A81\u304D\u5408\u308F\u305B\u308B\u3002\u96A0\u308C\u305F\u524D\u63D0\u3084\u6B20\u9665\u304C\u3044\u3061\u3070\u3093\u898B\u3064\u304B\u308A\u3084\u3059\u3044\u306E\u304C\u3053\u306E\u6BB5\u968E\u3067\u3059\u3002\u305F\u3044\u3066\u3044\u56DB\u3001\u4E94\u6642\u9593\u304B\u304B\u308B\u306E\u3067\u3001\u67FB\u8AAD\u3092\u3059\u308B\u3068\u304D\u304B\u3001\u305D\u306E\u8AD6\u6587\u3092\u571F\u53F0\u306B\u81EA\u5206\u306E\u7814\u7A76\u3092\u9032\u3081\u308B\u3068\u304D\u3060\u3051\u3067\u5341\u5206\u3067\u3059\u3002",
+  "",
+  "\u53F8\u4F1A\uFF1A\u6700\u5F8C\u306B\u3001\u3072\u3068\u3053\u3068\u30A2\u30C9\u30D0\u30A4\u30B9\u3092\u304A\u9858\u3044\u3057\u307E\u3059\u3002",
+  "",
+  "\u30B2\u30B9\u30C8\uFF1A\u4E00\u672C\u8AAD\u307F\u7D42\u3048\u308B\u305F\u3073\u306B\u3001\u4E09\u6587\u3067\u66F8\u304D\u6B8B\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u4F55\u306E\u554F\u984C\u3092\u89E3\u3044\u305F\u306E\u304B\u3001\u3069\u3046\u89E3\u3044\u305F\u306E\u304B\u3001\u4F55\u304C\u672A\u89E3\u6C7A\u306E\u307E\u307E\u6B8B\u3063\u3066\u3044\u308B\u306E\u304B\u3002\u7D9A\u3051\u3066\u3044\u3051\u3070\u3001\u305D\u308C\u304C\u305D\u306E\u307E\u307E\u81EA\u5206\u306E\u6587\u732E\u30EC\u30D3\u30E5\u30FC\u306B\u306A\u308A\u307E\u3059\u3002"
+].join("\n");
+var JA_SUMMARY = "\u30B2\u30B9\u30C8\u306F\u8AD6\u6587\u3092\u4E09\u56DE\u306B\u5206\u3051\u3066\u8AAD\u3080\u65B9\u6CD5\u3092\u7D39\u4ECB\u3002\u4E00\u56DE\u76EE\u306F5\u301C10\u5206\u3067\u30BF\u30A4\u30C8\u30EB\u30FB\u30A2\u30D6\u30B9\u30C8\u30E9\u30AF\u30C8\u30FB\u5E8F\u8AD6\u30FB\u7D50\u8AD6\u3068\u56F3\u8868\u3060\u3051\u3092\u898B\u3066\u3001\u4E94\u3064\u306E\u554F\u3044\u3067\u3075\u308B\u3044\u306B\u304B\u3051\u308B\u3002\u4E8C\u56DE\u76EE\u306F\u7D041\u6642\u9593\u3067\u56F3\u8868\u3092\u8AAD\u307F\u8FBC\u307F\u3001\u8EF8\u3068\u30A8\u30E9\u30FC\u30D0\u30FC\u3092\u78BA\u304B\u3081\u3001\u77E5\u3089\u306A\u3044\u6587\u732E\u306B\u5370\u3092\u3064\u3051\u3066\u3001\u4E3B\u306A\u4E3B\u5F35\u3092\u8AAC\u660E\u3067\u304D\u308B\u3088\u3046\u306B\u3059\u308B\u3002\u4E09\u56DE\u76EE\u306F4\u301C5\u6642\u9593\u304B\u3051\u3066\u4EEE\u60F3\u518D\u73FE\u3092\u884C\u3044\u3001\u67FB\u8AAD\u3084\u305D\u306E\u8AD6\u6587\u3092\u571F\u53F0\u306B\u7814\u7A76\u3059\u308B\u3068\u304D\u3060\u3051\u306B\u4F7F\u3046\u3002\u6700\u5F8C\u306B\u4E00\u672C\u3054\u3068\u306B\u4E09\u6587\u3067\u66F8\u304D\u6B8B\u3057\u3001\u6587\u732E\u30EC\u30D3\u30E5\u30FC\u3068\u3057\u3066\u84C4\u7A4D\u3059\u308B\u3002";
+var JA_BODY = [
+  "<!-- video-summary-generated:start -->",
+  "> [!summary] \u8981\u70B9\u307E\u3068\u3081",
+  "> \u53F8\u4F1A\u3068\u30B2\u30B9\u30C8\u306E\u5BFE\u8AC7\u5F62\u5F0F\u3067\u3001\u304B\u3051\u308B\u6642\u9593\u3092\u6BB5\u968E\u7684\u306B\u5897\u3084\u3057\u3066\u3044\u304F\u8AD6\u6587\u306E\u8AAD\u307F\u65B9\u3001==\u4E09\u56DE\u8AAD\u307F==\u3092\u7D39\u4ECB\u3057\u3066\u3044\u308B\u3002\u4E00\u56DE\u76EE\u306F5\u301C10\u5206\u3067\u30BF\u30A4\u30C8\u30EB\u30FB\u30A2\u30D6\u30B9\u30C8\u30E9\u30AF\u30C8\u30FB\u5E8F\u8AD6\u30FB\u7D50\u8AD6\u3092\u8AAD\u307F\u3001\u56F3\u8868\u306B\u76EE\u3092\u901A\u3057\u3066\u3001\u4E94\u3064\u306E\u6C7A\u307E\u3063\u305F\u554F\u3044\u3067\u8AAD\u307F\u9032\u3081\u308B\u304B\u3092\u5224\u65AD\u3059\u308B\u3002\u4E8C\u56DE\u76EE\u306F\u7D041\u6642\u9593\u3067\u56F3\u8868\u3092\u8AAD\u307F\u8FBC\u307F\u3001\u8EF8\u3068\u30A8\u30E9\u30FC\u30D0\u30FC\u3092\u78BA\u304B\u3081\u3001\u77E5\u3089\u306A\u3044\u53C2\u8003\u6587\u732E\u306B\u5370\u3092\u3064\u3051\u3066\u3001\u4E3B\u306A\u4E3B\u5F35\u3092\u4EBA\u306B\u8AAC\u660E\u3067\u304D\u308B\u72B6\u614B\u306B\u3059\u308B\u3002\u4E09\u56DE\u76EE\u306F4\u301C5\u6642\u9593\u306E[[\u4EEE\u60F3\u518D\u73FE]]\u3067\u3001\u67FB\u8AAD\u3084\u305D\u306E\u8AD6\u6587\u3092\u571F\u53F0\u306B\u7814\u7A76\u3059\u308B\u3068\u304D\u306B\u9650\u3063\u3066\u884C\u3046\u3002\u7DE0\u3081\u304F\u304F\u308A\u306B\u3001\u4E00\u672C\u3054\u3068\u306B\u4E09\u6587\u3067\u66F8\u304D\u6B8B\u3057[[\u6587\u732E\u30EC\u30D3\u30E5\u30FC]]\u306E\u6750\u6599\u306B\u3057\u3066\u3044\u304F\u65B9\u6CD5\u304C\u793A\u3055\u308C\u308B\u3002",
+  "",
+  "---",
+  "",
+  "## 1. \u8A71\u3057\u624B\u3068\u6587\u8108",
+  "",
+  "### \u5BFE\u8AC7\u306E\u4E8C\u4EBA\u3068\u5F79\u5272",
+  "",
+  "| \u5F79\u5272 | \u3053\u306E\u5BFE\u8AC7\u3067\u306E\u7ACB\u3061\u4F4D\u7F6E | \u4E3B\u306A\u767A\u8A00\u5185\u5BB9 |",
+  "| :--- | :--- | :--- |",
+  "| **\u53F8\u4F1A** | \u9032\u884C\u3001\u5404\u56DE\u306E\u4E2D\u8EAB\u306E\u78BA\u8A8D\u3001\u307E\u3068\u3081 | \u4E8C\u56DE\u76EE\u306E\u3084\u308A\u65B9\u3001\u4E09\u56DE\u76EE\u306F\u7CBE\u8AAD\u306A\u306E\u304B\u3001\u6700\u5F8C\u306E\u30A2\u30C9\u30D0\u30A4\u30B9\u3092\u8CEA\u554F |",
+  "| **\u30B2\u30B9\u30C8** | \u65B9\u6CD5\u306E\u63D0\u6848\u8005\u30FB\u89E3\u8AAC\u8005 | ==\u4E09\u56DE\u8AAD\u307F==\u306E\u6642\u9593\u914D\u5206\u3001\u8AAD\u3080\u7BC4\u56F2\u3001\u7D42\u308F\u308A\u306E\u76EE\u5B89\u3001\u4F7F\u3044\u3069\u3053\u308D |",
+  "",
+  "### \u5BFE\u8AC7\u306E\u30C6\u30FC\u30DE",
+  "",
+  "- **\u51FA\u767A\u70B9\u306E\u60A9\u307F**\uFF1A\u8AD6\u6587\u3092\u6700\u521D\u306E\u30DA\u30FC\u30B8\u304B\u3089\u6700\u5F8C\u307E\u3067\u9806\u306B\u8AAD\u307F\u3001\u5348\u5F8C\u304C\u307E\u308B\u3054\u3068\u7D42\u308F\u3063\u3066\u3082\u307B\u3068\u3093\u3069\u982D\u306B\u6B8B\u3089\u306A\u3044\u5B66\u751F\u304C\u591A\u3044\u3002",
+  "- **\u30B2\u30B9\u30C8\u306E\u63D0\u6848**\uFF1A\u8AAD\u3080\u76EE\u7684\u306B\u5408\u308F\u305B\u3066\u6642\u9593\u3092\u304B\u3051\u5206\u3051\u308B\u4E09\u56DE\u8AAD\u307F\u3002",
+  "- **\u884C\u304D\u7740\u304F\u5148**\uFF1A\u4E00\u672C\u8AAD\u3080\u3054\u3068\u306B\u4E09\u6587\u3067\u66F8\u304D\u6B8B\u3057\u3001\u81EA\u5206\u306E[[\u6587\u732E\u30EC\u30D3\u30E5\u30FC]]\u3068\u3057\u3066\u7A4D\u307F\u4E0A\u3052\u308B\u3002",
+  "",
+  "---",
+  "",
+  "## 2. \u8A71\u3057\u624B\u3054\u3068\u306E\u4E3B\u5F35",
+  "",
+  "### \u30B2\u30B9\u30C8\uFF1A\u4E09\u56DE\u8AAD\u307F\u306E\u5168\u4F53\u50CF",
+  "",
+  "| \u56DE | \u6642\u9593 | \u3084\u308B\u3053\u3068 | \u7D42\u308F\u308A\u306E\u76EE\u5B89\uFF08\u8AAD\u307F\u7D42\u3048\u3066\u3067\u304D\u308B\u3053\u3068\uFF09 | \u4F7F\u3046\u5834\u9762 |",
+  "| :--- | :--- | :--- | :--- | :--- |",
+  "| **\u4E00\u56DE\u76EE** | 5\u301C10\u5206 | \u30BF\u30A4\u30C8\u30EB\u30FB\u30A2\u30D6\u30B9\u30C8\u30E9\u30AF\u30C8\u30FB\u5E8F\u8AD6\u30FB\u7D50\u8AD6\u3092\u8AAD\u307F\u3001\u56F3\u8868\u306B\u76EE\u3092\u901A\u3059 | \u4E94\u3064\u306E\u6C7A\u307E\u3063\u305F\u554F\u3044\u306B\u7B54\u3048\u308B | \u3059\u3079\u3066\u306E\u8AD6\u6587\u306E\u3075\u308B\u3044\u5206\u3051 |",
+  "| **\u4E8C\u56DE\u76EE** | \u7D041\u6642\u9593 | \u56F3\u3068\u8868\u3092\u8AAD\u307F\u8FBC\u307F\u3001\u8EF8\u3068\u30A8\u30E9\u30FC\u30D0\u30FC\u3092\u78BA\u304B\u3081\u3001\u77E5\u3089\u306A\u3044\u53C2\u8003\u6587\u732E\u306B\u5370\u3092\u3064\u3051\u308B | \u4E3B\u306A\u4E3B\u5F35\u3092\u4EBA\u306B\u8AAC\u660E\u3067\u304D\u308B | \u3055\u3089\u306B\u6DF1\u304F\u8AAD\u3080\u304B\u306E\u5224\u65AD |",
+  "| **\u4E09\u56DE\u76EE** | 4\u301C5\u6642\u9593 | [[\u4EEE\u60F3\u518D\u73FE]]\uFF1A\u8457\u8005\u306B\u306A\u3063\u305F\u3064\u3082\u308A\u3067\u7814\u7A76\u3092\u3084\u308A\u76F4\u3057\u3001\u539F\u6587\u3068\u7A81\u304D\u5408\u308F\u305B\u308B | \u96A0\u308C\u305F\u524D\u63D0\u3068\u6B20\u9665\u3092\u898B\u3064\u3051\u308B | \u67FB\u8AAD\u3001\u307E\u305F\u306F\u305D\u306E\u8AD6\u6587\u3092\u571F\u53F0\u306B\u3057\u305F\u7814\u7A76 |",
+  "",
+  "#### \u4E00\u56DE\u76EE\uFF1A\u8AAD\u3080\u4FA1\u5024\u304C\u3042\u308B\u304B\u309210\u5206\u3067\u6C7A\u3081\u308B",
+  "",
+  "> [!example] \u4E00\u56DE\u76EE\u3067\u7B54\u3048\u308B\u4E94\u3064\u306E\u554F\u3044",
+  "> 1. \u3069\u3093\u306A**\u7A2E\u985E**\u306E\u8AD6\u6587\u304B",
+  "> 2. \u3069\u306E**\u5148\u884C\u7814\u7A76**\u3068\u3064\u306A\u304C\u3063\u3066\u3044\u308B\u304B",
+  "> 3. **\u7D50\u8AD6**\u306F\u59A5\u5F53\u305D\u3046\u304B",
+  "> 4. \u4E3B\u306A**\u8CA2\u732E**\u306F\u4F55\u304B",
+  "> 5. **\u308F\u304B\u308A\u3084\u3059\u304F**\u66F8\u304B\u308C\u3066\u3044\u308B\u304B",
+  "",
+  "- **\u8AAD\u3080\u7BC4\u56F2\u3092\u7D5E\u308B**\uFF1A\u30BF\u30A4\u30C8\u30EB\u30FB\u30A2\u30D6\u30B9\u30C8\u30E9\u30AF\u30C8\u30FB\u5E8F\u8AD6\u30FB\u7D50\u8AD6\u3001\u305D\u308C\u306B\u56F3\u8868\u3092\u3056\u3063\u3068\u898B\u308B\u3060\u3051\u3002",
+  "- **\u7406\u89E3\u3067\u306F\u306A\u304F\u4ED5\u5206\u3051\u304C\u76EE\u7684**\uFF1A\u3082\u30461\u6642\u9593\u304B\u3051\u308B\u4FA1\u5024\u304C\u3042\u308B\u304B\u3001\u3053\u3053\u3067\u6B62\u3081\u308B\u304B\u3092\u6C7A\u3081\u308B\u3002",
+  "- \u30B2\u30B9\u30C8\u306F\u3053\u306E\u56DE\u30925\u301C10\u5206\u306B\u53CE\u3081\u308B\u3068\u5F37\u8ABF\u3057\u3066\u304A\u308A\u3001\u6642\u9593\u306E\u533A\u5207\u308A\u305D\u306E\u3082\u306E\u304C\u65B9\u6CD5\u306E\u4E00\u90E8\u306B\u306A\u3063\u3066\u3044\u308B\u3002",
+  "",
+  "#### \u4E8C\u56DE\u76EE\uFF1A1\u6642\u9593\u3067\u8AD6\u8A3C\u306E\u9AA8\u7D44\u307F\u3092\u3064\u304B\u3080",
+  "",
+  "- **\u56F3**\u3068**\u8868**\u3092\u3057\u3063\u304B\u308A\u898B\u308B\u3002",
+  "- **\u8EF8**\u3068==\u30A8\u30E9\u30FC\u30D0\u30FC==\u306B\u6CE8\u610F\u3059\u308B\u3002\u30B2\u30B9\u30C8\u304C\u540D\u6307\u3057\u3057\u305F\u4E8C\u3064\u306E\u78BA\u8A8D\u30DD\u30A4\u30F3\u30C8\u3002",
+  "- **\u77E5\u3089\u306A\u3044\u53C2\u8003\u6587\u732E**\u306B\u306F\u5370\u3092\u3064\u3051\u3001\u3042\u3068\u3067\u8ABF\u3079\u308B\u3002\u3053\u306E\u56DE\u3067\u306F\u6DF1\u8FFD\u3044\u3057\u306A\u3044\u3002",
+  "- **\u8A3C\u660E\u306E\u7D30\u90E8**\u306F\u307E\u3060\u8FFD\u308F\u306A\u3044\u3002",
+  "- **\u7D42\u308F\u308A\u306E\u76EE\u5B89**\uFF1A\u8AD6\u6587\u306E\u4E3B\u306A\u4E3B\u5F35\u3092\u4EBA\u306B\u8AAC\u660E\u3067\u304D\u308B\u3053\u3068\u3002",
+  "",
+  "#### \u4E09\u56DE\u76EE\uFF1A4\u301C5\u6642\u9593\u306E\u4EEE\u60F3\u518D\u73FE",
+  "",
+  "> [!info]- \u4EEE\u60F3\u518D\u73FE\u306E\u3084\u308A\u65B9\u30FB\u52B9\u679C\u30FB\u4F7F\u3044\u3069\u3053\u308D",
+  "> **\u3084\u308A\u65B9**",
+  "> - \u81EA\u5206\u304C\u8457\u8005\u306B\u306A\u3063\u305F\u3064\u3082\u308A\u3067\u3001\u7814\u7A76\u3092\u4E00\u304B\u3089\u3084\u308A\u76F4\u3059\u3002",
+  "> - \u305D\u306E\u3042\u3068\u3067\u539F\u6587\u3068\u4E00\u3064\u305A\u3064\u7A81\u304D\u5408\u308F\u305B\u308B\u3002",
+  "> ",
+  "> **\u52B9\u679C**",
+  "> - \u539F\u6587\u306E**\u96A0\u308C\u305F\u524D\u63D0**\u3068**\u6B20\u9665**\u304C\u3044\u3061\u3070\u3093\u898B\u3064\u304B\u308A\u3084\u3059\u3044\u3002",
+  "> - \u5B9F\u969B\u306B\u3084\u308A\u76F4\u3057\u3066\u307F\u3066\u521D\u3081\u3066\u3001\u66F8\u304B\u308C\u3066\u3044\u306A\u3044\u524D\u63D0\u304C\u8868\u306B\u51FA\u3066\u304F\u308B\u3002",
+  "> ",
+  "> **\u30B3\u30B9\u30C8\u3068\u4F7F\u3044\u3069\u3053\u308D**",
+  "> - \u3075\u3064\u3046\u306F4\u301C5\u6642\u9593\u304B\u304B\u308B\u3002",
+  "> - \u30B2\u30B9\u30C8\u306F==\u67FB\u8AAD\u3092\u3059\u308B\u3068\u304D==\u304B\u3001==\u305D\u306E\u8AD6\u6587\u3092\u571F\u53F0\u306B\u7814\u7A76\u3059\u308B\u3068\u304D==\u306B\u9650\u308B\u3068\u3057\u3066\u3044\u308B\u3002",
+  "",
+  "### \u30B2\u30B9\u30C8\uFF1A\u7DE0\u3081\u306E\u30A2\u30C9\u30D0\u30A4\u30B9\u3001\u4E09\u6587\u30E1\u30E2",
+  "",
+  "| \u4E09\u6587\u306E\u69CB\u6210 | \u7B54\u3048\u308B\u554F\u3044 |",
+  "| :--- | :--- |",
+  "| \u4E00\u6587\u76EE | **\u4F55\u306E\u554F\u984C**\u3092\u89E3\u3044\u305F\u306E\u304B |",
+  "| \u4E8C\u6587\u76EE | **\u3069\u3046**\u89E3\u3044\u305F\u306E\u304B |",
+  "| \u4E09\u6587\u76EE | **\u4F55\u304C\u672A\u89E3\u6C7A**\u306E\u307E\u307E\u6B8B\u3063\u3066\u3044\u308B\u306E\u304B |",
+  "",
+  "- \u30B2\u30B9\u30C8\u306E\u8003\u3048\uFF1A\u3053\u308C\u3092\u4E00\u672C\u305A\u3064\u7A4D\u307F\u91CD\u306D\u308C\u3070\u3001==\u305D\u306E\u307E\u307E\u81EA\u5206\u306E\u6587\u732E\u30EC\u30D3\u30E5\u30FC\u306B\u306A\u308B==\u3002",
+  "- \u4E09\u56DE\u8AAD\u307F\u3068\u30BB\u30C3\u30C8\u3067\u4F7F\u3046\u3002\u8AAD\u3093\u3060\u3089\u3059\u3050\u66F8\u304D\u3001\u8AAD\u3093\u3060\u305D\u3070\u304B\u3089\u5FD8\u308C\u308B\u306E\u3092\u9632\u3050\u3002",
+  "",
+  "### \u53F8\u4F1A\uFF1A\u8CEA\u554F\u3068\u9032\u884C",
+  "",
+  "| \u53F8\u4F1A\u306E\u8CEA\u554F | \u306D\u3089\u3044 | \u30B2\u30B9\u30C8\u306E\u7B54\u3048\u306E\u8981\u70B9 |",
+  "| :--- | :--- | :--- |",
+  "| \u300C\u4E8C\u56DE\u76EE\u306F\uFF1F\u300D | \u4E8C\u56DE\u76EE\u306E\u6642\u9593\u3068\u5177\u4F53\u7684\u306A\u4F5C\u696D\u3092\u805E\u304D\u51FA\u3059 | \u7D041\u6642\u9593\u3001\u56F3\u8868\u304C\u4E2D\u5FC3\u3001\u8A3C\u660E\u306E\u7D30\u90E8\u306F\u8FFD\u308F\u306A\u3044 |",
+  "| \u300C\u4E09\u56DE\u76EE\u306F\u3001\u4E00\u5B57\u4E00\u53E5\u3058\u3063\u304F\u308A\u8AAD\u3080\u3068\u3044\u3046\u3053\u3068\u3067\u3059\u304B\uFF1F\u300D | \u3088\u304F\u3042\u308B\u601D\u3044\u8FBC\u307F\u3067\u65B9\u6CD5\u306E\u7BC4\u56F2\u3092\u78BA\u304B\u3081\u308B | \u7CBE\u8AAD\u3067\u306F\u306A\u304F\u4EEE\u60F3\u518D\u73FE |",
+  "| \u300C\u6700\u5F8C\u306B\u3001\u3072\u3068\u3053\u3068\u30A2\u30C9\u30D0\u30A4\u30B9\u3092\u304A\u9858\u3044\u3057\u307E\u3059\u3002\u300D | \u65B9\u6CD5\u3092\u7D9A\u3051\u3089\u308C\u308B\u4E00\u3064\u306E\u7FD2\u6163\u306B\u307E\u3068\u3081\u308B | \u4E09\u6587\u30E1\u30E2\u3001\u7A4D\u307F\u91CD\u306D\u308C\u3070\u6587\u732E\u30EC\u30D3\u30E5\u30FC\u306B\u306A\u308B |",
+  "",
+  "- **\u767A\u8A00\u306E\u5E30\u5C5E**\uFF1A\u4E0A\u306E\u4E09\u3064\u306F\u3044\u305A\u308C\u3082==\u53F8\u4F1A\u306E\u8CEA\u554F==\u3067\u3001\u30B2\u30B9\u30C8\u306E\u4E3B\u5F35\u3067\u306F\u306A\u3044\u3002\u30B2\u30B9\u30C8\u306E\u4E3B\u5F35\u306F\u524D\u306E\u4E8C\u7BC0\u3092\u53C2\u7167\u3002",
+  "",
+  "---",
+  "",
+  "## 3. \u4E3B\u306A\u554F\u7B54",
+  "",
+  "| \u554F\u3044 | \u7B54\u3048 | \u6761\u4EF6 |",
+  "| :--- | :--- | :--- |",
+  "| \u8AD6\u6587\u306F\u3069\u3046\u8AAD\u3081\u3070\u3088\u3044\u304B | \u4E09\u56DE\u306B\u5206\u3051\u3001\u76EE\u7684\u306B\u5408\u308F\u305B\u3066\u6642\u9593\u3092\u914D\u5206\u3059\u308B | \u982D\u304B\u3089\u9806\u306B\u8AAD\u307F\u901A\u3055\u306A\u3044 |",
+  "| \u4E00\u56DE\u76EE\u306F\u4F55\u3092\u8AAD\u3080\u304B | \u30BF\u30A4\u30C8\u30EB\u30FB\u30A2\u30D6\u30B9\u30C8\u30E9\u30AF\u30C8\u30FB\u5E8F\u8AD6\u30FB\u7D50\u8AD6\u3001\u305D\u308C\u306B\u56F3\u8868 | 5\u301C10\u5206 |",
+  "| \u4E00\u56DE\u76EE\u3067\u4F55\u304C\u308F\u304B\u308C\u3070\u3088\u3044\u304B | \u7A2E\u985E\u30FB\u5148\u884C\u7814\u7A76\u30FB\u7D50\u8AD6\u306E\u59A5\u5F53\u6027\u30FB\u4E3B\u306A\u8CA2\u732E\u30FB\u66F8\u304D\u65B9\u306E\u308F\u304B\u308A\u3084\u3059\u3055\u306E\u4E94\u3064 | \u4E94\u3064\u3059\u3079\u3066\u306B\u7B54\u3048\u308B |",
+  "| \u4E8C\u56DE\u76EE\u306F\u3069\u308C\u304F\u3089\u3044\u3001\u4F55\u3092\u8AAD\u3080\u304B | \u7D041\u6642\u9593\u3001\u56F3\u3068\u8868\u3092\u8AAD\u307F\u8FBC\u3080 | \u8EF8\u3068\u30A8\u30E9\u30FC\u30D0\u30FC\u3092\u78BA\u304B\u3081\u3001\u8A3C\u660E\u306E\u7D30\u90E8\u306F\u8FFD\u308F\u306A\u3044 |",
+  "| \u4E8C\u56DE\u76EE\u3067\u5F97\u308B\u3082\u306E\u306F | \u4E3B\u306A\u4E3B\u5F35\u3092\u4EBA\u306B\u8AAC\u660E\u3067\u304D\u308B | \u8AAC\u660E\u3067\u304D\u308B\u304B\u304C\u5408\u683C\u30E9\u30A4\u30F3 |",
+  "| \u4E09\u56DE\u76EE\u306F\u7CBE\u8AAD\u304B | \u3044\u3044\u3048\u3001\u4EEE\u60F3\u518D\u73FE | \u8457\u8005\u3068\u3057\u3066\u3084\u308A\u76F4\u3057\u3001\u539F\u6587\u3068\u6BD4\u3079\u308B |",
+  "| \u4E09\u56DE\u76EE\u306F\u3044\u3064\u3084\u308B\u304B | \u67FB\u8AAD\u3001\u307E\u305F\u306F\u305D\u306E\u8AD6\u6587\u3092\u571F\u53F0\u306B\u7814\u7A76\u3059\u308B\u3068\u304D | 4\u301C5\u6642\u9593\u304B\u304B\u308B\u306E\u3067\u5E38\u306B\u306F\u3084\u3089\u306A\u3044 |",
+  "| \u8AAD\u3093\u3060\u5185\u5BB9\u3092\u3069\u3046\u6B8B\u3059\u304B | \u4E09\u6587\uFF1A\u89E3\u3044\u305F\u554F\u984C\u3001\u89E3\u304D\u65B9\u3001\u6B8B\u3063\u305F\u8AB2\u984C | \u7A4D\u307F\u91CD\u306D\u308C\u3070\u6587\u732E\u30EC\u30D3\u30E5\u30FC\u306B\u306A\u308B |",
+  "<!-- video-summary-generated:end -->",
+  ""
+].join("\n");
+var connectionPath = () => `${tr("\u8BBE\u7F6E", "Settings", "\u8A2D\u5B9A")} \u2192 Video Summary \u2192 ${tr("\u8FDE\u63A5", "Connection")}`;
+function demoContent() {
+  switch (interfaceLanguage()) {
+    case "en":
+      return {
+        name: "Video Summary example (demo, safe to delete).md",
+        title: "Reading a paper in three passes (demo)",
+        summary: EN_SUMMARY,
+        intro: `> [!info] This is a Video Summary demo note. No backend was used; delete it whenever you like.
+> Below is what the plugin writes into a note after processing an interview. To process your own videos, open ${connectionPath()}.`,
+        body: EN_BODY,
+        transcriptTitle: "Transcript",
+        transcript: EN_TRANSCRIPT
+      };
+    case "ja":
+      return {
+        name: "Video Summary \u30B5\u30F3\u30D7\u30EB\uFF08\u30C7\u30E2\u30FB\u524A\u9664\u53EF\uFF09.md",
+        title: "\u8AD6\u6587\u306F\u4E09\u56DE\u306B\u5206\u3051\u3066\u8AAD\u3080\uFF08\u30C7\u30E2\uFF09",
+        summary: JA_SUMMARY,
+        intro: `> [!info] Video Summary \u306E\u30C7\u30E2\u30CE\u30FC\u30C8\u3067\u3059\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306F\u4F7F\u3063\u3066\u3044\u306A\u3044\u306E\u3067\u3001\u3044\u3064\u524A\u9664\u3057\u3066\u3082\u304B\u307E\u3044\u307E\u305B\u3093\u3002
+> \u30A4\u30F3\u30BF\u30D3\u30E5\u30FC\u3092\u51E6\u7406\u3059\u308B\u3068\u3001\u30D7\u30E9\u30B0\u30A4\u30F3\u306F\u30CE\u30FC\u30C8\u306B\u6B21\u306E\u3088\u3046\u306A\u5185\u5BB9\u3092\u66F8\u304D\u8FBC\u307F\u307E\u3059\u3002\u81EA\u5206\u306E\u52D5\u753B\u3092\u51E6\u7406\u3059\u308B\u306B\u306F\u3001${connectionPath()} \u3092\u958B\u3044\u3066\u304F\u3060\u3055\u3044\u3002`,
+        body: JA_BODY,
+        transcriptTitle: "\u6587\u5B57\u8D77\u3053\u3057",
+        transcript: JA_TRANSCRIPT
+      };
+    default:
+      return {
+        name: "\u89C6\u9891\u603B\u7ED3\u793A\u4F8B\uFF08\u6F14\u793A\uFF0C\u53EF\u5220\u9664\uFF09.md",
+        title: "\u8BBA\u6587\u4E09\u904D\u8BFB\u6CD5\uFF08\u6F14\u793A\uFF09",
+        summary: DEMO_SUMMARY,
+        intro: `> [!info] \u8FD9\u662F\u89C6\u9891\u603B\u7ED3\u7684\u6F14\u793A\u7B14\u8BB0\uFF0C\u6CA1\u6709\u8FDE\u63A5\u4EFB\u4F55\u540E\u7AEF\uFF0C\u53EF\u4EE5\u76F4\u63A5\u5220\u9664\u3002
+> \u4E0B\u9762\u662F\u63D2\u4EF6\u5904\u7406\u4E00\u6BB5\u8BBF\u8C08\u540E\u5199\u8FDB\u7B14\u8BB0\u7684\u771F\u5B9E\u6837\u5B50\u3002\u60F3\u5904\u7406\u81EA\u5DF1\u7684\u89C6\u9891\uFF0C\u6253\u5F00 ${connectionPath()}\u3002`,
+        body: DEMO_BODY,
+        transcriptTitle: "\u539F\u59CB\u6587\u7A3F",
+        transcript: DEMO_TRANSCRIPT
+      };
+  }
+}
+var DEMO_NOTE_NAME = () => demoContent().name;
 function demoNoteContent() {
+  const demo = demoContent();
   return [
     "---",
     "video_summary: true",
@@ -4969,17 +5269,14 @@ function demoNoteContent() {
     "source_type: demo",
     "video_summary_status: success",
     "status: success",
-    `video_title: ${tr("\u8BBA\u6587\u4E09\u904D\u8BFB\u6CD5\uFF08\u6F14\u793A\uFF09", "Reading a paper in three passes (demo)")}`,
-    `summary: ${JSON.stringify(DEMO_SUMMARY)}`,
+    `video_title: ${demo.title}`,
+    `summary: ${JSON.stringify(demo.summary)}`,
     "---",
-    tr(
-      "> [!info] \u8FD9\u662F\u89C6\u9891\u603B\u7ED3\u7684\u6F14\u793A\u7B14\u8BB0\uFF0C\u6CA1\u6709\u8FDE\u63A5\u4EFB\u4F55\u540E\u7AEF\uFF0C\u53EF\u4EE5\u76F4\u63A5\u5220\u9664\u3002\n> \u4E0B\u9762\u662F\u63D2\u4EF6\u5904\u7406\u4E00\u6BB5\u8BBF\u8C08\u540E\u5199\u8FDB\u7B14\u8BB0\u7684\u771F\u5B9E\u6837\u5B50\u3002\u60F3\u5904\u7406\u81EA\u5DF1\u7684\u89C6\u9891\uFF0C\u6253\u5F00 \u8BBE\u7F6E \u2192 \u89C6\u9891\u603B\u7ED3 \u2192 \u9996\u6B21\u914D\u7F6E\u3002",
-      "> [!info] This is a Video Summary demo note. No backend was used; delete it whenever you like.\n> Below is exactly what the plugin writes into a note after processing an interview. To process your own videos, open Settings \u2192 Video Summary \u2192 first-run setup."
-    ),
+    demo.intro,
     "",
-    DEMO_BODY,
+    demo.body,
     `<!-- video-summary-transcript:start -->
-${renderTranscriptFold(DEMO_TRANSCRIPT)}
+${renderTranscriptFold(demo.transcript, demo.transcriptTitle)}
 <!-- video-summary-transcript:end -->`,
     ""
   ].join("\n");
@@ -5203,8 +5500,21 @@ var ERROR_MESSAGES = {
     );
   }
 };
-function withDefaultSettings(stored) {
-  return Object.assign({}, DEFAULT_SETTINGS, stored);
+function withDefaultSettings(stored, options = {}) {
+  const settings = Object.assign({}, DEFAULT_SETTINGS, stored);
+  if (options.freshInstallLanguage === void 0) return settings;
+  const language2 = interfaceLanguageOf(options.freshInstallLanguage);
+  if (stored.defaultLanguage === void 0) settings.defaultLanguage = language2;
+  if (stored.quickSummaryOptions === void 0) {
+    settings.quickSummaryOptions = { ...DEFAULT_SETTINGS.quickSummaryOptions, language: language2 };
+  }
+  if (stored.quickTranscriptOptions === void 0) {
+    settings.quickTranscriptOptions = { ...DEFAULT_SETTINGS.quickTranscriptOptions, language: language2 };
+  }
+  return settings;
+}
+function isFreshInstall(found) {
+  return !found.settingsFile && !found.historyFile && !found.legacyImported;
 }
 
 // core/Platform.ts
@@ -7301,8 +7611,8 @@ function modeLabel(mode) {
       return tr("\u5B8C\u6574\u603B\u7ED3", "Full summary");
   }
 }
-function languageLabel(language) {
-  switch (language) {
+function languageLabel(language2) {
+  switch (language2) {
     case "en":
       return "English";
     case "ja":
@@ -9847,7 +10157,7 @@ async function bilibiliNoteImages(app, url, notePath, cover, framesJson, frameFi
   return images;
 }
 
-// node_modules/qrcode-generator/dist/qrcode.mjs
+// ../vs-main/node_modules/qrcode-generator/dist/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
   const PAD0 = 236;
   const PAD1 = 17;
@@ -11914,8 +12224,8 @@ var CacheManager = class {
       await this.vault.adapter.mkdir(this.itemsDir);
     }
   }
-  legacyKey(url, mode, language) {
-    return `${url}|${mode}|${language}`;
+  legacyKey(url, mode, language2) {
+    return `${url}|${mode}|${language2}`;
   }
   legacyFilePath(key) {
     return `${this.itemsDir}/${this.hashString(key)}.json`;
@@ -11982,10 +12292,10 @@ var CacheManager = class {
    * callers. New processing must use getByFingerprint: legacy keys cannot prove
    * model/backend/schema/prompt provenance and are never its fallback.
    */
-  async get(url, mode, language, options) {
+  async get(url, mode, language2, options) {
     await this.initialization;
     if (!this.enabled && !options?.bypassDisabled || !this.isInitialized) return null;
-    const key = this.legacyKey(url, mode, language);
+    const key = this.legacyKey(url, mode, language2);
     const indexItem = this.index.items[key];
     if (!indexItem || indexItem.scheme === "fingerprint-v2") return null;
     if (Date.now() > indexItem.expiryTimestamp) {
@@ -11996,7 +12306,7 @@ var CacheManager = class {
       const cacheItem = JSON.parse(
         await this.vault.adapter.read(indexItem.path)
       );
-      if (cacheItem.url !== url || cacheItem.mode !== mode || cacheItem.language !== language) {
+      if (cacheItem.url !== url || cacheItem.mode !== mode || cacheItem.language !== language2) {
         console.warn("\u7F13\u5B58\u952E\u4E0E\u6587\u4EF6\u5185\u5BB9\u4E0D\u5339\u914D\uFF08\u7591\u4F3C\u54C8\u5E0C\u78B0\u649E\uFF09\uFF0C\u6309\u672A\u547D\u4E2D\u5904\u7406:", key);
         return null;
       }
@@ -12038,19 +12348,19 @@ var CacheManager = class {
       return null;
     }
   }
-  async set(url, mode, language, result) {
+  async set(url, mode, language2, result) {
     await this.initialization;
     if (!this.enabled || !this.isInitialized) return;
-    await this.writeLegacyEntry(url, mode, language, result);
+    await this.writeLegacyEntry(url, mode, language2, result);
   }
-  async writeLegacyEntry(url, mode, language, result) {
-    const key = this.legacyKey(url, mode, language);
+  async writeLegacyEntry(url, mode, language2, result) {
+    const key = this.legacyKey(url, mode, language2);
     const filePath = this.legacyFilePath(key);
     const timestamp = Date.now();
     const cacheItem = {
       url,
       mode,
-      language,
+      language: language2,
       result,
       timestamp,
       expiryTimestamp: timestamp + this.defaultExpiryDays * 24 * 60 * 60 * 1e3
@@ -12060,7 +12370,7 @@ var CacheManager = class {
     this.index.items[key] = {
       url,
       mode,
-      language,
+      language: language2,
       timestamp,
       expiryTimestamp: cacheItem.expiryTimestamp,
       size: cacheData.length,
@@ -12109,9 +12419,9 @@ var CacheManager = class {
     };
     await this.finishWrite();
   }
-  has(url, mode, language) {
+  has(url, mode, language2) {
     if (!this.enabled || !this.isInitialized) return false;
-    const item = this.index.items[this.legacyKey(url, mode, language)];
+    const item = this.index.items[this.legacyKey(url, mode, language2)];
     return Boolean(item && item.scheme !== "fingerprint-v2" && Date.now() <= item.expiryTimestamp);
   }
   hasFingerprint(fingerprint) {
@@ -12119,10 +12429,10 @@ var CacheManager = class {
     const item = this.index.items[fingerprint.key];
     return this.matchesIndexFingerprint(item, fingerprint) && Date.now() <= item.expiryTimestamp;
   }
-  async remove(url, mode, language) {
+  async remove(url, mode, language2) {
     await this.initialization;
     if (!this.isInitialized) return;
-    await this.removeIndexKey(this.legacyKey(url, mode, language));
+    await this.removeIndexKey(this.legacyKey(url, mode, language2));
   }
   async removeByFingerprint(fingerprint) {
     await this.initialization;
@@ -12210,8 +12520,8 @@ var CacheManager = class {
       scheme: item.scheme || "legacy-v1"
     })).sort((first, second) => second.timestamp - first.timestamp);
   }
-  async getItemContent(url, mode, language) {
-    return this.get(url, mode, language, { bypassDisabled: true });
+  async getItemContent(url, mode, language2) {
+    return this.get(url, mode, language2, { bypassDisabled: true });
   }
   setEnabled(enabled) {
     this.enabled = enabled;
@@ -12417,8 +12727,8 @@ function buildArtifactFingerprint(request) {
     )
   };
 }
-function buildLegacyCacheKey(url, mode, language) {
-  return `${url}|${mode}|${language}`;
+function buildLegacyCacheKey(url, mode, language2) {
+  return `${url}|${mode}|${language2}`;
 }
 function legacyCacheFileStem(key) {
   let hash = 0;
@@ -12524,13 +12834,13 @@ function normalizeVisualMode(visual, depth) {
   if (visual === "keyframes") return "keyframes";
   return depth === "deep-visual" ? "deep" : "keyframes";
 }
-function buildLegacyCacheMarker(input, canonicalUrl, mode, language, hasLocalSources, hasTranscript) {
+function buildLegacyCacheMarker(input, canonicalUrl, mode, language2, hasLocalSources, hasTranscript) {
   const originalUrl = input.url?.trim() ?? "";
   const urls = [originalUrl, canonicalUrl].filter(
     (url, index, candidates2) => url.length > 0 && candidates2.indexOf(url) === index
   );
   const candidates = urls.map((url) => {
-    const key = buildLegacyCacheKey(url, mode, language);
+    const key = buildLegacyCacheKey(url, mode, language2);
     return { key, file_stem: legacyCacheFileStem(key) };
   });
   if (candidates.length === 0) {
@@ -12977,10 +13287,10 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   /**
    * 处理单个视频
    */
-  async processVideo(noteName, input, mode, language = "zh", useCache = true, onProgress, timeoutMinutes) {
+  async processVideo(noteName, input, mode, language2 = "zh", useCache = true, onProgress, timeoutMinutes) {
     input = this.withAnalysisDefaults(input);
     input = await this.resolveInputUrl(input);
-    const cacheFingerprint = this.buildCacheFingerprint(input, mode, language);
+    const cacheFingerprint = this.buildCacheFingerprint(input, mode, language2);
     if (useCache) {
       const cachedResult = await this.cacheManager.getByFingerprint(cacheFingerprint);
       if (cachedResult && !missingContent(cachedResult, mode)) {
@@ -12995,7 +13305,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         return cachedResult;
       }
     }
-    const payload = this.buildPayload(noteName, input, mode, language);
+    const payload = this.buildPayload(noteName, input, mode, language2);
     const requestTimeoutMs = this.resolveTimeoutMs(timeoutMinutes);
     const controller = new AbortController();
     const existingController = this.controllers.get(noteName);
@@ -13026,12 +13336,12 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       );
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
-      this.recordWebhookResult(result, input, mode, language);
+      this.recordWebhookResult(result, input, mode, language2);
       this.lastWebhookResult = {
         result,
         input,
         mode,
-        language,
+        language: language2,
         timestamp: Date.now()
       };
       if (useCache) {
@@ -13060,10 +13370,10 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   /**
    * 简单处理视频（不更新笔记）
    */
-  async processVideoSimple(input, mode, language = "zh", useCache = true, timeoutMinutes) {
+  async processVideoSimple(input, mode, language2 = "zh", useCache = true, timeoutMinutes) {
     input = this.withAnalysisDefaults(input);
     input = await this.resolveInputUrl(input);
-    const cacheFingerprint = this.buildCacheFingerprint(input, mode, language);
+    const cacheFingerprint = this.buildCacheFingerprint(input, mode, language2);
     if (useCache) {
       const cachedResult = await this.cacheManager.getByFingerprint(cacheFingerprint);
       if (cachedResult && !missingContent(cachedResult, mode)) {
@@ -13073,7 +13383,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         return cachedResult;
       }
     }
-    const payload = this.buildPayload("temp", input, mode, language);
+    const payload = this.buildPayload("temp", input, mode, language2);
     const requestTimeoutMs = this.resolveTimeoutMs(timeoutMinutes);
     const controller = new AbortController();
     let timedOut = false;
@@ -13099,12 +13409,12 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       );
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
-      this.recordWebhookResult(result, input, mode, language);
+      this.recordWebhookResult(result, input, mode, language2);
       this.lastWebhookResult = {
         result,
         input,
         mode,
-        language,
+        language: language2,
         timestamp: Date.now()
       };
       if (useCache) {
@@ -13189,8 +13499,8 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   /**
    * 检查URL是否有缓存
    */
-  hasCache(url, mode, language) {
-    return this.cacheManager.has(url, mode, language);
+  hasCache(url, mode, language2) {
+    return this.cacheManager.has(url, mode, language2);
   }
   /**
    * 获取所有缓存项（用于预览）
@@ -13201,20 +13511,20 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   /**
    * 删除单个缓存项
    */
-  async removeCacheItem(url, mode, language) {
-    return await this.cacheManager.remove(url, mode, language);
+  async removeCacheItem(url, mode, language2) {
+    return await this.cacheManager.remove(url, mode, language2);
   }
   /**
    * 获取单个缓存项内容（用于预览）
    */
-  async getCacheItemContent(url, mode, language) {
-    return await this.cacheManager.getItemContent(url, mode, language);
+  async getCacheItemContent(url, mode, language2) {
+    return await this.cacheManager.getItemContent(url, mode, language2);
   }
   /**
    * 直接设置缓存项（用于测试和管理）
    */
-  async setCacheItem(url, mode, language, result) {
-    return await this.cacheManager.set(url, mode, language, result);
+  async setCacheItem(url, mode, language2, result) {
+    return await this.cacheManager.set(url, mode, language2, result);
   }
   // 取消所有正在进行的请求
   async cancelAll() {
@@ -13224,11 +13534,11 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     }
     await Promise.resolve();
   }
-  buildPayload(noteName, input, mode, language) {
+  buildPayload(noteName, input, mode, language2) {
     const keys = this.payloadKeys;
     const metadata = {};
     metadata[keys.mode] = mode;
-    metadata[keys.language] = language;
+    metadata[keys.language] = language2;
     metadata[keys.ai] = this.aiModel;
     if (mode === "info-only") {
       metadata[keys.info_only] = true;
@@ -13242,7 +13552,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     if (input.localFile && !input.skipSourceFetch) {
       metadata[keys.local_file] = input.localFile;
     }
-    this.addAnalysisMetadata(metadata, input, language);
+    this.addAnalysisMetadata(metadata, input, language2);
     return {
       name: noteName,
       metadata,
@@ -13261,7 +13571,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       generateLearning: input.generateLearning ?? this.analysisDefaults.generateLearning
     };
   }
-  buildCacheFingerprint(input, mode, language) {
+  buildCacheFingerprint(input, mode, language2) {
     const processingDepth = input.processingDepth || this.analysisDefaults.processingDepth;
     let visual = "keyframes";
     if (processingDepth === "quick") visual = "off";
@@ -13269,7 +13579,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     return buildArtifactFingerprint({
       input,
       mode,
-      language,
+      language: language2,
       model: this.aiModel,
       backend: "n8n",
       schemaVersion: CACHE_ARTIFACT_SCHEMA_VERSION,
@@ -13304,7 +13614,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   cacheSourceLabel(input) {
     return input.url || input.sourceUrl || input.localFile || input.localFiles?.filter(Boolean).join(", ") || (input.transcript ? "provided-transcript" : "");
   }
-  addAnalysisMetadata(metadata, input, language) {
+  addAnalysisMetadata(metadata, input, language2) {
     const contentType = input.contentType || this.analysisDefaults.contentType;
     const autoRoute = input.autoRoute ?? this.analysisDefaults.autoRoute;
     const contract = buildContentRoutingPromptContract(contentType, autoRoute);
@@ -13314,7 +13624,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       metadata.note_style = fillNoteStyle(this.analysisDefaults.noteStyle, {
         date: stampDate(),
         videoId: youTubeVideoId(input.url || input.sourceUrl) || "",
-        language
+        language: language2
       });
     }
     const images = noteImagesFor(input.url || input.sourceUrl);
@@ -13354,12 +13664,12 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       ...metadata.generate_learning ? ["learning-package"] : []
     ];
   }
-  recordWebhookResult(result, input, mode, language) {
+  recordWebhookResult(result, input, mode, language2) {
     const entry = {
       result,
       input,
       mode,
-      language,
+      language: language2,
       timestamp: Date.now()
     };
     this.lastWebhookResult = entry;
@@ -13898,7 +14208,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     }
   }
   /** Summarise a short built-in text end to end; proves the model really answers. */
-  async trialRun(sample, language = "zh") {
+  async trialRun(sample, language2 = "zh") {
     const started = Date.now();
     try {
       const response = await _VideoSummaryAPI.webhookRequest(
@@ -13909,7 +14219,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
             tr("\u9996\u6B21\u914D\u7F6E\u8BD5\u8FD0\u884C", "First-run trial"),
             { transcript: sample },
             "summary",
-            language
+            language2
           )
         ),
         18e4
@@ -15093,13 +15403,13 @@ function renderOptions(container, ctx) {
   );
   segmented(
     row(tr("\u8F93\u51FA\u8BED\u8A00", "Output language")),
-    ["zh", "en", "ja"].map((language) => ({
-      value: language,
-      label: languageLabel(language)
+    ["zh", "en", "ja"].map((language2) => ({
+      value: language2,
+      label: languageLabel(language2)
     })),
     settings.defaultLanguage,
-    fire(async (language) => {
-      settings.defaultLanguage = language;
+    fire(async (language2) => {
+      settings.defaultLanguage = language2;
       await plugin.saveSettings();
       ctx.renderAll();
     })
@@ -15873,7 +16183,7 @@ function pageVideoDetails(params) {
 function str(value) {
   return typeof value === "string" && value.trim() ? value.trim() : void 0;
 }
-async function runLiteJob(deps, input, mode, language, report, signal, meta = {}) {
+async function runLiteJob(deps, input, mode, language2, report, signal, meta = {}) {
   const sourceUrl = input.url || input.sourceUrl || "";
   const base = { transcript_source: "provided_transcript" };
   if (meta.author) base.video_author = meta.author;
@@ -15906,7 +16216,7 @@ async function runLiteJob(deps, input, mode, language, report, signal, meta = {}
       segments,
       title: meta.title,
       author: meta.author,
-      language,
+      language: language2,
       metadata: {
         content_type: input.contentType || "auto",
         attention_assessment: input.attentionAssessment !== false,
@@ -15917,7 +16227,7 @@ async function runLiteJob(deps, input, mode, language, report, signal, meta = {}
             date: stampDate(),
             duration: meta.duration,
             videoId: youTubeVideoId(sourceUrl) || "",
-            language
+            language: language2
           })
         } : {},
         note_images: deps.images?.length ? deps.images : noteImagesFor(sourceUrl, meta.duration),
@@ -23125,8 +23435,8 @@ function firstJsonObject(text2) {
     return null;
   }
 }
-var languageName = (language) => language === "en" ? "English" : language === "ja" ? "Japanese" : "Simplified Chinese";
-function momentsPrompt(file, language) {
+var languageName = (language2) => language2 === "en" ? "English" : language2 === "ja" ? "Japanese" : "Simplified Chinese";
+function momentsPrompt(file, language2) {
   return [
     `Watch the video file ${file} in this folder, with its sound. Do not use any tool to extract frames, transcode or zoom; watch the video itself.`,
     "Find the moments where the screen carries information the speech does not fully say: code, commands, settings and menus, slides, formulas, tables, diagrams, on-screen lists and numbers. Skip talking heads, b-roll, the platform logo and burned-in subtitles.",
@@ -23134,7 +23444,7 @@ function momentsPrompt(file, language) {
     "Reply with one JSON object and nothing else:",
     '{"moments":[{"t":"MM:SS","title":"short title","what":"one or two sentences: what the screen shows that the speech leaves out","exact":true}]}',
     '"exact" is true when the screen has text worth copying word for word: code, commands, names, numbers.',
-    `Write "title" (at most 12 words) and "what" in ${languageName(language)}.`,
+    `Write "title" (at most 12 words) and "what" in ${languageName(language2)}.`,
     'If nothing on screen is worth it, reply {"moments":[]}.'
   ].join("\n");
 }
@@ -23160,7 +23470,7 @@ function parseMoments(reply, duration) {
 }
 var CANDIDATE_OFFSETS = [-6, -3, 0, 3];
 var candidateName = (moment, candidate) => `m${String(moment + 1).padStart(2, "0")}_${"abcdefgh"[candidate]}.jpg`;
-function framesPrompt(moments, language) {
+function framesPrompt(moments, language2) {
   const list2 = moments.map(
     (moment, index) => `Moment ${index + 1}: "${moment.title}" \u2014 ${moment.what}
 Candidates: ${moment.files.join(", ")}`
@@ -23170,7 +23480,7 @@ Candidates: ${moment.files.join(", ")}`
     ...list2,
     "For each moment, pick the one candidate that shows the described screen most fully and clearly. If no candidate shows it (for example they show a face, b-roll or another screen), pick none.",
     "For the picked image, copy word for word the screen text that matters: code, commands, menu and setting names, list items, numbers, slide text. Keep the line breaks. Leave out burned-in subtitles, watermarks and the platform logo. Where text is cut off or unreadable, copy what you can see and then write \u2026; never fill in from common sense.",
-    `Then rewrite "what" in ${languageName(language)} as one sentence saying what this screen tells the viewer: its point, in your own words. The copied text sits next to it, so do not list its words or describe the layout. Give a short "title" (at most 12 words).`,
+    `Then rewrite "what" in ${languageName(language2)} as one sentence saying what this screen tells the viewer: its point, in your own words. The copied text sits next to it, so do not list its words or describe the layout. Give a short "title" (at most 12 words).`,
     "Do not use any tool to crop or zoom.",
     "Reply with one JSON object and nothing else:",
     '{"moments":[{"n":1,"file":"m01_c.jpg","title":"...","what":"...","text":"..."}]}',
@@ -24142,7 +24452,7 @@ ${buildInsertionContent(result)}`
     );
     if (file) new import_obsidian25.Notice(tr(`\u5DF2\u521B\u5EFA\u7B14\u8BB0: ${file.basename}`, `Created note: ${file.basename}`));
   }
-  async createNoteFromJson(jsonText, language) {
+  async createNoteFromJson(jsonText, language2) {
     let parsed;
     let result;
     let input;
@@ -24167,7 +24477,7 @@ ${buildInsertionContent(result)}`
           result,
           input,
           mode: "summary",
-          language,
+          language: language2,
           timestamp: Date.now()
         },
         {
@@ -31504,8 +31814,10 @@ Suggestion: ${result.hint}`) : "";
     const dataPath = `${this.pluginDir}/data.json`;
     let raw = null;
     let present = false;
+    let looked = false;
     try {
       present = await adapter.exists(dataPath);
+      looked = true;
       raw = present ? await adapter.read(dataPath) : null;
     } catch {
       raw = null;
@@ -31529,11 +31841,11 @@ Suggestion: ${result.hint}`) : "";
         ),
         15e3
       );
-      return { stored: {}, migrated: false };
+      return { stored: {}, migrated: false, fresh: false };
     }
     if (raw !== null && raw.trim()) {
       const salvage = salvageSettingsJson(raw);
-      if (!salvage.corrupt) return { stored: salvage.settings, migrated: false };
+      if (!salvage.corrupt) return { stored: salvage.settings, migrated: false, fresh: false };
       await adapter.write(`${this.pluginDir}/data.corrupt-${Date.now()}.json`, raw);
       new import_obsidian34.Notice(
         tr(
@@ -31548,11 +31860,25 @@ Suggestion: ${result.hint}`) : "";
           history: salvage.history,
           webhookHistory: salvage.webhookHistory
         },
-        migrated: true
+        migrated: true,
+        fresh: false
       };
     }
     const legacy = await this.importLegacyInstall();
-    return { stored: legacy ?? {}, migrated: legacy !== null };
+    let historyFile = true;
+    if (looked && !present && legacy === null) {
+      try {
+        historyFile = await adapter.exists(this.historyFilePath);
+      } catch {
+        historyFile = true;
+      }
+    }
+    const fresh = isFreshInstall({
+      settingsFile: present || !looked,
+      historyFile,
+      legacyImported: legacy !== null
+    });
+    return { stored: legacy ?? {}, migrated: legacy !== null, fresh };
   }
   /** First start under the new id: read the settings, history and data/ of an old install. */
   async importLegacyInstall() {
@@ -31615,8 +31941,11 @@ Suggestion: ${result.hint}`) : "";
     }
   }
   async loadSettings() {
-    const { stored, migrated } = await this.readStoredData();
-    this.settings = withDefaultSettings(stored);
+    const { stored, migrated, fresh } = await this.readStoredData();
+    this.settings = withDefaultSettings(
+      stored,
+      fresh ? { freshInstallLanguage: (0, import_obsidian34.getLanguage)() } : {}
+    );
     let shouldSave = migrated;
     try {
       const safeOutputFolder = normalizeVideoSummaryBaseFolder(this.settings.outputFolder);
@@ -34902,13 +35231,13 @@ Suggestion: ${res.hint}`) : "";
   /**
    * 获取语言标签
    */
-  getLanguageLabel(language) {
+  getLanguageLabel(language2) {
     const languageLabels = {
       zh: "\u4E2D\u6587",
       en: tr("\u82F1\u6587", "English"),
       ja: tr("\u65E5\u6587", "Japanese")
     };
-    return languageLabels[language] || language;
+    return languageLabels[language2] || language2;
   }
   /**
    * 格式化时间

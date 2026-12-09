@@ -9,6 +9,9 @@ All notable changes to this project are documented here.
 - **The writing style folds to one line** ("Ithaca notebook preset, edited") until you click **Edit**.
 - **Right-click a part of a video note to change its setting.** In Live Preview and source mode the editor menu offers, for example, **Change the quote format…** or **Change how this is written…**; in reading view a small menu does the same. Links and selected text keep their usual menus.
 
+- **New installs write notes in Obsidian's language.** On a first install, the output language (and the one-step summary and transcript commands) follows the interface: Chinese, Japanese or English, and English for any other language. Existing installs keep the language they had.
+- **The example note is written in English or Japanese** when Obsidian is, not only its title, and points to **Settings → Video Summary → Connection**.
+
 ## 2.17.0
 
 - **Writing styles and the quote format keep up with new versions.** If you chose **Use Ithaca notebook** and never changed it, the style now follows each improved version of the preset instead of staying on the copy saved that day. If you edited it, your text stays in use; when a later version changes the preset, settings mark it **New preset**, and **Compare** shows your changes and the preset's side by side, with **Keep mine**, **Edit merged** or **Use new preset**. The transcript quote format works the same way. Nothing is replaced without your choice.
