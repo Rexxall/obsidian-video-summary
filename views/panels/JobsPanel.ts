@@ -175,7 +175,7 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
       emptyState(
         container,
         'plug-zap',
-        tr('还没连上后端', 'No backend connected yet', 'バックエンド未接続'),
+        tr('还没连上后端', 'No backend connected yet', 'バックエンド未設定'),
         undefined,
         {
           label: tr('打开首次配置', 'Open first-run setup', '初回設定を開く'),
@@ -652,7 +652,7 @@ function renderNextStep(container: HTMLElement, ctx: ViewContext, row: HistoryRo
             '文字起こしがありません。貼り付けると完了できます',
           ),
   });
-  textButton(strip, tr('贴文稿 →', 'Paste a transcript →', '文字起こしを貼る →'), () => {
+  textButton(strip, tr('贴文稿 →', 'Paste a transcript →', '文字起こしを貼り付け →'), () => {
     if (row.job) {
       // 同一个任务接着跑：标题、笔记、来源链接不变
       ctx.state.pasteForJob = row.job.id;

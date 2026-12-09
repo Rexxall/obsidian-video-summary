@@ -227,10 +227,10 @@ function stageText(stage: string): string {
   }
   const other: Record<string, [string, string]> = {
     正在读文稿: ['Reading the transcript', '文字起こしを読み込み中'],
-    正在写笔记: ['Writing the note', 'ノートを書いています'],
+    正在写笔记: ['Writing the note', 'ノートを作成中'],
     '回复格式不对，重写一次': [
       'Reply was malformed, writing it again',
-      '応答の形式が不正なため、書き直しています',
+      '応答の形式が不正なため、書き直し中',
     ],
   };
   return other[stage] ? tr(stage, other[stage][0], other[stage][1]) : stage;

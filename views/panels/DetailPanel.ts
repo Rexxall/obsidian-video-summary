@@ -721,7 +721,7 @@ async function queueLearningUpgrade(ctx: ViewContext, job: Job) {
 function attentionLabel(action: 'watch' | 'skim' | 'skip'): string {
   return {
     watch: tr('值得完整观看', 'Worth watching in full', '全部見る価値あり'),
-    skim: tr('建议选段浏览', 'Skim selected parts', '要所だけ拾い見'),
+    skim: tr('建议选段浏览', 'Skim selected parts', '要所だけ見る'),
     skip: tr('可以跳过', 'Can skip', '飛ばしてよい'),
   }[action];
 }

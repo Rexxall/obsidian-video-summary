@@ -15,7 +15,7 @@ macOS でのみ検証しています。Windows と Linux は下の起動スク�
 1. プラグインと [OrbStack](https://orbstack.dev) または [Docker Desktop](https://www.docker.com/products/docker-desktop/) を入れ、Docker を起動します。入っていない、または動いていないときは、設定ページがその旨とダウンロード先を表示します。
 2. **Settings → Video Summary → Connection**（接続。たたまれていれば **Manage**）を開き、**Model** で **Provider** を選びます。新規インストールでは Anthropic が選ばれています（Anthropic、OpenAI、Gemini、DeepSeek のどれかのキーがすでにキーチェーンにあれば、その最初のもの）。安く済ませるなら DeepSeek です。バックエンドは Docker の中で動くので、この PC の Claude Code や Codex は使えません。サービスを選んでください。続いて **API key** と、**Speech-to-text key**（[SiliconFlow](https://cloud.siliconflow.cn/account/ak)、中国のサイト）を追加します。音声認識キーは字幕のない動画と手元の録音・録画にだけ使います。無料のモデルでも残高が 0 だと断られるので一度だけ少額をチャージするか、いまは空けておきます。キーは Obsidian のシークレットストレージに保存され（Obsidian 1.11.4 以降）、保管庫や `data.json` には入りません。
 3. **Install and start** を押します。プラグインがバックエンドのフォルダ（`~/video-summary-backend`）を書き出し、アドレスとトークンを自分で記憶するので、接続コードを貼る必要はありません。続いてターミナルが開き、実行するコマンド `docker compose pull && docker compose up -d` を表示して、**Return を押すまで待ちます**。押すと約 550 MB のイメージをダウンロードします。Obsidian はプラグイン自身が依存プログラムをダウンロード・更新することを認めていないため、この一手だけは利用者が確認します。プラグインが自分でダウンロードや更新をすることはありません。
-4. Obsidian に戻ると、モデルとキーの受け渡し、フルチェック、試運転まで自動で進みます。あとはサイドパネルにリンクを貼って **Start** を押します。
+4. Obsidian に戻ると、モデルとキーの受け渡し、フルチェック、試運転まで自動で進みます。あとはサイドパネルにリンクを貼って **開始** を押します。
 
 以後、モデルやキーの変更、**Check**、**Stop**、**Update backend**（プラグインの方が新しいときだけ表示。同じくターミナルで確認します）は同じページで行います。キーは `docker exec` の標準入力でバックエンドに渡され、コマンドライン・HTTP リクエスト・n8n の実行記録には残りません。
 
@@ -51,7 +51,7 @@ Obsidian の **設定 → Video Summary → Advanced → First-run setup**（Win
 
 ### 4. 動画を要約する
 
-サイドパネルの入力欄に動画のリンクを貼り、**Start** を押します。ノートは要約と要点から始まり、節ごとの整理とタイムスタンプ付きの文字起こしが続きます。
+サイドパネルの入力欄に動画のリンクを貼り、**開始** を押します。ノートは要約と要点から始まり、節ごとの整理とタイムスタンプ付きの文字起こしが続きます。
 
 <img src="screenshots/install-5-note-en.jpg" width="860" alt="最初の動画ノート">
 

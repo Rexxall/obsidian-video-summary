@@ -54,19 +54,19 @@ function title(away: TurnedAway): string {
     return tr(
       `${away.count} 条要后端才能处理`,
       `${away.count} items need the backend`,
-      `${away.count} 件はバックエンドが必要です`,
+      `${away.count} 件にはバックエンドが必要です`,
     );
   }
   return away.local
     ? tr(
         '本地文件要后端才能处理',
         'A local file needs the backend',
-        'ローカルファイルはバックエンドが必要です',
+        'ローカルファイルにはバックエンドが必要です',
       )
     : tr(
         '这条链接要后端才能处理',
         'This link needs the backend',
-        'このリンクはバックエンドが必要です',
+        'このリンクにはバックエンドが必要です',
       );
 }
 
@@ -133,7 +133,7 @@ function rowText(action: NoBackendAction, away: TurnedAway): string {
         : tr(
             '贴文稿要先选总结模型。',
             'A pasted transcript needs a summary model.',
-            '文字起こしを貼るには要約モデルが必要です。',
+            '文字起こしの貼り付けには要約モデルが必要です。',
           );
     case 'extension': {
       const keys = captureShortcut(Platform.isMacOS);
@@ -163,7 +163,7 @@ function buttonLabel(action: NoBackendAction): string {
     case 'extension':
       return tr('安装扩展', 'Get the extension', '拡張機能を入手');
     case 'paste':
-      return tr('贴文稿', 'Paste a transcript', '文字起こしを貼る');
+      return tr('贴文稿', 'Paste a transcript', '文字起こしを貼り付け');
     default:
       return tr('设置后端', 'Set up backend', 'バックエンドを設定');
   }
@@ -221,7 +221,7 @@ export function noBackendHint(parent: HTMLElement) {
     tr(
       '不装后端也行：在上面贴文稿，或用',
       'No backend? Paste a transcript above, or use the ',
-      'バックエンドなしでも、上に文字起こしを貼るか、',
+      'バックエンドがなくても、上に文字起こしを貼り付けるか、',
     ),
   );
   hint.createEl('a', {
@@ -229,7 +229,7 @@ export function noBackendHint(parent: HTMLElement) {
     href: CAPTURE_STORE_URL,
     attr: { target: '_blank', rel: 'noopener' },
   });
-  hint.appendText(tr('。', '.', 'を使えます。'));
+  hint.appendText(tr('。', '.', 'で送れば使えます。'));
   return hint;
 }
 

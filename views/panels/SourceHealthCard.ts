@@ -223,7 +223,7 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
     };
     textButton(
       actions,
-      tr('贴文稿', 'Paste a transcript', '文字起こしを貼る'),
+      tr('贴文稿', 'Paste a transcript', '文字起こしを貼り付け'),
       open,
       'is-primary is-fill',
     );

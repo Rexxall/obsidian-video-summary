@@ -565,7 +565,7 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
     tr(
       '输出值得看、建议略读或可以跳过',
       'Say whether it is worth watching, worth skimming or skippable',
-      '全部見るべきか、拾い見でよいか、飛ばしてよいかを判定します',
+      '全部見るか、要所だけ見るか、飛ばしてよいかを判定します',
     ),
     settings.attentionAssessmentEnabled,
     async (value) => {
