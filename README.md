@@ -9,7 +9,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Video Summary: paste a video link and press Start; the finished note opens with its summary; a section attributed to one speaker.">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Video Summary: a video link pasted into the side panel next to Start; the summary at the top of the finished note; a section that gives one speaker's advice.">
 </picture>
 
 <p align="center"><b>No backend needed for YouTube.</b> Press ⌘⇧S on a video with captions and the <a href="https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn">browser extension</a> hands them to your summary model.</p>
@@ -46,7 +46,7 @@ In Obsidian desktop, enable **Settings → General → Command line interface**.
 
 - **Input:** one link, several links (one per line), a file in the backend's `uploads/` folder, a pasted transcript, or a note with a `link` property. The `obsidian://video-summary` URI and the [browser extension](browser-extension/README.md) capture a link from outside Obsidian.
 - **Transcript:** a pasted transcript first, then the video's own subtitles (Bilibili: uploader subtitles, then Bilibili AI subtitles; danmaku are never used; TikTok: its captions), then speech-to-text. YouTube and Bilibili work best; Douyin, TikTok, X and Xiaohongshu often need cookies. A WeChat article with an uploaded video is transcribed; one without becomes an article note. Details: [platform matrix](docs/PLATFORM_CAPABILITY_MATRIX.md).
-- **Note:** summary, key points and a timestamped transcript, shaped for the kind of video (course, interview, tutorial, news, meeting, review). Running a finished video again, from the note or its library row, writes a copy beside it and keeps the old note; reprocessing an unfinished note replaces only the plugin's own blocks, and stops if you edit the note while it runs. Notes keep their records through renames, moves, copies and sync; **Reconnect this note to its video record** joins one that lost it.
+- **Note:** summary, key points and a timestamped transcript, shaped for the kind of video (course, interview, tutorial, news, meeting, review). **Run again** in the side panel, on the open note or a library row, writes a finished video's new result to a copy beside it and keeps the old note; reprocessing an unfinished note replaces only the plugin's own blocks, and stops if you edit the note while it runs. A note keeps its video record through renames, moves and sync, and a copy gets a record of its own; **Reconnect this note to its video record** joins a note that lost it.
 - **Evidence mode:** timed segments, claims with their source and confidence, and a watch, skim or skip verdict with the best ranges.
 - **Reader:** the video beside its transcript, click a line to seek, keep highlights. Local media and YouTube follow playback; Bilibili seeks on click. A time in a note plays that second in the reader beside it; Cmd/Ctrl-click opens the browser.
 - **Learning:** optional flashcards and questions with a local review schedule.
@@ -79,7 +79,7 @@ The note reads what is said. With **Read the screen (agy on this computer)** on,
 | Speech-to-text  | SiliconFlow `SenseVoiceSmall`, used only for videos without subtitles and for local audio or video                                | The model is free, but SiliconFlow refuses even free models while the account balance is zero; top up a small amount once                                           |
 | Summary model   | The model you choose: OpenAI, Anthropic, Gemini, DeepSeek, Ollama and more, or Claude Code or Codex on this computer (light tier) | Billed per token by the provider. In our test on 2026-10-29, eight summaries including a 47-minute video cost about ¥0.4 off-peak. Check the provider's price page. |
 
-Bilibili login is optional and free: scan a QR code in the setup wizard to let the backend read Bilibili subtitles and AI subtitles.
+Bilibili login is optional and free: scan a QR code under **Bilibili login** in _Settings → Video Summary → Connection_ to let the backend read Bilibili subtitles and AI subtitles.
 
 </details>
 
@@ -129,7 +129,7 @@ The plugin does not include client-side telemetry, analytics, advertising or a s
 
 **Local port for the browser extension.** Off until you turn on **Receive in the background**. Then, on desktop, the plugin listens on `127.0.0.1` (port 27183 by default, changeable) so the browser extension can hand it a video without bringing Obsidian forward. It accepts a request only with the pairing code shown under **Settings → Video Summary → Advanced**, refuses requests from web pages, and does nothing but what an `obsidian://video-summary` link does. Turn it off there.
 
-**Network use.** Besides your backend, the plugin contacts your summary model's address for light-tier jobs (only when a job carries a transcript and the light tier is on), and video platforms directly for playlist import (`youtube.com`, `api.bilibili.com`), Bilibili covers (`api.bilibili.com`), short-link expansion, the QR login in first-run setup (`passport.bilibili.com`; the resulting login goes only to your backend) and the embedded YouTube or Bilibili player; those hosts see your IP address. **Report a problem** and **Suggest a feature** at the bottom of the settings open GitHub's issue form in your browser with the plugin version, Obsidian version and operating system filled in, and nothing from your vault. Covers load only over HTTPS from known platform media hosts. Markdown written by the model has its images, embeds and active HTML neutralised before it is shown or saved.
+**Network use.** Besides your backend, the plugin contacts your summary model's address for light-tier jobs (only when a job carries a transcript and the light tier is on), and video platforms directly for playlist import (`youtube.com`, `api.bilibili.com`), Bilibili covers (`api.bilibili.com`), short-link expansion, the Bilibili QR login (`passport.bilibili.com`; the resulting login goes only to your backend) and the embedded YouTube or Bilibili player; those hosts see your IP address. **Report a problem** and **Suggest a feature** at the bottom of the settings open GitHub's issue form in your browser with the plugin version, Obsidian version and operating system filled in, and nothing from your vault. Covers load only over HTTPS from known platform media hosts. Markdown written by the model has its images, embeds and active HTML neutralised before it is shown or saved.
 
 **Node and Electron access** (desktop only). `fs` and `path` list the files in the cookies folder and read their size and age, never their contents. `http` and `https` send one request to a short link and read only its `Location` header, and stream the summary model's reply for light-tier jobs. Electron's `shell.openPath` shows a folder in Finder or Explorer.
 
