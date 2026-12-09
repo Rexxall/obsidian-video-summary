@@ -24718,7 +24718,7 @@ var JobService = class {
     const decision2 = this.liteFor(withAnalysisOptions(input, options), options.mode);
     const route = routeJob(decision2, this.backendNeverSetUp());
     if (route === "away") {
-      this.showTurnedAway(input, options.mode);
+      this.showTurnedAway(input, options.mode, options.fromCapture);
       return null;
     }
     const lite = route === "lite";
@@ -24766,7 +24766,7 @@ var JobService = class {
    * the side panel's card, and a short notice (the panel may be closed) with a button to it.
    * Notes turned away in a row (a batch) add up on one card and one notice.
    */
-  showTurnedAway(input, mode) {
+  showTurnedAway(input, mode, fromCapture = false) {
     const fresh = describeTurnedAway([input], mode, { fromNote: true });
     const current = this.store.turnedAway();
     const inRow = Date.now() - this.awayNoticeAt < AWAY_NOTICE_MS && !!current?.fromNote;
@@ -24778,7 +24778,15 @@ var JobService = class {
     const box = fragment.createDiv({ cls: "vs-backend-notice" });
     box.createDiv({
       cls: "vs-backend-notice-title",
-      text: away.unsupported ? away.count > 1 ? tr(
+      text: fromCapture ? away.unsupported ? tr(
+        "\u5DF2\u5B58\u8FDB\u6536\u4EF6\u7BB1\uFF0C\u6CA1\u6709\u5F00\u59CB\uFF1A\u4E0D\u652F\u6301\u8FD9\u4E2A\u7F51\u7AD9",
+        "Saved to the inbox; not started: this site is not supported",
+        "\u53D7\u4FE1\u7BB1\u306B\u4FDD\u5B58\u3057\u307E\u3057\u305F\u3002\u3053\u306E\u30B5\u30A4\u30C8\u306B\u306F\u5BFE\u5FDC\u3057\u3066\u3044\u306A\u3044\u305F\u3081\u3001\u958B\u59CB\u3057\u3066\u3044\u307E\u305B\u3093"
+      ) : tr(
+        "\u5DF2\u5B58\u8FDB\u6536\u4EF6\u7BB1\uFF0C\u6CA1\u6709\u5F00\u59CB\uFF1A\u8FD9\u7BC7\u8981\u540E\u7AEF",
+        "Saved to the inbox; not started: this needs the backend",
+        "\u53D7\u4FE1\u7BB1\u306B\u4FDD\u5B58\u3057\u307E\u3057\u305F\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u306A\u305F\u3081\u3001\u958B\u59CB\u3057\u3066\u3044\u307E\u305B\u3093"
+      ) : away.unsupported ? away.count > 1 ? tr(
         `${away.count} \u7BC7\u6CA1\u6709\u5F00\u59CB\uFF1A\u7F51\u7AD9\u4E0D\u652F\u6301`,
         `${away.count} notes not started: their sites are not supported`,
         `${away.count} \u4EF6\u306F\u958B\u59CB\u3057\u3066\u3044\u307E\u305B\u3093\uFF1A\u5BFE\u5FDC\u3057\u3066\u3044\u306A\u3044\u30B5\u30A4\u30C8\u3067\u3059`
@@ -32990,8 +32998,9 @@ Suggestion: ${result.hint}`) : "";
    * 自 2.3.0 起统一走任务队列，这样命令触发的处理也能在侧栏看到进度、取消和失败原因，
    * 状态写回、历史记录、错误处理都由 JobService 统一负责（不再各写一份）。
    */
-  async processFileWithMode(file, mode) {
+  async processFileWithMode(file, mode, fromCapture = false) {
     const job = await this.jobService.submitFile(file, {
+      fromCapture,
       mode,
       language: this.settings.defaultLanguage,
       useCache: this.settings.enableCache !== false,
@@ -33753,7 +33762,7 @@ Confirm only if you recognise where it came from.`
         );
         return;
       }
-      const processing = this.processFileWithMode(file, mode).then(() => void 0);
+      const processing = this.processFileWithMode(file, mode, true).then(() => void 0);
       this.captureProcessingLocks.set(result.entry.source_hash, processing);
       try {
         await processing;

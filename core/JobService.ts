@@ -70,6 +70,8 @@ export interface SubmitOptions {
   autoRoute: boolean;
   attentionAssessment: boolean;
   generateLearning: boolean;
+  /** Sent by the browser extension, whose page is already saved as a note in the inbox. */
+  fromCapture?: boolean;
 }
 
 type ArtifactJobContext = Pick<Job, 'title' | 'input' | 'notePath' | 'platform' | 'noteCtime'>;
@@ -321,7 +323,7 @@ export class JobService {
     // else would wait forever, so the note stays as it is and the card says what to do.
     const route = routeJob(decision, this.backendNeverSetUp());
     if (route === 'away') {
-      this.showTurnedAway(input, options.mode);
+      this.showTurnedAway(input, options.mode, options.fromCapture);
       return null;
     }
     const lite = route === 'lite';
@@ -376,7 +378,7 @@ export class JobService {
    * the side panel's card, and a short notice (the panel may be closed) with a button to it.
    * Notes turned away in a row (a batch) add up on one card and one notice.
    */
-  private showTurnedAway(input: VideoInput, mode: ProcessingMode) {
+  private showTurnedAway(input: VideoInput, mode: ProcessingMode, fromCapture = false) {
     const fresh = describeTurnedAway([input], mode, { fromNote: true });
     const current = this.store.turnedAway();
     const inRow = Date.now() - this.awayNoticeAt < AWAY_NOTICE_MS && !!current?.fromNote;
@@ -388,29 +390,41 @@ export class JobService {
     const box = fragment.createDiv({ cls: 'vs-backend-notice' });
     box.createDiv({
       cls: 'vs-backend-notice-title',
-      text: away.unsupported
-        ? away.count > 1
+      text: fromCapture
+        ? away.unsupported
           ? tr(
-              `${away.count} 篇没有开始：网站不支持`,
-              `${away.count} notes not started: their sites are not supported`,
-              `${away.count} 件は開始していません：対応していないサイトです`,
+              '已存进收件箱，没有开始：不支持这个网站',
+              'Saved to the inbox; not started: this site is not supported',
+              '受信箱に保存しました。このサイトには対応していないため、開始していません',
             )
           : tr(
-              '没有开始：不支持这个网站',
-              'Not started: this site is not supported',
-              '開始していません：このサイトには対応していません',
+              '已存进收件箱，没有开始：这篇要后端',
+              'Saved to the inbox; not started: this needs the backend',
+              '受信箱に保存しました。バックエンドが必要なため、開始していません',
             )
-        : away.count > 1
-          ? tr(
-              `${away.count} 篇没有开始：要后端`,
-              `${away.count} notes not started: they need the backend`,
-              `${away.count} 件は開始していません：バックエンドが必要です`,
-            )
-          : tr(
-              '没有开始：这篇要后端',
-              'Not started: this needs the backend',
-              '開始していません：バックエンドが必要です',
-            ),
+        : away.unsupported
+          ? away.count > 1
+            ? tr(
+                `${away.count} 篇没有开始：网站不支持`,
+                `${away.count} notes not started: their sites are not supported`,
+                `${away.count} 件は開始していません：対応していないサイトです`,
+              )
+            : tr(
+                '没有开始：不支持这个网站',
+                'Not started: this site is not supported',
+                '開始していません：このサイトには対応していません',
+              )
+          : away.count > 1
+            ? tr(
+                `${away.count} 篇没有开始：要后端`,
+                `${away.count} notes not started: they need the backend`,
+                `${away.count} 件は開始していません：バックエンドが必要です`,
+              )
+            : tr(
+                '没有开始：这篇要后端',
+                'Not started: this needs the backend',
+                '開始していません：バックエンドが必要です',
+              ),
     });
     // A site nobody can process: there are no options to see.
     if (noBackendActions(away, true).length > 0) {

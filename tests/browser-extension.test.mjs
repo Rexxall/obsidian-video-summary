@@ -791,7 +791,8 @@ test('with a pairing code and Obsidian closed, the send asks to open Obsidian, n
   });
   assert.equal(response.results[0].status, 'error');
   assert.notEqual(response.results[0].needsVault, true);
-  assert.match(response.results[0].error, /open Obsidian/i);
+  assert.match(response.results[0].error, /Obsidian did not answer\. Open it/);
+  assert.match(response.results[0].error, /Receive in the background/);
   assert.doesNotMatch(response.results[0].error, /vault/i);
   assert.ok(!local.pending_send);
 });
@@ -818,7 +819,7 @@ test('the shortcut with a pairing code and Obsidian closed says to open Obsidian
   listeners.command('capture_current_video');
   for (let i = 0; i < 50 && !toasts.some((text) => /Obsidian/.test(text)); i += 1)
     await new Promise((r) => setTimeout(r, 10));
-  assert.match(toasts.at(-1), /open Obsidian/i);
+  assert.match(toasts.at(-1), /Obsidian did not answer/);
   assert.doesNotMatch(toasts.at(-1), /vault/i);
   assert.equal(opened, 0);
   assert.ok(!local.pending_send);

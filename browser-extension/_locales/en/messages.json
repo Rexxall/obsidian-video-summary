@@ -75,7 +75,7 @@
     "message": "This browser is not signed in to $1. Sign in at $1, then sync."
   },
   "errOpenObsidian": {
-    "message": "Open Obsidian, then try again."
+    "message": "Obsidian did not answer. Open it and check Receive in the background in Video Summary's settings, then try again."
   },
   "errVaultRequired": {
     "message": "Enter your vault name in Settings."

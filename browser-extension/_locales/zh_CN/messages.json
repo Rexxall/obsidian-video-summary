@@ -75,7 +75,7 @@
     "message": "这个浏览器还没有登录 $1。先打开 $1 登录，再同步。"
   },
   "errOpenObsidian": {
-    "message": "先打开 Obsidian，再试一次。"
+    "message": "Obsidian 没有应答。请打开它，并在 Video Summary 设置里查看“后台接收，不切到 Obsidian”，再试一次。"
   },
   "errVaultRequired": {
     "message": "请在设置里填写库名。"

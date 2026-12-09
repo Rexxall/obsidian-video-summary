@@ -75,7 +75,7 @@
     "message": "このブラウザは $1 にログインしていません。$1 でログインしてから同期してください。"
   },
   "errOpenObsidian": {
-    "message": "Obsidian を開いてから、もう一度お試しください。"
+    "message": "Obsidian から応答がありません。Obsidian を開き、Video Summary の設定で「Receive in the background」を確認してから、もう一度お試しください。"
   },
   "errVaultRequired": {
     "message": "設定で保管庫名を入力してください。"

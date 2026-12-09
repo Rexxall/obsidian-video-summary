@@ -163,8 +163,17 @@ async function forgetPending(url) {
 }
 
 function vaultRequired(obsidianClosed = false) {
-  // Paired with the plugin, which did not answer: Obsidian is closed, not missing a vault name.
-  if (obsidianClosed) return new Error(t('errOpenObsidian', [], 'Open Obsidian, then try again.'));
+  // Paired with the plugin, which did not answer: Obsidian is closed, or its receiver is off or
+  // its port taken; not a missing vault name.
+  if (obsidianClosed) {
+    return new Error(
+      t(
+        'errOpenObsidian',
+        [],
+        "Obsidian did not answer. Open it and check Receive in the background in Video Summary's settings, then try again.",
+      ),
+    );
+  }
   const error = new Error(t('errVaultRequired', [], 'Enter your vault name in Settings.'));
   error.needsVault = true;
   return error;

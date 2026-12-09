@@ -2460,8 +2460,9 @@ export default class VideoSummaryPlugin extends Plugin {
    * 自 2.3.0 起统一走任务队列，这样命令触发的处理也能在侧栏看到进度、取消和失败原因，
    * 状态写回、历史记录、错误处理都由 JobService 统一负责（不再各写一份）。
    */
-  private async processFileWithMode(file: TFile, mode: ProcessingMode) {
+  private async processFileWithMode(file: TFile, mode: ProcessingMode, fromCapture = false) {
     const job = await this.jobService.submitFile(file, {
+      fromCapture,
       mode,
       language: this.settings.defaultLanguage,
       useCache: this.settings.enableCache !== false,
@@ -3379,7 +3380,7 @@ export default class VideoSummaryPlugin extends Plugin {
         );
         return;
       }
-      const processing = this.processFileWithMode(file, mode).then(() => undefined);
+      const processing = this.processFileWithMode(file, mode, true).then(() => undefined);
       this.captureProcessingLocks.set(result.entry.source_hash, processing);
       try {
         await processing;
