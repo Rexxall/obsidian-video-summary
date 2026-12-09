@@ -161,6 +161,11 @@ import {
   salvageSettingsJson,
 } from './core/LegacyData';
 import { SETTINGS_SEARCH_TERMS } from './views/settingsSearch';
+import {
+  CONNECTION_BODY_CLASS,
+  CONNECTION_LINE_CLASS,
+  openFoldsAround,
+} from './views/settingsReveal';
 import { tr } from './utils/i18n';
 import { followRename, resolveHistoryPath, type HistoryLookup } from './core/HistoryLinks';
 export default class VideoSummaryPlugin extends Plugin {
@@ -3617,9 +3622,9 @@ class VideoSummarySettingTab extends PluginSettingTab {
    */
   private renderConnection(containerEl: HTMLElement) {
     const { backend } = this.plugin;
-    const section = containerEl.createDiv({ cls: 'vs-settings-section vs-settings-connection' });
+    const section = containerEl.createDiv({ cls: `vs-settings-section ${CONNECTION_LINE_CLASS}` });
     const line = new Setting(section).setName(tr('连接', 'Connection'));
-    const body = containerEl.createDiv({ cls: 'vs-settings-connection-body' });
+    const body = containerEl.createDiv({ cls: CONNECTION_BODY_CLASS });
     const ready = () => backend.monitor.snapshot().status === 'online' || this.plugin.liteReady();
     if (this.connectionOpen === null) this.connectionOpen = !ready();
     const paint = () => {
@@ -3654,6 +3659,11 @@ class VideoSummarySettingTab extends PluginSettingTab {
       });
     });
     show();
+    this.openConnection = () => {
+      if (this.connectionOpen) return;
+      this.connectionOpen = true;
+      show();
+    };
 
     // 模型（两档共用，只填一把密钥就能用轻量档）在前，后端在后
     this.group(body, tr('模型', 'Model'));
@@ -3681,9 +3691,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
       (el) => rowName(el) === name,
     );
     if (!row) return;
-    for (let el = row.parentElement; el && el !== host; el = el.parentElement) {
-      if (el instanceof HTMLDetailsElement) el.open = true;
-    }
+    openFoldsAround(row, host, () => this.openConnection());
     // An instant jump: smooth scrolling does not run in a settings window without focus; the flash shows where it landed.
     row.scrollIntoView({ block: 'center' });
     row.removeClass('vs-setting-flash');
@@ -3694,6 +3702,9 @@ class VideoSummarySettingTab extends PluginSettingTab {
 
   /** Whether the writing style's text is open for editing. */
   private styleOpen = false;
+
+  /** Unfolds the model and backend settings under the connection line (set when it is drawn). */
+  private openConnection: () => void = () => undefined;
 
   /** 页头：标题 + 版本副行 + 后端状态（点一下测试连接） */
   private renderSettingsHeader(containerEl: HTMLElement) {

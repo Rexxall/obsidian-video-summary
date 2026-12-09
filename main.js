@@ -30868,6 +30868,19 @@ var SETTINGS_SEARCH_TERMS = [
   "Cache and debugging"
 ];
 
+// views/settingsReveal.ts
+var CONNECTION_BODY_CLASS = "vs-settings-connection-body";
+var CONNECTION_LINE_CLASS = "vs-settings-connection";
+function openFoldsAround(row, host, openConnection) {
+  let connection = false;
+  for (let el = row.parentElement; el && el !== host; el = el.parentElement) {
+    if (el.tagName === "DETAILS") el.open = true;
+    if (el.classList?.contains(CONNECTION_BODY_CLASS) || el.classList?.contains(CONNECTION_LINE_CLASS))
+      connection = true;
+  }
+  if (connection) openConnection();
+}
+
 // core/HistoryLinks.ts
 function baseName(name) {
   return name.replace(/(\s*\(\d+\)|_\d{10,})$/, "").trim();
@@ -33582,6 +33595,8 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
     this.connectionOpen = null;
     /** Whether the writing style's text is open for editing. */
     this.styleOpen = false;
+    /** Unfolds the model and backend settings under the connection line (set when it is drawn). */
+    this.openConnection = () => void 0;
     this.plugin = plugin;
   }
   /**
@@ -33747,9 +33762,9 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
    */
   renderConnection(containerEl) {
     const { backend } = this.plugin;
-    const section3 = containerEl.createDiv({ cls: "vs-settings-section vs-settings-connection" });
+    const section3 = containerEl.createDiv({ cls: `vs-settings-section ${CONNECTION_LINE_CLASS}` });
     const line = new import_obsidian35.Setting(section3).setName(tr("\u8FDE\u63A5", "Connection"));
-    const body = containerEl.createDiv({ cls: "vs-settings-connection-body" });
+    const body = containerEl.createDiv({ cls: CONNECTION_BODY_CLASS });
     const ready = () => backend.monitor.snapshot().status === "online" || this.plugin.liteReady();
     if (this.connectionOpen === null) this.connectionOpen = !ready();
     const paint = () => {
@@ -33782,6 +33797,11 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
       });
     });
     show();
+    this.openConnection = () => {
+      if (this.connectionOpen) return;
+      this.connectionOpen = true;
+      show();
+    };
     this.group(body, tr("\u6A21\u578B", "Model"));
     this.stopModelSection?.();
     this.stopModelSection = renderModelSettings(body, this.backendSettingsHost());
@@ -33805,9 +33825,7 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
       (el) => rowName(el) === name
     );
     if (!row) return;
-    for (let el = row.parentElement; el && el !== host; el = el.parentElement) {
-      if (el instanceof HTMLDetailsElement) el.open = true;
-    }
+    openFoldsAround(row, host, () => this.openConnection());
     row.scrollIntoView({ block: "center" });
     row.removeClass("vs-setting-flash");
     void row.offsetWidth;
