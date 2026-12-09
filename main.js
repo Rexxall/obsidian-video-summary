@@ -5536,19 +5536,52 @@ var HOSTS = [
   ["x", ["x.com", "twitter.com", "t.co"]],
   ["wechat", ["mp.weixin.qq.com"]]
 ];
-function detectPlatform2(url) {
+var OTHER_VIDEO_HOSTS = [
+  "vimeo.com",
+  "dailymotion.com",
+  "dai.ly",
+  "twitch.tv",
+  "kick.com",
+  "nicovideo.jp",
+  "nico.ms",
+  "rumble.com",
+  "odysee.com",
+  "bitchute.com",
+  "streamable.com",
+  "loom.com",
+  "fb.watch",
+  "vkvideo.ru",
+  "youku.com",
+  "iqiyi.com",
+  "v.qq.com",
+  "ixigua.com",
+  "kuaishou.com",
+  "acfun.cn"
+];
+function hostOf(url) {
   const text2 = url.trim();
-  let host = "";
   try {
-    host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text2) ? text2 : `https://${text2}`).hostname;
+    return new URL(
+      /^[a-z][a-z0-9+.-]*:/i.test(text2) ? text2 : `https://${text2}`
+    ).hostname.toLowerCase();
   } catch {
-    return "other";
+    return "";
   }
-  host = host.toLowerCase();
+}
+function onHost(host, entry) {
+  return host === entry || host.endsWith(`.${entry}`);
+}
+function detectPlatform2(url) {
+  const host = hostOf(url);
+  if (!host) return "other";
   for (const [platform, hosts] of HOSTS) {
-    if (hosts.some((entry) => host === entry || host.endsWith(`.${entry}`))) return platform;
+    if (hosts.some((entry) => onHost(host, entry))) return platform;
   }
   return "other";
+}
+function isOtherVideoSite(url) {
+  const host = hostOf(url);
+  return !!host && OTHER_VIDEO_HOSTS.some((entry) => onHost(host, entry));
 }
 
 // core/InputParser.ts
@@ -13062,6 +13095,11 @@ function endpointOrigin(url) {
     return "";
   }
 }
+function startingSnapshot(diagnosis, step2, settingsStep) {
+  const snapshot = { status: "starting", diagnosis, step: step2 };
+  if (settingsStep !== void 0 && settingsStep !== step2) snapshot.settingsStep = settingsStep;
+  return snapshot;
+}
 var BackendMonitor = class {
   constructor(probe, now = Date.now) {
     this.probe = probe;
@@ -13106,7 +13144,7 @@ var BackendMonitor = class {
   /** A result learned elsewhere, for example a running job that lost its backend. */
   record(diagnosis) {
     if (this.starting && !diagnosis.ok) {
-      this.set({ status: "starting", diagnosis, step: this.current.step });
+      this.set(startingSnapshot(diagnosis, this.current.step, this.current.settingsStep));
       return;
     }
     this.set({ status: diagnosis.ok ? "online" : "offline", diagnosis });
@@ -13115,12 +13153,12 @@ var BackendMonitor = class {
   reset() {
     this.set({ status: "unknown" });
   }
-  beginStart(step2) {
+  beginStart(step2, settingsStep) {
     this.starting = true;
-    this.set({ status: "starting", diagnosis: this.current.diagnosis, step: step2 });
+    this.set(startingSnapshot(this.current.diagnosis, step2, settingsStep));
   }
-  setStep(step2) {
-    if (this.starting) this.set({ status: "starting", diagnosis: this.current.diagnosis, step: step2 });
+  setStep(step2, settingsStep) {
+    if (this.starting) this.set(startingSnapshot(this.current.diagnosis, step2, settingsStep));
   }
   endStart() {
     this.starting = false;
@@ -14648,6 +14686,7 @@ function isArticleLink(url) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
   const platform = detectPlatform2(parsed.href);
   if (platform !== "other" && platform !== "wechat") return false;
+  if (isOtherVideoSite(parsed.href)) return false;
   return !/\.(mp4|m4a|mp3|wav|webm|mov|mkv|flac|ogg|pdf|zip)$/i.test(parsed.pathname);
 }
 function wechatVideoKind(html) {
@@ -15282,13 +15321,20 @@ function noBackendActions(away, modelReady) {
 function asksForModel(away) {
   return noBackendActions(away, away.modelFree === true).includes("model");
 }
-function revealOffset(card, viewHeight, barHeight, gap = 8) {
-  const room = viewHeight - barHeight;
-  if (card.top >= barHeight && card.bottom <= viewHeight) return 0;
+function revealOffset(card, viewHeight, barHeight, bottomInset = 0, gap = 8) {
+  const bottom = viewHeight - Math.max(0, bottomInset);
+  const room = bottom - barHeight;
+  if (card.top >= barHeight && card.bottom <= bottom) return 0;
   if (card.top < barHeight || card.bottom - card.top + 2 * gap > room) {
     return card.top - barHeight - gap;
   }
-  return card.bottom - viewHeight + gap;
+  return card.bottom - bottom + gap;
+}
+function overlayInset(view, overlay) {
+  if (!overlay || overlay.right <= overlay.left || overlay.bottom <= overlay.top) return 0;
+  const across = overlay.left < view.right && overlay.right > view.left;
+  if (!across || overlay.top >= view.bottom || overlay.bottom <= view.top) return 0;
+  return Math.min(view.bottom - view.top, view.bottom - Math.max(overlay.top, view.top));
 }
 
 // views/panels/NoBackendCard.ts
@@ -15551,7 +15597,7 @@ function inferProviderId(url) {
   if (u.includes(":1234")) return "lmstudio";
   return "custom";
 }
-var hostOf = (url) => {
+var hostOf2 = (url) => {
   try {
     return new URL(url).host.toLowerCase();
   } catch {
@@ -15564,7 +15610,7 @@ function slotFromEndpoint(old) {
   const provider = named ?? inferProviderId(url);
   const p = BY_ID.get(provider);
   const clean2 = url.replace(/\/+$/, "").replace(provider === "ollama" ? /\/v1$/ : /$^/, "");
-  const sameServer = !!clean2 && !!p.baseUrl && hostOf(clean2) === hostOf(p.baseUrl) && p.group !== "local";
+  const sameServer = !!clean2 && !!p.baseUrl && hostOf2(clean2) === hostOf2(p.baseUrl) && p.group !== "local";
   const keepUrl = !!clean2 && !sameServer && clean2 !== p.baseUrl;
   const secret = old.secretName?.trim();
   return {
@@ -16946,11 +16992,21 @@ function revealNoBackendCard(from) {
   if (!(view instanceof HTMLElement) || !card) return;
   const box = view.getBoundingClientRect();
   const rect = card.getBoundingClientRect();
-  const bar = view.querySelector(".vs-tab-row")?.getBoundingClientRect().height ?? 0;
+  const tabs = view.querySelector(".vs-tab-row");
+  const bar = tabs && getComputedStyle(tabs).position === "sticky" ? tabs.getBoundingClientRect().height : 0;
+  const visible = {
+    left: box.left,
+    right: box.right,
+    top: box.top,
+    bottom: box.top + view.clientHeight
+  };
+  const statusBar = view.ownerDocument.querySelector(".status-bar");
+  const inset = overlayInset(visible, statusBar ? statusBar.getBoundingClientRect() : null);
   const offset = revealOffset(
     { top: rect.top - box.top, bottom: rect.bottom - box.top },
     view.clientHeight,
-    bar
+    bar,
+    inset
   );
   if (offset === 0) return;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -17145,20 +17201,28 @@ async function launchBackend(deps) {
 }
 
 // views/backendText.ts
-function statusWord(snapshot, liteReady = false) {
+function say(surface, zh2, en2, ja2) {
+  return surface === "settings" ? tr(zh2, en2) : tr(zh2, en2, ja2);
+}
+function statusWord(snapshot, liteReady = false, surface = "panel") {
   switch (snapshot.status) {
     case "online":
-      return tr("\u5728\u7EBF", "online", "\u30AA\u30F3\u30E9\u30A4\u30F3");
+      return say(surface, "\u5728\u7EBF", "online", "\u30AA\u30F3\u30E9\u30A4\u30F3");
     case "offline":
       if (snapshot.diagnosis?.fault !== "not-configured")
-        return tr("\u79BB\u7EBF", "offline", "\u30AA\u30D5\u30E9\u30A4\u30F3");
-      return liteReady ? tr("\u672A\u5B89\u88C5 \xB7 \u8F7B\u91CF\u6863\u53EF\u7528", "not set up \xB7 light tier ready", "\u672A\u8A2D\u5B9A \xB7 \u30E9\u30A4\u30C8\u30C6\u30A3\u30A2\u5229\u7528\u53EF") : tr("\u672A\u5B89\u88C5", "not set up", "\u672A\u8A2D\u5B9A");
+        return say(surface, "\u79BB\u7EBF", "offline", "\u30AA\u30D5\u30E9\u30A4\u30F3");
+      return liteReady ? say(
+        surface,
+        "\u672A\u5B89\u88C5 \xB7 \u8F7B\u91CF\u6863\u53EF\u7528",
+        "not set up \xB7 light tier ready",
+        "\u672A\u8A2D\u5B9A \xB7 \u30E9\u30A4\u30C8\u30C6\u30A3\u30A2\u5229\u7528\u53EF"
+      ) : say(surface, "\u672A\u5B89\u88C5", "not set up", "\u672A\u8A2D\u5B9A");
     case "starting":
-      return tr("\u542F\u52A8\u4E2D", "starting", "\u8D77\u52D5\u4E2D");
+      return say(surface, "\u542F\u52A8\u4E2D", "starting", "\u8D77\u52D5\u4E2D");
     case "checking":
-      return tr("\u68C0\u67E5\u4E2D", "checking", "\u78BA\u8A8D\u4E2D");
+      return say(surface, "\u68C0\u67E5\u4E2D", "checking", "\u78BA\u8A8D\u4E2D");
     default:
-      return tr("\u672A\u68C0\u67E5", "not checked", "\u672A\u78BA\u8A8D");
+      return say(surface, "\u672A\u68C0\u67E5", "not checked", "\u672A\u78BA\u8A8D");
   }
 }
 function statusClass(snapshot, liteReady = false) {
@@ -17169,28 +17233,29 @@ function statusClass(snapshot, liteReady = false) {
   if (snapshot.status === "unknown") return "is-unknown";
   return "is-checking";
 }
-function faultReason(diagnosis, endpoint) {
+function faultReason(diagnosis, endpoint, surface = "panel") {
+  const t = (zh2, en2, ja2) => say(surface, zh2, en2, ja2);
   switch (diagnosis?.fault) {
     case "not-configured":
-      return tr("\u8FD8\u6CA1\u5B89\u88C5\u540E\u7AEF", "no backend yet", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u307E\u3060\u3042\u308A\u307E\u305B\u3093");
+      return t("\u8FD8\u6CA1\u5B89\u88C5\u540E\u7AEF", "no backend yet", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u307E\u3060\u3042\u308A\u307E\u305B\u3093");
     case "unreachable":
-      return isLocalEndpoint(endpoint) ? tr("\u540E\u7AEF\u6CA1\u5728\u8FD0\u884C", "the backend is not running", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u52D5\u3044\u3066\u3044\u307E\u305B\u3093") : tr("\u8FDE\u4E0D\u4E0A\u670D\u52A1\u5668", "the server cannot be reached", "\u30B5\u30FC\u30D0\u30FC\u306B\u63A5\u7D9A\u3067\u304D\u307E\u305B\u3093");
+      return isLocalEndpoint(endpoint) ? t("\u540E\u7AEF\u6CA1\u5728\u8FD0\u884C", "the backend is not running", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u52D5\u3044\u3066\u3044\u307E\u305B\u3093") : t("\u8FDE\u4E0D\u4E0A\u670D\u52A1\u5668", "the server cannot be reached", "\u30B5\u30FC\u30D0\u30FC\u306B\u63A5\u7D9A\u3067\u304D\u307E\u305B\u3093");
     case "workflow-inactive":
-      return tr("\u5DE5\u4F5C\u6D41\u6CA1\u6FC0\u6D3B", "the workflow is not active", "\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u304C\u6709\u52B9\u306B\u306A\u3063\u3066\u3044\u307E\u305B\u3093");
+      return t("\u5DE5\u4F5C\u6D41\u6CA1\u6FC0\u6D3B", "the workflow is not active", "\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u304C\u6709\u52B9\u306B\u306A\u3063\u3066\u3044\u307E\u305B\u3093");
     case "workflow-error":
-      return tr("\u5DE5\u4F5C\u6D41\u6267\u884C\u51FA\u9519", "the workflow failed", "\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u306E\u5B9F\u884C\u306B\u5931\u6557\u3057\u307E\u3057\u305F");
+      return t("\u5DE5\u4F5C\u6D41\u6267\u884C\u51FA\u9519", "the workflow failed", "\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u306E\u5B9F\u884C\u306B\u5931\u6557\u3057\u307E\u3057\u305F");
     case "empty-response":
-      return tr(
+      return t(
         "\u5DE5\u4F5C\u6D41\u6CA1\u6709\u56DE\u5185\u5BB9",
         "the workflow sent nothing back",
         "\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u304B\u3089\u4F55\u3082\u8FD4\u3063\u3066\u304D\u307E\u305B\u3093"
       );
     case "auth":
-      return tr("\u53E3\u4EE4\u4E0D\u5BF9", "wrong token", "\u30C8\u30FC\u30AF\u30F3\u304C\u9055\u3044\u307E\u3059");
+      return t("\u53E3\u4EE4\u4E0D\u5BF9", "wrong token", "\u30C8\u30FC\u30AF\u30F3\u304C\u9055\u3044\u307E\u3059");
     case "timeout":
-      return tr("\u6CA1\u6709\u5E94\u7B54", "no answer", "\u5FDC\u7B54\u304C\u3042\u308A\u307E\u305B\u3093");
+      return t("\u6CA1\u6709\u5E94\u7B54", "no answer", "\u5FDC\u7B54\u304C\u3042\u308A\u307E\u305B\u3093");
     case "http":
-      return tr(
+      return t(
         `\u5730\u5740\u4E0D\u5BF9\uFF08HTTP ${diagnosis.status ?? "?"}\uFF09`,
         `wrong address (HTTP ${diagnosis.status ?? "?"})`,
         `\u30A2\u30C9\u30EC\u30B9\u304C\u9055\u3044\u307E\u3059\uFF08HTTP ${diagnosis.status ?? "?"}\uFF09`
@@ -17472,10 +17537,11 @@ function renderActionBar(container, ctx) {
     cls: "vs-input",
     attr: {
       rows: "2",
+      // Two lines, broken where a phrase ends: the box shows two rows even at 290 px.
       placeholder: tr(
-        "\u7C98\u8D34\u94FE\u63A5\uFF08\u4E00\u884C\u4E00\u4E2A\uFF09\u3001\u62D6\u5165\u97F3\u89C6\u9891\uFF0C\u6216\u7C98\u8D34\u6587\u7A3F",
-        "Paste links (one per line), drop audio or video, or paste a transcript",
-        "\u30EA\u30F3\u30AF\uFF081 \u884C\u306B 1 \u3064\uFF09\u3001\u97F3\u58F0\u30FB\u52D5\u753B\u306E\u30C9\u30ED\u30C3\u30D7\u3001\u307E\u305F\u306F\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051"
+        "\u7C98\u8D34\u94FE\u63A5\uFF08\u4E00\u884C\u4E00\u4E2A\uFF09\u6216\u6587\u7A3F\n\u97F3\u89C6\u9891\u53EF\u76F4\u63A5\u62D6\u8FDB\u6765",
+        "Paste links or a transcript,\nor drop audio or video",
+        "\u30EA\u30F3\u30AF\u304B\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\n\u97F3\u58F0\u30FB\u52D5\u753B\u306F\u30C9\u30ED\u30C3\u30D7\u3067\u8FFD\u52A0"
       ),
       "aria-label": tr("\u6DFB\u52A0\u89C6\u9891", "Add video", "\u52D5\u753B\u3092\u8FFD\u52A0")
     }
@@ -17610,7 +17676,8 @@ function renderBackendLine(root, ctx) {
     attr: { type: "button" }
   });
   const dot = status.createSpan({ cls: "vs-backend-dot" });
-  const label = status.createSpan();
+  const label = status.createSpan({ cls: "vs-backend-word" });
+  const because = status.createSpan({ cls: "vs-backend-reason" });
   const start = line.createEl("button", {
     cls: "vs-backend-start",
     text: tr("\u542F\u52A8\u540E\u7AEF", "Start backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5"),
@@ -17633,13 +17700,16 @@ function renderBackendLine(root, ctx) {
       `\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\uFF1A${statusWord(snapshot, ctx.plugin.liteReady())}`
     );
     const reason = snapshot.status === "offline" && snapshot.diagnosis?.fault !== "not-configured" ? faultReason(snapshot.diagnosis, endpoint) : snapshot.status === "starting" ? snapshot.step || "" : "";
-    label.setText(reason ? `${word} \xB7 ${reason}` : word);
+    label.setText(word);
+    because.setText(reason ? `\xB7 ${reason}` : "");
+    because.toggle(!!reason);
+    const text2 = reason ? `${word} \xB7 ${reason}` : word;
     status.setAttr(
       "aria-label",
       tr(
-        `${label.getText()}\uFF0C\u6253\u5F00\u540E\u7AEF\u4F53\u68C0`,
-        `${label.getText()}; open the backend check-up`,
-        `${label.getText()}\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u8A3A\u65AD\u3092\u958B\u304F`
+        `${text2}\uFF0C\u6253\u5F00\u540E\u7AEF\u4F53\u68C0`,
+        `${text2}; open the backend check-up`,
+        `${text2}\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u8A3A\u65AD\u3092\u958B\u304F`
       )
     );
     start.toggle(
@@ -20257,6 +20327,11 @@ function renderSourceHealth(body, ctx, job) {
       cls: "vs-field-input",
       attr: { rows: "6", "aria-label": tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057") }
     });
+    const draft = ctx.state.sourcePasteDraft;
+    if (draft?.jobId === job.id) area.value = draft.text;
+    area.addEventListener("input", () => {
+      ctx.state.sourcePasteDraft = { jobId: job.id, text: area.value };
+    });
     const run = textButton(
       pasteBox,
       tr("\u7528\u8FD9\u4EFD\u6587\u7A3F\u603B\u7ED3", "Summarise this transcript", "\u3053\u306E\u6587\u5B57\u8D77\u3053\u3057\u3092\u8981\u7D04"),
@@ -20267,7 +20342,9 @@ function renderSourceHealth(body, ctx, job) {
           );
           return;
         }
-        ctx.plugin.jobService.retryWithTranscript(job, area.value);
+        ctx.state.sourcePasteDraft = { jobId: job.id, text: area.value };
+        if (!ctx.plugin.jobService.retryWithTranscript(job, area.value)) return;
+        ctx.state.sourcePasteDraft = void 0;
         ctx.closeDetail();
       },
       "is-primary is-fill"
@@ -20286,6 +20363,8 @@ function renderSourceHealth(body, ctx, job) {
     if (ctx.state.pasteForJob === job.id) {
       ctx.state.pasteForJob = void 0;
       window.setTimeout(open, 0);
+    } else if (draft?.jobId === job.id && draft.text) {
+      pasteBox.show();
     }
   } else if (step2.action === "settings") {
     textButton(
@@ -26512,14 +26591,16 @@ var BackendControl = class {
     const parent = cookies.replace(/[\\/][^\\/]+$/, "");
     return parent && pathExists(joinPath(parent, "compose.yaml")) ? parent : "";
   }
-  stepText(step2) {
+  /** The settings page takes the step without its Japanese (it is still English there). */
+  stepText(step2, surface = "panel") {
+    const say2 = (zh2, en2, ja2) => surface === "settings" ? tr(zh2, en2) : tr(zh2, en2, ja2);
     if (step2 === "engine") {
       const app = dockerEngineApp();
-      return app ? tr(`\u6B63\u5728\u6253\u5F00 ${app.name}`, `Opening ${app.name}`, `${app.name} \u3092\u958B\u3044\u3066\u3044\u307E\u3059`) : tr("\u6B63\u5728\u7B49 Docker", "Waiting for Docker", "Docker \u3092\u5F85\u3063\u3066\u3044\u307E\u3059");
+      return app ? say2(`\u6B63\u5728\u6253\u5F00 ${app.name}`, `Opening ${app.name}`, `${app.name} \u3092\u958B\u3044\u3066\u3044\u307E\u3059`) : say2("\u6B63\u5728\u7B49 Docker", "Waiting for Docker", "Docker \u3092\u5F85\u3063\u3066\u3044\u307E\u3059");
     }
     if (step2 === "container")
-      return tr("\u6B63\u5728\u542F\u52A8\u5BB9\u5668", "Starting the container", "\u30B3\u30F3\u30C6\u30CA\u3092\u8D77\u52D5\u4E2D");
-    return tr(
+      return say2("\u6B63\u5728\u542F\u52A8\u5BB9\u5668", "Starting the container", "\u30B3\u30F3\u30C6\u30CA\u3092\u8D77\u52D5\u4E2D");
+    return say2(
       "\u7B49\u540E\u7AEF\u5E94\u7B54",
       "Waiting for the backend to answer",
       "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u5FDC\u7B54\u3092\u5F85\u3063\u3066\u3044\u307E\u3059"
@@ -26539,7 +26620,7 @@ var BackendControl = class {
       port: endpointPort(this.endpoint()),
       backendDir: backendDir || void 0,
       hasEnvFile: backendDir ? pathExists(joinPath(backendDir, ".env")) : false,
-      onStep: (step2) => this.monitor.setStep(this.stepText(step2))
+      onStep: (step2) => this.monitor.setStep(this.stepText(step2), this.stepText(step2, "settings"))
     });
   }
   async runStart() {
@@ -26548,7 +26629,7 @@ var BackendControl = class {
     this.notice = null;
     this.lastStartFailure = "";
     const waiting = this.plugin.jobs.countByState("queued");
-    this.monitor.beginStart(this.stepText("engine"));
+    this.monitor.beginStart(this.stepText("engine"), this.stepText("engine", "settings"));
     try {
       let result = await this.launchOnce(this.backendDir());
       if (!result.ok && result.stage === "no-folder") {
@@ -26765,7 +26846,7 @@ function connectionFor(port, token) {
   };
 }
 function installScript(options) {
-  const say = options.chinese ? {
+  const say2 = options.chinese ? {
     title: options.update ? "Video Summary\uFF1A\u66F4\u65B0\u5904\u7406\u540E\u7AEF" : "Video Summary\uFF1A\u4E0B\u8F7D\u5E76\u542F\u52A8\u5904\u7406\u540E\u7AEF",
     what: options.update ? "\u8FD9\u4E00\u6B65\u4F1A\u4E0B\u8F7D\u65B0\u7248\u540E\u7AEF\u955C\u50CF\uFF08\u7EA6 550 MB\uFF09\uFF0C\u7136\u540E\u7528\u5B83\u91CD\u65B0\u542F\u52A8\u540E\u7AEF\u3002" : "\u8FD9\u4E00\u6B65\u4F1A\u4E0B\u8F7D\u540E\u7AEF\u955C\u50CF\uFF08\u7EA6 550 MB\uFF09\uFF0C\u7136\u540E\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u542F\u52A8\u5B83\u3002",
     will: "\u5C06\u8981\u8FD0\u884C\uFF1A",
@@ -26792,34 +26873,34 @@ function installScript(options) {
 cd "$(dirname "$0")" || exit 1
 export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin:$HOME/.orbstack/bin:$HOME/.docker/bin"
 echo
-echo ${quote(say.title)}
-echo ${quote(say.what)}
+echo ${quote(say2.title)}
+echo ${quote(say2.what)}
 echo
-echo ${quote(say.will)}
+echo ${quote(say2.will)}
 echo '  docker compose pull && docker compose up -d'
 echo
 if ! command -v docker >/dev/null 2>&1; then
-  echo ${quote(say.noDocker)}
+  echo ${quote(say2.noDocker)}
   exit 1
 fi
-read -r -p ${quote(say.go)} _
+read -r -p ${quote(say2.go)} _
 echo
 if ! docker compose --env-file .env pull; then
   image="$(docker compose --env-file .env config --images 2>/dev/null | head -n 1)"
   if [ -n "$image" ] && docker image inspect "$image" >/dev/null 2>&1; then
-    echo ${quote(say.local)}
+    echo ${quote(say2.local)}
   else
     echo
-    echo ${quote(say.pullFailed)}
+    echo ${quote(say2.pullFailed)}
     exit 1
   fi
 fi
 if docker compose --env-file .env up -d; then
   echo
-  echo ${quote(say.done)}
+  echo ${quote(say2.done)}
 else
   echo
-  echo ${quote(say.failed)}
+  echo ${quote(say2.failed)}
   exit 1
 fi
 `;
@@ -34619,8 +34700,8 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
     const paint = () => {
       const snapshot = backend.monitor.snapshot();
       const word = tr(
-        `\u540E\u7AEF${statusWord(snapshot, this.plugin.liteReady())}`,
-        `Backend ${statusWord(snapshot, this.plugin.liteReady())}`
+        `\u540E\u7AEF${statusWord(snapshot, this.plugin.liteReady(), "settings")}`,
+        `Backend ${statusWord(snapshot, this.plugin.liteReady(), "settings")}`
       );
       const lite = this.plugin.settings.liteTierEnabled ? tr("\u8F7B\u91CF\u6863\u5F00", "light tier on") : tr("\u8F7B\u91CF\u6863\u5173", "light tier off");
       line.setDesc(`${word} \xB7 ${lite}`);
@@ -34697,10 +34778,10 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
     const paint = () => {
       const snapshot = backend.monitor.snapshot();
       dot.className = `vs-backend-dot ${statusClass(snapshot, this.plugin.liteReady())}`;
-      const reason = snapshot.status === "offline" && snapshot.diagnosis?.fault !== "not-configured" ? faultReason(snapshot.diagnosis, backend.endpoint()) : snapshot.status === "starting" ? snapshot.step || "" : "";
+      const reason = snapshot.status === "offline" && snapshot.diagnosis?.fault !== "not-configured" ? faultReason(snapshot.diagnosis, backend.endpoint(), "settings") : snapshot.status === "starting" ? snapshot.settingsStep || snapshot.step || "" : "";
       const word = tr(
-        `\u540E\u7AEF${statusWord(snapshot, this.plugin.liteReady())}`,
-        `Backend ${statusWord(snapshot, this.plugin.liteReady())}`
+        `\u540E\u7AEF${statusWord(snapshot, this.plugin.liteReady(), "settings")}`,
+        `Backend ${statusWord(snapshot, this.plugin.liteReady(), "settings")}`
       );
       label.setText(reason ? `${word} \xB7 ${reason}` : word);
     };
