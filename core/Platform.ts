@@ -37,15 +37,17 @@ const OTHER_VIDEO_HOSTS = [
   'acfun.cn',
 ];
 
-function hostOf(url: string): string {
+function parseLink(url: string): URL | null {
   const text = url.trim();
   try {
-    return new URL(
-      /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`,
-    ).hostname.toLowerCase();
+    return new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`);
   } catch {
-    return '';
+    return null;
   }
+}
+
+function hostOf(url: string): string {
+  return parseLink(url)?.hostname.toLowerCase() ?? '';
 }
 
 function onHost(host: string, entry: string): boolean {
@@ -61,8 +63,28 @@ export function detectPlatform(url: string): string {
   return 'other';
 }
 
+/** A video site's own articles: its blog, news, help and encyclopedia are pages to read. */
+const ARTICLE_SUBDOMAINS = new Set([
+  'blog',
+  'news',
+  'help',
+  'support',
+  'docs',
+  'dev',
+  'developer',
+  'developers',
+  'dic',
+  'press',
+]);
+const ARTICLE_PATHS = /^\/(blog|news|help|support|docs|press)(\/|$)/i;
+
 /** A video site outside the platforms above: the backend turns it down, and it is not a page. */
 export function isOtherVideoSite(url: string): boolean {
-  const host = hostOf(url);
-  return !!host && OTHER_VIDEO_HOSTS.some((entry) => onHost(host, entry));
+  const link = parseLink(url);
+  const host = link?.hostname.toLowerCase() ?? '';
+  const entry = host && OTHER_VIDEO_HOSTS.find((item) => onHost(host, item));
+  if (!link || !entry) return false;
+  const sub = host.slice(0, -entry.length).split('.').filter(Boolean);
+  if (sub.some((label) => ARTICLE_SUBDOMAINS.has(label))) return false;
+  return !ARTICLE_PATHS.test(link.pathname);
 }
