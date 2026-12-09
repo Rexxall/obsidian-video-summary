@@ -12,6 +12,9 @@ All notable changes to this project are documented here.
 - **A pasted transcript with no summary model says that is all it needs,** with **Choose a model**, and starts by itself on the light tier once one is chosen.
 - **The empty side panel mentions the ways without a backend:** paste a transcript, or use the browser extension (linked).
 
+- **New installs write notes in Obsidian's language.** On a first install, the output language (and the one-step summary and transcript commands) follows the interface: Chinese, Japanese or English, and English for any other language. Existing installs keep the language they had.
+- **The example note is written in English or Japanese** when Obsidian is, not only its title, and points to **Settings → Video Summary → Connection**.
+
 ## 2.17.0
 
 - **Writing styles and the quote format keep up with new versions.** If you chose **Use Ithaca notebook** and never changed it, the style now follows each improved version of the preset instead of staying on the copy saved that day. If you edited it, your text stays in use; when a later version changes the preset, settings mark it **New preset**, and **Compare** shows your changes and the preset's side by side, with **Keep mine**, **Edit merged** or **Use new preset**. The transcript quote format works the same way. Nothing is replaced without your choice.
