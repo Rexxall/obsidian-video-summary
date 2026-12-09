@@ -55,10 +55,11 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
     cls: 'vs-input',
     attr: {
       rows: '2',
+      // Two lines, broken where a phrase ends: the box shows two rows even at 290 px.
       placeholder: tr(
-        '粘贴链接（一行一个）、拖入音视频，或粘贴文稿',
-        'Paste links (one per line), drop audio or video, or paste a transcript',
-        'リンク（1 行に 1 つ）、音声・動画のドロップ、または文字起こしを貼り付け',
+        '粘贴链接（一行一个）或文稿\n音视频可直接拖进来',
+        'Paste links or a transcript,\nor drop audio or video',
+        'リンクか文字起こしを貼り付け\n音声・動画はドロップで追加',
       ),
       'aria-label': tr('添加视频', 'Add video', '動画を追加'),
     },
