@@ -26697,6 +26697,26 @@ function sleep(ms) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
+// core/ChangeSignal.ts
+var ChangeSignal = class {
+  constructor() {
+    this.last = null;
+    this.listeners = /* @__PURE__ */ new Set();
+  }
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  /** The current value; listeners hear of it only when it differs from the last one. */
+  update(value) {
+    if (value === this.last) return;
+    this.last = value;
+    for (const listener of [...this.listeners]) listener();
+  }
+};
+
 // views/BackendSettings.ts
 var import_obsidian31 = require("obsidian");
 
@@ -31180,9 +31200,8 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
     this.historyWriteBlocked = false;
     this.saveWarned = false;
     this.settingsCheckTimer = null;
-    /** What the status bar and the side panel last showed for the light tier. */
-    this.liteReadyShown = null;
-    this.liteReadyListeners = /* @__PURE__ */ new Set();
+    /** Tells the status bar and the side panel when the light tier becomes ready or stops. */
+    this.liteReadySignal = new ChangeSignal();
     this.historyLookupCache = null;
     this.historyPathsFilled = false;
   }
@@ -32651,20 +32670,15 @@ Suggestion: ${result.hint}`) : "";
     await this.saveData(payload);
     this.checkSettingsSaved(JSON.parse(JSON.stringify(payload)));
   }
-  /** Called when the light tier becomes ready or stops being ready. */
   onLiteReadyChange(listener) {
-    this.liteReadyListeners.add(listener);
-    return () => this.liteReadyListeners.delete(listener);
+    return this.liteReadySignal.subscribe(listener);
   }
   /**
    * After a change that can make the light tier ready or not (a saved setting, a key found
    * while a job waits for one): repaints what shows it, only when it changed.
    */
   noteLiteReady() {
-    const ready = this.liteReady();
-    if (ready === this.liteReadyShown) return;
-    this.liteReadyShown = ready;
-    for (const listener of [...this.liteReadyListeners]) listener();
+    this.liteReadySignal.update(this.liteReady());
   }
   /** Reads data.json back once typing stops and says so if it does not hold what was saved. */
   checkSettingsSaved(expected) {

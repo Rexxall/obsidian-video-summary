@@ -97,6 +97,7 @@ import {
   visualSettingState,
 } from './core/VisualReader';
 import { BackendInstaller } from './core/BackendInstaller';
+import { ChangeSignal } from './core/ChangeSignal';
 import { renderBackendSettings, renderModelSettings } from './views/BackendSettings';
 import { renderNotePreview } from './views/NotePreview';
 import {
@@ -2052,14 +2053,11 @@ export default class VideoSummaryPlugin extends Plugin {
     this.checkSettingsSaved(JSON.parse(JSON.stringify(payload)) as unknown);
   }
 
-  /** What the status bar and the side panel last showed for the light tier. */
-  private liteReadyShown: boolean | null = null;
-  private readonly liteReadyListeners = new Set<() => void>();
+  /** Tells the status bar and the side panel when the light tier becomes ready or stops. */
+  private readonly liteReadySignal = new ChangeSignal();
 
-  /** Called when the light tier becomes ready or stops being ready. */
   onLiteReadyChange(listener: () => void): () => void {
-    this.liteReadyListeners.add(listener);
-    return () => this.liteReadyListeners.delete(listener);
+    return this.liteReadySignal.subscribe(listener);
   }
 
   /**
@@ -2067,10 +2065,7 @@ export default class VideoSummaryPlugin extends Plugin {
    * while a job waits for one): repaints what shows it, only when it changed.
    */
   noteLiteReady() {
-    const ready = this.liteReady();
-    if (ready === this.liteReadyShown) return;
-    this.liteReadyShown = ready;
-    for (const listener of [...this.liteReadyListeners]) listener();
+    this.liteReadySignal.update(this.liteReady());
   }
 
   /** Reads data.json back once typing stops and says so if it does not hold what was saved. */
