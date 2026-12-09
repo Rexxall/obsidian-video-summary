@@ -5,6 +5,7 @@
 import type { ProcessingMode, VideoInput } from '../types';
 import { youTubeVideoId } from './NoteStyle';
 import { detectPlatform } from './Platform';
+import { isArticleLink } from './ArticleReader';
 import { type LiteDecision, linkWantsPageCapture } from './LiteRunner';
 
 /** Video Summary Capture in the Chrome Web Store (Chrome, Edge, Brave and other Chromium browsers). */
@@ -106,6 +107,8 @@ export interface TurnedAway {
   modelFree?: boolean;
   /** Only links from sites the backend does not take either ("Unsupported video platform"). */
   unsupported?: boolean;
+  /** Only ordinary web pages, not read because no summary model was ready to write them up. */
+  page?: boolean;
 }
 
 /** The backend takes links from the platforms it knows; any other site it turns down. */
@@ -116,7 +119,7 @@ export function backendTakesLink(url: string): boolean {
 export function describeTurnedAway(
   inputs: VideoInput[],
   mode: ProcessingMode,
-  options: { fromNote?: boolean } = {},
+  options: { fromNote?: boolean; pagesUnread?: boolean } = {},
 ): TurnedAway {
   const urls = inputs.map((input) => (input.url || '').trim()).filter(Boolean);
   const files = inputs.flatMap((input) =>
@@ -133,7 +136,11 @@ export function describeTurnedAway(
   if (options.fromNote) away.fromNote = true;
   if (mode === 'info-only') away.infoOnly = true;
   if (mode === 'transcript-only') away.modelFree = true;
-  if (!away.local && urls.length > 0 && !urls.some(backendTakesLink)) away.unsupported = true;
+  if (!away.local && urls.length > 0 && !urls.some(backendTakesLink)) {
+    // Pages the light tier reads once a model is ready are not an unsupported site.
+    if (options.pagesUnread && mode !== 'info-only' && urls.every(isArticleLink)) away.page = true;
+    else away.unsupported = true;
+  }
   return away;
 }
 
@@ -157,6 +164,7 @@ export function mergeTurnedAway(a: TurnedAway, b: TurnedAway): TurnedAway {
   if (a.infoOnly && b.infoOnly) merged.infoOnly = true;
   if (a.modelFree && b.modelFree) merged.modelFree = true;
   if (a.unsupported && b.unsupported) merged.unsupported = true;
+  if (a.page && b.page) merged.page = true;
   return merged;
 }
 
@@ -174,6 +182,8 @@ export type NoBackendAction = 'model' | 'extension' | 'paste' | 'backend';
  * does not take is offered only the paste box.
  */
 export function noBackendActions(away: TurnedAway, modelReady: boolean): NoBackendAction[] {
+  // A page only waited for a model; with one chosen, Start again reads it.
+  if (away.page) return ['model'];
   // A site the backend does not take: setting one up would not help, only a pasted transcript.
   if (away.unsupported) {
     if (away.fromNote || away.infoOnly) return [];

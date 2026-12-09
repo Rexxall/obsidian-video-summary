@@ -28,6 +28,19 @@ function openStorePage() {
 }
 
 function title(away: TurnedAway): string {
+  if (away.page) {
+    return away.count > 1
+      ? tr(
+          `${away.count} 个网页要先选总结模型`,
+          `${away.count} pages need a summary model`,
+          `${away.count} 件のページには要約モデルが必要です`,
+        )
+      : tr(
+          '这个网页要先选总结模型',
+          'This page needs a summary model',
+          'このページには要約モデルが必要です',
+        );
+  }
   if (away.unsupported) {
     return away.count > 1
       ? tr(
@@ -85,8 +98,10 @@ export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, aw
     });
     button.addEventListener('click', () => {
       if (action === 'model') {
-        // The card stays: once a model is ready it offers the paths that needed one.
         openModelSetting(ctx);
+        // A page only needs the model: its link is back in the box for Start.
+        if (away.page) done();
+        // Otherwise the card stays: once a model is ready it offers the paths that needed one.
         return;
       }
       done();
@@ -100,6 +115,8 @@ export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, aw
 function rowText(action: NoBackendAction, away: TurnedAway): string {
   switch (action) {
     case 'model':
+      // The title already says it.
+      if (away.page) return '';
       if (away.fromNote) {
         return tr(
           '扩展要先选总结模型。',

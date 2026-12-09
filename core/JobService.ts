@@ -208,6 +208,8 @@ export class JobService {
           describeTurnedAway(
             away.map((draft) => draft.input),
             options.mode,
+            // readArticles reads a page only with a model ready.
+            { pagesUnread: !this.plugin.liteReady() },
           ),
         );
       }

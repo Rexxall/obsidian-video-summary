@@ -272,6 +272,40 @@ void test('only a card that offers Choose a model waits for one', () => {
   assert.equal(asksForModel(other), false);
 });
 
+void test('a page not read for want of a model asks for one, not for a backend', () => {
+  const page = describeTurnedAway([{ url: 'https://example.com/post' }], 'summary', {
+    pagesUnread: true,
+  });
+  assert.equal(page.page, true);
+  assert.equal(page.unsupported, undefined);
+  assert.deepEqual(noBackendActions(page, false), ['model']);
+  assert.deepEqual(noBackendActions(page, true), ['model']);
+  assert.equal(asksForModel(page), true);
+  // A media file on such a site is not a page: the light tier would not read it either.
+  const media = describeTurnedAway([{ url: 'https://example.com/a.mp4' }], 'summary', {
+    pagesUnread: true,
+  });
+  assert.equal(media.page, undefined);
+  assert.equal(media.unsupported, true);
+  // Info-only never reads a page: the site is simply not supported.
+  const info = describeTurnedAway([{ url: 'https://example.com/post' }], 'info-only', {
+    pagesUnread: true,
+  });
+  assert.equal(info.page, undefined);
+  assert.equal(info.unsupported, true);
+  // A page and a video: the usual card.
+  const mixed = describeTurnedAway(
+    [{ url: 'https://example.com/post' }, { url: 'https://youtu.be/dQw4w9WgXcQ' }],
+    'summary',
+    { pagesUnread: true },
+  );
+  assert.equal(mixed.page, undefined);
+  assert.equal(
+    mergeTurnedAway(page, describeTurnedAway([{ url: 'https://example.com/b' }], 'summary')).page,
+    undefined,
+  );
+});
+
 void test('a site the backend does not take is offered only the paste box', () => {
   for (const url of ['https://example.com/watch/12345', 'https://vimeo.com/76979871']) {
     const away = describeTurnedAway([{ url }], 'summary');
