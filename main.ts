@@ -284,6 +284,7 @@ export default class VideoSummaryPlugin extends Plugin {
     // 加载设置
     await this.loadSettings();
     this.ai = createAiClient(this.app, this.settings.modelCache);
+    this.noteLiteReady();
 
     // 初始化API
     this.initializeApiInstance();
@@ -2065,6 +2066,8 @@ export default class VideoSummaryPlugin extends Plugin {
    * while a job waits for one): repaints what shows it, only when it changed.
    */
   noteLiteReady() {
+    // Before the model client exists (settings saved while loading) readiness is not known yet.
+    if (!this.ai) return;
     this.liteReadySignal.update(this.liteReady());
   }
 

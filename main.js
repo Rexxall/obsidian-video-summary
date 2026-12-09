@@ -31801,6 +31801,7 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
     setInterfaceLanguage((0, import_obsidian35.getLanguage)());
     await this.loadSettings();
     this.ai = createAiClient(this.app, this.settings.modelCache);
+    this.noteLiteReady();
     this.initializeApiInstance();
     this.register(
       installReadingView(
@@ -33246,6 +33247,7 @@ Suggestion: ${result.hint}`) : "";
    * while a job waits for one): repaints what shows it, only when it changed.
    */
   noteLiteReady() {
+    if (!this.ai) return;
     this.liteReadySignal.update(this.liteReady());
   }
   /** Reads data.json back once typing stops and says so if it does not hold what was saved. */
