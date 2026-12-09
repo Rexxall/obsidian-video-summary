@@ -2136,6 +2136,45 @@ body {
   font-size: var(--font-ui-smaller);
   line-height: 1.5;
 }
+/* No backend set up: the ways without one, where the job card would be */
+.video-summary-view .vs-nobackend-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 10px 2px 12px;
+}
+.video-summary-view .vs-nobackend-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--vs-ink);
+  font-weight: var(--font-medium);
+  line-height: 1.4;
+}
+.video-summary-view .vs-nobackend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  padding: 8px 12px;
+}
+.video-summary-view .vs-nobackend-row + .vs-nobackend-row {
+  border-top: 1px solid var(--vs-line);
+}
+.video-summary-view .vs-nobackend-text {
+  flex: 1 1 150px;
+  min-width: 0;
+  color: var(--vs-ink-2);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  word-break: normal;
+  line-break: strict;
+}
+.video-summary-view .vs-nobackend-row button {
+  flex: none;
+  white-space: nowrap;
+}
 .video-summary-view .vs-job-live {
   max-height: 168px;
   overflow-y: auto;

@@ -1,0 +1,195 @@
+import { Platform } from 'obsidian';
+import { tr } from '../../utils/i18n';
+import { STRINGS } from '../../vendor/rex-ai-kit/index';
+import { aiLang } from '../../core/AiKit';
+import { captureShortcut } from '../../core/LiteRunner';
+import {
+  CAPTURE_STORE_URL,
+  type NoBackendAction,
+  type TurnedAway,
+  noBackendActions,
+} from '../../core/NoBackendPaths';
+import type { Job } from '../../core/JobStore';
+import { iconButton } from '../ui';
+import type { ViewContext } from '../context';
+
+/** The summary model rows start at the provider. */
+export function openModelSetting(ctx: ViewContext) {
+  ctx.plugin.openSettingsAt(STRINGS[aiLang()].provider);
+}
+
+function openBackendSetting(ctx: ViewContext) {
+  ctx.plugin.openSettingsAt(tr('连接', 'Connection'));
+}
+
+function openStorePage() {
+  window.open(CAPTURE_STORE_URL, '_blank', 'noopener,noreferrer');
+}
+
+function title(away: TurnedAway): string {
+  if (away.count > 1) {
+    return tr(
+      `${away.count} 条要后端才能处理`,
+      `${away.count} items need the backend`,
+      `${away.count} 件はバックエンドが必要です`,
+    );
+  }
+  return away.local
+    ? tr(
+        '本地文件要后端才能处理',
+        'A local file needs the backend',
+        'ローカルファイルはバックエンドが必要です',
+      )
+    : tr(
+        '这条链接要后端才能处理',
+        'This link needs the backend',
+        'このリンクはバックエンドが必要です',
+      );
+}
+
+/**
+ * Where the job card would be, after Start with no backend set up: the ways without one, and
+ * setting one up. Stays until dismissed, acted on, or the next Start.
+ */
+export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, away: TurnedAway) {
+  const modelReady = ctx.plugin.liteReady();
+  const heading = title(away);
+  const card = container.createDiv({
+    cls: 'vs-job-card vs-nobackend',
+    attr: { role: 'group', 'aria-label': heading },
+  });
+  const head = card.createDiv({ cls: 'vs-nobackend-head' });
+  head.createDiv({ cls: 'vs-nobackend-title', text: heading });
+  iconButton(head, 'x', tr('关闭', 'Dismiss', '閉じる'), () => ctx.plugin.jobs.setTurnedAway(null));
+
+  const done = () => ctx.plugin.jobs.setTurnedAway(null);
+  noBackendActions(away, modelReady).forEach((action, index) => {
+    const row = card.createDiv({ cls: 'vs-nobackend-row' });
+    const text = rowText(action, away);
+    if (text) row.createDiv({ cls: 'vs-nobackend-text', text });
+    const button = row.createEl('button', {
+      text: buttonLabel(action),
+      cls: index === 0 ? 'mod-cta' : '',
+      attr: { type: 'button' },
+    });
+    button.addEventListener('click', () => {
+      if (action === 'model') {
+        // The card stays: once a model is ready it offers the paths that needed one.
+        openModelSetting(ctx);
+        return;
+      }
+      done();
+      if (action === 'extension') openStorePage();
+      if (action === 'backend') openBackendSetting(ctx);
+      if (action === 'paste') pasteTranscript(container, ctx, away);
+    });
+  });
+}
+
+function rowText(action: NoBackendAction, away: TurnedAway): string {
+  switch (action) {
+    case 'model':
+      return away.capture
+        ? tr(
+            '扩展和贴文稿都要先选总结模型。',
+            'The extension and a pasted transcript both need a summary model.',
+            '拡張機能も文字起こしの貼り付けも、要約モデルが必要です。',
+          )
+        : tr(
+            '贴文稿要先选总结模型。',
+            'A pasted transcript needs a summary model.',
+            '文字起こしを貼るには要約モデルが必要です。',
+          );
+    case 'extension': {
+      const keys = captureShortcut(Platform.isMacOS);
+      return tr(
+        `Chrome、Edge、Brave 可用：在视频页按 ${keys}，连字幕一起发来。`,
+        `For Chrome, Edge or Brave: press ${keys} on the video page to send it with its captions.`,
+        `Chrome・Edge・Brave 用：動画ページで ${keys} を押すと字幕ごと送れます。`,
+      );
+    }
+    case 'paste':
+      return away.youtube
+        ? tr(
+            'YouTube 的文稿在简介下方的“显示文字记录”。',
+            'On YouTube it is under the description: Show transcript.',
+            'YouTube では説明欄の下の「文字起こしを表示」にあります。',
+          )
+        : '';
+    default:
+      return '';
+  }
+}
+
+function buttonLabel(action: NoBackendAction): string {
+  switch (action) {
+    case 'model':
+      return tr('选择模型', 'Choose a model', 'モデルを選ぶ');
+    case 'extension':
+      return tr('安装扩展', 'Get the extension', '拡張機能を入手');
+    case 'paste':
+      return tr('贴文稿', 'Paste a transcript', '文字起こしを貼る');
+    default:
+      return tr('设置后端', 'Set up backend', 'バックエンドを設定');
+  }
+}
+
+/**
+ * A link stays in the box and the transcript goes in the manual transcript field, so the note
+ * keeps its link; a local file is replaced by the transcript.
+ */
+function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedAway) {
+  const view = container.closest('.video-summary-view');
+  if (away.urls.length > 0 && !away.local) {
+    ctx.state.advancedOpen = true;
+    ctx.renderAll();
+    view?.querySelector<HTMLTextAreaElement>('.vs-transcript-input')?.focus();
+    return;
+  }
+  const input = view?.querySelector<HTMLTextAreaElement>('textarea.vs-input');
+  input?.focus();
+  input?.select();
+}
+
+/** On a job that only waits for a summary model: what is missing and where to choose it. */
+export function renderModelWait(card: HTMLElement, ctx: ViewContext) {
+  const row = card.createDiv({ cls: 'vs-job-hint vs-nobackend-row' });
+  row.createDiv({
+    cls: 'vs-nobackend-text',
+    text: tr(
+      '只差一个总结模型，选好后自动开始。',
+      'Only a summary model is missing. It starts once you choose one.',
+      '足りないのは要約モデルだけです。選ぶと自動で始まります。',
+    ),
+  });
+  const button = row.createEl('button', {
+    text: tr('选择模型', 'Choose a model', 'モデルを選ぶ'),
+    cls: 'mod-cta',
+    attr: { type: 'button' },
+  });
+  button.addEventListener('click', () => openModelSetting(ctx));
+}
+
+/** The pill on such a job. */
+export function modelWaitLabel(job: Job): string | undefined {
+  return job.waitsForModel ? tr('等总结模型', 'Waiting for a model', 'モデル待ち') : undefined;
+}
+
+/** The empty panel with no backend: the two ways without one, in a line. */
+export function noBackendHint(parent: HTMLElement) {
+  const hint = parent.createDiv({ cls: 'vs-empty-hint' });
+  hint.appendText(
+    tr(
+      '不装后端也行：在上面贴文稿，或用',
+      'No backend? Paste a transcript above, or use the ',
+      'バックエンドなしでも、上に文字起こしを貼るか、',
+    ),
+  );
+  hint.createEl('a', {
+    text: tr('浏览器扩展', 'browser extension', 'ブラウザ拡張機能'),
+    href: CAPTURE_STORE_URL,
+    attr: { target: '_blank', rel: 'noopener' },
+  });
+  hint.appendText(tr('。', '.', 'を使えます。'));
+  return hint;
+}

@@ -17,6 +17,7 @@ import {
 } from '../types';
 import { Job, JobProgress, JobStore } from './JobStore';
 import { type LiteVideoMeta, linkWantsPageCapture, liteDecision, runLiteJob } from './LiteRunner';
+import { backendNeverSetUp, describeTurnedAway } from './NoBackendPaths';
 import { kitChat } from './LiteChat';
 import { PendingResults, WriteFailedError } from './PendingResults';
 import { aiLang } from './AiKit';
@@ -98,6 +99,53 @@ export class JobService {
     this.noteFactory = new NoteFactory(plugin.app);
     this.store.setRunner((job, report) => this.runJob(job, report));
     this.store.setConcurrency(plugin.settings.batchConcurrency || 2);
+    // Only after something waits for a model: nothing runs at startup.
+    plugin.register(this.store.subscribe(() => this.watchModel()));
+    plugin.register(() => this.stopModelWatch());
+  }
+
+  /** Looks every two seconds whether a summary model is ready, while a job or the card waits for one. */
+  private modelTimer: number | null = null;
+
+  private watchModel() {
+    if (this.modelTimer !== null || !this.waitsForModel()) return;
+    this.modelTimer = window.setInterval(() => this.modelMaybeReady(), 2000);
+  }
+
+  private stopModelWatch() {
+    if (this.modelTimer === null) return;
+    window.clearInterval(this.modelTimer);
+    this.modelTimer = null;
+  }
+
+  private waitsForModel(): boolean {
+    const away = this.store.turnedAway();
+    return (
+      this.store.waitingForModel().length > 0 ||
+      (!!away && !away.infoOnly && !this.plugin.liteReady())
+    );
+  }
+
+  private modelMaybeReady() {
+    if (!this.waitsForModel()) {
+      // Either nothing waits any more, or the card that asked for a model can now offer the paths.
+      this.stopModelWatch();
+      const away = this.store.turnedAway();
+      if (away) this.store.setTurnedAway({ ...away });
+      return;
+    }
+    if (!this.plugin.liteReady()) return;
+    this.stopModelWatch();
+    this.store.releaseModelWaits((job) => this.liteFor(job.input, job.mode).lite);
+  }
+
+  /** No backend was ever set up here (see NoBackendPaths). */
+  private backendNeverSetUp(): boolean {
+    return backendNeverSetUp({
+      liteEnabled: this.plugin.settings.liteTierEnabled !== false,
+      hasBackend: this.plugin.hasBackend(),
+      backendDir: this.plugin.settings.backendDirPath || '',
+    });
   }
 
   /** 提交一批草稿：JSON 直接落笔记，其余建占位笔记后入队 */
@@ -114,14 +162,41 @@ export class JobService {
       }
     }
 
+    this.store.setTurnedAway(null);
     if (runnableDrafts.length === 0) return jsonCreated;
     await this.readArticles(runnableDrafts, options.mode);
 
-    const liteFlags = runnableDrafts.map(
-      (draft) => this.liteFor(withAnalysisOptions(draft.input, options), options.mode).lite,
+    let decisions = runnableDrafts.map((draft) =>
+      this.liteFor(withAnalysisOptions(draft.input, options), options.mode),
     );
+    // No backend was ever set up: what needs one is not queued and gets no note. The side panel
+    // shows the ways without a backend instead. A transcript that only lacks a model waits for it.
+    const waitsForModel = decisions.map(() => false);
+    if (this.backendNeverSetUp()) {
+      const away = runnableDrafts.filter((_, i) => {
+        const decision = decisions[i];
+        return !decision.lite && decision.why !== 'no-key';
+      });
+      if (away.length > 0) {
+        this.store.setTurnedAway(
+          describeTurnedAway(
+            away.map((draft) => draft.input),
+            options.mode,
+          ),
+        );
+      }
+      const kept = runnableDrafts.filter((draft) => !away.includes(draft));
+      decisions = kept.map((draft) => decisions[runnableDrafts.indexOf(draft)]);
+      runnableDrafts.splice(0, runnableDrafts.length, ...kept);
+      decisions.forEach((decision, i) => {
+        if (!decision.lite) waitsForModel[i] = true;
+      });
+      if (runnableDrafts.length === 0) return jsonCreated;
+    }
+    const liteFlags = decisions.map((decision) => decision.lite);
+
     // 轻量档任务不经过后端；只有要后端的任务才去问后端在不在
-    if (liteFlags.some((lite) => !lite)) {
+    if (liteFlags.some((lite, i) => !lite && !waitsForModel[i])) {
       await this.waitForBackendOrExplain(
         runnableDrafts
           .filter((_, i) => !liteFlags[i])
@@ -151,6 +226,7 @@ export class JobService {
         platform: draft.platform,
         awaitingWrite: options.previewBeforeWrite,
         lite: liteFlags[runnableDrafts.indexOf(draft)],
+        waitsForModel: waitsForModel[runnableDrafts.indexOf(draft)],
       });
       queued += 1;
     }
@@ -214,14 +290,18 @@ export class JobService {
       );
       return null;
     }
-    const lite = this.liteFor(withAnalysisOptions(input, options), options.mode).lite;
-    if (!lite)
+    const decision = this.liteFor(withAnalysisOptions(input, options), options.mode);
+    const lite = decision.lite;
+    // A transcript with no backend ever set up only lacks a model: it waits for one.
+    const waitsForModel = !decision.lite && decision.why === 'no-key' && this.backendNeverSetUp();
+    if (!lite && !waitsForModel)
       await this.waitForBackendOrExplain([withAnalysisOptions(input, options)], options.mode);
 
     await this.updateCourseProgressForFile(file, 'queued', 0, input.artifactId);
     try {
       return this.store.enqueue({
         lite,
+        waitsForModel,
         title: file.basename,
         input: withAnalysisOptions(input, options),
         mode: options.mode,
