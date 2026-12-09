@@ -4416,8 +4416,14 @@ body {
 .video-summary-view.ap .vs-add-controls .vs-mode-seg {
   flex: none;
 }
+/* Dark: a lighter fill alone barely parts from the track, so the selected segment also gets an
+   accent ring. */
 .theme-dark .ap button.vs-seg-item.is-active {
-  background: color-mix(in srgb, var(--text-normal) 16%, var(--ap-page));
+  background: color-mix(in srgb, var(--text-normal) 22%, var(--ap-page));
+  color: var(--text-normal);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ap-accent) 80%, transparent),
+    0 2px 6px rgb(0 0 0 / 0.3);
 }
 
 /* 设置页每一段是一个分组：段名在组外，组内各行之间是从文字处开始的发丝线 */
