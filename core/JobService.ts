@@ -23,6 +23,7 @@ import {
   describeTurnedAway,
   mergeTurnedAway,
   routeJob,
+  setupFactsOf,
 } from './NoBackendPaths';
 import { kitChat } from './LiteChat';
 import { PendingResults, WriteFailedError } from './PendingResults';
@@ -167,12 +168,8 @@ export class JobService {
   }
 
   /** No backend was ever set up here (see NoBackendPaths). */
-  private backendNeverSetUp(): boolean {
-    return backendNeverSetUp({
-      liteEnabled: this.plugin.settings.liteTierEnabled !== false,
-      hasBackend: this.plugin.hasBackend(),
-      backendDir: this.plugin.settings.backendDirPath || '',
-    });
+  backendNeverSetUp(): boolean {
+    return backendNeverSetUp(setupFactsOf(this.plugin.settings, this.plugin.hasBackend()));
   }
 
   /** 提交一批草稿：JSON 直接落笔记，其余建占位笔记后入队 */

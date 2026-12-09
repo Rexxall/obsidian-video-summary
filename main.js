@@ -15094,8 +15094,22 @@ function stageText(stage) {
 
 // core/NoBackendPaths.ts
 var CAPTURE_STORE_URL = "https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn";
+function backendEverWorked(saved) {
+  if ((saved.webhookHistory?.length ?? 0) > 0) return true;
+  const history = saved.history ?? [];
+  return history.some((entry) => entry?.result === "success" && entry?.mode === "info-only");
+}
+function setupFactsOf(saved, hasBackend) {
+  return {
+    liteEnabled: saved.liteTierEnabled !== false,
+    hasBackend,
+    backendDir: saved.backendDirPath || "",
+    sendsUnchecked: saved.preflightCheckEnabled === false,
+    backendWorked: backendEverWorked(saved)
+  };
+}
 function backendNeverSetUp(facts) {
-  return facts.liteEnabled && !facts.hasBackend && !facts.backendDir.trim();
+  return facts.liteEnabled && !facts.hasBackend && !facts.backendDir.trim() && !facts.sendsUnchecked && !facts.backendWorked;
 }
 function routeJob(decision2, neverSetUp) {
   if (decision2.lite) return "lite";
@@ -18117,7 +18131,7 @@ function renderJobsPanel(container, ctx) {
       );
       const empty = container.lastElementChild;
       const actions = empty?.querySelector(".vs-empty-actions");
-      if (ctx.plugin.settings.liteTierEnabled !== false && empty instanceof HTMLElement && actions) {
+      if (ctx.plugin.jobService.backendNeverSetUp() && empty instanceof HTMLElement && actions) {
         empty.insertBefore(noBackendHint(empty), actions);
       }
     } else {
@@ -24562,11 +24576,7 @@ var JobService = class {
   }
   /** No backend was ever set up here (see NoBackendPaths). */
   backendNeverSetUp() {
-    return backendNeverSetUp({
-      liteEnabled: this.plugin.settings.liteTierEnabled !== false,
-      hasBackend: this.plugin.hasBackend(),
-      backendDir: this.plugin.settings.backendDirPath || ""
-    });
+    return backendNeverSetUp(setupFactsOf(this.plugin.settings, this.plugin.hasBackend()));
   }
   /** 提交一批草稿：JSON 直接落笔记，其余建占位笔记后入队 */
   async submit(drafts, options) {

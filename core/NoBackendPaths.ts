@@ -17,15 +17,59 @@ export interface BackendSetupFacts {
   hasBackend: boolean;
   /** settings.backendDirPath: a backend folder the installer wrote or the plugin adopted. */
   backendDir: string;
+  /**
+   * settings.preflightCheckEnabled === false: links go straight to the backend address, the
+   * default one included, without asking whether it is there. A backend there may well work.
+   */
+  sendsUnchecked?: boolean;
+  /** This install's own records show a backend finished a job (see backendEverWorked). */
+  backendWorked?: boolean;
+}
+
+/** The saved settings the facts are read from (data.json and history.json). */
+export interface SavedSetupState {
+  liteTierEnabled?: boolean;
+  backendDirPath?: string;
+  preflightCheckEnabled?: boolean;
+  history?: ReadonlyArray<{ result?: string; mode?: string }>;
+  webhookHistory?: ReadonlyArray<unknown>;
 }
 
 /**
- * No backend was ever set up on this install. Either sign of one (a connection, or a backend
- * folder) means the person is on the backend path, maybe with it off or still installing: their
- * jobs keep waiting for it as before. With the light tier switched off the backend is their choice.
+ * The install's records show a backend finished a job: a backend result is kept for every job
+ * the backend returned (webhookHistory), and info-only runs only ever go to the backend.
+ * Light-tier runs leave neither.
+ */
+export function backendEverWorked(saved: SavedSetupState): boolean {
+  if ((saved.webhookHistory?.length ?? 0) > 0) return true;
+  const history: ReadonlyArray<{ result?: string; mode?: string } | null> = saved.history ?? [];
+  return history.some((entry) => entry?.result === 'success' && entry?.mode === 'info-only');
+}
+
+export function setupFactsOf(saved: SavedSetupState, hasBackend: boolean): BackendSetupFacts {
+  return {
+    liteEnabled: saved.liteTierEnabled !== false,
+    hasBackend,
+    backendDir: saved.backendDirPath || '',
+    sendsUnchecked: saved.preflightCheckEnabled === false,
+    backendWorked: backendEverWorked(saved),
+  };
+}
+
+/**
+ * No backend was ever set up on this install. Any sign of one (a connection, a backend folder,
+ * links sent unchecked to the backend address, a job a backend finished) means the person is on
+ * the backend path, maybe with it off or still installing: their jobs keep going to it as before.
+ * With the light tier switched off the backend is their choice.
  */
 export function backendNeverSetUp(facts: BackendSetupFacts): boolean {
-  return facts.liteEnabled && !facts.hasBackend && !facts.backendDir.trim();
+  return (
+    facts.liteEnabled &&
+    !facts.hasBackend &&
+    !facts.backendDir.trim() &&
+    !facts.sendsUnchecked &&
+    !facts.backendWorked
+  );
 }
 
 /**

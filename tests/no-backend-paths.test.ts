@@ -2,6 +2,8 @@ import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   CAPTURE_STORE_URL,
+  type SavedSetupState,
+  backendEverWorked,
   backendNeverSetUp,
   asksForModel,
   describeTurnedAway,
@@ -9,6 +11,7 @@ import {
   mergeTurnedAway,
   noBackendActions,
   routeJob,
+  setupFactsOf,
 } from '../core/NoBackendPaths';
 import { setInterfaceLanguage, tr } from '../utils/i18n';
 
@@ -22,6 +25,52 @@ void test('a backend counts as never set up only with no connection, no backend 
   assert.equal(backendNeverSetUp({ ...fresh, backendDir: '/srv/vs-backend' }), false);
   // The light tier switched off is a stored choice for the backend: keep the old path.
   assert.equal(backendNeverSetUp({ ...fresh, liteEnabled: false }), false);
+});
+
+void test('saved settings of every shape keep the old path unless nothing points at a backend', () => {
+  const never = (saved: SavedSetupState, hasBackend = false) =>
+    backendNeverSetUp(setupFactsOf(saved, hasBackend));
+  // A fresh install: defaults, no records.
+  const fresh: SavedSetupState = {
+    liteTierEnabled: true,
+    backendDirPath: '',
+    preflightCheckEnabled: true,
+    history: [],
+    webhookHistory: [],
+  };
+  assert.equal(never(fresh), true);
+  // Saved by 2.12.5: no liteTierEnabled or backendDirPath key at all, check before processing on.
+  assert.equal(never({ preflightCheckEnabled: true, history: [], webhookHistory: [] }), true);
+  // A connection code (hasBackend), a backend folder, the light tier off.
+  assert.equal(never(fresh, true), false);
+  assert.equal(never({ ...fresh, backendDirPath: '/srv/vs-backend' }), false);
+  assert.equal(never({ ...fresh, liteTierEnabled: false }), false);
+  // Check before processing off: 2.17.0 sent links straight to the default address, and it worked.
+  assert.equal(never({ ...fresh, preflightCheckEnabled: false }), false);
+  assert.equal(never({ preflightCheckEnabled: false }), false);
+  // A backend result kept from an earlier job.
+  assert.equal(never({ ...fresh, webhookHistory: [{ timestamp: 1 }] }), false);
+  // An info-only run finished: only the backend does those.
+  assert.equal(never({ ...fresh, history: [{ result: 'success', mode: 'info-only' }] }), false);
+  // Light-tier runs and failures are no sign of a backend.
+  assert.equal(
+    never({
+      ...fresh,
+      history: [
+        { result: 'success', mode: 'summary' },
+        { result: 'error', mode: 'info-only' },
+      ],
+    }),
+    true,
+  );
+});
+
+void test('backend records are read defensively from damaged saves', () => {
+  assert.equal(backendEverWorked({}), false);
+  assert.equal(
+    backendEverWorked({ history: [null as unknown as { result?: string }], webhookHistory: [] }),
+    false,
+  );
 });
 
 void test('turned-away inputs say what kind they are and whether the extension can send them', () => {

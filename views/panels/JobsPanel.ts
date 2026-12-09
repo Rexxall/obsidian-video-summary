@@ -178,11 +178,7 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
       // The ways without a backend, between the title and the buttons.
       const empty = container.lastElementChild;
       const actions = empty?.querySelector('.vs-empty-actions');
-      if (
-        ctx.plugin.settings.liteTierEnabled !== false &&
-        empty instanceof HTMLElement &&
-        actions
-      ) {
+      if (ctx.plugin.jobService.backendNeverSetUp() && empty instanceof HTMLElement && actions) {
         empty.insertBefore(noBackendHint(empty), actions);
       }
     } else {
