@@ -201,6 +201,12 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
       cls: 'vs-field-input',
       attr: { rows: '6', 'aria-label': tr('文稿', 'Transcript', '文字起こし') },
     });
+    // Kept in the view's state, so a redraw (a turned-away retry draws the card) loses nothing.
+    const draft = ctx.state.sourcePasteDraft;
+    if (draft?.jobId === job.id) area.value = draft.text;
+    area.addEventListener('input', () => {
+      ctx.state.sourcePasteDraft = { jobId: job.id, text: area.value };
+    });
     const run = textButton(
       pasteBox,
       tr('用这份文稿总结', 'Summarise this transcript', 'この文字起こしを要約'),
@@ -211,7 +217,10 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
           );
           return;
         }
-        ctx.plugin.jobService.retryWithTranscript(job, area.value);
+        ctx.state.sourcePasteDraft = { jobId: job.id, text: area.value };
+        // Turned away (it still needs a backend): the detail stays open with the text in it.
+        if (!ctx.plugin.jobService.retryWithTranscript(job, area.value)) return;
+        ctx.state.sourcePasteDraft = undefined;
         ctx.closeDetail();
       },
       'is-primary is-fill',
@@ -230,6 +239,9 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
     if (ctx.state.pasteForJob === job.id) {
       ctx.state.pasteForJob = undefined;
       window.setTimeout(open, 0);
+    } else if (draft?.jobId === job.id && draft.text) {
+      // Drawn again with a transcript in it: the box stays open, without taking the focus.
+      pasteBox.show();
     }
   } else if (step.action === 'settings') {
     textButton(

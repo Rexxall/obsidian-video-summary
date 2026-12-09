@@ -37,6 +37,8 @@ export interface ViewState {
   pasteForJob?: string;
   /** Paste a transcript was pressed on the no-backend card: Start sits by the transcript field. */
   pasteFromCard?: boolean;
+  /** The transcript typed into a failed job's paste box, kept across redraws of its detail. */
+  sourcePasteDraft?: { jobId: string; text: string };
 }
 
 export type BackendState = 'is-unknown' | 'is-online' | 'is-offline' | 'is-checking';
