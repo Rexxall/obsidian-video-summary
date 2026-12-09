@@ -129,6 +129,19 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
 
   renderOptions(foldBody, ctx);
   const advancedFields = renderAdvanced(foldBody, ctx, input);
+  // Sent here from the no-backend card: the Start at the top is scrolled away, so one more sits
+  // under the transcript field until the next Start.
+  if (state.pasteFromCard) {
+    const again = advancedFields.transcript.insertAdjacentElement(
+      'afterend',
+      createEl('button', {
+        text: tr('开始', 'Start', '開始'),
+        cls: 'vs-primary-btn vs-transcript-start',
+        attr: { type: 'button' },
+      }),
+    );
+    again?.addEventListener('click', () => submitBtn.click());
+  }
 
   renderContextStrip(root, ctx);
 
@@ -137,6 +150,7 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
     fire(async () => {
       submitBtn.disabled = true;
       try {
+        state.pasteFromCard = false;
         await submit(ctx, input, advancedFields);
       } finally {
         submitBtn.disabled = false;
@@ -586,8 +600,9 @@ function renderAdvanced(
     attr: {
       rows: '3',
       placeholder: tr(
-        '视频没有字幕时，在这里贴文稿',
-        'Paste a transcript here when the video has no subtitles',
+        '在这里贴视频的文稿',
+        "Paste the video's transcript here",
+        'ここに動画の文字起こしを貼り付け',
       ),
     },
   });

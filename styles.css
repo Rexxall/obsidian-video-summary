@@ -1943,6 +1943,9 @@ body {
   flex-direction: column;
   gap: 4px;
 }
+.video-summary-view .vs-field > button.vs-transcript-start {
+  align-self: flex-end;
+}
 :is(.video-summary-view, .vs-modal) .vs-field-inline {
   flex-direction: row;
   align-items: center;

@@ -160,6 +160,7 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
   const view = container.closest('.video-summary-view');
   if (away.urls.length > 0 && !away.local) {
     ctx.state.advancedOpen = true;
+    ctx.state.pasteFromCard = true;
     ctx.renderAll();
     view?.querySelector<HTMLTextAreaElement>('.vs-transcript-input')?.focus();
     return;

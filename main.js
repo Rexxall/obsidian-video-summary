@@ -16789,6 +16789,7 @@ function pasteTranscript(container, ctx, away) {
   const view = container.closest(".video-summary-view");
   if (away.urls.length > 0 && !away.local) {
     ctx.state.advancedOpen = true;
+    ctx.state.pasteFromCard = true;
     ctx.renderAll();
     view?.querySelector(".vs-transcript-input")?.focus();
     return;
@@ -17411,12 +17412,24 @@ function renderActionBar(container, ctx) {
   );
   renderOptions(foldBody, ctx);
   const advancedFields = renderAdvanced(foldBody, ctx, input);
+  if (state.pasteFromCard) {
+    const again = advancedFields.transcript.insertAdjacentElement(
+      "afterend",
+      createEl("button", {
+        text: tr("\u5F00\u59CB", "Start", "\u958B\u59CB"),
+        cls: "vs-primary-btn vs-transcript-start",
+        attr: { type: "button" }
+      })
+    );
+    again?.addEventListener("click", () => submitBtn.click());
+  }
   renderContextStrip(root, ctx);
   submitBtn.addEventListener(
     "click",
     fire(async () => {
       submitBtn.disabled = true;
       try {
+        state.pasteFromCard = false;
         await submit(ctx, input, advancedFields);
       } finally {
         submitBtn.disabled = false;
@@ -17797,8 +17810,9 @@ function renderAdvanced(container, ctx, mainInput) {
     attr: {
       rows: "3",
       placeholder: tr(
-        "\u89C6\u9891\u6CA1\u6709\u5B57\u5E55\u65F6\uFF0C\u5728\u8FD9\u91CC\u8D34\u6587\u7A3F",
-        "Paste a transcript here when the video has no subtitles"
+        "\u5728\u8FD9\u91CC\u8D34\u89C6\u9891\u7684\u6587\u7A3F",
+        "Paste the video's transcript here",
+        "\u3053\u3053\u306B\u52D5\u753B\u306E\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051"
       )
     }
   });
