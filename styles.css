@@ -4201,8 +4201,20 @@ body {
     0 0 0 0.5px color-mix(in srgb, var(--text-normal) 10%, transparent),
     0 2px 6px rgb(0 0 0 / 0.1);
 }
+/* In Options the value column is narrow (about 190 px in a 290 px panel): segments that do not
+   fit go to a second row instead of scrolling out of the box, so the selected one always shows.
+   14 px is half a row: the same capsule on one row, rounded corners on two. */
 .video-summary-view.ap .vs-opt-value .vs-seg {
+  display: flex;
+  flex-wrap: wrap;
   gap: 0;
+  width: fit-content;
+  overflow: visible;
+  border-radius: 14px;
+}
+.video-summary-view.ap .vs-opt-value button.vs-seg-item {
+  flex: 1 1 auto;
+  padding-inline: 10px;
 }
 
 /* 按钮：全部胶囊；主按钮顶部一道高光，按下轻缩 */
