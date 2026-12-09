@@ -23,8 +23,8 @@ Tested on macOS only. On Windows and Linux use the start script below.
    missing or not running, the settings page says so and links to the downloads.
 2. Open **Settings → Video Summary → Connection** (press **Manage** if it is folded). Under
    **Model**, choose a **Provider**: a new install preselects Anthropic, or the first of Anthropic,
-   OpenAI, Gemini and DeepSeek whose key is already in the Keychain. DeepSeek is the cheapest we
-   measured (see the [README](../README.md#a-no-backend)). The backend runs in Docker and cannot use
+   OpenAI, Gemini and DeepSeek whose key is already in the Keychain. For a low bill, choose DeepSeek
+   (what it cost us: [README](../README.md#a-no-backend)). The backend runs in Docker and cannot use
    Claude Code or Codex on this computer, so pick a provider. Add its **API key**, then the
    **Speech-to-text key** from [SiliconFlow](https://cloud.siliconflow.cn/account/ak) (China site),
    used only for videos without captions and for local audio and video; its free model is refused
