@@ -15678,6 +15678,7 @@ async function submit(ctx, input, fields) {
     new import_obsidian14.Notice(tr("\u4E00\u6B21\u6700\u591A\u63D0\u4EA4 50 \u6761", "At most 50 at a time"));
     return;
   }
+  const waitingBefore = ctx.plugin.jobs.waitingForModel().length;
   const queued = await ctx.plugin.jobService.submit(drafts, ctx.submitOptions());
   const away = ctx.plugin.jobs.turnedAway();
   if (queued === 0 && away) {
@@ -15688,19 +15689,42 @@ async function submit(ctx, input, fields) {
   if (queued > 0) {
     input.value = away?.urls.join("\n") ?? "";
     fields.transcript.value = "";
-    fields.localFile.value = "";
+    fields.localFile.value = away?.files.join("\n") ?? "";
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = "";
-    ctx.state.localFileDraft = "";
+    ctx.state.localFileDraft = fields.localFile.value;
     input.dispatchEvent(new Event("input"));
     if (!ctx.plugin.jobs.isHeld()) {
-      new import_obsidian14.Notice(
-        tr(`\u5DF2\u63D0\u4EA4 ${queued} \u4E2A\u4EFB\u52A1`, queued === 1 ? "Sent 1 job" : `Sent ${queued} jobs`)
+      const waiting = Math.min(
+        queued,
+        Math.max(0, ctx.plugin.jobs.waitingForModel().length - waitingBefore)
       );
+      new import_obsidian14.Notice(sentText(queued - waiting, waiting));
     }
     ctx.state.tab = "jobs";
     ctx.renderPanels();
   }
+}
+function sentText(sent, waiting) {
+  if (waiting === 0) {
+    return tr(
+      `\u5DF2\u63D0\u4EA4 ${sent} \u4E2A\u4EFB\u52A1`,
+      sent === 1 ? "Sent 1 job" : `Sent ${sent} jobs`,
+      `${sent} \u4EF6\u9001\u4FE1\u3057\u307E\u3057\u305F`
+    );
+  }
+  if (sent === 0) {
+    return tr(
+      `${waiting} \u4E2A\u4EFB\u52A1\u7B49\u603B\u7ED3\u6A21\u578B`,
+      waiting === 1 ? "1 job waits for a model" : `${waiting} jobs wait for a model`,
+      `${waiting} \u4EF6\u306F\u30E2\u30C7\u30EB\u5F85\u3061\u3067\u3059`
+    );
+  }
+  return tr(
+    `\u5DF2\u63D0\u4EA4 ${sent} \u4E2A\uFF0C${waiting} \u4E2A\u7B49\u603B\u7ED3\u6A21\u578B`,
+    `Sent ${sent}; ${waiting} ${waiting === 1 ? "waits" : "wait"} for a model`,
+    `${sent} \u4EF6\u9001\u4FE1\u3001${waiting} \u4EF6\u306F\u30E2\u30C7\u30EB\u5F85\u3061`
+  );
 }
 function pickLocalFiles(ctx, input) {
   const picker = createEl("input");

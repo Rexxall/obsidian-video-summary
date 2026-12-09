@@ -731,8 +731,10 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
     return;
   }
 
+  const waitingBefore = ctx.plugin.jobs.waitingForModel().length;
   const queued = await ctx.plugin.jobService.submit(drafts, ctx.submitOptions());
-  // Links that need a backend nobody set up stay in the box, next to the card that says why.
+  // Links and files that need a backend nobody set up stay where they were typed, next to the
+  // card that says why.
   const away = ctx.plugin.jobs.turnedAway();
   if (queued === 0 && away) {
     ctx.state.tab = 'jobs';
@@ -742,20 +744,45 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
   if (queued > 0) {
     input.value = away?.urls.join('\n') ?? '';
     fields.transcript.value = '';
-    fields.localFile.value = '';
+    fields.localFile.value = away?.files.join('\n') ?? '';
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = '';
-    ctx.state.localFileDraft = '';
+    ctx.state.localFileDraft = fields.localFile.value;
     input.dispatchEvent(new Event('input'));
     // 后端不在时已经有一条带“启动后端”的提示，不再叠一条“已提交”
     if (!ctx.plugin.jobs.isHeld()) {
-      new Notice(
-        tr(`已提交 ${queued} 个任务`, queued === 1 ? 'Sent 1 job' : `Sent ${queued} jobs`),
+      // A job that only waits for a model is not sent yet.
+      const waiting = Math.min(
+        queued,
+        Math.max(0, ctx.plugin.jobs.waitingForModel().length - waitingBefore),
       );
+      new Notice(sentText(queued - waiting, waiting));
     }
     ctx.state.tab = 'jobs';
     ctx.renderPanels();
   }
+}
+
+function sentText(sent: number, waiting: number): string {
+  if (waiting === 0) {
+    return tr(
+      `已提交 ${sent} 个任务`,
+      sent === 1 ? 'Sent 1 job' : `Sent ${sent} jobs`,
+      `${sent} 件送信しました`,
+    );
+  }
+  if (sent === 0) {
+    return tr(
+      `${waiting} 个任务等总结模型`,
+      waiting === 1 ? '1 job waits for a model' : `${waiting} jobs wait for a model`,
+      `${waiting} 件はモデル待ちです`,
+    );
+  }
+  return tr(
+    `已提交 ${sent} 个，${waiting} 个等总结模型`,
+    `Sent ${sent}; ${waiting} ${waiting === 1 ? 'waits' : 'wait'} for a model`,
+    `${sent} 件送信、${waiting} 件はモデル待ち`,
+  );
 }
 
 function pickLocalFiles(ctx: ViewContext, input: HTMLTextAreaElement) {
