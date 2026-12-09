@@ -1679,6 +1679,17 @@ body {
   container-type: inline-size;
   container-name: vs-view;
 }
+/* Obsidian pads a side view 12 px at the top. The tabs stick at the top of the scrolling box,
+   so that padding would leave a band of scrolling text above the stuck tabs, cut off at the top
+   edge. The space moves into the content instead: a spacer that scrolls away with it. */
+.workspace-leaf-content .video-summary-view.view-content {
+  padding-top: 0;
+}
+.video-summary-view::before {
+  content: '';
+  flex: none;
+  height: var(--size-4-3);
+}
 .video-summary-view .vs-top {
   flex: none;
   padding: 14px 16px 6px;
@@ -4306,6 +4317,13 @@ body {
 }
 .video-summary-view.ap .vs-tab-row.ap-bar-glass::after {
   content: none;
+}
+/* Translucent window: the panel is see-through, so any solid bar would be a band of colour on
+   the wallpaper and a glass one a faint band. The tabs do not stick there; they scroll away. */
+.is-translucent .video-summary-view.ap .vs-tab-row.ap-bar-glass {
+  position: relative;
+  top: auto;
+  background: transparent;
 }
 
 /* 弹窗：玻璃面板里的内容保持实底分组 */
