@@ -16,13 +16,35 @@
 
 Obsidian が中国語以外の設定のとき、プラグインの画面は英語で表示されます。
 
-## はじめかた
+## はじめかた：二つの道から選ぶ
 
-1. Video Summary を有効にし、コマンドパレットからサイドパネルを開きます。
-2. **See an example note**（例のノートを見る）を押すと、完成したノートが 1 本作られます。何も設定せずに結果を確認できます。
-3. 自分の動画を処理するには、Docker Desktop か OrbStack を入れて **Settings → Video Summary → Connection** を開きます。macOS では、要約モデルを選び、要約用と音声認識用のキーを追加して（Obsidian のシークレットストレージに保存されます）、**Install and start** を押します。プラグインがバックエンドのフォルダ（`~/video-summary-backend`）を書き出してターミナルを開きます。ターミナルは実行するコマンドを表示し、Return を押すまで約 550 MB のイメージをダウンロードしません。プラグインが自分でダウンロードや更新をすることはありません。
-4. Obsidian に戻ると、設定ページがモデルとキーをバックエンドに渡し、チェックと試運転まで自動で進めます。Windows ではこの手順は未検証です。起動スクリプトと接続コードを使ってください（[インストールガイド](docs/INSTALL.ja.md)）。
+|                | **A. バックエンドなし**                                   | **B. バックエンドあり**                                                         |
+| -------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **使えるもの** | 字幕のある YouTube・Bilibili の動画、貼り付けた文字起こし | さらに字幕のない動画、手元の録音・録画、Douyin、TikTok、X、小紅書               |
+| **必要なもの** | 要約モデルが一つ                                          | A に加えて Docker Desktop か OrbStack                                           |
+| **かかる時間** | キーがあれば約 5 分。これから登録するなら約 5〜15 分足す  | Docker が動いていてキーもあれば約 10 分。何もない状態からなら 30〜60 分を見込む |
+
+### A. バックエンドなし
+
+1. **設定 → コミュニティプラグイン → 閲覧** で **Video Summary** を検索し、インストールして有効にします。
+2. **Settings → Video Summary → Connection → Model**（接続 → モデル）で **Provider**（サービス）を選び、**API key** にキーを追加します（Obsidian のキーチェーンに保存されます）。サービスのキーは従量課金です。私たちの計測では DeepSeek で要約 8 本が約 0.4 人民元でした（2026-10-29）。Gemini には無料枠があります。この PC で動くモデルならキーは要りません。**On this computer**（この PC）の中から Ollama、LM Studio、ログイン済みの Claude Code か Codex を選びます。**Light tier**（ライトティア）はオンのままにします。
+3. Chrome、Edge、Brave などの Chromium 系ブラウザに [Video Summary Capture](https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn) を入れます（Firefox と Safari は非対応）。ストアが開けないときは、[最新リリース](https://github.com/Rexxall/obsidian-video-summary/releases/latest)の **Other downloads** から `video-summary-capture-<バージョン>.zip` を落として展開し、`chrome://extensions` で **デベロッパー モード** をオンにして **パッケージ化されていない拡張機能を読み込む** からそのフォルダーを選びます。
+4. 拡張機能の **設定** で **保管庫** に保管庫の名前を入れ、**メインボタン** を **Obsidian で要約** にして **保存** を押します。
+5. 字幕のある YouTube か Bilibili の動画ページで ⌘⇧S（Windows・Linux は Ctrl+Shift+S）を押すと、保管庫にノートができます。Bilibili の AI 字幕は、そのブラウザで bilibili.com にログインしていると使えます。
+
+**文字起こしが手元にあるなら：** コマンドパレットで **Open the Video Summary side panel** を実行し、入力欄に文字起こしを貼って **Start** を押します。ノートに動画のリンクを残すには、リンクを入力欄に、文字起こしを **Options → Manual transcript**（オプション → 手動の文字起こし）に貼ります。サイドパネルにリンクだけを貼った場合はバックエンドが必要です。
+
+### B. バックエンドあり
+
+バックエンドが字幕や音声を自分で取りに行き、音声を文字に起こし、`uploads/` フォルダーのファイルも読みます。
+
+1. A の 1・2 をサービスのキーで済ませます。バックエンドは Docker の中で動くので、この PC の Claude Code や Codex は使えません。
+2. 字幕のない動画や手元のファイルも扱うなら、モデルの下の **Speech-to-text key**（音声認識キー）に [SiliconFlow](https://cloud.siliconflow.cn/account/ak)（中国のサイト）のキーを追加します。SenseVoiceSmall は無料ですが、残高が 0 だと断られるので、一度だけ少額をチャージしてください。字幕のある動画にはこのキーは要りません。
+3. [OrbStack](https://orbstack.dev) か [Docker Desktop](https://www.docker.com/products/docker-desktop/) を入れて起動します。
+4. macOS では **Connection → Backend**（接続 → バックエンド）の **Install and start** を押し、開いたターミナルで Return を一度押すと、約 550 MB のバックエンドをダウンロードします。チェックと試運転は自動で進みます。Windows と Linux は[起動スクリプト](docs/INSTALL.ja.md)を使います。
 5. サイドパネルにリンクを貼り、**Start** を押します。
+
+デスクトップ版 Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END --> 以降が必要です。詳しくは[インストールガイド](docs/INSTALL.ja.md)。
 
 ## 主な機能
 
@@ -42,9 +64,9 @@ Obsidian デスクトップ版の「設定 → 一般」でコマンドライン
 ## 必要なものと費用
 
 - プラグイン：無料、アカウント不要、デスクトップ版のみ。
-- バックエンド：自分のパソコンの Docker（Docker Desktop または OrbStack、個人利用は無料）で動きます。
+- バックエンド（B のみ）：自分のパソコンの Docker（Docker Desktop または OrbStack、個人利用は無料）で動きます。
 - 文字起こし：SiliconFlow の `SenseVoiceSmall`。字幕のない動画と手元のファイルだけに使います。モデルは無料ですが、残高が 0 だと使えません。
-- 要約モデル：OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、Qwen、Kimi、Zhipu、SiliconFlow、Ollama、LM Studio、OpenAI 互換のサーバーから選べます。ライトティアでは、この PC の Claude Code や Codex も使えます。料金は各社の従量課金です。
+- 要約モデル：OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、Qwen、Kimi、Zhipu、SiliconFlow、Ollama、LM Studio、OpenAI 互換のサーバーから選べます。ライトティアでは、この PC の Claude Code や Codex も使えます。サービスの料金は従量課金です。
 
 ## データの行き先
 

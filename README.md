@@ -12,15 +12,35 @@
   <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Video Summary: a video link pasted into the side panel next to Start; the summary at the top of the finished note; a section that gives one speaker's advice.">
 </picture>
 
-<p align="center"><b>No backend needed for YouTube.</b> Press ⌘⇧S on a video with captions and the <a href="https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn">browser extension</a> hands them to your summary model.</p>
+## Two ways to start
 
-## Start in three steps
+|              | **A. No backend**                                                      | **B. With the backend**                                                                   |
+| ------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Works on** | YouTube and Bilibili videos with captions, and transcripts you paste   | Also videos without captions, local audio and video, Douyin, TikTok, X, Xiaohongshu       |
+| **You need** | One summary model                                                      | A, plus Docker Desktop or OrbStack                                                        |
+| **Time**     | About 5 minutes with a key; signing up for one adds about 5–15 minutes | About 10 minutes with Docker running and a key; allow 30–60 minutes starting from nothing |
 
-1. Install **Video Summary** from _Settings → Community plugins → Browse_ and enable it. **See an example note** in the side panel shows a finished note before you set anything up.
-2. Set up the backend in _Settings → Video Summary → Connection_ (macOS): choose a model, add your keys, press **Install and start**, and press Return once in the Terminal window that opens to download the backend. The check and a trial run follow by themselves. On Windows, use the [start script](INSTALL.md).
-3. Paste a link into the side panel and press **Start**.
+### A. No backend
 
-**Needs** Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END -->+ on desktop and Docker Desktop or OrbStack. **Costs** nothing for the plugin and the backend; the summary model is billed by your provider (eight summaries, one of them 47 minutes, cost about ¥0.4 with DeepSeek off-peak on 2026-10-29). Step-by-step guide: [INSTALL.md](INSTALL.md) ([English](docs/INSTALL.en.md), [日本語](docs/INSTALL.ja.md)).
+1. Install **Video Summary** from _Settings → Community plugins → Browse_ and enable it.
+2. In _Settings → Video Summary → Connection → Model_, choose a **Provider** and add its **API key** (kept in Obsidian's Keychain). Provider keys are billed by usage: in our test DeepSeek charged about CNY 0.4 for eight summaries (2026-10-29), and Gemini has a free tier. A model on this computer needs no key: pick Ollama, LM Studio, or a signed-in Claude Code or Codex under **On this computer**. Keep **Light tier** on.
+3. Install [Video Summary Capture](https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn) in Chrome, Edge, Brave or another Chromium browser (not Firefox or Safari). Store blocked? Download `video-summary-capture-<version>.zip` under **Other downloads** in the [latest release](https://github.com/Rexxall/obsidian-video-summary/releases/latest), unzip it, open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose the folder.
+4. In the extension's **Settings**, enter your vault name, set **Main button** to **Summarize in Obsidian** and press **Save**.
+5. On a YouTube or Bilibili video with captions, press ⌘⇧S (Ctrl+Shift+S on Windows and Linux). The note appears in your vault. Bilibili's AI subtitles need you signed in to bilibili.com in that browser.
+
+**Have a transcript instead?** Run **Open the Video Summary side panel** from the command palette, paste the transcript into the box and press **Start**. To keep the video link in the note, put the link in the box and the transcript in **Options → Manual transcript**. A link on its own in the side panel needs the backend.
+
+### B. With the backend
+
+The backend fetches subtitles and audio itself, transcribes speech and reads files in its `uploads/` folder.
+
+1. Do steps 1 and 2 of path A with a provider key. The backend runs in Docker and does not use Claude Code or Codex on this computer.
+2. For videos without captions and for local files, add the **Speech-to-text key** below the model: a [SiliconFlow](https://cloud.siliconflow.cn/account/ak) key (China site). Its SenseVoiceSmall model is free, but SiliconFlow refuses it while the balance is zero, so top up a small amount once. Captioned videos do not need this key.
+3. Install [OrbStack](https://orbstack.dev) or [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it.
+4. On macOS, press **Install and start** under _Connection → Backend_, then press Return in the Terminal window that opens; it downloads the 550 MB backend image. The check and a trial run follow by themselves. On Windows and Linux, use the [start script](docs/INSTALL.en.md#with-the-start-script-windows-linux-or-by-choice).
+5. Paste a link into the side panel and press **Start**.
+
+**Needs** Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END -->+ on desktop. **Costs** nothing for the plugin and the backend; the model provider bills you. Full guide: [English](docs/INSTALL.en.md) · [中文](INSTALL.md) · [日本語](docs/INSTALL.ja.md).
 
 ## Use it from your AI agent
 
@@ -31,13 +51,13 @@ In Obsidian desktop, enable **Settings → General → Command line interface**.
 ## Everything else
 
 <details>
-<summary><b>First run, step by step</b></summary>
+<summary><b>Windows and Linux: the start script</b></summary>
 
-1. Install and enable Video Summary, then run **Open the Video Summary side panel** from the command palette.
-2. Press **See an example note**. It writes one finished note (an interview on reading papers in three passes), marked as a demo, so you can see the result before setting anything up.
-3. To process your own videos, install Docker Desktop or OrbStack and open **Settings → Video Summary → Connection**. On macOS: choose the summary model, add the summary key and the speech-to-text key (kept in Obsidian's secret storage), and press **Install and start**. The plugin writes the backend folder (`~/video-summary-backend`) and opens Terminal, which shows the command it will run and waits for you to press Return before downloading the 550 MB backend image. The plugin never downloads or updates anything by itself.
-4. Back in Obsidian the page carries on alone: it hands the model and keys to the backend, runs the full check and a trial run. On Windows (not tested with this flow) use the start script and the connection code instead; see the [step-by-step guide](INSTALL.md) ([English](docs/INSTALL.en.md), [日本語](docs/INSTALL.ja.md)).
-5. Paste a link into the side panel and press **Start**.
+1. Download `video-summary-backend-<version>.zip` under **Other downloads** in the [latest release](https://github.com/Rexxall/obsidian-video-summary/releases/latest) and unzip it outside your vault.
+2. Start Docker, then run `start-windows.cmd` (Windows) or `./vs-backend.sh` (Linux). It asks for the summary key and the speech-to-text key (press Enter to skip one), downloads the backend and prints a **connection code**, already on the clipboard.
+3. In _Settings → Video Summary_, open **First-run setup** (on Windows it sits under Connection; elsewhere under Advanced), press **Paste from clipboard**, then **Full check** and **Trial run**.
+
+Details and troubleshooting: [install guide](docs/INSTALL.en.md).
 
 </details>
 
@@ -58,7 +78,7 @@ The note reads what is said. With **Read the screen (agy on this computer)** on,
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/first-open.png" alt="Side panel before a backend is connected"><br>Before setup, the side panel offers the first-run setup or an example note.</td>
+<td width="50%"><img src="docs/screenshots/first-open.png" alt="Side panel before a backend is connected"><br>Before setup, the side panel offers setup or an example note.</td>
 <td width="50%"><img src="docs/screenshots/setup.png" alt="Settings page with the connection line and a sample note"><br>Settings open on a sample note; click a part to reach its setting.</td>
 </tr>
 <tr>
@@ -72,12 +92,12 @@ The note reads what is said. With **Read the screen (agy on this computer)** on,
 <details>
 <summary><b>What you need and what it costs</b></summary>
 
-| Part            | What it is                                                                                                                        | Cost                                                                                                                                                                |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The plugin      | Obsidian desktop                                                                                                                  | Free, no account                                                                                                                                                    |
-| Backend hosting | n8n with yt-dlp and ffmpeg in Docker on your own computer, started by the script                                                  | Free: Docker Desktop or OrbStack, free for personal use; no server to rent                                                                                          |
-| Speech-to-text  | SiliconFlow `SenseVoiceSmall`, used only for videos without subtitles and for local audio or video                                | The model is free, but SiliconFlow refuses even free models while the account balance is zero; top up a small amount once                                           |
-| Summary model   | The model you choose: OpenAI, Anthropic, Gemini, DeepSeek, Ollama and more, or Claude Code or Codex on this computer (light tier) | Billed per token by the provider. In our test on 2026-10-29, eight summaries including a 47-minute video cost about ¥0.4 off-peak. Check the provider's price page. |
+| Part            | What it is                                                                                                                        | Cost                                                                                                                                                                                 |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The plugin      | Obsidian desktop                                                                                                                  | Free, no account                                                                                                                                                                     |
+| Backend hosting | n8n with yt-dlp and ffmpeg in Docker on your own computer, started by the script                                                  | Free: Docker Desktop or OrbStack, free for personal use; no server to rent                                                                                                           |
+| Speech-to-text  | SiliconFlow `SenseVoiceSmall`, used only for videos without subtitles and for local audio or video                                | The model is free, but SiliconFlow refuses even free models while the account balance is zero; top up a small amount once                                                            |
+| Summary model   | The model you choose: OpenAI, Anthropic, Gemini, DeepSeek, Ollama and more, or Claude Code or Codex on this computer (light tier) | Billed per token by the provider. In our test on 2026-10-29, eight summaries including a 47-minute video cost about CNY 0.4 off-peak with DeepSeek. Check the provider's price page. |
 
 Bilibili login is optional and free: scan a QR code under **Bilibili login** in _Settings → Video Summary → Connection_ to let the backend read Bilibili subtitles and AI subtitles.
 
@@ -150,7 +170,7 @@ gh attestation verify main.js --repo Rexxall/obsidian-video-summary
 
 Desktop only; Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END --> or newer. The generated `.base` library views need Obsidian 1.9.10 with the Bases core plugin. <!-- docs-sync: ok -->
 
-The backend has its own release, `backend-v<version>`, linked from the plugin release under **Other downloads** (`video-summary-backend-<version>.zip`, with a `SHA256SUMS`). It needs Docker Desktop or OrbStack; on Linux run `./vs-backend.sh`. It listens only on `127.0.0.1` and checks the connection code's token on every request. Full guide: [INSTALL.md](INSTALL.md), with [English](docs/INSTALL.en.md) and [Japanese](docs/INSTALL.ja.md) versions; security notes: [backend/SECURITY.md](backend/SECURITY.md).
+The backend has its own release, `backend-v<version>`, linked from the plugin release under **Other downloads** (`video-summary-backend-<version>.zip`, with a `SHA256SUMS`). It needs Docker Desktop or OrbStack; on Linux run `./vs-backend.sh`. It listens only on `127.0.0.1` and checks the connection code's token on every request. Full guide: [English](docs/INSTALL.en.md), [中文](INSTALL.md), [日本語](docs/INSTALL.ja.md); security notes: [backend/SECURITY.md](backend/SECURITY.md).
 
 To build from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
