@@ -2094,9 +2094,9 @@ function bodyVideoUrl(content) {
 
 // utils/fileTitle.ts
 var CJK = /[぀-ヿ㐀-鿿＀-￯]/;
-function fileTitle(title) {
+function fileTitle(title2) {
   const cjkBefore = (text2, offset) => CJK.test(text2.slice(Math.max(0, offset - 1), offset));
-  return title.replace(/(\d):(\d)/g, "$1-$2").replace(
+  return title2.replace(/(\d):(\d)/g, "$1-$2").replace(
     /\s*:\s*/g,
     (match, offset, text2) => cjkBefore(text2, offset) ? "\uFF1A" : " - "
   ).replace(
@@ -2696,13 +2696,13 @@ function buildContentRoutingPromptContract(requestedType = "auto", autoRoute = t
   };
 }
 function inferLocalRoute(input) {
-  const title = normalizeText(input.title);
+  const title2 = normalizeText(input.title);
   const author = normalizeText(input.author);
   const transcript = normalizeText(input.transcript).slice(0, 5e4);
   const chapters = normalizeChapters(input.chapters);
   const chapterText = chapters.join("\n").slice(0, 2e4);
   const candidates = ROUTABLE_TYPES.map(
-    (type) => scoreCandidate(type, { title, author, transcript, chapterText, chapters })
+    (type) => scoreCandidate(type, { title: title2, author, transcript, chapterText, chapters })
   ).sort((left, right) => right.score - left.score || left.type.localeCompare(right.type));
   const top = candidates[0];
   const second = candidates[1];
@@ -3029,15 +3029,17 @@ function cloneProfile(profile) {
 }
 
 // utils/i18n.ts
-var chinese = true;
+var language = "zh";
 function setInterfaceLanguage(code) {
-  chinese = /^zh\b/i.test(code ?? "");
+  const value = code ?? "";
+  language = /^zh\b/i.test(value) ? "zh" : /^ja\b/i.test(value) ? "ja" : "en";
 }
 function isChinese() {
-  return chinese;
+  return language === "zh";
 }
-function tr(zh2, en2) {
-  return chinese ? zh2 : en2;
+function tr(zh2, en2, ja2) {
+  if (language === "zh") return zh2;
+  return language === "ja" && ja2 ? ja2 : en2;
 }
 
 // core/KnowledgeModel.ts
@@ -4501,9 +4503,9 @@ function decorateScreenBlocks(app, el, ctx, mode) {
   const callouts = el.matches('.callout[data-callout="screen"]') ? [el] : Array.from(el.querySelectorAll('.callout[data-callout="screen"]'));
   for (const callout of callouts) {
     if (callout.dataset[DONE]) continue;
-    const title = callout.querySelector(":scope > .callout-title");
+    const title2 = callout.querySelector(":scope > .callout-title");
     const content = callout.querySelector(":scope > .callout-content");
-    if (!title || !content) continue;
+    if (!title2 || !content) continue;
     callout.dataset[DONE] = "1";
     callout.addClass("vs-screen");
     const cell = callout.parentElement === el && el.childElementCount === 1 ? el : null;
@@ -4513,10 +4515,10 @@ function decorateScreenBlocks(app, el, ctx, mode) {
     if (file) {
       const thumb = createEl("img", { cls: "vs-screen-thumb", attr: { alt: "", loading: "lazy" } });
       thumb.src = app.vault.getResourcePath(file);
-      title.prepend(thumb);
+      title2.prepend(thumb);
       callout.addClass("has-thumb");
     }
-    const chevron = title.createSpan({ cls: "vs-screen-chevron" });
+    const chevron = title2.createSpan({ cls: "vs-screen-chevron" });
     (0, import_obsidian2.setIcon)(chevron, "chevron-right");
     for (const pre of Array.from(content.querySelectorAll(":scope > pre"))) {
       const lines = screenTextLines(pre.querySelector("code")?.textContent ?? "");
@@ -4528,17 +4530,17 @@ function decorateScreenBlocks(app, el, ctx, mode) {
     const releaseNativeFold = () => {
       callout.removeClass("is-collapsible", "is-collapsed");
       content.style.removeProperty("display");
-      title.querySelector(":scope > .callout-fold")?.remove();
+      title2.querySelector(":scope > .callout-fold")?.remove();
     };
     releaseNativeFold();
     const setFolded = (folded) => {
       callout.toggleClass("is-folded", folded);
       cell?.toggleClass("is-folded", folded);
-      title.setAttribute("aria-expanded", String(!folded));
+      title2.setAttribute("aria-expanded", String(!folded));
       if (folded) callout.removeClass("is-zoomed");
     };
-    title.setAttribute("role", "button");
-    title.setAttribute("tabindex", "0");
+    title2.setAttribute("role", "button");
+    title2.setAttribute("tabindex", "0");
     setFolded(mode() !== "open");
     const toggle = (event) => {
       if (event.target?.closest("a")) return;
@@ -4547,8 +4549,8 @@ function decorateScreenBlocks(app, el, ctx, mode) {
       setFolded(!callout.hasClass("is-folded"));
       window.setTimeout(releaseNativeFold, 0);
     };
-    title.addEventListener("click", toggle);
-    title.addEventListener("keydown", (event) => {
+    title2.addEventListener("click", toggle);
+    title2.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") toggle(event);
     });
     content.addEventListener("click", (event) => {
@@ -4623,10 +4625,10 @@ function transcriptFoldTitle(note) {
   if (kana && kana * 10 >= han) return "\u6587\u5B57\u8D77\u3053\u3057";
   return "\u539F\u59CB\u6587\u7A3F";
 }
-function renderTranscriptFold(transcript, title = "\u539F\u59CB\u6587\u7A3F") {
+function renderTranscriptFold(transcript, title2 = "\u539F\u59CB\u6587\u7A3F") {
   if (!transcript.trim()) return "";
   const lines = transcript.trim().replace(/\r\n/g, "\n").replace(/([^\n])(?=\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?\])/g, "$1\n");
-  return `> [!quote]- ${title}
+  return `> [!quote]- ${title2}
 ` + lines.split("\n").map((line) => "> " + line).join("\n");
 }
 function readTranscriptFold(content) {
@@ -4773,7 +4775,7 @@ function joinPath(...parts3) {
   const path = desktopRequire("path");
   return path ? path.join(...parts3) : parts3.join("/");
 }
-async function pickFolderInSystem(title) {
+async function pickFolderInSystem(title2) {
   const electron = desktopRequire("electron");
   let dialog = electron?.remote?.dialog;
   if (!dialog) {
@@ -4784,7 +4786,7 @@ async function pickFolderInSystem(title) {
     }
   }
   if (!dialog) return null;
-  const result = await dialog.showOpenDialog({ title, properties: ["openDirectory"] });
+  const result = await dialog.showOpenDialog({ title: title2, properties: ["openDirectory"] });
   return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
 }
 function readTextOutsideVault(path) {
@@ -4954,7 +4956,7 @@ function decodeBody(chunks) {
 }
 
 // main.ts
-var import_obsidian34 = require("obsidian");
+var import_obsidian35 = require("obsidian");
 
 // core/DemoNote.ts
 var DEMO_TRANSCRIPT = "\u4E3B\u6301\u4EBA\uFF1A\u6B22\u8FCE\u6536\u542C\u672C\u671F\u8282\u76EE\u3002\u4ECA\u5929\u6211\u4EEC\u804A\u4E00\u804A\u201C\u5982\u4F55\u8BFB\u4E00\u7BC7\u8BBA\u6587\u201D\u3002\u5F88\u591A\u540C\u5B66\u62FF\u5230\u8BBA\u6587\u5C31\u4ECE\u7B2C\u4E00\u9875\u8BFB\u5230\u6700\u540E\u4E00\u9875\uFF0C\u7ED3\u679C\u4E00\u4E0B\u5348\u8FC7\u53BB\u4E86\uFF0C\u4EC0\u4E48\u4E5F\u6CA1\u8BB0\u4F4F\u3002\n\n\u5609\u5BBE\uFF1A\u5BF9\uFF0C\u6211\u63A8\u8350\u4E09\u904D\u8BFB\u6CD5\u3002\u7B2C\u4E00\u904D\u53EA\u82B1\u4E94\u5230\u5341\u5206\u949F\uFF0C\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u548C\u7ED3\u8BBA\uFF0C\u518D\u626B\u4E00\u773C\u56FE\u8868\u3002\u8BFB\u5B8C\u8981\u80FD\u56DE\u7B54\u4E94\u4E2A\u95EE\u9898\uFF1A\u8FD9\u7BC7\u5C5E\u4E8E\u4EC0\u4E48\u7C7B\u578B\uFF0C\u548C\u54EA\u4E9B\u5DF2\u6709\u5DE5\u4F5C\u76F8\u5173\uFF0C\u7ED3\u8BBA\u770B\u8D77\u6765\u5BF9\u4E0D\u5BF9\uFF0C\u4E3B\u8981\u8D21\u732E\u662F\u4EC0\u4E48\uFF0C\u5199\u5F97\u6E05\u4E0D\u6E05\u695A\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E8C\u904D\u5462\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E8C\u904D\u5927\u7EA6\u4E00\u5C0F\u65F6\uFF0C\u8BA4\u771F\u770B\u56FE\u548C\u8868\uFF0C\u6CE8\u610F\u5750\u6807\u8F74\u548C\u8BEF\u5DEE\u7EBF\uFF0C\u628A\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E\u6807\u51FA\u6765\u3002\u8FD9\u4E00\u904D\u4E0D\u7528\u7BA1\u8BC1\u660E\u7EC6\u8282\u3002\u8BFB\u5B8C\u4E4B\u540E\uFF0C\u4F60\u5E94\u8BE5\u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E09\u904D\u662F\u4E0D\u662F\u5C31\u662F\u9010\u5B57\u9010\u53E5\u4E86\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E09\u904D\u662F\u201C\u865A\u62DF\u590D\u73B0\u201D\uFF1A\u5047\u8BBE\u4F60\u662F\u4F5C\u8005\uFF0C\u81EA\u5DF1\u4ECE\u5934\u628A\u5DE5\u4F5C\u91CD\u505A\u4E00\u904D\uFF0C\u518D\u548C\u539F\u6587\u5BF9\u6BD4\u3002\u8FD9\u6837\u6700\u5BB9\u6613\u53D1\u73B0\u9690\u85CF\u7684\u5047\u8BBE\u548C\u7F3A\u9677\u3002\u4E00\u822C\u8981\u56DB\u5230\u4E94\u4E2A\u5C0F\u65F6\uFF0C\u53EA\u6709\u5BA1\u7A3F\u6216\u8005\u8981\u5728\u8FD9\u7BC7\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6\u624D\u9700\u8981\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u6700\u540E\u7ED9\u5927\u5BB6\u4E00\u4E2A\u5EFA\u8BAE\uFF1F\n\n\u5609\u5BBE\uFF1A\u8BFB\u5B8C\u6BCF\u7BC7\u8BBA\u6587\uFF0C\u90FD\u7528\u4E09\u53E5\u8BDD\u5199\u4E0B\u5B83\u89E3\u51B3\u4E86\u4EC0\u4E48\u95EE\u9898\u3001\u600E\u4E48\u89E3\u51B3\u3001\u8FD8\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3\u3002\u79EF\u7D2F\u4E0B\u6765\u5C31\u662F\u4F60\u81EA\u5DF1\u7684\u6587\u732E\u7EFC\u8FF0\u3002";
@@ -5804,9 +5806,9 @@ function segmentMeta(segment) {
     parts3.push(`${tr("\u5C4F\u5E55\uFF1A", "Screen: ")}${escapeInline(segment.visual_text)}`);
   return parts3.join(" \xB7 ");
 }
-function appendRanges(lines, title, ranges, sourceUrl, allowTimestamps) {
+function appendRanges(lines, title2, ranges, sourceUrl, allowTimestamps) {
   if (!Array.isArray(ranges) || ranges.length === 0) return;
-  lines.push("", `### ${title}`);
+  lines.push("", `### ${title2}`);
   ranges.forEach((range) => {
     if (!allowTimestamps) {
       lines.push(`- ${tr("\u65F6\u95F4\u672A\u5BF9\u9F50", "Time not aligned")} \xB7 ${escapeInline(range.reason)}`);
@@ -6434,9 +6436,9 @@ var VideoSummaryModal = class extends import_obsidian4.Modal {
 // modals/ConfirmModal.ts
 var import_obsidian5 = require("obsidian");
 var ConfirmModal = class extends import_obsidian5.Modal {
-  constructor(app, title, message, resolve) {
+  constructor(app, title2, message, resolve) {
     super(app);
-    this.title = title;
+    this.title = title2;
     this.message = message;
     this.settled = false;
     this.resolve = resolve;
@@ -6577,7 +6579,7 @@ var PlaylistProcessor = class _PlaylistProcessor {
     if (items.length >= this.maxItems) truncated = true;
     const metadata = findFirstRecordAtKey(bootstrap.initialData, "playlistMetadataRenderer");
     const sidebar = findFirstRecordAtKey(bootstrap.initialData, "videoOwnerRenderer");
-    const title = stringField(metadata, "title") || `YouTube \u64AD\u653E\u5217\u8868 ${parsed.sourceId}`;
+    const title2 = stringField(metadata, "title") || `YouTube \u64AD\u653E\u5217\u8868 ${parsed.sourceId}`;
     const description = stringField(metadata, "description") || textFromRenderer(sidebar);
     if (items.length === 0) {
       throw new Error(
@@ -6590,7 +6592,7 @@ var PlaylistProcessor = class _PlaylistProcessor {
       sourceId: parsed.sourceId,
       canonicalSourceUrl: parsed.canonicalSourceUrl,
       originalUrl: parsed.originalUrl,
-      title,
+      title: title2,
       description,
       itemCount: items.length,
       items,
@@ -7301,8 +7303,8 @@ function modeLabel(mode) {
       return tr("\u5B8C\u6574\u603B\u7ED3", "Full summary");
   }
 }
-function languageLabel(language) {
-  switch (language) {
+function languageLabel(language2) {
+  switch (language2) {
     case "en":
       return "English";
     case "ja":
@@ -7345,11 +7347,11 @@ function parseLocaleTime(value) {
     Number(second || "0")
   ).getTime();
 }
-function emptyState(parent, icon, title, hint, action, secondary) {
+function emptyState(parent, icon, title2, hint, action, secondary) {
   const wrapper = parent.createDiv({ cls: "vs-empty" });
   const iconEl = wrapper.createDiv({ cls: "vs-empty-icon" });
   (0, import_obsidian6.setIcon)(iconEl, icon);
-  wrapper.createDiv({ text: title, cls: "vs-empty-title" });
+  wrapper.createDiv({ text: title2, cls: "vs-empty-title" });
   if (hint) wrapper.createDiv({ text: hint, cls: "vs-empty-hint" });
   if (action || secondary) {
     const row = wrapper.createDiv({ cls: "vs-empty-actions" });
@@ -8485,8 +8487,8 @@ function applyDeterministicCourseStructure(items) {
     previous = { item, lesson };
   }
 }
-function lessonNumber(title) {
-  const match = title.match(
+function lessonNumber(title2) {
+  const match = title2.match(
     /(?:^|\s)(?:第\s*)?(\d{1,4})(?:\s*(?:课|讲|集|章|节|期)|[.、:：\-_]\s*)/i
   );
   if (!match) return void 0;
@@ -9847,7 +9849,7 @@ async function bilibiliNoteImages(app, url, notePath, cover, framesJson, frameFi
   return images;
 }
 
-// node_modules/qrcode-generator/dist/qrcode.mjs
+// ../vs-main/node_modules/qrcode-generator/dist/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
   const PAD0 = 236;
   const PAD1 = 17;
@@ -10185,23 +10187,23 @@ var qrcode = function(typeNumber, errorCorrectionLevel) {
     qrHtml += "</table>";
     return qrHtml;
   };
-  _this.createSvgTag = function(cellSize, margin, alt, title) {
+  _this.createSvgTag = function(cellSize, margin, alt, title2) {
     let opts = {};
     if (typeof arguments[0] == "object") {
       opts = arguments[0];
       cellSize = opts.cellSize;
       margin = opts.margin;
       alt = opts.alt;
-      title = opts.title;
+      title2 = opts.title;
     }
     cellSize = cellSize || 2;
     margin = typeof margin == "undefined" ? cellSize * 4 : margin;
     alt = typeof alt === "string" ? { text: alt } : alt || {};
     alt.text = alt.text || null;
     alt.id = alt.text ? alt.id || "qrcode-description" : null;
-    title = typeof title === "string" ? { text: title } : title || {};
-    title.text = title.text || null;
-    title.id = title.text ? title.id || "qrcode-title" : null;
+    title2 = typeof title2 === "string" ? { text: title2 } : title2 || {};
+    title2.text = title2.text || null;
+    title2.id = title2.text ? title2.id || "qrcode-title" : null;
     const size = _this.getModuleCount() * cellSize + margin * 2;
     let c, mc, r, mr, qrSvg = "", rect;
     rect = "l" + cellSize + ",0 0," + cellSize + " -" + cellSize + ",0 0,-" + cellSize + "z ";
@@ -10209,9 +10211,9 @@ var qrcode = function(typeNumber, errorCorrectionLevel) {
     qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : "";
     qrSvg += ' viewBox="0 0 ' + size + " " + size + '" ';
     qrSvg += ' preserveAspectRatio="xMinYMin meet"';
-    qrSvg += title.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title.id, alt.id].join(" ").trim()) + '"' : "";
+    qrSvg += title2.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title2.id, alt.id].join(" ").trim()) + '"' : "";
     qrSvg += ">";
-    qrSvg += title.text ? '<title id="' + escapeXml(title.id) + '">' + escapeXml(title.text) + "</title>" : "";
+    qrSvg += title2.text ? '<title id="' + escapeXml(title2.id) + '">' + escapeXml(title2.text) + "</title>" : "";
     qrSvg += alt.text ? '<description id="' + escapeXml(alt.id) + '">' + escapeXml(alt.text) + "</description>" : "";
     qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
     qrSvg += '<path d="';
@@ -11914,8 +11916,8 @@ var CacheManager = class {
       await this.vault.adapter.mkdir(this.itemsDir);
     }
   }
-  legacyKey(url, mode, language) {
-    return `${url}|${mode}|${language}`;
+  legacyKey(url, mode, language2) {
+    return `${url}|${mode}|${language2}`;
   }
   legacyFilePath(key) {
     return `${this.itemsDir}/${this.hashString(key)}.json`;
@@ -11982,10 +11984,10 @@ var CacheManager = class {
    * callers. New processing must use getByFingerprint: legacy keys cannot prove
    * model/backend/schema/prompt provenance and are never its fallback.
    */
-  async get(url, mode, language, options) {
+  async get(url, mode, language2, options) {
     await this.initialization;
     if (!this.enabled && !options?.bypassDisabled || !this.isInitialized) return null;
-    const key = this.legacyKey(url, mode, language);
+    const key = this.legacyKey(url, mode, language2);
     const indexItem = this.index.items[key];
     if (!indexItem || indexItem.scheme === "fingerprint-v2") return null;
     if (Date.now() > indexItem.expiryTimestamp) {
@@ -11996,7 +11998,7 @@ var CacheManager = class {
       const cacheItem = JSON.parse(
         await this.vault.adapter.read(indexItem.path)
       );
-      if (cacheItem.url !== url || cacheItem.mode !== mode || cacheItem.language !== language) {
+      if (cacheItem.url !== url || cacheItem.mode !== mode || cacheItem.language !== language2) {
         console.warn("\u7F13\u5B58\u952E\u4E0E\u6587\u4EF6\u5185\u5BB9\u4E0D\u5339\u914D\uFF08\u7591\u4F3C\u54C8\u5E0C\u78B0\u649E\uFF09\uFF0C\u6309\u672A\u547D\u4E2D\u5904\u7406:", key);
         return null;
       }
@@ -12038,19 +12040,19 @@ var CacheManager = class {
       return null;
     }
   }
-  async set(url, mode, language, result) {
+  async set(url, mode, language2, result) {
     await this.initialization;
     if (!this.enabled || !this.isInitialized) return;
-    await this.writeLegacyEntry(url, mode, language, result);
+    await this.writeLegacyEntry(url, mode, language2, result);
   }
-  async writeLegacyEntry(url, mode, language, result) {
-    const key = this.legacyKey(url, mode, language);
+  async writeLegacyEntry(url, mode, language2, result) {
+    const key = this.legacyKey(url, mode, language2);
     const filePath = this.legacyFilePath(key);
     const timestamp = Date.now();
     const cacheItem = {
       url,
       mode,
-      language,
+      language: language2,
       result,
       timestamp,
       expiryTimestamp: timestamp + this.defaultExpiryDays * 24 * 60 * 60 * 1e3
@@ -12060,7 +12062,7 @@ var CacheManager = class {
     this.index.items[key] = {
       url,
       mode,
-      language,
+      language: language2,
       timestamp,
       expiryTimestamp: cacheItem.expiryTimestamp,
       size: cacheData.length,
@@ -12109,9 +12111,9 @@ var CacheManager = class {
     };
     await this.finishWrite();
   }
-  has(url, mode, language) {
+  has(url, mode, language2) {
     if (!this.enabled || !this.isInitialized) return false;
-    const item = this.index.items[this.legacyKey(url, mode, language)];
+    const item = this.index.items[this.legacyKey(url, mode, language2)];
     return Boolean(item && item.scheme !== "fingerprint-v2" && Date.now() <= item.expiryTimestamp);
   }
   hasFingerprint(fingerprint) {
@@ -12119,10 +12121,10 @@ var CacheManager = class {
     const item = this.index.items[fingerprint.key];
     return this.matchesIndexFingerprint(item, fingerprint) && Date.now() <= item.expiryTimestamp;
   }
-  async remove(url, mode, language) {
+  async remove(url, mode, language2) {
     await this.initialization;
     if (!this.isInitialized) return;
-    await this.removeIndexKey(this.legacyKey(url, mode, language));
+    await this.removeIndexKey(this.legacyKey(url, mode, language2));
   }
   async removeByFingerprint(fingerprint) {
     await this.initialization;
@@ -12210,8 +12212,8 @@ var CacheManager = class {
       scheme: item.scheme || "legacy-v1"
     })).sort((first, second) => second.timestamp - first.timestamp);
   }
-  async getItemContent(url, mode, language) {
-    return this.get(url, mode, language, { bypassDisabled: true });
+  async getItemContent(url, mode, language2) {
+    return this.get(url, mode, language2, { bypassDisabled: true });
   }
   setEnabled(enabled) {
     this.enabled = enabled;
@@ -12417,8 +12419,8 @@ function buildArtifactFingerprint(request) {
     )
   };
 }
-function buildLegacyCacheKey(url, mode, language) {
-  return `${url}|${mode}|${language}`;
+function buildLegacyCacheKey(url, mode, language2) {
+  return `${url}|${mode}|${language2}`;
 }
 function legacyCacheFileStem(key) {
   let hash = 0;
@@ -12524,13 +12526,13 @@ function normalizeVisualMode(visual, depth) {
   if (visual === "keyframes") return "keyframes";
   return depth === "deep-visual" ? "deep" : "keyframes";
 }
-function buildLegacyCacheMarker(input, canonicalUrl, mode, language, hasLocalSources, hasTranscript) {
+function buildLegacyCacheMarker(input, canonicalUrl, mode, language2, hasLocalSources, hasTranscript) {
   const originalUrl = input.url?.trim() ?? "";
   const urls = [originalUrl, canonicalUrl].filter(
     (url, index, candidates2) => url.length > 0 && candidates2.indexOf(url) === index
   );
   const candidates = urls.map((url) => {
-    const key = buildLegacyCacheKey(url, mode, language);
+    const key = buildLegacyCacheKey(url, mode, language2);
     return { key, file_stem: legacyCacheFileStem(key) };
   });
   if (candidates.length === 0) {
@@ -12977,10 +12979,10 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   /**
    * 处理单个视频
    */
-  async processVideo(noteName, input, mode, language = "zh", useCache = true, onProgress, timeoutMinutes) {
+  async processVideo(noteName, input, mode, language2 = "zh", useCache = true, onProgress, timeoutMinutes) {
     input = this.withAnalysisDefaults(input);
     input = await this.resolveInputUrl(input);
-    const cacheFingerprint = this.buildCacheFingerprint(input, mode, language);
+    const cacheFingerprint = this.buildCacheFingerprint(input, mode, language2);
     if (useCache) {
       const cachedResult = await this.cacheManager.getByFingerprint(cacheFingerprint);
       if (cachedResult && !missingContent(cachedResult, mode)) {
@@ -12995,7 +12997,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         return cachedResult;
       }
     }
-    const payload = this.buildPayload(noteName, input, mode, language);
+    const payload = this.buildPayload(noteName, input, mode, language2);
     const requestTimeoutMs = this.resolveTimeoutMs(timeoutMinutes);
     const controller = new AbortController();
     const existingController = this.controllers.get(noteName);
@@ -13026,12 +13028,12 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       );
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
-      this.recordWebhookResult(result, input, mode, language);
+      this.recordWebhookResult(result, input, mode, language2);
       this.lastWebhookResult = {
         result,
         input,
         mode,
-        language,
+        language: language2,
         timestamp: Date.now()
       };
       if (useCache) {
@@ -13060,10 +13062,10 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   /**
    * 简单处理视频（不更新笔记）
    */
-  async processVideoSimple(input, mode, language = "zh", useCache = true, timeoutMinutes) {
+  async processVideoSimple(input, mode, language2 = "zh", useCache = true, timeoutMinutes) {
     input = this.withAnalysisDefaults(input);
     input = await this.resolveInputUrl(input);
-    const cacheFingerprint = this.buildCacheFingerprint(input, mode, language);
+    const cacheFingerprint = this.buildCacheFingerprint(input, mode, language2);
     if (useCache) {
       const cachedResult = await this.cacheManager.getByFingerprint(cacheFingerprint);
       if (cachedResult && !missingContent(cachedResult, mode)) {
@@ -13073,7 +13075,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         return cachedResult;
       }
     }
-    const payload = this.buildPayload("temp", input, mode, language);
+    const payload = this.buildPayload("temp", input, mode, language2);
     const requestTimeoutMs = this.resolveTimeoutMs(timeoutMinutes);
     const controller = new AbortController();
     let timedOut = false;
@@ -13099,12 +13101,12 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       );
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
-      this.recordWebhookResult(result, input, mode, language);
+      this.recordWebhookResult(result, input, mode, language2);
       this.lastWebhookResult = {
         result,
         input,
         mode,
-        language,
+        language: language2,
         timestamp: Date.now()
       };
       if (useCache) {
@@ -13189,8 +13191,8 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   /**
    * 检查URL是否有缓存
    */
-  hasCache(url, mode, language) {
-    return this.cacheManager.has(url, mode, language);
+  hasCache(url, mode, language2) {
+    return this.cacheManager.has(url, mode, language2);
   }
   /**
    * 获取所有缓存项（用于预览）
@@ -13201,20 +13203,20 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   /**
    * 删除单个缓存项
    */
-  async removeCacheItem(url, mode, language) {
-    return await this.cacheManager.remove(url, mode, language);
+  async removeCacheItem(url, mode, language2) {
+    return await this.cacheManager.remove(url, mode, language2);
   }
   /**
    * 获取单个缓存项内容（用于预览）
    */
-  async getCacheItemContent(url, mode, language) {
-    return await this.cacheManager.getItemContent(url, mode, language);
+  async getCacheItemContent(url, mode, language2) {
+    return await this.cacheManager.getItemContent(url, mode, language2);
   }
   /**
    * 直接设置缓存项（用于测试和管理）
    */
-  async setCacheItem(url, mode, language, result) {
-    return await this.cacheManager.set(url, mode, language, result);
+  async setCacheItem(url, mode, language2, result) {
+    return await this.cacheManager.set(url, mode, language2, result);
   }
   // 取消所有正在进行的请求
   async cancelAll() {
@@ -13224,11 +13226,11 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     }
     await Promise.resolve();
   }
-  buildPayload(noteName, input, mode, language) {
+  buildPayload(noteName, input, mode, language2) {
     const keys = this.payloadKeys;
     const metadata = {};
     metadata[keys.mode] = mode;
-    metadata[keys.language] = language;
+    metadata[keys.language] = language2;
     metadata[keys.ai] = this.aiModel;
     if (mode === "info-only") {
       metadata[keys.info_only] = true;
@@ -13242,7 +13244,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     if (input.localFile && !input.skipSourceFetch) {
       metadata[keys.local_file] = input.localFile;
     }
-    this.addAnalysisMetadata(metadata, input, language);
+    this.addAnalysisMetadata(metadata, input, language2);
     return {
       name: noteName,
       metadata,
@@ -13261,7 +13263,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       generateLearning: input.generateLearning ?? this.analysisDefaults.generateLearning
     };
   }
-  buildCacheFingerprint(input, mode, language) {
+  buildCacheFingerprint(input, mode, language2) {
     const processingDepth = input.processingDepth || this.analysisDefaults.processingDepth;
     let visual = "keyframes";
     if (processingDepth === "quick") visual = "off";
@@ -13269,7 +13271,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     return buildArtifactFingerprint({
       input,
       mode,
-      language,
+      language: language2,
       model: this.aiModel,
       backend: "n8n",
       schemaVersion: CACHE_ARTIFACT_SCHEMA_VERSION,
@@ -13304,7 +13306,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   cacheSourceLabel(input) {
     return input.url || input.sourceUrl || input.localFile || input.localFiles?.filter(Boolean).join(", ") || (input.transcript ? "provided-transcript" : "");
   }
-  addAnalysisMetadata(metadata, input, language) {
+  addAnalysisMetadata(metadata, input, language2) {
     const contentType = input.contentType || this.analysisDefaults.contentType;
     const autoRoute = input.autoRoute ?? this.analysisDefaults.autoRoute;
     const contract = buildContentRoutingPromptContract(contentType, autoRoute);
@@ -13314,7 +13316,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       metadata.note_style = fillNoteStyle(this.analysisDefaults.noteStyle, {
         date: stampDate(),
         videoId: youTubeVideoId(input.url || input.sourceUrl) || "",
-        language
+        language: language2
       });
     }
     const images = noteImagesFor(input.url || input.sourceUrl);
@@ -13354,12 +13356,12 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       ...metadata.generate_learning ? ["learning-package"] : []
     ];
   }
-  recordWebhookResult(result, input, mode, language) {
+  recordWebhookResult(result, input, mode, language2) {
     const entry = {
       result,
       input,
       mode,
-      language,
+      language: language2,
       timestamp: Date.now()
     };
     this.lastWebhookResult = entry;
@@ -13898,7 +13900,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     }
   }
   /** Summarise a short built-in text end to end; proves the model really answers. */
-  async trialRun(sample, language = "zh") {
+  async trialRun(sample, language2 = "zh") {
     const started = Date.now();
     try {
       const response = await _VideoSummaryAPI.webhookRequest(
@@ -13909,7 +13911,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
             tr("\u9996\u6B21\u914D\u7F6E\u8BD5\u8FD0\u884C", "First-run trial"),
             { transcript: sample },
             "summary",
-            language
+            language2
           )
         ),
         18e4
@@ -14284,7 +14286,7 @@ _VideoSummaryAPI.transport = (request) => Promise.resolve().then(() => __toESM(r
 var VideoSummaryAPI = _VideoSummaryAPI;
 
 // views/VideoSummaryView.ts
-var import_obsidian20 = require("obsidian");
+var import_obsidian22 = require("obsidian");
 
 // views/panels/ActionBar.ts
 var import_obsidian14 = require("obsidian");
@@ -15093,13 +15095,13 @@ function renderOptions(container, ctx) {
   );
   segmented(
     row(tr("\u8F93\u51FA\u8BED\u8A00", "Output language")),
-    ["zh", "en", "ja"].map((language) => ({
-      value: language,
-      label: languageLabel(language)
+    ["zh", "en", "ja"].map((language2) => ({
+      value: language2,
+      label: languageLabel(language2)
     })),
     settings.defaultLanguage,
-    fire(async (language) => {
-      settings.defaultLanguage = language;
+    fire(async (language2) => {
+      settings.defaultLanguage = language2;
       await plugin.saveSettings();
       ctx.renderAll();
     })
@@ -15148,8 +15150,8 @@ function renderOptions(container, ctx) {
     ).open();
   });
   const toggles = container.createDiv({ cls: "vs-opt-checks" });
-  const check = (label, title, value, onChange) => {
-    const el = toggles.createEl("label", { cls: "vs-check", attr: { title } });
+  const check = (label, title2, value, onChange) => {
+    const el = toggles.createEl("label", { cls: "vs-check", attr: { title: title2 } });
     const box = el.createEl("input", { attr: { type: "checkbox" } });
     box.checked = value;
     el.createSpan({ text: label });
@@ -15361,11 +15363,17 @@ async function submit(ctx, input, fields) {
     return;
   }
   const queued = await ctx.plugin.jobService.submit(drafts, ctx.submitOptions());
+  const away = ctx.plugin.jobs.turnedAway();
+  if (queued === 0 && away) {
+    ctx.state.tab = "jobs";
+    ctx.renderPanels();
+    return;
+  }
   if (queued > 0) {
-    input.value = "";
+    input.value = away?.urls.join("\n") ?? "";
     fields.transcript.value = "";
     fields.localFile.value = "";
-    ctx.state.inputDraft = "";
+    ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = "";
     ctx.state.localFileDraft = "";
     input.dispatchEvent(new Event("input"));
@@ -15455,7 +15463,7 @@ function diagnoseSource(error, options) {
 }
 
 // views/panels/JobsPanel.ts
-var import_obsidian15 = require("obsidian");
+var import_obsidian17 = require("obsidian");
 
 // views/liveText.ts
 function readableLive(markdown) {
@@ -15873,7 +15881,7 @@ function pageVideoDetails(params) {
 function str(value) {
   return typeof value === "string" && value.trim() ? value.trim() : void 0;
 }
-async function runLiteJob(deps, input, mode, language, report, signal, meta = {}) {
+async function runLiteJob(deps, input, mode, language2, report, signal, meta = {}) {
   const sourceUrl = input.url || input.sourceUrl || "";
   const base = { transcript_source: "provided_transcript" };
   if (meta.author) base.video_author = meta.author;
@@ -15906,7 +15914,7 @@ async function runLiteJob(deps, input, mode, language, report, signal, meta = {}
       segments,
       title: meta.title,
       author: meta.author,
-      language,
+      language: language2,
       metadata: {
         content_type: input.contentType || "auto",
         attention_assessment: input.attentionAssessment !== false,
@@ -15917,7 +15925,7 @@ async function runLiteJob(deps, input, mode, language, report, signal, meta = {}
             date: stampDate(),
             duration: meta.duration,
             videoId: youTubeVideoId(sourceUrl) || "",
-            language
+            language: language2
           })
         } : {},
         note_images: deps.images?.length ? deps.images : noteImagesFor(sourceUrl, meta.duration),
@@ -15956,4369 +15964,8 @@ function stageText(stage) {
   return english[stage] ? tr(stage, english[stage]) : stage;
 }
 
-// views/panels/JobsPanel.ts
-var RECENT_HISTORY_LIMIT = 3;
-var historyExpanded = false;
-function renderJobsPanel(container, ctx) {
-  const jobs = ctx.plugin.jobs.getAll();
-  const active = jobs.filter((job) => job.state === "queued" || job.state === "running");
-  const review = jobs.filter((job) => job.state === "review");
-  const finished = jobs.filter(
-    (job) => job.state === "success" || job.state === "error" || job.state === "cancelled"
-  );
-  if (active.length + review.length > 0) {
-    section2(
-      container,
-      tr(`\u8FDB\u884C\u4E2D ${active.length + review.length}`, `In progress ${active.length + review.length}`)
-    );
-  }
-  if (active.length > 0) {
-    active.forEach((job) => renderActiveJob(container, ctx, job));
-    if (active.some((job) => job.lite)) followLiveText(container, ctx);
-  }
-  if (review.length > 0) {
-    review.forEach((job) => renderReviewJob(container, ctx, job));
-  }
-  const historyRows = buildHistoryRows(ctx, finished);
-  if (historyRows.length > 0) {
-    const header = section2(container, tr("\u6700\u8FD1\u5B8C\u6210", "Recently finished"));
-    iconButton(
-      header,
-      "history",
-      tr("\u4ECE webhook \u5386\u53F2\u7ED3\u679C\u91CC\u53D6\u56DE", "Fetched from webhook history"),
-      (event) => {
-        showWebhookHistoryMenu(ctx, event);
-      }
-    );
-    iconButton(header, "more-horizontal", tr("\u5217\u8868\u64CD\u4F5C", "List actions"), (event) => {
-      const missing = ctx.plugin.noteIndex.isScanning() ? 0 : ctx.plugin.missingHistory().length;
-      showMenu(event, [
-        {
-          title: tr("\u6E05\u6389\u5DF2\u5B8C\u6210\u7684\u4EFB\u52A1\u5361", "Clear finished job cards"),
-          icon: "eraser",
-          onClick: () => {
-            ctx.plugin.jobs.clearFinished();
-            ctx.renderPanels();
-          }
-        },
-        ...missing > 0 ? [
-          {
-            title: tr(
-              `\u6E05\u7406\u627E\u4E0D\u5230\u7B14\u8BB0\u7684\u8BB0\u5F55\uFF08${missing} \u6761\uFF09`,
-              `Remove records whose note is gone (${missing})`
-            ),
-            icon: "file-x",
-            onClick: async () => {
-              const removed = await ctx.plugin.pruneMissingHistory();
-              new import_obsidian15.Notice(
-                tr(
-                  `\u5DF2\u6E05\u7406 ${removed} \u6761\u8BB0\u5F55\uFF0C\u7B14\u8BB0\u672C\u8EAB\u6CA1\u52A8`,
-                  `Removed ${removed} records; no note was touched`
-                )
-              );
-              ctx.renderPanels();
-            }
-          }
-        ] : [],
-        {
-          title: tr("\u6E05\u7A7A\u5904\u7406\u5386\u53F2", "Clear processing history"),
-          icon: "trash",
-          onClick: async () => {
-            await ctx.plugin.clearProcessingHistory();
-            ctx.renderPanels();
-          }
-        },
-        {
-          title: tr("\u6E05\u7A7A\u7ED3\u679C\u7F13\u5B58", "Clear result cache"),
-          icon: "database",
-          onClick: async () => {
-            try {
-              ctx.plugin.api.clearCache();
-              new import_obsidian15.Notice(tr("\u7F13\u5B58\u5DF2\u6E05\u7A7A", "Cache cleared"));
-            } catch (error) {
-              new import_obsidian15.Notice(
-                tr(
-                  `\u6E05\u7A7A\u7F13\u5B58\u5931\u8D25: ${error instanceof Error ? errorMessage(error) : error}`,
-                  `Could not clear the cache: ${error instanceof Error ? errorMessage(error) : error}`
-                )
-              );
-            }
-          }
-        }
-      ]);
-    });
-    const visibleHistory = historyExpanded ? historyRows.slice(0, 60) : historyRows.slice(0, RECENT_HISTORY_LIMIT);
-    const group = container.createDiv({ cls: "vs-history-group ap-group" });
-    visibleHistory.forEach((row) => renderHistoryRow(group, ctx, row));
-    if (historyRows.length > RECENT_HISTORY_LIMIT) {
-      const more = container.createEl("button", {
-        text: historyExpanded ? tr("\u6536\u8D77\u6700\u8FD1\u5B8C\u6210", "Hide recent jobs") : tr(
-          `\u663E\u793A\u66F4\u591A \xB7 \u8FD8\u6709 ${historyRows.length - RECENT_HISTORY_LIMIT} \u6761`,
-          `Show more \xB7 ${historyRows.length - RECENT_HISTORY_LIMIT} more`
-        ),
-        cls: "vs-more-btn vs-history-more",
-        attr: { type: "button" }
-      });
-      more.addEventListener("click", () => {
-        historyExpanded = !historyExpanded;
-        ctx.renderPanels();
-      });
-    }
-  }
-  if (active.length === 0 && review.length === 0 && historyRows.length === 0) {
-    const demo = {
-      label: tr("\u770B\u793A\u4F8B\u7B14\u8BB0", "See an example note"),
-      run: () => void ctx.plugin.openDemoNote()
-    };
-    if (!ctx.plugin.hasBackend()) {
-      emptyState(
-        container,
-        "plug-zap",
-        tr("\u8FD8\u6CA1\u8FDE\u4E0A\u540E\u7AEF", "No backend connected yet"),
-        void 0,
-        {
-          label: tr("\u6253\u5F00\u9996\u6B21\u914D\u7F6E", "Open first-run setup"),
-          run: () => ctx.plugin.openSettingsPage()
-        },
-        demo
-      );
-    } else {
-      emptyState(
-        container,
-        "inbox",
-        tr("\u8FD8\u6CA1\u6709\u4EFB\u52A1", "No jobs yet"),
-        tr(
-          "\u5728\u4E0A\u9762\u8D34\u4E00\u6761\u89C6\u9891\u94FE\u63A5\uFF0C\u6216\u8005\u5230\u7B14\u8BB0\u5E93\u91CC\u6311\u4E00\u7BC7\u5904\u7406\u3002",
-          "Paste a video link above, or pick a note from the library."
-        ),
-        demo
-      );
-    }
-  }
-}
-function section2(container, title) {
-  const header = container.createDiv({ cls: "vs-section-header" });
-  header.createSpan({ text: title, cls: "vs-section-title" });
-  return header.createDiv({ cls: "vs-section-actions" });
-}
-function renderActiveJob(container, ctx, job) {
-  const card = container.createDiv({ cls: "vs-job-card" });
-  const body = card.createDiv({ cls: "vs-job-body" });
-  const media = mediaOf(ctx, job);
-  thumbnail(body, { ...media, size: "lg" });
-  const info = body.createDiv({ cls: "vs-job-info" });
-  info.createDiv({
-    text: displayTaskTitle(job.title),
-    cls: "vs-job-title",
-    attr: { title: job.title }
-  });
-  const sub = info.createDiv({ cls: "vs-job-sub" });
-  platformText(sub, job.platform, platformLabel(job.platform));
-  if (job.lite) {
-    sub.createSpan({
-      text: tr("\u8F7B\u91CF\u6863", "Light tier"),
-      attr: {
-        title: tr("\u4E0D\u7ECF\u8FC7\u540E\u7AEF\uFF0C\u76F4\u63A5\u7528\u4F60\u7684\u603B\u7ED3\u6A21\u578B", "Straight to your summary model, no backend")
-      }
-    });
-  }
-  if (job.startedAt) {
-    sub.createSpan({
-      text: tr(
-        `\u5DF2\u7528 ${formatClock(Date.now() - job.startedAt)}`,
-        `${formatClock(Date.now() - job.startedAt)} so far`
-      ),
-      cls: "vs-mono"
-    });
-  }
-  if (!job.useCache) sub.createSpan({ text: tr("\u8DF3\u8FC7\u7F13\u5B58", "Skip cache") });
-  const side = body.createDiv({ cls: "vs-job-side" });
-  statusPill(side, job.state === "queued" ? "queued" : "running", {
-    label: job.state === "queued" ? ctx.plugin.jobs.isHeld() ? tr("\u7B49\u5F85\u540E\u7AEF", "Waiting for backend") : tr("\u6392\u961F\u4E2D", "Queued") : job.stageLabel || tr("\u5904\u7406\u4E2D", "Processing"),
-    title: job.stageLabel || job.lite ? void 0 : tr(
-      "\u8BE5\u540E\u7AEF\u4E0D\u4E0A\u62A5\u5904\u7406\u9636\u6BB5\uFF0C\u4EC5\u663E\u793A\u8BA1\u65F6",
-      "This backend does not report stages; only the timer is shown"
-    )
-  });
-  iconButton(
-    side,
-    "x",
-    tr("\u53D6\u6D88", "Cancel"),
-    fire(async () => {
-      await ctx.plugin.jobService.cancel(job);
-      ctx.renderPanels();
-    })
-  );
-  const bar = card.createDiv({ cls: "vs-progress" });
-  const fill2 = bar.createDiv({
-    cls: `vs-progress-fill${job.progress === void 0 ? " is-indeterminate" : ""}`
-  });
-  if (job.progress !== void 0) fill2.style.width = `${Math.round(job.progress * 100)}%`;
-  if (job.state === "queued" && !job.lite && ctx.plugin.jobs.isHeld() && linkWantsPageCapture(job.input, ctx.plugin.liteReady(), job.mode)) {
-    card.createDiv({
-      cls: "vs-job-hint",
-      text: tr(
-        `\u4E0D\u60F3\u5F00\u540E\u7AEF\uFF1A\u53D6\u6D88\u8FD9\u6761\uFF0C\u5728\u89C6\u9891\u9875\u6309 ${captureShortcut(import_obsidian15.Platform.isMacOS)}\u3002`,
-        `No backend? Cancel this one and press ${captureShortcut(import_obsidian15.Platform.isMacOS)} on the video page.`
-      )
-    });
-  }
-  if (job.liveText) {
-    const live = card.createDiv({
-      cls: "vs-job-live",
-      attr: {
-        "aria-label": tr("\u6B63\u5728\u5199\u7684\u7B14\u8BB0", "The note being written"),
-        "aria-busy": "true",
-        "data-job": job.id
-      }
-    });
-    live.createDiv({ cls: "vs-job-live-text", text: readableLive(job.liveText) });
-    window.requestAnimationFrame(() => {
-      live.scrollTop = live.scrollHeight;
-    });
-  }
-}
-function followLiveText(container, ctx) {
-  const off = ctx.plugin.jobs.subscribeLive((id, text2) => {
-    const live = Array.from(container.querySelectorAll(".vs-job-live")).find(
-      (el) => el.dataset.job === id
-    );
-    const body = live?.querySelector(".vs-job-live-text");
-    if (!live || !body) return;
-    const atEnd = live.scrollHeight - live.scrollTop - live.clientHeight < 24;
-    body.setText(readableLive(text2));
-    if (atEnd) live.scrollTop = live.scrollHeight;
-  });
-  ctx.registerPanelCleanup(off);
-}
-function renderReviewJob(container, ctx, job) {
-  const card = container.createDiv({ cls: "vs-job-card is-review" });
-  const body = card.createDiv({ cls: "vs-job-body" });
-  const media = mediaOf(ctx, job);
-  thumbnail(body, { ...media, size: "lg" });
-  const info = body.createDiv({ cls: "vs-job-info" });
-  info.createDiv({
-    text: displayTaskTitle(job.title),
-    cls: "vs-job-title",
-    attr: { title: job.title }
-  });
-  info.createDiv({ text: summarize(job), cls: "vs-job-sub" });
-  statusPill(
-    body.createDiv({ cls: "vs-job-side" }),
-    "review",
-    job.writeFailed ? { label: tr("\u5F85\u5199\u5165", "Not written") } : {}
-  );
-  if (job.writeFailed && job.error) {
-    card.createDiv({ cls: "vs-job-hint", text: job.error });
-  }
-  const actions = card.createDiv({ cls: "vs-job-actions" });
-  textButton(
-    actions,
-    tr("\u9884\u89C8", "Preview"),
-    () => ctx.openDetail({ kind: "job", id: job.id }),
-    "is-primary is-fill"
-  );
-  textButton(
-    actions,
-    job.writeFailed ? tr("\u91CD\u65B0\u5199\u5165\uFF08\u4E0D\u8C03 AI\uFF09", "Write again (no AI call)") : tr("\u76F4\u63A5\u5199\u5165", "Write now"),
-    fire(async () => {
-      if (await ctx.plugin.jobService.writeResult(job)) {
-        new import_obsidian15.Notice(tr("\u5DF2\u5199\u5165\u7B14\u8BB0", "Written to the note"));
-        ctx.renderPanels();
-      }
-    }),
-    "is-fill"
-  );
-  iconButton(
-    actions,
-    "trash-2",
-    tr("\u4E22\u5F03\u7ED3\u679C", "Discard result"),
-    fire(async () => {
-      await ctx.plugin.jobService.discardResult(job);
-      ctx.renderPanels();
-    }),
-    "vs-icon-btn-boxed"
-  );
-}
-function mediaOf(ctx, job) {
-  const entry = job.notePath ? ctx.plugin.noteIndex.get(job.notePath) : void 0;
-  const resultCover = safeCoverUrl(job.result?.video_cover);
-  if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
-  if (!resultCover && !entry?.cover && job.input.url) {
-    ctx.plugin.noteIndex.ensureCoverForUrl(job.input.url);
-  }
-  return {
-    cover: resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(job.input.url),
-    duration: entry?.duration || job.result?.video_duration,
-    platform: job.platform || entry?.platform
-  };
-}
-function buildHistoryRows(ctx, finishedJobs) {
-  const rows = finishedJobs.map((job) => ({
-    key: job.id,
-    title: job.title,
-    state: job.state === "success" ? "success" : job.state === "error" ? "error" : "cancelled",
-    time: job.endedAt || job.createdAt,
-    mode: job.mode,
-    platform: job.platform,
-    error: job.error,
-    durationMs: job.endedAt && job.startedAt ? job.endedAt - job.startedAt : void 0,
-    job
-  }));
-  const seen = new Set(rows.map((row) => `${row.title}|${Math.floor(row.time / 1e3)}`));
-  const history = ctx.plugin.settings.history || [];
-  for (let index = history.length - 1; index >= 0; index -= 1) {
-    const record = history[index];
-    const time = parseLocaleTime(record.time) ?? 0;
-    const key = `${record.file}|${Math.floor(time / 1e3)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    rows.push({
-      key: `h-${record.file}-${record.time}`,
-      title: record.file,
-      state: record.result === "success" ? "success" : "error",
-      time,
-      mode: record.mode,
-      platform: record.platform,
-      error: record.error,
-      durationMs: record.durationMs,
-      record
-    });
-  }
-  return rows.sort((a, b) => b.time - a.time);
-}
-function renderHistoryRow(container, ctx, row) {
-  const item = container.createDiv({ cls: "vs-row" });
-  const noteFile = noteFor(ctx, row);
-  const entry = noteFile ? ctx.plugin.noteIndex.get(noteFile.path) : void 0;
-  const sourceUrl = row.job?.input.url || row.record?.url;
-  const resultCover = safeCoverUrl(row.job?.result?.video_cover);
-  if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
-  if (!resultCover && !entry?.cover && sourceUrl) {
-    ctx.plugin.noteIndex.ensureCoverForUrl(sourceUrl);
-  }
-  thumbnail(item, {
-    cover: resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(sourceUrl),
-    duration: entry?.duration,
-    platform: row.platform || entry?.platform
-  });
-  const body = item.createDiv({ cls: "vs-row-body" });
-  const displayTitle = displayTaskTitle(row.title);
-  body.createDiv({
-    text: displayTitle,
-    cls: "vs-row-title",
-    attr: { title: displayTitle === row.title ? "" : row.title }
-  });
-  if (row.state === "error" && row.error) {
-    body.createDiv({
-      text: summarizeError(row.error),
-      cls: "vs-row-sub is-error",
-      attr: { title: tr("\u70B9\u51FB\u4EFB\u52A1\u67E5\u770B\u5B8C\u6574\u5931\u8D25\u8BE6\u60C5", "Click the job for the full failure details") }
-    });
-  } else {
-    const sub = body.createDiv({ cls: "vs-row-sub" });
-    if (row.state === "success" && !noteFile) {
-      sub.addClass("is-gone");
-      sub.createSpan({ text: tr("\u7B14\u8BB0\u5DF2\u6539\u540D\u6216\u5220\u9664", "Note renamed or deleted") });
-    }
-    if (row.time) sub.createSpan({ text: formatRelative(row.time) });
-    if (row.durationMs) sub.createSpan({ text: formatElapsed(row.durationMs), cls: "vs-mono" });
-    if (!row.time && !row.durationMs) sub.createSpan({ text: modeLabel(row.mode) });
-  }
-  const openDetails = () => {
-    if (row.job) {
-      ctx.openDetail({ kind: "job", id: row.job.id });
-    } else if (row.record) {
-      ctx.openDetail({ kind: "history", file: row.record.file, time: row.record.time });
-    }
-  };
-  const notePath = row.state === "success" ? noteFile?.path ?? null : null;
-  body.addEventListener("click", () => {
-    if (notePath) void ctx.openNote(notePath);
-    else openDetails();
-  });
-  body.tabIndex = 0;
-  body.setAttribute("role", "button");
-  body.setAttribute(
-    "aria-label",
-    notePath ? tr(`\u6253\u5F00\u7B14\u8BB0\uFF1A${displayTitle}`, `Open the note: ${displayTitle}`) : tr(`\u67E5\u770B\u4EFB\u52A1\u8BE6\u60C5\uFF1A${displayTitle}`, `Job details: ${displayTitle}`)
-  );
-  body.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    body.click();
-  });
-  const statePill = row.state === "error" ? statusPill(item, "error", {
-    label: tr("\u91CD\u8BD5", "Retry"),
-    title: tr("\u8DF3\u8FC7\u7F13\u5B58\u91CD\u65B0\u5904\u7406", "Process again, skipping the cache"),
-    onClick: () => void rerun(ctx, row)
-  }) : statusPill(item, row.state, {
-    label: row.state === "success" ? tr("\u5B8C\u6210", "Done") : tr("\u5DF2\u53D6\u6D88", "Cancelled")
-  });
-  statePill.addClass("vs-row-status");
-  if (row.state === "error" && row.error) renderNextStep(container, ctx, row);
-  const actions = item.createDiv({ cls: "vs-row-actions" });
-  if (notePath) iconButton(actions, "info", tr("\u4EFB\u52A1\u8BE6\u60C5", "Job details"), openDetails);
-  iconButton(actions, "more-horizontal", tr("\u66F4\u591A\u64CD\u4F5C", "More actions"), (event) => {
-    showMenu(event, [
-      ...noteFile ? [
-        {
-          title: tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
-          icon: "file-text",
-          onClick: () => void ctx.openNote(noteFile.path)
-        }
-      ] : [],
-      {
-        title: tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)"),
-        icon: "refresh-cw",
-        onClick: () => rerun(ctx, row)
-      },
-      {
-        title: tr("\u590D\u5236\u5931\u8D25\u539F\u56E0", "Copy the failure reason"),
-        icon: "clipboard",
-        disabled: !row.error,
-        onClick: () => {
-          void navigator.clipboard.writeText(row.error || "");
-          new import_obsidian15.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
-        }
-      }
-    ]);
-  });
-}
-function renderNextStep(container, ctx, row) {
-  const url = row.job?.input.url || row.record?.url || "";
-  const diagnosis = diagnoseSource(row.error || "", { isLink: !!url, url });
-  if (!diagnosis) return;
-  const strip = container.createDiv({ cls: "vs-next-step" });
-  if (diagnosis.problem === "backend") {
-    strip.createSpan({ text: tr("\u5904\u7406\u670D\u52A1\u6CA1\u6709\u8FDE\u4E0A", "The backend is not connected") });
-    textButton(strip, tr("\u91CD\u65B0\u68C0\u6D4B \u2192", "Check again \u2192"), () => {
-      document.querySelector(".vs-backend-line")?.click();
-    });
-    return;
-  }
-  if (diagnosis.problem === "login" && (row.job?.platform || row.record?.platform) === "bilibili") {
-    strip.createSpan({ text: tr("\u9700\u8981\u767B\u5F55 B \u7AD9", "Needs a Bilibili login") });
-    textButton(strip, tr("\u6253\u5F00\u8BBE\u7F6E \u2192", "Open settings \u2192"), () => openSettings(ctx));
-    return;
-  }
-  strip.createSpan({
-    text: diagnosis.problem === "rate-limit" ? tr("\u8BF7\u6C42\u592A\u9891\u7E41\uFF0C\u8FC7 10 \u5206\u949F\u518D\u8BD5", "Too many requests; try again in 10 minutes") : tr("\u62FF\u4E0D\u5230\u6587\u7A3F\uFF0C\u53EF\u4EE5\u8D34\u4E00\u4EFD\u63A5\u7740\u603B\u7ED3", "No transcript; paste one to finish")
-  });
-  textButton(strip, tr("\u8D34\u6587\u7A3F \u2192", "Paste a transcript \u2192"), () => {
-    if (row.job) {
-      ctx.state.pasteForJob = row.job.id;
-      ctx.openDetail({ kind: "job", id: row.job.id });
-      return;
-    }
-    ctx.state.inputDraft = url;
-    ctx.state.advancedOpen = true;
-    ctx.renderAll();
-    window.setTimeout(() => {
-      document.querySelector(".vs-fold .vs-transcript-input")?.focus();
-    }, 0);
-  });
-}
-var NO_TRANSCRIPT2 = /无字幕|没有字幕|未找到字幕|字幕不可用|no subtitles?|no captions?|subtitles? not (?:found|available)|transcript (?:not available|unavailable)|没有文稿/;
-function displayTaskTitle(raw) {
-  const match = raw.match(/^(文稿(?:处理)?|本地文件|YouTube视频|B站视频)_(?:\d{8}_\d{6}_)?(.+)$/);
-  if (!match) return raw;
-  const sourceLabel2 = {
-    \u6587\u7A3F: tr("\u6587\u7A3F", "Transcript"),
-    \u6587\u7A3F\u5904\u7406: tr("\u6587\u7A3F", "Transcript"),
-    \u672C\u5730\u6587\u4EF6: tr("\u672C\u5730", "Local"),
-    YouTube\u89C6\u9891: "YouTube",
-    B\u7AD9\u89C6\u9891: tr("B\u7AD9", "Bilibili")
-  };
-  const title = match[2].replace(/_\d{13}$/, "").replace(/_/g, " ").trim();
-  return title ? `${sourceLabel2[match[1]]} \xB7 ${title}` : raw;
-}
-function safeCoverUrl(value) {
-  if (typeof value !== "string") return void 0;
-  const cover = value.trim();
-  if (!cover) return void 0;
-  const remote = normalizeRemoteCoverUrl(cover);
-  return remote;
-}
-function summarizeError(raw) {
-  const error = raw.toLowerCase();
-  if (NO_TRANSCRIPT2.test(error)) {
-    return tr("\u6CA1\u6709\u5B57\u5E55", "No subtitles");
-  }
-  if (/cookie|登录|login|session|需要验证|扫码|验证码/.test(error)) {
-    return tr(
-      "\u767B\u5F55\u72B6\u6001\u5DF2\u5931\u6548 \xB7 \u66F4\u65B0\u51ED\u8BC1\u540E\u91CD\u8BD5",
-      "Login expired \xB7 update the credentials and retry"
-    );
-  }
-  if (/429|rate.?limit|too many requests|请求过于频繁|限流|quota/.test(error)) {
-    return tr("\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41 \xB7 \u7A0D\u540E\u91CD\u8BD5", "Too many requests \xB7 try again later");
-  }
-  if (/401|unauthorized|api.?key|鉴权|授权失败|invalid.?key/.test(error)) {
-    return tr("\u670D\u52A1\u6388\u6743\u5931\u8D25 \xB7 \u68C0\u67E5\u5BC6\u94A5\u914D\u7F6E", "Auth failed \xB7 check the key");
-  }
-  if (/403|forbidden|拒绝访问|access denied/.test(error)) {
-    return tr("\u8BBF\u95EE\u88AB\u62D2\u7EDD \xB7 \u68C0\u67E5\u8D26\u53F7\u6743\u9650", "Access denied \xB7 check the account's permissions");
-  }
-  if (/404|webhook.*(?:不存在|not found)|workflow.*(?:未激活|inactive)/.test(error)) {
-    return tr("\u5904\u7406\u6D41\u7A0B\u672A\u542F\u7528 \xB7 \u68C0\u67E5 Webhook", "Workflow not active \xB7 check the webhook");
-  }
-  if (/空响应|empty response|no response body/.test(error)) {
-    return tr(
-      "\u670D\u52A1\u7AEF\u672A\u8FD4\u56DE\u5185\u5BB9 \xB7 \u68C0\u67E5\u5904\u7406\u6D41\u7A0B",
-      "The backend returned nothing \xB7 check the workflow"
-    );
-  }
-  if (/json|返回格式|unexpected token|parse response/.test(error)) {
-    return tr("\u670D\u52A1\u8FD4\u56DE\u683C\u5F0F\u5F02\u5E38 \xB7 \u67E5\u770B\u8BE6\u60C5", "The backend returned a bad format \xB7 see details");
-  }
-  if (/timeout|timed out|etimedout|超时|aborterror/.test(error)) {
-    return tr("\u8FDE\u63A5\u8D85\u65F6 \xB7 \u68C0\u67E5\u670D\u52A1\u6216\u7F51\u7EDC", "Timed out \xB7 check the backend or network");
-  }
-  if (/econnrefused|enotfound|network|failed to fetch|fetch failed|无法连接|连接失败/.test(error)) {
-    return tr("\u65E0\u6CD5\u8FDE\u63A5\u5904\u7406\u670D\u52A1 \xB7 \u68C0\u67E5\u540E\u7AEF", "Cannot reach the backend \xB7 check it");
-  }
-  if (/cookie|download|下载|video unavailable|视频不可用|解析视频|提取视频/.test(error)) {
-    return tr("\u89C6\u9891\u8BFB\u53D6\u5931\u8D25 \xB7 \u67E5\u770B\u8BE6\u60C5", "Could not read the video \xB7 see details");
-  }
-  if (/enoent|eacces|permission denied|本地文件|local file|文件不存在/.test(error)) {
-    return tr(
-      "\u672C\u673A\u6587\u4EF6\u65E0\u6CD5\u8BFB\u53D6 \xB7 \u68C0\u67E5\u8DEF\u5F84\u6743\u9650",
-      "Cannot read the local file \xB7 check its path and permissions"
-    );
-  }
-  if (/model|模型|gemini|openai|anthropic/.test(error)) {
-    return tr("\u6A21\u578B\u5904\u7406\u5931\u8D25 \xB7 \u67E5\u770B\u8BE6\u60C5", "The model failed \xB7 see details");
-  }
-  return tr("\u5904\u7406\u5931\u8D25 \xB7 \u70B9\u51FB\u67E5\u770B\u8BE6\u60C5", "Failed \xB7 click for details");
-}
-async function rerun(ctx, row) {
-  if (row.job && row.job.state !== "success") {
-    ctx.plugin.jobs.retry(row.job.id);
-    ctx.renderPanels();
-    return;
-  }
-  const file = noteFor(ctx, row);
-  if (!file) {
-    new import_obsidian15.Notice(
-      tr(`\u8FD9\u7BC7\u7B14\u8BB0\u5DF2\u6539\u540D\u6216\u5220\u9664\uFF1A${row.title}`, `This note was renamed or deleted: ${row.title}`)
-    );
-    return;
-  }
-  await ctx.plugin.jobService.submitRerun(file, { ...ctx.submitOptions(), useCache: false });
-  ctx.renderPanels();
-}
-function noteFor(ctx, row) {
-  const written = row.job?.notePath;
-  const file = written ? ctx.plugin.app.vault.getAbstractFileByPath(written) : null;
-  if (file instanceof import_obsidian15.TFile) return file;
-  return ctx.plugin.resolveHistoryNote({
-    file: row.title,
-    path: row.record?.path,
-    url: row.job?.input.url || row.record?.url
-  });
-}
-function summarize(job) {
-  const result = job.result;
-  if (!result) return tr("\u7B49\u5F85\u786E\u8BA4", "Waiting for confirmation");
-  const bits = [];
-  if (result.video_title) bits.push(result.video_title);
-  if (result.video_duration) bits.push(result.video_duration);
-  if (result.summary)
-    bits.push(tr(`\u603B\u7ED3 ${result.summary.length} \u5B57`, `Summary ${result.summary.length} chars`));
-  if (result.video_transcript)
-    bits.push(
-      tr(
-        `\u6587\u7A3F ${result.video_transcript.length} \u5B57`,
-        `Transcript ${result.video_transcript.length} chars`
-      )
-    );
-  return bits.join(" \xB7 ") || tr("\u7ED3\u679C\u5DF2\u5C31\u7EEA\uFF0C\u7B49\u5F85\u5199\u5165", "Result ready; waiting to be written");
-}
-function showWebhookHistoryMenu(ctx, event) {
-  const history = ctx.plugin.api.getWebhookHistory();
-  if (!history || history.length === 0) {
-    new import_obsidian15.Notice(tr("\u8FD8\u6CA1\u6709\u53EF\u590D\u7528\u7684 webhook \u7ED3\u679C", "No reusable webhook result yet"));
-    return;
-  }
-  showMenu(
-    event,
-    history.slice(0, 12).map((entry, index) => ({
-      title: tr(
-        `${index + 1}. ${entry.result.video_title || entry.input.url || "\u672A\u547D\u540D"}`,
-        `${index + 1}. ${entry.result.video_title || entry.input.url || "untitled"}`
-      ),
-      icon: "file-plus",
-      onClick: () => showWebhookEntryActions(ctx, entry, event)
-    }))
-  );
-}
-function showWebhookEntryActions(ctx, entry, event) {
-  showMenu(event, [
-    {
-      title: tr("\u65B0\u5EFA\u7B14\u8BB0", "New note"),
-      icon: "file-plus",
-      onClick: async () => {
-        await ctx.plugin.jobService.createNoteFromJson(
-          JSON.stringify({ ...entry.result, input: entry.input }),
-          entry.language
-        );
-        ctx.renderPanels();
-      }
-    },
-    {
-      title: tr("\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Apply to the current note"),
-      icon: "save",
-      onClick: async () => {
-        await ctx.plugin.jobService.applyToActiveNote(entry.result, entry.mode);
-        ctx.renderPanels();
-      }
-    },
-    {
-      title: tr("\u63D2\u5230\u5F53\u524D\u7B14\u8BB0\u672B\u5C3E", "Insert at the end of the current note"),
-      icon: "text-cursor-input",
-      onClick: () => ctx.plugin.jobService.insertIntoActiveNote(entry.result)
-    },
-    {
-      title: tr("\u590D\u5236 JSON", "Copy JSON"),
-      icon: "clipboard",
-      onClick: () => {
-        void navigator.clipboard.writeText(JSON.stringify(entry.result, null, 2));
-        new import_obsidian15.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
-      }
-    }
-  ]);
-}
-
-// views/panels/LibraryPanel.ts
+// views/panels/NoBackendCard.ts
 var import_obsidian16 = require("obsidian");
-var PAGE_SIZE = 30;
-var searchHadFocus = false;
-var visibleCount = PAGE_SIZE;
-var coverObserver = null;
-var moreObserver = null;
-function resetLibraryPaging() {
-  visibleCount = PAGE_SIZE;
-}
-function disconnectLibraryCoverObserver() {
-  coverObserver?.disconnect();
-  coverObserver = null;
-  moreObserver?.disconnect();
-  moreObserver = null;
-}
-function renderLibraryPanel(container, ctx) {
-  const { state, plugin } = ctx;
-  const entries2 = plugin.noteIndex.getAll();
-  const count2 = container.createDiv({ cls: "vs-library-count" });
-  count2.createSpan({ cls: "vs-library-count-num ap-sig-num", text: String(entries2.length) });
-  count2.createSpan({
-    cls: "vs-library-count-label",
-    text: tr("\u7BC7\u89C6\u9891\u7B14\u8BB0", entries2.length === 1 ? "video note" : "video notes")
-  });
-  const header = container.createDiv({ cls: "vs-library-header" });
-  const searchWrap = header.createDiv({ cls: "vs-search" });
-  const searchIcon = searchWrap.createDiv({ cls: "vs-search-icon" });
-  (0, import_obsidian16.setIcon)(searchIcon, "search");
-  const search = searchWrap.createEl("input", {
-    cls: "vs-search-input",
-    attr: {
-      type: "text",
-      placeholder: tr("\u641C\u7D22\u7B14\u8BB0\u540D\u2026", "Search note names\u2026"),
-      value: state.librarySearch
-    }
-  });
-  iconButton(header, "arrow-up-down", tr("\u6392\u5E8F\u65B9\u5F0F", "Sort by"), (event) => {
-    showMenu(
-      event,
-      [
-        { value: "mtime-desc", title: tr("\u6700\u8FD1\u4FEE\u6539", "Recently modified") },
-        { value: "ctime-desc", title: tr("\u6700\u8FD1\u521B\u5EFA", "Recently created") },
-        { value: "name-asc", title: tr("\u540D\u79F0 A\u2192Z", "Name A\u2192Z") },
-        { value: "status", title: tr("\u6309\u72B6\u6001", "By status") }
-      ].map((option) => ({
-        title: option.title + (state.librarySort === option.value ? " \u2713" : ""),
-        onClick: async () => {
-          state.librarySort = option.value;
-          plugin.settings.fileListSortBy = option.value;
-          await plugin.saveSettings();
-          ctx.renderPanels();
-        }
-      }))
-    );
-  });
-  const counts = countByStatus(entries2, ctx);
-  const runningLabel = counts.active > 0 && counts.interrupted > 0 ? tr(
-    `\u8FDB\u884C ${counts.active} \xB7 \u4E2D\u65AD ${counts.interrupted}`,
-    `Running ${counts.active} \xB7 interrupted ${counts.interrupted}`
-  ) : counts.active > 0 ? tr(`\u5904\u7406\u4E2D ${counts.active}`, `Processing ${counts.active}`) : counts.interrupted > 0 ? tr(`\u5DF2\u4E2D\u65AD ${counts.interrupted}`, `Interrupted ${counts.interrupted}`) : tr("\u5904\u7406\u4E2D 0", "Processing 0");
-  const filters = container.createDiv({ cls: "vs-filter-row" });
-  [
-    ["all", tr(`\u5168\u90E8 ${entries2.length}`, `All ${entries2.length}`), ""],
-    ["pending", tr(`\u5F85\u5904\u7406 ${counts.pending}`, `Pending ${counts.pending}`), "is-pending"],
-    [
-      "running",
-      runningLabel,
-      counts.active === 0 && counts.interrupted > 0 ? "is-interrupted" : "is-running"
-    ],
-    ["error", tr(`\u5931\u8D25 ${counts.error}`, `Failed ${counts.error}`), "is-error"],
-    ["success", tr(`\u5DF2\u5B8C\u6210 ${counts.success}`, `Done ${counts.success}`), "is-success"]
-  ].forEach(([value, label, tone]) => {
-    const chip = filters.createEl("button", {
-      text: label,
-      cls: `vs-filter-chip ${tone}${state.libraryFilter === value ? " is-active" : ""}`,
-      attr: {
-        type: "button",
-        title: value === "running" ? tr(
-          "\u67E5\u770B\u672C\u6B21\u4F1A\u8BDD\u4E2D\u8FDB\u884C\u7684\u4EFB\u52A1\u548C\u4E0A\u6B21\u4E2D\u65AD\u7684\u7B14\u8BB0",
-          "Jobs from this session and notes that were interrupted last time"
-        ) : label
-      }
-    });
-    chip.addEventListener(
-      "click",
-      fire(async () => {
-        state.libraryFilter = value;
-        plugin.settings.statusFilterValue = value;
-        await plugin.saveSettings();
-        resetLibraryPaging();
-        ctx.renderPanels();
-      })
-    );
-  });
-  const listEl = container.createDiv({ cls: "vs-list" });
-  const filtered = filterAndSort(
-    entries2,
-    state.librarySearch,
-    state.libraryFilter,
-    state.librarySort,
-    ctx
-  );
-  const renderList = () => {
-    coverObserver?.disconnect();
-    coverObserver = null;
-    if (typeof IntersectionObserver !== "undefined") {
-      const observer = new IntersectionObserver(
-        (observed) => {
-          observed.forEach((item) => {
-            if (!item.isIntersecting) return;
-            const element = item.target;
-            observer.unobserve(element);
-            const path = element.dataset.coverPath;
-            if (path) plugin.noteIndex.ensureCover(path);
-          });
-        },
-        { rootMargin: "96px 0px", threshold: 0.01 }
-      );
-      coverObserver = observer;
-    }
-    listEl.empty();
-    if (filtered.length === 0) {
-      if (plugin.noteIndex.isScanning()) {
-        emptyState(
-          listEl,
-          "loader",
-          tr("\u6B63\u5728\u5EFA\u7ACB\u7D22\u5F15\u2026", "Building the index\u2026"),
-          tr(
-            "\u7B2C\u4E00\u6B21\u6253\u5F00\u4F1A\u626B\u4E00\u904D\u5E93\uFF0C\u7A0D\u7B49\u51E0\u79D2",
-            "The first time scans the vault; wait a few seconds"
-          )
-        );
-      } else {
-        emptyState(
-          listEl,
-          "file-search",
-          tr("\u6CA1\u6709\u5339\u914D\u7684\u89C6\u9891\u7B14\u8BB0", "No matching video notes"),
-          tr("\u6362\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u6E05\u6389\u72B6\u6001\u7B5B\u9009", "Try another word, or clear the status filter")
-        );
-      }
-      return;
-    }
-    filtered.slice(0, visibleCount).forEach((entry) => renderRow(listEl, ctx, entry, coverObserver));
-    addMoreButton();
-  };
-  const addMoreButton = () => {
-    moreObserver?.disconnect();
-    moreObserver = null;
-    if (filtered.length <= visibleCount) return;
-    const more = listEl.createEl("button", {
-      text: tr(
-        `\u663E\u793A\u66F4\u591A \xB7 \u8FD8\u6709 ${filtered.length - visibleCount} \u6761`,
-        `Show more \xB7 ${filtered.length - visibleCount} more`
-      ),
-      cls: "vs-more-btn",
-      attr: { type: "button" }
-    });
-    const showMore = () => {
-      if (!more.isConnected) return;
-      more.remove();
-      const from = visibleCount;
-      visibleCount += PAGE_SIZE;
-      filtered.slice(from, visibleCount).forEach((entry) => renderRow(listEl, ctx, entry, coverObserver));
-      addMoreButton();
-    };
-    more.addEventListener("click", showMore);
-    if (typeof IntersectionObserver !== "undefined") {
-      moreObserver = new IntersectionObserver(
-        (seen) => {
-          if (seen.some((item) => item.isIntersecting)) showMore();
-        },
-        { rootMargin: "200px 0px" }
-      );
-      moreObserver.observe(more);
-    }
-  };
-  renderList();
-  search.addEventListener("input", () => {
-    state.librarySearch = search.value;
-    resetLibraryPaging();
-    const next = filterAndSort(
-      entries2,
-      state.librarySearch,
-      state.libraryFilter,
-      state.librarySort,
-      ctx
-    );
-    filtered.length = 0;
-    filtered.push(...next);
-    renderList();
-  });
-  search.addEventListener("focus", () => {
-    searchHadFocus = true;
-  });
-  search.addEventListener("blur", () => {
-    searchHadFocus = false;
-  });
-  if (searchHadFocus) {
-    search.focus();
-    search.setSelectionRange(search.value.length, search.value.length);
-  }
-  if (plugin.noteIndex.isScanning() && filtered.length > 0) {
-    container.createDiv({
-      text: tr("\u4ECD\u5728\u540E\u53F0\u626B\u63CF\u5386\u53F2\u7B14\u8BB0\u2026", "Still scanning older notes in the background\u2026"),
-      cls: "vs-scan-hint"
-    });
-  }
-}
-function renderRow(listEl, ctx, entry, observer) {
-  const row = listEl.createDiv({ cls: "vs-row" });
-  if (!entry.cover && canLoadRemoteCover(entry.link)) {
-    row.dataset.coverPath = entry.path;
-    if (observer) {
-      observer.observe(row);
-    } else {
-      const loadCover = () => ctx.plugin.noteIndex.ensureCover(entry.path);
-      row.addEventListener("pointerenter", loadCover, { once: true });
-      row.addEventListener("focusin", loadCover, { once: true });
-    }
-  }
-  const displayStatus = noteDisplayStatus(entry, ctx.plugin.jobs);
-  const filterStatus = filterForDisplayStatus(displayStatus);
-  thumbnail(row, { cover: entry.cover, duration: entry.duration, platform: entry.platform });
-  const body = row.createDiv({ cls: "vs-row-body" });
-  body.createDiv({ text: entry.basename, cls: "vs-row-title" });
-  const sub = body.createDiv({ cls: "vs-row-sub" });
-  platformText(sub, entry.platform, platformLabel(entry.platform));
-  sub.createSpan({ text: formatRelative(entry.mtime) });
-  body.addEventListener(
-    "click",
-    fire(() => ctx.openNote(entry.path))
-  );
-  body.tabIndex = 0;
-  body.setAttribute("role", "button");
-  body.setAttribute(
-    "aria-label",
-    tr(`\u6253\u5F00\u7B14\u8BB0\uFF1A${entry.basename}`, `Open note: ${entry.basename}`)
-  );
-  body.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    body.click();
-  });
-  const statePill = statusPill(row, displayStatus, {
-    onClick: async () => {
-      ctx.state.libraryFilter = filterStatus;
-      ctx.plugin.settings.statusFilterValue = filterStatus;
-      await ctx.plugin.saveSettings();
-      resetLibraryPaging();
-      ctx.renderPanels();
-    },
-    title: entry.status === "running" ? tr("\u53EA\u770B\u8FDB\u884C\u4E2D\u6216\u5DF2\u4E2D\u65AD", "Only running or interrupted") : tr(
-      `\u53EA\u770B${displayStatus === "success" ? "\u5DF2\u5B8C\u6210" : displayStatus === "error" ? "\u5931\u8D25" : "\u5F85\u5904\u7406"}`,
-      `Only ${displayStatus === "success" ? "done" : displayStatus === "error" ? "failed" : "pending"}`
-    )
-  });
-  statePill.addClass("vs-row-status");
-  const actions = row.createDiv({ cls: "vs-row-actions" });
-  const liveJob = liveJobForNote(ctx.plugin.jobs, entry.path);
-  if (displayStatus === "queued" || displayStatus === "running") {
-    iconButton(
-      actions,
-      "x",
-      tr("\u53D6\u6D88", "Cancel"),
-      fire(async () => {
-        if (liveJob) await ctx.plugin.jobService.cancel(liveJob);
-        ctx.renderPanels();
-      }),
-      "is-accent"
-    );
-  } else if (displayStatus === "review" && liveJob) {
-    iconButton(
-      actions,
-      "eye",
-      tr("\u786E\u8BA4\u7ED3\u679C", "Confirm result"),
-      () => ctx.openDetail({ kind: "job", id: liveJob.id }),
-      "is-accent"
-    );
-  } else {
-    iconButton(
-      actions,
-      displayStatus === "interrupted" ? "refresh-cw" : "play",
-      displayStatus === "success" || displayStatus === "interrupted" ? tr("\u91CD\u8DD1", "Run again") : tr("\u5904\u7406", "Process"),
-      fire(async () => {
-        const file = fileOf(ctx, entry);
-        if (!file) return;
-        await ctx.plugin.jobService.submitRerun(file, ctx.submitOptions());
-        ctx.state.tab = "jobs";
-        ctx.renderPanels();
-      }),
-      "is-accent"
-    );
-  }
-  if (entry.artifactId) {
-    iconButton(
-      actions,
-      "book-open",
-      tr("\u6253\u5F00\u540C\u6B65\u966A\u8BFB", "Open synced read-along"),
-      () => ctx.openDetail({
-        kind: "note",
-        path: entry.path,
-        artifactId: entry.artifactId
-      }),
-      "is-accent"
-    );
-  }
-  iconButton(actions, "more-horizontal", tr("\u66F4\u591A\u64CD\u4F5C", "More actions"), (event) => {
-    const menuItems = [
-      {
-        title: tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
-        icon: "file-text",
-        onClick: () => ctx.openNote(entry.path)
-      },
-      ...entry.artifactId ? [
-        {
-          title: tr("\u540C\u6B65\u966A\u8BFB", "Reader"),
-          icon: "book-open",
-          onClick: () => ctx.openDetail({
-            kind: "note",
-            path: entry.path,
-            artifactId: entry.artifactId
-          })
-        }
-      ] : [],
-      {
-        title: tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)"),
-        icon: "refresh-cw",
-        onClick: async () => {
-          const file = fileOf(ctx, entry);
-          if (!file) return;
-          await ctx.plugin.jobService.submitRerun(file, {
-            ...ctx.submitOptions(),
-            useCache: false
-          });
-          ctx.state.tab = "jobs";
-          ctx.renderPanels();
-        }
-      },
-      {
-        title: tr("\u590D\u5236\u94FE\u63A5", "Copy link"),
-        icon: "clipboard",
-        disabled: !entry.link,
-        onClick: () => {
-          void navigator.clipboard.writeText(entry.link || "");
-          new import_obsidian16.Notice(tr("\u5DF2\u590D\u5236\u94FE\u63A5", "Link copied"));
-        }
-      },
-      {
-        title: tr("\u6807\u8BB0\u4E3A\u5F85\u5904\u7406", "Mark as pending"),
-        icon: "rotate-ccw",
-        onClick: async () => {
-          const file = fileOf(ctx, entry);
-          if (file) await ctx.plugin.noteProcessor.setProcessingStatus(file, "pending");
-          ctx.renderPanels();
-        }
-      },
-      {
-        title: tr("\u5220\u9664\u7B14\u8BB0", "Delete note"),
-        icon: "trash-2",
-        onClick: () => confirmDelete(ctx, entry)
-      }
-    ];
-    showMenu(event, menuItems);
-  });
-}
-function confirmDelete(ctx, entry) {
-  new ConfirmModal(
-    ctx.plugin.app,
-    tr("\u5220\u9664\u7B14\u8BB0", "Delete note"),
-    tr(
-      `\u786E\u5B9A\u5220\u9664 "${entry.basename}"\uFF1F\u4F1A\u6309 Obsidian \u7684\u201C\u5220\u9664\u6587\u4EF6\u201D\u8BBE\u7F6E\u79FB\u5230\u56DE\u6536\u7AD9\u3002`,
-      `Delete "${entry.basename}"? It goes to the trash according to Obsidian's "Deleted files" setting.`
-    ),
-    fire(async (confirmed) => {
-      if (!confirmed) return;
-      const file = fileOf(ctx, entry);
-      if (!file) return;
-      await ctx.plugin.app.fileManager.trashFile(file);
-      new import_obsidian16.Notice(tr(`\u5DF2\u5220\u9664 ${entry.basename}`, `Deleted ${entry.basename}`));
-      ctx.renderPanels();
-    })
-  ).open();
-}
-function fileOf(ctx, entry) {
-  const file = ctx.plugin.app.vault.getAbstractFileByPath(entry.path);
-  return file instanceof import_obsidian16.TFile ? file : null;
-}
-function countByStatus(entries2, ctx) {
-  const counts = { pending: 0, active: 0, interrupted: 0, success: 0, error: 0 };
-  entries2.forEach((entry) => {
-    const displayStatus = noteDisplayStatus(entry, ctx.plugin.jobs);
-    if (displayStatus === "queued" || displayStatus === "running" || displayStatus === "review") {
-      counts.active += 1;
-    } else if (displayStatus === "interrupted") {
-      counts.interrupted += 1;
-    } else if (displayStatus === "success") {
-      counts.success += 1;
-    } else if (displayStatus === "error") {
-      counts.error += 1;
-    } else {
-      counts.pending += 1;
-    }
-  });
-  return counts;
-}
-function filterAndSort(entries2, keyword, filter, sort, ctx) {
-  const lowered = keyword.trim().toLowerCase();
-  const filtered = entries2.filter((entry) => {
-    const nameMatch = !lowered || entry.basename.toLowerCase().includes(lowered);
-    const statusMatch = filter === "all" || filterForDisplayStatus(noteDisplayStatus(entry, ctx.plugin.jobs)) === filter;
-    return nameMatch && statusMatch;
-  });
-  const statusOrder = {
-    error: 0,
-    interrupted: 1,
-    pending: 2,
-    queued: 3,
-    running: 3,
-    review: 3,
-    success: 4
-  };
-  switch (sort) {
-    case "name-asc":
-      return filtered.sort((a, b) => a.basename.localeCompare(b.basename));
-    case "ctime-desc":
-      return filtered.sort((a, b) => b.ctime - a.ctime);
-    case "status":
-      return filtered.sort(
-        (a, b) => statusOrder[noteDisplayStatus(a, ctx.plugin.jobs)] - statusOrder[noteDisplayStatus(b, ctx.plugin.jobs)] || b.mtime - a.mtime
-      );
-    default:
-      return filtered.sort((a, b) => b.mtime - a.mtime);
-  }
-}
-function filterForDisplayStatus(status) {
-  if (status === "queued" || status === "running" || status === "review" || status === "interrupted") {
-    return "running";
-  }
-  return status;
-}
-
-// views/panels/DetailPanel.ts
-var import_obsidian19 = require("obsidian");
-
-// views/panels/ReaderPanel.ts
-var import_obsidian17 = require("obsidian");
-var PAGE_SIZE2 = 240;
-function renderReaderPanel(container, ctx, job) {
-  const segments = job.result?.video_segments || [];
-  const sourceUrl = job.input.url || job.result?.artifact?.source_url || "";
-  const reader = container.createDiv({ cls: "vs-reader" });
-  const playerHost = reader.createDiv({ cls: "vs-reader-player" });
-  const requested = ctx.state.readerSeekSeconds;
-  const initialSeek = typeof requested === "number" && Number.isFinite(requested) ? requested : void 0;
-  ctx.state.readerSeekSeconds = void 0;
-  const player = createPlayer(playerHost, ctx, job, sourceUrl, initialSeek);
-  ctx.registerPanelCleanup(() => player.destroy());
-  if (initialSeek !== void 0 && !player.startsAtRequest) {
-    window.setTimeout(() => player.seek(initialSeek), 0);
-  }
-  const toolbar = reader.createDiv({ cls: "vs-reader-toolbar" });
-  const search = toolbar.createEl("input", {
-    cls: "vs-reader-search",
-    attr: {
-      type: "search",
-      placeholder: tr("\u641C\u7D22\u6587\u7A3F\u2026", "Search the transcript\u2026"),
-      "aria-label": tr("\u641C\u7D22\u6587\u7A3F", "Search the transcript")
-    }
-  });
-  const count2 = toolbar.createSpan({
-    text: tr(
-      `${segments.length.toLocaleString()} \u6BB5`,
-      `${segments.length.toLocaleString()} segments`
-    ),
-    cls: "vs-reader-count"
-  });
-  void count2;
-  if (segments.length === 0) {
-    reader.createDiv({
-      text: tr(
-        "\u5F53\u524D\u7ED3\u679C\u6CA1\u6709\u7ED3\u6784\u5316\u65F6\u95F4\u8F74\u3002\u91CD\u65B0\u5904\u7406\u65F6\u9009\u62E9\u201C\u8BC1\u636E\u6A21\u5F0F\u201D\u5373\u53EF\u751F\u6210\u3002",
-        'This result has no structured timeline. Process it again in "Evidence" mode to get one.'
-      ),
-      cls: "vs-hint"
-    });
-    return;
-  }
-  const list2 = reader.createDiv({ cls: "vs-reader-transcript" });
-  const footer = reader.createDiv({ cls: "vs-reader-footer" });
-  const highlights = /* @__PURE__ */ new Set();
-  let visibleCount2 = Math.min(PAGE_SIZE2, segments.length);
-  let activeId = "";
-  const recordId = ctx.state.detail?.kind === "note" ? ctx.state.detail.artifactId : "";
-  const kept = recordId && ctx.state.readerQuery?.artifactId === recordId ? ctx.state.readerQuery.text : "";
-  if (kept) search.value = kept;
-  let query = kept.trim().toLocaleLowerCase();
-  const renderRows = () => {
-    list2.empty();
-    footer.empty();
-    const matching = query ? segments.filter(
-      (segment) => `${segment.speaker || ""} ${segment.text} ${segment.visual_text || ""}`.toLocaleLowerCase().includes(query)
-    ) : segments;
-    const visible = matching.slice(0, query ? 400 : visibleCount2);
-    visible.forEach((segment) => {
-      const row = list2.createEl("button", {
-        cls: `vs-reader-segment${segment.id === activeId ? " is-active" : ""}${highlights.has(segment.id) ? " is-highlighted" : ""}`,
-        attr: {
-          type: "button",
-          "data-segment-id": segment.id,
-          draggable: "true",
-          title: tr(
-            "\u70B9\u51FB\u8DF3\u5230\u8FD9\u91CC \xB7 \u53F3\u952E\u590D\u5236\u5F15\u7528 \xB7 \u62D6\u8FDB\u7B14\u8BB0\u63D2\u5165\u5F15\u7528",
-            "Click to jump here \xB7 right-click to copy a quote \xB7 drag into a note to insert a quote"
-          )
-        }
-      });
-      const time = row.createSpan({
-        text: formatTimestamp(segment.start),
-        cls: "vs-reader-time"
-      });
-      if (segment.start === null || segment.timing_quality === "none") {
-        time.addClass("is-untimed");
-      }
-      const content = row.createSpan({ cls: "vs-reader-copy" });
-      if (segment.speaker) {
-        content.createSpan({ text: segment.speaker, cls: "vs-reader-speaker" });
-      }
-      content.createSpan({ text: segment.text, cls: "vs-reader-text" });
-      if (segment.visual_text) {
-        content.createSpan({
-          text: tr(`\u5C4F\u5E55\uFF1A${segment.visual_text}`, `On screen: ${segment.visual_text}`),
-          cls: "vs-reader-visual-text"
-        });
-      }
-      const highlighted = highlights.has(segment.id);
-      const highlightLabel = highlighted ? tr("\u53D6\u6D88\u91CD\u70B9", "Unmark highlight") : tr("\u6807\u8BB0\u91CD\u70B9", "Mark as highlight");
-      const star = row.createSpan({
-        cls: "vs-reader-highlight",
-        attr: {
-          title: highlightLabel,
-          role: "button",
-          tabindex: "0",
-          "aria-label": highlightLabel,
-          "aria-pressed": String(highlighted)
-        }
-      });
-      (0, import_obsidian17.setIcon)(star, highlighted ? "star" : "star-off");
-      const activateHighlight = (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void toggleHighlight(ctx, job, segment, highlights).then(renderRows);
-      };
-      star.addEventListener("click", activateHighlight);
-      star.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") activateHighlight(event);
-      });
-      row.addEventListener("dragstart", (event) => {
-        event.dataTransfer?.setData("text/plain", quoteFor(ctx, job, sourceUrl, segment));
-      });
-      row.addEventListener("contextmenu", (event) => {
-        event.preventDefault();
-        const quote = quoteFor(ctx, job, sourceUrl, segment);
-        showMenu(event, [
-          {
-            title: tr("\u590D\u5236\u5F15\u7528", "Copy quote"),
-            icon: "quote",
-            onClick: () => {
-              void navigator.clipboard.writeText(quote).then(() => new import_obsidian17.Notice(tr("\u5DF2\u590D\u5236\u5F15\u7528", "Quote copied")));
-            }
-          },
-          {
-            title: tr("\u63D2\u5165\u5230\u7B14\u8BB0", "Insert into note"),
-            icon: "text-cursor-input",
-            onClick: () => insertIntoRecentNote(ctx, quote)
-          },
-          {
-            title: highlightLabel,
-            icon: highlighted ? "star-off" : "star",
-            onClick: () => void toggleHighlight(ctx, job, segment, highlights).then(renderRows)
-          }
-        ]);
-      });
-      row.addEventListener("click", () => {
-        if (segment.start === null || segment.timing_quality === "none") {
-          new import_obsidian17.Notice(
-            tr("\u8FD9\u6BB5\u6587\u7A3F\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This transcript line has no reliable timestamp")
-          );
-          return;
-        }
-        activeId = segment.id;
-        player.seek(segment.start);
-        markActiveRow(list2, activeId);
-      });
-    });
-    if (!query && visibleCount2 < matching.length) {
-      const more = footer.createEl("button", {
-        text: tr(
-          `\u7EE7\u7EED\u52A0\u8F7D ${Math.min(PAGE_SIZE2, matching.length - visibleCount2)} \u6BB5`,
-          `Load ${Math.min(PAGE_SIZE2, matching.length - visibleCount2)} more`
-        ),
-        cls: "vs-text-btn",
-        attr: { type: "button" }
-      });
-      more.addEventListener("click", () => {
-        visibleCount2 = Math.min(visibleCount2 + PAGE_SIZE2, matching.length);
-        renderRows();
-      });
-    }
-    if (query && matching.length > visible.length) {
-      footer.createSpan({
-        text: tr(
-          `\u663E\u793A\u524D ${visible.length} \u6761\uFF0C\u5171 ${matching.length} \u6761\u5339\u914D`,
-          `Showing ${visible.length} of ${matching.length} matches`
-        ),
-        cls: "vs-hint"
-      });
-    }
-  };
-  const offTime = player.onTimeChange((seconds) => {
-    const active = activeSegmentAt(segments, seconds);
-    if (!active || active.id === activeId) return;
-    activeId = active.id;
-    markActiveRow(list2, activeId, true);
-  });
-  ctx.registerPanelCleanup(offTime);
-  let searchTimer = 0;
-  search.addEventListener("input", () => {
-    window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => {
-      query = search.value.trim().toLocaleLowerCase();
-      if (recordId) ctx.state.readerQuery = { artifactId: recordId, text: search.value };
-      renderRows();
-    }, 120);
-  });
-  ctx.registerPanelCleanup(() => window.clearTimeout(searchTimer));
-  void loadHighlights(ctx, job).then((stored) => {
-    stored.forEach((highlight) => highlights.add(highlight.segment_id));
-    const segmentIds = new Set(segments.map((segment) => segment.id));
-    const needsReview = stored.filter(
-      (highlight) => highlight.needs_review || !segmentIds.has(highlight.segment_id)
-    ).length;
-    if (needsReview > 0) {
-      toolbar.createSpan({
-        text: tr(
-          `${needsReview} \u4E2A\u65E7\u91CD\u70B9\u5F85\u91CD\u65B0\u5B9A\u4F4D`,
-          `${needsReview} older highlights need relocating`
-        ),
-        cls: "vs-hint is-warning"
-      });
-    }
-    renderRows();
-  });
-  renderRows();
-}
-function quoteFor(ctx, job, sourceUrl, segment) {
-  const timed = segment.start !== null && segment.timing_quality !== "none";
-  return formatTranscriptQuote(editableText(ctx.plugin.settings, "readerQuoteTemplate"), {
-    text: segment.text,
-    start: timed ? segment.start : null,
-    speaker: segment.speaker,
-    sourceUrl,
-    title: job.title,
-    notePath: job.notePath
-  });
-}
-function insertIntoRecentNote(ctx, text2) {
-  const { workspace } = ctx.plugin.app;
-  const view = workspace.getMostRecentLeaf(workspace.rootSplit)?.view;
-  if (!(view instanceof import_obsidian17.MarkdownView)) {
-    new import_obsidian17.Notice(
-      tr(
-        "\u5148\u5728\u4E3B\u7F16\u8F91\u533A\u6253\u5F00\u4E00\u7BC7\u7B14\u8BB0\uFF0C\u518D\u63D2\u5165\u5F15\u7528",
-        "Open a note in the main editor first, then insert the quote"
-      )
-    );
-    return;
-  }
-  view.editor.replaceSelection(`${text2}
-`);
-  new import_obsidian17.Notice(
-    tr(
-      `\u5DF2\u63D2\u5165\u5230 ${view.file?.basename ?? "\u7B14\u8BB0"}`,
-      `Inserted into ${view.file?.basename ?? "the note"}`
-    )
-  );
-}
-function createPlayer(container, ctx, job, sourceUrl, startAt) {
-  const localSource = resolveLocalSource(ctx, job.input.localFile);
-  if (localSource) return createHtmlPlayer(container, localSource);
-  const youtubeId = extractYouTubeId(sourceUrl);
-  if (youtubeId) return createYouTubePlayer(container, youtubeId, startAt);
-  const bilibiliId = extractBilibiliId(sourceUrl);
-  if (bilibiliId)
-    return createBilibiliPlayer(container, bilibiliId, startAt, bilibiliPage(sourceUrl));
-  const fallback = container.createDiv({ cls: "vs-reader-player-fallback" });
-  const icon = fallback.createDiv({ cls: "vs-reader-player-icon" });
-  (0, import_obsidian17.setIcon)(icon, "external-link");
-  fallback.createDiv({
-    text: tr("\u5F53\u524D\u5E73\u53F0\u4F7F\u7528\u5916\u90E8\u64AD\u653E\u5668", "This platform uses an external player"),
-    cls: "vs-reader-player-title"
-  });
-  let listener = null;
-  return {
-    seek(seconds) {
-      const url = safeExternalHttpUrl(buildTimestampUrl(sourceUrl, seconds) || sourceUrl);
-      if (url) window.open(url, "_blank", "noopener,noreferrer");
-      listener?.(seconds);
-    },
-    onTimeChange(next) {
-      listener = next;
-      return () => {
-        if (listener === next) listener = null;
-      };
-    },
-    destroy() {
-      listener = null;
-    }
-  };
-}
-function createHtmlPlayer(container, source) {
-  const video = container.createEl("video", {
-    cls: "vs-reader-video",
-    attr: { controls: "true", preload: "metadata", src: source }
-  });
-  const listeners = /* @__PURE__ */ new Set();
-  const onTimeUpdate = () => listeners.forEach((listener) => listener(video.currentTime));
-  video.addEventListener("timeupdate", onTimeUpdate);
-  return {
-    seek(seconds) {
-      video.currentTime = seconds;
-      void video.play().catch(() => void 0);
-    },
-    onTimeChange(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    destroy() {
-      video.removeEventListener("timeupdate", onTimeUpdate);
-      listeners.clear();
-      video.pause();
-      video.removeAttribute("src");
-      video.load();
-    }
-  };
-}
-function createYouTubePlayer(container, videoId, startAt) {
-  const frameId = `vs-reader-${Date.now().toString(36)}`;
-  const start = startAt !== void 0 ? `&start=${Math.max(0, Math.floor(startAt))}&autoplay=1` : "";
-  const iframe = container.createEl("iframe", {
-    cls: "vs-reader-iframe",
-    attr: {
-      id: frameId,
-      src: `https://www.youtube.com/embed/${encodeURIComponent(
-        videoId
-      )}?enablejsapi=1&playsinline=1&rel=0${start}`,
-      title: tr("YouTube \u89C6\u9891", "YouTube video"),
-      allow: "accelerometer; autoplay; encrypted-media; picture-in-picture",
-      allowfullscreen: "true"
-    }
-  });
-  const listeners = /* @__PURE__ */ new Set();
-  const onMessage = (event) => {
-    if (event.source !== iframe.contentWindow) return;
-    let payload = event.data;
-    if (typeof payload === "string") {
-      try {
-        payload = JSON.parse(payload);
-      } catch {
-        return;
-      }
-    }
-    const message = asRecord(payload);
-    const currentTime = Number(asRecord(message.info).currentTime);
-    if (message.event === "infoDelivery" && Number.isFinite(currentTime)) {
-      listeners.forEach((listener) => listener(currentTime));
-    }
-  };
-  window.addEventListener("message", onMessage);
-  iframe.addEventListener("load", () => {
-    iframe.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: frameId }), "*");
-  });
-  if (startAt !== void 0)
-    window.setTimeout(() => listeners.forEach((listener) => listener(startAt)), 0);
-  return {
-    startsAtRequest: startAt !== void 0,
-    seek(seconds) {
-      iframe.contentWindow?.postMessage(
-        JSON.stringify({ event: "command", func: "seekTo", args: [seconds, true], id: frameId }),
-        "*"
-      );
-      iframe.contentWindow?.postMessage(
-        JSON.stringify({ event: "command", func: "playVideo", args: [], id: frameId }),
-        "*"
-      );
-      listeners.forEach((listener) => listener(seconds));
-    },
-    onTimeChange(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    destroy() {
-      window.removeEventListener("message", onMessage);
-      listeners.clear();
-      iframe.src = "about:blank";
-    }
-  };
-}
-function createBilibiliPlayer(container, bvid, startAt, page = 1) {
-  const iframe = container.createEl("iframe", {
-    cls: "vs-reader-iframe",
-    attr: {
-      title: tr("Bilibili \u89C6\u9891", "Bilibili video"),
-      allow: "autoplay; fullscreen",
-      allowfullscreen: "true"
-    }
-  });
-  container.createDiv({
-    text: tr(
-      "B\u7AD9\u5D4C\u5165\u64AD\u653E\u5668\u4E0D\u63D0\u4F9B\u7A33\u5B9A\u7684\u64AD\u653E\u65F6\u95F4\u4E8B\u4EF6\uFF1A\u70B9\u51FB\u6587\u7A3F\u53EF\u8DF3\u8F6C\uFF0C\u64AD\u653E\u65F6\u6682\u4E0D\u81EA\u52A8\u8DDF\u968F\u3002",
-      "The Bilibili embedded player has no reliable playback time: clicking the transcript jumps, but it does not follow along while playing."
-    ),
-    cls: "vs-hint is-warning"
-  });
-  const listeners = /* @__PURE__ */ new Set();
-  const loadAt = (seconds) => {
-    iframe.src = `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
-      bvid
-    )}&page=${page}&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
-  };
-  loadAt(startAt ?? 0);
-  return {
-    startsAtRequest: startAt !== void 0,
-    seek(seconds) {
-      loadAt(seconds);
-      listeners.forEach((listener) => listener(seconds));
-    },
-    onTimeChange(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    destroy() {
-      listeners.clear();
-      iframe.src = "about:blank";
-    }
-  };
-}
-function resolveLocalSource(ctx, localFile) {
-  const vaultPath = safeVaultRelativeMediaPath(localFile);
-  if (!vaultPath) return "";
-  const direct = ctx.plugin.app.vault.getAbstractFileByPath(vaultPath);
-  if (direct instanceof import_obsidian17.TFile) return ctx.plugin.app.vault.getResourcePath(direct);
-  return "";
-}
-function extractYouTubeId(sourceUrl) {
-  try {
-    const safeSource = safeExternalHttpUrl(sourceUrl);
-    if (!safeSource) return "";
-    const url = new URL(safeSource);
-    if (url.hostname === "youtu.be") return url.pathname.split("/").filter(Boolean)[0] || "";
-    if (isExactHostOrSubdomain(url.hostname, "youtube.com")) {
-      if (url.pathname.startsWith("/shorts/")) {
-        return url.pathname.split("/").filter(Boolean)[1] || "";
-      }
-      return url.searchParams.get("v") || "";
-    }
-  } catch {
-    return "";
-  }
-  return "";
-}
-function bilibiliPage(sourceUrl) {
-  try {
-    const page = Number(new URL(sourceUrl).searchParams.get("p"));
-    return Number.isInteger(page) && page > 0 ? page : 1;
-  } catch {
-    return 1;
-  }
-}
-function extractBilibiliId(sourceUrl) {
-  try {
-    const safeSource = safeExternalHttpUrl(sourceUrl);
-    if (!safeSource) return "";
-    const url = new URL(safeSource);
-    if (!isExactHostOrSubdomain(url.hostname, "bilibili.com")) return "";
-    return url.pathname.match(/^\/video\/(BV[a-zA-Z0-9]{10})(?:\/|$)/)?.[1] || "";
-  } catch {
-    return "";
-  }
-}
-function activeSegmentAt(segments, seconds) {
-  let candidate;
-  for (const segment of segments) {
-    if (segment.start === null || segment.start > seconds) break;
-    candidate = segment;
-    if (segment.end !== void 0 && segment.end !== null && seconds < segment.end) break;
-  }
-  return candidate;
-}
-function markActiveRow(list2, activeId, scroll = false) {
-  list2.querySelectorAll(".vs-reader-segment.is-active").forEach((row2) => {
-    row2.removeClass("is-active");
-  });
-  const row = list2.querySelector(
-    `.vs-reader-segment[data-segment-id="${cssEscape(activeId)}"]`
-  );
-  if (!row) return;
-  row.addClass("is-active");
-  if (scroll) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
-}
-async function loadHighlights(ctx, job) {
-  const artifactId = job.result?.artifact?.artifact_id;
-  const store = ctx.plugin.artifactStore;
-  if (!artifactId || !store?.load) return [];
-  try {
-    const artifact = await store.load(artifactId);
-    return Array.isArray(artifact?.highlights) ? artifact.highlights : [];
-  } catch {
-    return [];
-  }
-}
-async function toggleHighlight(ctx, job, segment, highlights) {
-  const removing = highlights.has(segment.id);
-  if (removing) highlights.delete(segment.id);
-  else highlights.add(segment.id);
-  const artifactId = job.result?.artifact?.artifact_id;
-  const store = ctx.plugin.artifactStore;
-  if (!artifactId || !store?.updateHighlights) return;
-  try {
-    const updated = await store.updateHighlights(artifactId, (current) => {
-      if (removing) return current.filter((item) => item.segment_id !== segment.id);
-      if (current.some((item) => item.segment_id === segment.id)) return current;
-      const added = {
-        id: `highlight-${segment.id}`,
-        segment_id: segment.id,
-        created_at: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      return [...current, added];
-    });
-    highlights.clear();
-    updated.highlights.forEach((item) => highlights.add(item.segment_id));
-  } catch (error) {
-    if (removing) highlights.add(segment.id);
-    else highlights.delete(segment.id);
-    new import_obsidian17.Notice(
-      tr(
-        `\u4FDD\u5B58\u91CD\u70B9\u5931\u8D25\uFF1A${error instanceof Error ? errorMessage(error) : String(error)}`,
-        `Could not save the highlight: ${error instanceof Error ? errorMessage(error) : String(error)}`
-      )
-    );
-  }
-}
-function cssEscape(value) {
-  return value.replace(/["\\]/g, "\\$&");
-}
-
-// utils/labels.ts
-function contentTypeLabel(type) {
-  return {
-    course: tr("\u8BFE\u7A0B", "Lecture"),
-    interview: tr("\u8BBF\u8C08", "Interview"),
-    tutorial: tr("\u6559\u7A0B", "Tutorial"),
-    news: tr("\u65B0\u95FB", "News"),
-    meeting: tr("\u4F1A\u8BAE", "Meeting"),
-    review: tr("\u8BC4\u6D4B", "Review"),
-    general: tr("\u901A\u7528", "General")
-  }[type] || type;
-}
-
-// views/panels/SourceHealthCard.ts
-var import_obsidian18 = require("obsidian");
-var SPEECH_TTL_MS = 5 * 60 * 1e3;
-var speechCheck = { at: 0 };
-function speechConfigured(ctx) {
-  if (speechCheck.pending || Date.now() - speechCheck.at < SPEECH_TTL_MS) {
-    return speechCheck.configured;
-  }
-  speechCheck = { at: Date.now(), pending: true };
-  void ctx.plugin.api.checkBackend(false).then((outcome) => {
-    const backend = isRecord2(outcome.report) ? outcome.report.backend : void 0;
-    const speech = isRecord2(backend) ? backend.speech : void 0;
-    const configured = isRecord2(speech) ? speech.configured === true : void 0;
-    speechCheck = { at: Date.now(), configured };
-    ctx.renderPanels();
-  });
-  return void 0;
-}
-function subtitlesText(diagnosis) {
-  switch (diagnosis.subtitles) {
-    case "missing":
-      return tr("\u8FD9\u6761\u89C6\u9891\u6CA1\u6709", "None for this video");
-    case "login":
-      return tr("\u9700\u8981\u767B\u5F55", "Needs a login");
-    case "rate-limit":
-      return tr("\u8BF7\u6C42\u592A\u9891\u7E41\uFF0C\u88AB\u6682\u65F6\u6321\u4F4F", "Blocked for now: too many requests");
-    case "blocked":
-      return tr("\u5E73\u53F0\u4E0D\u8BA9\u8BFB\u53D6", "The platform does not allow reading it");
-    default:
-      return tr("\u6CA1\u62FF\u5230", "Not received");
-  }
-}
-function speechText(diagnosis) {
-  if (diagnosis.speech === "off") return tr("\u6CA1\u6709\u914D\u7F6E", "Not set up");
-  if (diagnosis.speech === "on") return tr("\u5DF2\u914D\u7F6E", "Set up");
-  return speechCheck.pending ? tr("\u6B63\u5728\u68C0\u67E5\u2026", "Checking\u2026") : tr("\u540E\u7AEF\u6CA1\u8FDE\u4E0A\uFF0C\u67E5\u4E0D\u5230", "Unknown: the backend is not connected");
-}
-function nextStep(diagnosis, platform) {
-  switch (diagnosis.problem) {
-    case "rate-limit":
-      return {
-        text: tr(
-          "\u8FC7 10 \u5206\u949F\u518D\u8BD5\u3002\u73B0\u5728\u91CD\u8BD5\u8FD8\u4F1A\u88AB\u6321\uFF1B\u6025\u7528\u5C31\u8D34\u6587\u7A3F\u3002",
-          "Try again in 10 minutes; retrying now gets blocked again. If it is urgent, paste a transcript."
-        ),
-        action: "paste"
-      };
-    case "login":
-      return platform === "bilibili" ? {
-        text: tr(
-          "\u5728\u9996\u6B21\u914D\u7F6E\u91CC\u626B\u7801\u767B\u5F55 B \u7AD9\uFF0C\u518D\u91CD\u8BD5\u3002",
-          "Log in to Bilibili in first-run setup, then retry."
-        ),
-        action: "settings"
-      } : platform === "x" || platform === "douyin" ? {
-        text: tr(
-          `\u5728 Chrome \u91CC\u767B\u5F55${platform === "x" ? " x.com" : "\u6296\u97F3"}\uFF0C\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u8BBE\u7F6E\u91CC\u70B9\u201C${platform === "x" ? "X" : "\u6296\u97F3"}\u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002`,
-          `Sign in at ${platform === "x" ? "x.com" : "douyin.com"} in Chrome, press ${platform === "x" ? "X" : "Douyin"} sign-in \xB7 Sync in the browser extension settings, then retry.`
-        ),
-        action: "paste"
-      } : {
-        text: tr("\u767B\u5F55\u540E\u518D\u91CD\u8BD5\uFF0C\u6216\u8005\u8D34\u6587\u7A3F\u3002", "Log in and retry, or paste a transcript."),
-        action: "paste"
-      };
-    case "blocked":
-      return {
-        text: tr(
-          "\u628A\u6587\u6848\u8D34\u8FDB\u6765\u603B\u7ED3\uFF1B\u4E5F\u53EF\u4EE5\u624B\u52A8\u4E0B\u8F7D\u89C6\u9891\uFF0C\u62D6\u8FDB\u4FA7\u680F\u3002",
-          "Paste the text to summarise it, or download the video yourself and drop it into the side panel."
-        ),
-        action: "paste"
-      };
-    case "speech-off":
-      return {
-        text: tr(
-          "\u8D34\u4E00\u4EFD\u6587\u7A3F\uFF1B\u6216\u8005\u5728\u540E\u7AEF\u6587\u4EF6\u5939\u8FD0\u884C ./vs-backend.sh keys \u586B\u4E0A\u8BED\u97F3\u8F6C\u5199\u5BC6\u94A5\uFF0C\u4EE5\u540E\u6CA1\u5B57\u5E55\u7684\u89C6\u9891\u4E5F\u80FD\u8F6C\u5199\u3002",
-          "Paste a transcript, or run ./vs-backend.sh keys in the backend folder and add a speech-to-text key so videos without subtitles get transcribed."
-        ),
-        action: "paste"
-      };
-    case "no-subtitles":
-      if (diagnosis.speech !== "on") {
-        return {
-          text: tr("\u8D34\u4E00\u4EFD\u6587\u7A3F\u5C31\u80FD\u63A5\u7740\u603B\u7ED3\u3002", "Paste a transcript to finish."),
-          action: "paste"
-        };
-      }
-      return {
-        text: tr(
-          "\u8BED\u97F3\u8F6C\u5199\u4E5F\u6CA1\u6210\u529F\u3002\u8D34\u4E00\u4EFD\u6587\u7A3F\u5C31\u80FD\u63A5\u7740\u603B\u7ED3\u3002",
-          "Speech-to-text did not work either. Paste a transcript to finish."
-        ),
-        action: "paste"
-      };
-    default:
-      return {
-        text: tr(
-          "\u540E\u7AEF\u6CA1\u6709\u8FDE\u4E0A\u3002\u6253\u5F00 Docker\uFF0C\u518D\u8FD0\u884C\u542F\u52A8\u811A\u672C\u3002",
-          "The backend is not connected. Open Docker, then run the start script."
-        )
-      };
-  }
-}
-function renderSourceHealth(body, ctx, job) {
-  const isLink = !!job.input.url;
-  const url = job.input.url;
-  const first = diagnoseSource(job.error || "", { isLink, url });
-  if (!first) return false;
-  const speechMatters = first.problem === "no-subtitles" || first.problem === "speech-off";
-  const diagnosis = speechMatters && isLink ? diagnoseSource(job.error || "", {
-    isLink,
-    url,
-    speechConfigured: speechConfigured(ctx)
-  }) ?? first : first;
-  const card = body.createDiv({ cls: "vs-source-health" });
-  if (diagnosis.problem !== "backend") {
-    const group = card.createDiv({ cls: "ap-group" });
-    const row = (title, value, bad) => {
-      const el = group.createDiv({ cls: "ap-row" });
-      el.createDiv({ cls: "ap-row-main" }).createDiv({ cls: "ap-row-title", text: title });
-      el.createDiv({ cls: `ap-row-value${bad ? " is-bad" : ""}`, text: value });
-    };
-    if (isLink) row(tr("\u89C6\u9891\u5B57\u5E55", "Video subtitles"), subtitlesText(diagnosis), true);
-    if (speechMatters) {
-      row(tr("\u8BED\u97F3\u8F6C\u5199", "Speech-to-text"), speechText(diagnosis), diagnosis.speech === "off");
-    }
-  }
-  const step2 = nextStep(diagnosis, job.platform);
-  card.createDiv({ cls: "vs-source-next", text: step2.text });
-  const actions = card.createDiv({ cls: "vs-detail-actions" });
-  const pasteBox = card.createDiv({ cls: "vs-source-paste" });
-  pasteBox.hide();
-  if (step2.action === "paste" && diagnosis.canPaste) {
-    const area = pasteBox.createEl("textarea", {
-      cls: "vs-field-input",
-      attr: { rows: "6", "aria-label": tr("\u6587\u7A3F", "Transcript") }
-    });
-    const run = textButton(
-      pasteBox,
-      tr("\u7528\u8FD9\u4EFD\u6587\u7A3F\u603B\u7ED3", "Summarise this transcript"),
-      () => {
-        if (!area.value.trim()) {
-          new import_obsidian18.Notice(tr("\u5148\u8D34\u4E00\u4EFD\u6587\u7A3F", "Paste a transcript first"));
-          return;
-        }
-        ctx.plugin.jobs.retryWithTranscript(job.id, area.value);
-        ctx.closeDetail();
-      },
-      "is-primary is-fill"
-    );
-    run.addClass("vs-source-run");
-    const open = () => {
-      pasteBox.show();
-      area.focus();
-    };
-    textButton(actions, tr("\u8D34\u6587\u7A3F", "Paste a transcript"), open, "is-primary is-fill");
-    if (ctx.state.pasteForJob === job.id) {
-      ctx.state.pasteForJob = void 0;
-      window.setTimeout(open, 0);
-    }
-  } else if (step2.action === "settings") {
-    textButton(
-      actions,
-      tr("\u6253\u5F00\u9996\u6B21\u914D\u7F6E", "Open first-run setup"),
-      () => openSettings(ctx),
-      "is-primary is-fill"
-    );
-  }
-  if (!diagnosis.retryUseless) {
-    textButton(actions, tr("\u91CD\u8BD5", "Retry"), () => {
-      ctx.plugin.jobs.retry(job.id);
-      ctx.closeDetail();
-    });
-  }
-  textButton(actions, tr("\u590D\u5236\u9519\u8BEF", "Copy error"), () => {
-    void navigator.clipboard.writeText(job.error || "");
-    new import_obsidian18.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
-  });
-  return true;
-}
-
-// core/NoteArtifactLinks.ts
-var NoteArtifactLinks = class _NoteArtifactLinks {
-  constructor() {
-    this.byPath = /* @__PURE__ */ new Map();
-    /** Every known record's id and source, kept in step with every save, for NoteRecords. */
-    this.views = /* @__PURE__ */ new Map();
-    this.listeners = /* @__PURE__ */ new Set();
-    /** Settles once the records have been read at start-up; saves wait for it before claiming. */
-    this.ready = new Promise((resolve) => this.markReady = resolve);
-    /** When each known record was last saved, so a late-read record does not displace a newer one. */
-    this.updated = /* @__PURE__ */ new Map();
-  }
-  remember(artifact) {
-    this.updated.set(artifact.artifact_id, String(artifact.updated_at || ""));
-    this.views.set(artifact.artifact_id, {
-      artifact_id: artifact.artifact_id,
-      source: { ...artifact.source }
-    });
-  }
-  /** Start-up reading failed: saves go ahead with what is known rather than wait forever. */
-  settle() {
-    this.markReady();
-  }
-  /** Every known record whose note path is this path. */
-  idsAt(path) {
-    const ids = [];
-    for (const view of this.views.values())
-      if (view.source.note_path === path) ids.push(view.artifact_id);
-    return ids;
-  }
-  /** Every known record's id. */
-  ids() {
-    return [...this.views.keys()];
-  }
-  /** A known record's id and source. */
-  view(id) {
-    return this.views.get(id);
-  }
-  /** A record whose file is gone. */
-  forget(id) {
-    this.views.delete(id);
-    for (const [path, link] of this.byPath) if (link.artifactId === id) this.byPath.delete(path);
-  }
-  static fromArtifact(artifact) {
-    return {
-      artifactId: artifact.artifact_id,
-      contentType: artifact.content_type || void 0,
-      attentionAction: artifact.attention?.action || void 0,
-      processingDepth: artifact.provenance?.processing_depth || void 0
-    };
-  }
-  rebuild(artifacts) {
-    this.byPath.clear();
-    this.views.clear();
-    for (const artifact of artifacts) this.remember(artifact);
-    const sorted = [...artifacts].sort(
-      (a, b) => String(a.updated_at || "").localeCompare(String(b.updated_at || ""))
-    );
-    for (const artifact of sorted) {
-      const path = artifact.source?.note_path;
-      if (path) this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
-    }
-    this.markReady();
-    this.emit();
-  }
-  record(artifact) {
-    this.remember(artifact);
-    const path = artifact.source?.note_path;
-    if (!path) {
-      let changed = false;
-      for (const [key, link] of this.byPath) {
-        if (link.artifactId === artifact.artifact_id) changed = this.byPath.delete(key) || changed;
-      }
-      if (changed) this.emit();
-      return;
-    }
-    for (const [key, link] of this.byPath) {
-      if (link.artifactId === artifact.artifact_id && key !== path) this.byPath.delete(key);
-    }
-    this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
-    this.emit();
-  }
-  /**
-   * A record read late (its file could not be read at start-up): known from now on, and the note's
-   * link only when no newer record already holds it, as a rebuild would have decided.
-   */
-  adopt(artifact) {
-    this.remember(artifact);
-    const path = artifact.source?.note_path;
-    if (!path) return;
-    const current = this.byPath.get(path);
-    const newer = current && String(this.updated.get(current.artifactId) || "") > String(artifact.updated_at || "");
-    if (!newer) this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
-    this.emit();
-  }
-  rename(oldPath, newPath) {
-    const link = this.byPath.get(oldPath);
-    if (!link) return;
-    this.byPath.delete(oldPath);
-    this.byPath.set(newPath, link);
-    this.emit();
-  }
-  remove(path) {
-    if (this.byPath.delete(path)) this.emit();
-  }
-  get(path) {
-    return this.byPath.get(path);
-  }
-  /** The note a record belongs to, if this map knows it. */
-  pathFor(artifactId) {
-    for (const [path, link] of this.byPath) if (link.artifactId === artifactId) return path;
-    return void 0;
-  }
-  subscribe(listener) {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-  emit() {
-    this.listeners.forEach((listener) => listener());
-  }
-};
-function historyDetailTarget(record, notePath, artifactId) {
-  if (record.result !== "success" || !notePath || !artifactId) return null;
-  return { kind: "note", path: notePath, artifactId };
-}
-
-// views/panels/DetailPanel.ts
-function renderDetailPanel(container, ctx) {
-  const ref = ctx.state.detail;
-  if (!ref) return;
-  if (ref.kind === "job") {
-    const job = ctx.plugin.jobs.get(ref.id);
-    if (!job) {
-      ctx.closeDetail();
-      return;
-    }
-    renderJobDetail(container, ctx, job);
-    return;
-  }
-  if (ref.kind === "note") {
-    renderStoredArtifactDetail(container, ctx, ref.path, ref.artifactId);
-    return;
-  }
-  const record = (ctx.plugin.settings.history || []).find(
-    (item) => item.file === ref.file && item.time === ref.time
-  );
-  if (!record) {
-    ctx.closeDetail();
-    return;
-  }
-  const file = ctx.plugin.resolveHistoryNote(record);
-  const target2 = historyDetailTarget(
-    record,
-    file?.path,
-    file ? ctx.plugin.noteRecords.recordIdFor(file.path) : void 0
-  );
-  if (target2) {
-    ctx.state.detail = target2;
-    ctx.state.detailTab = "reader";
-    renderStoredArtifactDetail(container, ctx, target2.path, target2.artifactId);
-    return;
-  }
-  renderRecordDetail(container, ctx, record);
-}
-function renderBanner(container, ctx, options) {
-  const banner = container.createDiv({
-    cls: `vs-banner ${platformClass(options.platform)}`
-  });
-  (0, import_obsidian19.setIcon)(banner.createSpan({ cls: "vs-banner-icon", attr: { "aria-hidden": "true" } }), "play");
-  if (options.cover) {
-    const img = banner.createEl("img", {
-      cls: "vs-banner-img",
-      attr: {
-        src: options.cover,
-        alt: "",
-        decoding: "async",
-        referrerpolicy: "no-referrer"
-      }
-    });
-    let src = options.cover;
-    const drop = () => {
-      const smaller = smallerCover(src);
-      if (smaller) {
-        src = smaller;
-        img.src = smaller;
-        return;
-      }
-      img.remove();
-      banner.addClass("is-empty");
-    };
-    img.addEventListener("error", drop);
-    img.addEventListener("load", () => {
-      if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
-    });
-  } else {
-    banner.addClass("is-empty");
-  }
-  banner.createSpan({ cls: "vs-banner-bar" });
-  iconButton(
-    banner,
-    "arrow-left",
-    tr("\u8FD4\u56DE\u5217\u8868", "Back to list"),
-    () => ctx.closeDetail(),
-    "vs-banner-back"
-  );
-  statusPill(banner, options.status, { label: statusMeta(options.status).label }).addClass(
-    "vs-banner-pill"
-  );
-  if (options.duration) {
-    banner.createSpan({ text: options.duration, cls: "vs-banner-time" });
-  }
-}
-function renderJobDetail(container, ctx, job, persistedArtifact = false) {
-  const entry = job.notePath ? ctx.plugin.noteIndex.get(job.notePath) : void 0;
-  const duration = job.result?.video_duration || entry?.duration;
-  const resultCover = safeCoverUrl2(job.result?.video_cover);
-  if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
-  if (!resultCover && !entry?.cover && job.input.url) {
-    ctx.plugin.noteIndex.ensureCoverForUrl(job.input.url);
-  }
-  renderBanner(container, ctx, {
-    status: job.state,
-    platform: job.platform || entry?.platform,
-    cover: resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(job.input.url),
-    duration
-  });
-  const body = container.createDiv({ cls: "vs-detail-main" });
-  body.createDiv({ text: job.title, cls: "vs-detail-title" });
-  const meta = body.createDiv({ cls: "vs-meta-line" });
-  const platformPill = meta.createSpan({ cls: "vs-meta-pill" });
-  platformPill.createSpan({
-    text: platformLabel(job.platform || entry?.platform),
-    cls: `vs-platform ${platformClass(job.platform || entry?.platform)}`
-  });
-  if (job.result?.video_author) platformPill.createSpan({ text: ` \xB7 ${job.result.video_author}` });
-  meta.createSpan({
-    text: `${modeLabel(job.mode)} \xB7 ${languageLabel(job.language)}`,
-    cls: "vs-meta-pill"
-  });
-  if (job.startedAt) {
-    meta.createSpan({
-      text: tr(
-        `\u8017\u65F6 ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`,
-        `Took ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`
-      ),
-      cls: "vs-meta-pill"
-    });
-  }
-  if (job.input.url) body.createDiv({ text: job.input.url, cls: "vs-meta-link" });
-  const actions = body.createDiv({ cls: "vs-detail-actions" });
-  renderKnowledgeSignals(body, ctx, job);
-  if (job.state === "error" && job.error && renderSourceHealth(body, ctx, job)) {
-    actions.remove();
-    renderLogs(body, job);
-    return;
-  }
-  if (job.state === "error" && job.error) {
-    actions.remove();
-    const errorBox = body.createDiv({ cls: "vs-error-box" });
-    const icon = errorBox.createDiv({ cls: "vs-error-icon" });
-    (0, import_obsidian19.setIcon)(icon, "alert-triangle");
-    errorBox.createDiv({ text: job.error, cls: "vs-error-text" });
-    const errorActions = body.createDiv({ cls: "vs-detail-actions" });
-    textButton(
-      errorActions,
-      tr("\u91CD\u8BD5\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Retry (skip cache)"),
-      () => {
-        ctx.plugin.jobs.retry(job.id);
-        ctx.closeDetail();
-      },
-      "is-primary is-fill"
-    );
-    textButton(errorActions, tr("\u590D\u5236\u9519\u8BEF", "Copy error"), () => {
-      void navigator.clipboard.writeText(job.error || "");
-      new import_obsidian19.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
-    });
-    if (isCookieError(job.error)) {
-      textButton(
-        errorActions,
-        tr("\u6253\u5F00 cookies \u76EE\u5F55", "Open cookies folder"),
-        () => openCookiesFolder(ctx)
-      );
-    }
-    renderLogs(body, job);
-    return;
-  }
-  if (!job.result) {
-    actions.remove();
-    renderLogs(body, job);
-    return;
-  }
-  segmented(
-    body,
-    [
-      { value: "reader", label: tr("\u966A\u8BFB", "Reader") },
-      { value: "evidence", label: tr("\u8BC1\u636E", "Evidence") },
-      { value: "preview", label: tr("\u9884\u89C8", "Preview") },
-      { value: "transcript", label: tr("\u6587\u7A3F", "Transcript") },
-      { value: "meta", label: tr("\u5143\u6570\u636E", "Metadata") },
-      { value: "logs", label: tr("\u65E5\u5FD7", "Log") }
-    ],
-    ctx.state.detailTab,
-    (value) => {
-      ctx.state.detailTab = value;
-      ctx.renderPanels();
-    }
-  );
-  const pane = body.createDiv({ cls: "vs-detail-body" });
-  switch (ctx.state.detailTab) {
-    case "reader":
-      renderReaderPanel(pane, ctx, job);
-      break;
-    case "evidence":
-      renderEvidence(pane, ctx, job);
-      break;
-    case "transcript":
-      renderText(
-        pane,
-        job.result.video_transcript,
-        tr("\u8FD9\u6B21\u6CA1\u6709\u8FD4\u56DE\u6587\u7A3F", "No transcript came back this time")
-      );
-      break;
-    case "meta":
-      renderText(
-        pane,
-        JSON.stringify(job.result, null, 2).slice(0, 8e3),
-        tr("\u6CA1\u6709\u5143\u6570\u636E", "No metadata")
-      );
-      break;
-    case "logs":
-      renderLogs(pane, job);
-      break;
-    default:
-      renderPreview(pane, ctx, job, persistedArtifact);
-  }
-  if (job.state === "review") {
-    const write = textButton(
-      actions,
-      tr("\u5199\u5165\u7B14\u8BB0", "Write note"),
-      fire(async () => {
-        if (await ctx.plugin.jobService.writeResult(job)) {
-          new import_obsidian19.Notice(tr("\u5DF2\u5199\u5165\u7B14\u8BB0", "Written to the note"));
-          ctx.closeDetail();
-        }
-      }),
-      "is-primary is-fill has-icon"
-    );
-    prependIcon(write, "check");
-  } else if (job.notePath) {
-    const open = textButton(
-      actions,
-      tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
-      fire(() => ctx.openNote(job.notePath)),
-      "is-primary is-fill has-icon"
-    );
-    prependIcon(open, "file-text");
-  }
-  if (persistedArtifact) {
-    const copy = textButton(actions, tr("\u590D\u5236\u5DE5\u4EF6 JSON", "Copy artifact JSON"), () => {
-      void navigator.clipboard.writeText(JSON.stringify(job.result, null, 2));
-      new import_obsidian19.Notice(tr("\u5DF2\u590D\u5236\u5DE5\u4EF6 JSON", "Artifact JSON copied"));
-    });
-    prependIcon(copy, "clipboard");
-  } else {
-    const more = textButton(actions, tr("\u66F4\u591A", "More"), () => void 0, "has-caret");
-    more.addEventListener("click", (event) => {
-      showMenu(event, [
-        {
-          title: tr("\u65B0\u5EFA\u7B14\u8BB0", "New note"),
-          icon: "file-plus",
-          onClick: async () => {
-            await ctx.plugin.jobService.createNoteFromResult(job);
-            ctx.renderPanels();
-          }
-        },
-        {
-          title: tr("\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Apply to the current note"),
-          icon: "save",
-          onClick: async () => {
-            if (job.result) await ctx.plugin.jobService.applyToActiveNote(job.result, job.mode);
-          }
-        },
-        {
-          title: tr("\u63D2\u5165\u5F53\u524D\u7B14\u8BB0\u672B\u5C3E", "Insert at the end of the current note"),
-          icon: "text-cursor-input",
-          onClick: async () => {
-            if (job.result) await ctx.plugin.jobService.insertIntoActiveNote(job.result);
-          }
-        },
-        {
-          title: tr("\u590D\u5236 JSON", "Copy JSON"),
-          icon: "clipboard",
-          onClick: () => {
-            void navigator.clipboard.writeText(JSON.stringify(job.result, null, 2));
-            new import_obsidian19.Notice(tr("\u5DF2\u590D\u5236 JSON", "JSON copied"));
-          }
-        }
-      ]);
-    });
-    prependCaret(more);
-    if (job.state === "review") {
-      iconButton(
-        actions,
-        "trash-2",
-        tr("\u4E22\u5F03\u7ED3\u679C", "Discard result"),
-        fire(async () => {
-          await ctx.plugin.jobService.discardResult(job);
-          ctx.closeDetail();
-        }),
-        "vs-icon-btn-boxed is-danger"
-      );
-    }
-  }
-}
-function renderStoredArtifactDetail(container, ctx, notePath, artifactId) {
-  emptyState(
-    container,
-    "loader",
-    tr("\u6B63\u5728\u52A0\u8F7D\u540C\u6B65\u966A\u8BFB\u2026", "Loading the reader\u2026"),
-    tr(
-      "\u4ECE\u672C\u5730 sidecar \u6062\u590D\u65F6\u95F4\u8F74\u548C\u91CD\u70B9",
-      "Restoring the timeline and highlights from the local sidecar"
-    )
-  );
-  let active = true;
-  ctx.registerPanelCleanup(() => {
-    active = false;
-  });
-  void ctx.plugin.artifactStore.load(artifactId).then((artifact) => {
-    const ref = ctx.state.detail;
-    if (!active || ref?.kind !== "note" || ref.path !== notePath || ref.artifactId !== artifactId) {
-      return;
-    }
-    container.empty();
-    renderJobDetail(container, ctx, artifactToJob(artifact, notePath), true);
-  }).catch((error) => {
-    if (!active) return;
-    container.empty();
-    emptyState(
-      container,
-      "alert-triangle",
-      tr("\u65E0\u6CD5\u6253\u5F00\u540C\u6B65\u966A\u8BFB", "Cannot open the reader"),
-      error instanceof Error ? errorMessage(error) : String(error)
-    );
-    const actions = container.createDiv({ cls: "vs-detail-actions" });
-    textButton(
-      actions,
-      tr("\u8FD4\u56DE\u7B14\u8BB0\u5E93", "Back to library"),
-      () => ctx.closeDetail(),
-      "is-primary"
-    );
-    textButton(
-      actions,
-      tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
-      fire(() => ctx.openNote(notePath))
-    );
-  });
-}
-function artifactToJob(artifact, notePath) {
-  const createdAt = Date.parse(artifact.created_at) || Date.now();
-  const endedAt = Date.parse(artifact.updated_at) || createdAt;
-  return {
-    id: `artifact-${artifact.artifact_id}`,
-    title: artifact.title || notePath.split("/").pop()?.replace(/\.md$/i, "") || tr("\u89C6\u9891\u5DE5\u4EF6", "Video artifact"),
-    notePath,
-    input: {
-      url: artifact.source.url,
-      localFile: artifact.source.local_file,
-      artifactId: artifact.artifact_id,
-      processingDepth: artifact.provenance.processing_depth
-    },
-    mode: "summary",
-    language: "zh",
-    useCache: true,
-    state: "success",
-    createdAt,
-    endedAt,
-    logs: [],
-    platform: artifact.platform,
-    result: {
-      video_title: artifact.title,
-      video_author: artifact.author,
-      video_duration: artifact.duration,
-      video_cover: artifact.cover,
-      video_platform: artifact.platform,
-      video_transcript: artifact.transcript,
-      transcript_source: artifact.provenance.transcript_source,
-      timing_quality: artifact.timing_quality,
-      video_segments: artifact.segments,
-      evidence_claims: artifact.claims,
-      visual_evidence: artifact.visual_evidence,
-      content_type: artifact.content_type,
-      attention: artifact.attention,
-      learning: artifact.learning,
-      related_notes: artifact.related_notes,
-      artifact: {
-        ...artifact.provenance,
-        artifact_id: artifact.artifact_id,
-        source_url: artifact.source.url,
-        source_hash: artifact.source.source_hash
-      }
-    }
-  };
-}
-function renderKnowledgeSignals(body, ctx, job) {
-  const result = job.result;
-  if (!result) return;
-  const hasSignals = result.content_type || result.attention || result.visual_evidence?.length || result.learning || job.input.processingDepth;
-  if (!hasSignals) return;
-  const signals = body.createDiv({ cls: "vs-knowledge-signals" });
-  if (result.content_type) {
-    const route = signals.createDiv({ cls: "vs-signal" });
-    const icon = route.createSpan({ cls: "vs-signal-icon" });
-    (0, import_obsidian19.setIcon)(icon, "route");
-    route.createSpan({
-      text: tr(
-        `\u7ED3\u6784 \xB7 ${contentTypeLabel(result.content_type)}`,
-        `Structure \xB7 ${contentTypeLabel(result.content_type)}`
-      )
-    });
-  }
-  if (result.attention) {
-    const decision2 = signals.createDiv({
-      cls: `vs-signal is-attention is-${result.attention.action}`
-    });
-    const icon = decision2.createSpan({ cls: "vs-signal-icon" });
-    (0, import_obsidian19.setIcon)(
-      icon,
-      result.attention.action === "watch" ? "eye" : result.attention.action === "skim" ? "scan" : "skip-forward"
-    );
-    const score = typeof result.attention.score === "number" ? ` \xB7 ${Math.round(result.attention.score * 100)}` : "";
-    decision2.createSpan({ text: `${attentionLabel(result.attention.action)}${score}` });
-  }
-  if (result.visual_evidence?.length) {
-    const visual = signals.createDiv({ cls: "vs-signal is-visual" });
-    const icon = visual.createSpan({ cls: "vs-signal-icon" });
-    (0, import_obsidian19.setIcon)(icon, "scan-eye");
-    visual.createSpan({
-      text: tr(
-        `\u771F\u5B9E\u753B\u9762\u8BC1\u636E \xB7 ${result.visual_evidence.length}`,
-        `Real visual evidence \xB7 ${result.visual_evidence.length}`
-      )
-    });
-  }
-  const learningCount = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
-  if (learningCount > 0) {
-    const learning = signals.createDiv({ cls: "vs-signal is-learning" });
-    const icon = learning.createSpan({ cls: "vs-signal-icon" });
-    (0, import_obsidian19.setIcon)(icon, "graduation-cap");
-    learning.createSpan({
-      text: tr(`\u5B66\u4E60\u7EC3\u4E60 \xB7 ${learningCount}`, `Learning exercises \xB7 ${learningCount}`)
-    });
-  }
-  if (result.attention) {
-    const card = body.createDiv({
-      cls: `vs-attention-card is-${result.attention.action}`
-    });
-    const heading = card.createDiv({ cls: "vs-attention-heading" });
-    heading.createSpan({ text: attentionLabel(result.attention.action) });
-    if (typeof result.attention.confidence === "number") {
-      heading.createSpan({
-        text: tr(
-          `\u7F6E\u4FE1 ${Math.round(result.attention.confidence * 100)}%`,
-          `Confidence ${Math.round(result.attention.confidence * 100)}%`
-        ),
-        cls: "vs-attention-confidence"
-      });
-    }
-    card.createDiv({ text: result.attention.rationale, cls: "vs-attention-rationale" });
-    const ranges = result.attention.must_watch || [];
-    if (ranges.length > 0) {
-      card.createDiv({
-        text: tr(
-          `\u4F18\u5148\u770B ${ranges.slice(0, 3).map((range) => `${formatShortTime(range.start)}\u2013${formatShortTime(range.end)}`).join("\u3001")}`,
-          `Watch first ${ranges.slice(0, 3).map((range) => `${formatShortTime(range.start)}\u2013${formatShortTime(range.end)}`).join(", ")}`
-        ),
-        cls: "vs-attention-ranges"
-      });
-    }
-    if (result.attention.limitations?.length) {
-      card.createDiv({
-        text: tr(
-          `\u9650\u5236\uFF1A${result.attention.limitations.slice(0, 2).join("\uFF1B")}`,
-          `Limits: ${result.attention.limitations.slice(0, 2).join("; ")}`
-        ),
-        cls: "vs-hint"
-      });
-    }
-  }
-  if (job.state !== "success" && job.state !== "review") return;
-  const actionRow = body.createDiv({ cls: "vs-signal-actions" });
-  if (!result.attention) {
-    textButton(
-      actionRow,
-      tr("\u5148\u505A\u89C2\u770B\u5224\u65AD", "Get a watch verdict first"),
-      fire(() => queueKnowledgeUpgrade(ctx, job, "quick")),
-      "has-icon"
-    );
-  }
-  if (learningCount > 0 && job.notePath) {
-    const review = textButton(
-      actionRow,
-      tr(`\u5F00\u59CB\u590D\u4E60 \xB7 ${learningCount}`, `Start review \xB7 ${learningCount}`),
-      () => {
-        const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath || "");
-        if (!(file instanceof import_obsidian19.TFile)) {
-          new import_obsidian19.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
-          return;
-        }
-        void ctx.plugin.openLearningReviewForFile(file);
-      },
-      "has-icon"
-    );
-    prependIcon(review, "graduation-cap");
-  } else if (learningCount === 0 && job.notePath) {
-    const generate = textButton(
-      actionRow,
-      tr("\u751F\u6210\u5B66\u4E60\u5361", "Make study cards"),
-      fire(() => queueLearningUpgrade(ctx, job)),
-      "has-icon"
-    );
-    prependIcon(generate, "graduation-cap");
-  }
-  if (actionRow.childElementCount === 0) actionRow.remove();
-}
-async function queueKnowledgeUpgrade(ctx, job, depth) {
-  if (!job.notePath) {
-    new import_obsidian19.Notice(
-      tr("\u5148\u628A\u7ED3\u679C\u4FDD\u5B58\u4E3A\u7B14\u8BB0\uFF0C\u624D\u80FD\u8FFD\u52A0\u5904\u7406", "Save the result as a note before adding processing")
-    );
-    return;
-  }
-  const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath);
-  if (!(file instanceof import_obsidian19.TFile)) {
-    new import_obsidian19.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
-    return;
-  }
-  const queued = await ctx.plugin.jobService.submitFile(file, {
-    ...ctx.submitOptions(),
-    processingDepth: depth,
-    attentionAssessment: true,
-    generateLearning: false,
-    previewBeforeWrite: true,
-    useCache: true
-  });
-  if (!queued) return;
-  ctx.state.tab = "jobs";
-  ctx.closeDetail();
-  new import_obsidian19.Notice(tr("\u5DF2\u63D0\u4EA4\u5FEB\u901F\u89C2\u770B\u5224\u65AD", "Sent for a quick worth-watching check"));
-}
-async function queueLearningUpgrade(ctx, job) {
-  if (!job.notePath) {
-    new import_obsidian19.Notice(
-      tr(
-        "\u5148\u628A\u7ED3\u679C\u4FDD\u5B58\u4E3A\u7B14\u8BB0\uFF0C\u624D\u80FD\u751F\u6210\u5B66\u4E60\u5361",
-        "Save the result as a note before generating learning cards"
-      )
-    );
-    return;
-  }
-  const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath);
-  if (!(file instanceof import_obsidian19.TFile)) {
-    new import_obsidian19.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
-    return;
-  }
-  const queued = await ctx.plugin.jobService.submitFile(file, {
-    ...ctx.submitOptions(),
-    processingDepth: job.input.processingDepth || "evidence",
-    attentionAssessment: Boolean(job.result?.attention),
-    generateLearning: true,
-    previewBeforeWrite: true,
-    useCache: true
-  });
-  if (!queued) return;
-  ctx.state.tab = "jobs";
-  ctx.closeDetail();
-  new import_obsidian19.Notice(tr("\u5DF2\u63D0\u4EA4\u5B66\u4E60\u5361\u751F\u6210\u4EFB\u52A1", "Sent to generate learning cards"));
-}
-function attentionLabel(action) {
-  return {
-    watch: tr("\u503C\u5F97\u5B8C\u6574\u89C2\u770B", "Worth watching in full"),
-    skim: tr("\u5EFA\u8BAE\u9009\u6BB5\u6D4F\u89C8", "Skim selected parts"),
-    skip: tr("\u53EF\u4EE5\u8DF3\u8FC7", "Can skip")
-  }[action];
-}
-function formatShortTime(seconds) {
-  const safe = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(safe / 3600);
-  const minutes = Math.floor(safe % 3600 / 60);
-  const remainder = safe % 60;
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}` : `${minutes}:${String(remainder).padStart(2, "0")}`;
-}
-function renderEvidence(container, ctx, job) {
-  if (!job.result) return;
-  const markdown = renderEvidenceMarkdown(
-    job.result,
-    job.input.url || job.result.artifact?.source_url
-  );
-  const markdownEl = container.createDiv({ cls: "vs-markdown vs-evidence-map" });
-  void import_obsidian19.MarkdownRenderer.render(
-    ctx.plugin.app,
-    markdown,
-    markdownEl,
-    job.notePath || "",
-    panelComponent(ctx)
-  );
-}
-function prependIcon(button, icon) {
-  const holder = createSpan({ cls: "vs-btn-icon" });
-  (0, import_obsidian19.setIcon)(holder, icon);
-  button.prepend(holder);
-}
-function prependCaret(button) {
-  const holder = createSpan({ cls: "vs-btn-caret" });
-  (0, import_obsidian19.setIcon)(holder, "chevron-down");
-  button.append(holder);
-}
-function renderPreview(body, ctx, job, persisted = false) {
-  const result = job.result;
-  if (!result) return;
-  if (persisted && !result.note && !result.summary) {
-    const card = body.createDiv({ cls: "vs-write-card" });
-    (0, import_obsidian19.setIcon)(card.createDiv({ cls: "vs-write-icon" }), "file-text");
-    const text2 = card.createDiv({ cls: "vs-write-text" });
-    text2.createDiv({ text: tr("\u6B63\u6587\u5728\u7B14\u8BB0\u91CC", "The body is in the note") });
-    if (result.video_transcript) {
-      text2.createDiv({
-        text: tr(
-          `\u8FD9\u91CC\u5B58\u7740\u65F6\u95F4\u8F74\u548C\u6587\u7A3F\uFF08${result.video_transcript.length.toLocaleString()} \u5B57\uFF09`,
-          `Kept here: the timeline and transcript (${result.video_transcript.length.toLocaleString()} characters)`
-        )
-      });
-    }
-    return;
-  }
-  const fields = [];
-  if (result.video_title) fields.push("title");
-  if (result.video_author) fields.push("author");
-  if (result.video_duration) fields.push("duration");
-  if (result.summary) fields.push("summary");
-  const diff = body.createDiv({ cls: "vs-write-card" });
-  const diffIcon = diff.createDiv({ cls: "vs-write-icon" });
-  (0, import_obsidian19.setIcon)(diffIcon, "file-diff");
-  const diffText = diff.createDiv({ cls: "vs-write-text" });
-  diffText.createDiv({
-    text: tr(
-      `\u5C06\u5199\u5165 frontmatter\uFF1A${fields.join(" \xB7 ") || "\u65E0"}`,
-      `Will write to frontmatter: ${fields.join(" \xB7 ") || "nothing"}`
-    )
-  });
-  diffText.createDiv({
-    text: tr(
-      `\u6B63\u6587 ${(result.note || result.summary || "").length.toLocaleString()} \u5B57${result.video_transcript ? ` \xB7 \u6587\u7A3F ${result.video_transcript.length.toLocaleString()} \u5B57` : ""}`,
-      `Body ${(result.note || result.summary || "").length.toLocaleString()} characters${result.video_transcript ? ` \xB7 transcript ${result.video_transcript.length.toLocaleString()} characters` : ""}`
-    )
-  });
-  const markdown = sanitizeGeneratedMarkdownActiveResources(
-    [
-      result.summary ? tr(`## \u603B\u7ED3
-
-${result.summary}`, `## Summary
-
-${result.summary}`) : "",
-      result.note ? tr(`## \u7B14\u8BB0
-
-${result.note}`, `## Notes
-
-${result.note}`) : ""
-    ].filter(Boolean).join("\n\n")
-  );
-  const markdownEl = body.createDiv({ cls: "vs-markdown" });
-  if (!markdown) {
-    markdownEl.setText(tr("\u8FD9\u6B21\u6CA1\u6709\u8FD4\u56DE\u53EF\u5199\u5165\u7684\u6B63\u6587", "Nothing writable came back this time"));
-    return;
-  }
-  void import_obsidian19.MarkdownRenderer.render(
-    ctx.plugin.app,
-    markdown.slice(0, 6e3),
-    markdownEl,
-    job.notePath || "",
-    panelComponent(ctx)
-  );
-}
-function renderRecordDetail(container, ctx, record) {
-  const entry = ctx.plugin.noteIndex.getAll().find((item) => item.basename === record.file);
-  if (entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
-  if (!entry?.cover && record.url) ctx.plugin.noteIndex.ensureCoverForUrl(record.url);
-  renderBanner(container, ctx, {
-    status: record.result,
-    platform: record.platform || entry?.platform,
-    cover: entry?.cover || ctx.plugin.noteIndex.coverForUrl(record.url),
-    duration: entry?.duration
-  });
-  const body = container.createDiv({ cls: "vs-detail-main" });
-  body.createDiv({ text: record.file, cls: "vs-detail-title" });
-  const meta = body.createDiv({ cls: "vs-meta-line" });
-  if (record.platform || entry?.platform) {
-    const pill = meta.createSpan({ cls: "vs-meta-pill" });
-    pill.createSpan({
-      text: platformLabel(record.platform || entry?.platform),
-      cls: `vs-platform ${platformClass(record.platform || entry?.platform)}`
-    });
-  }
-  meta.createSpan({
-    text: `${modeLabel(record.mode)}${record.language ? ` \xB7 ${languageLabel(record.language)}` : ""}`,
-    cls: "vs-meta-pill"
-  });
-  const time = parseLocaleTime(record.time);
-  meta.createSpan({ text: time ? formatRelative(time) : record.time, cls: "vs-meta-pill" });
-  if (record.durationMs) {
-    meta.createSpan({
-      text: tr(
-        `\u8017\u65F6 ${formatElapsed(record.durationMs)}`,
-        `Took ${formatElapsed(record.durationMs)}`
-      ),
-      cls: "vs-meta-pill"
-    });
-  }
-  if (record.url) body.createDiv({ text: record.url, cls: "vs-meta-link" });
-  if (record.error) {
-    const errorBox = body.createDiv({ cls: "vs-error-box" });
-    const icon = errorBox.createDiv({ cls: "vs-error-icon" });
-    (0, import_obsidian19.setIcon)(icon, "alert-triangle");
-    errorBox.createDiv({ text: record.error, cls: "vs-error-text" });
-  } else if (record.result === "error") {
-    body.createDiv({
-      text: tr(
-        "\u8FD9\u6761\u8BB0\u5F55\u662F\u65E7\u7248\u672C\u5199\u7684\uFF0C\u6CA1\u6709\u4FDD\u5B58\u5931\u8D25\u539F\u56E0\u3002\u91CD\u8DD1\u4E00\u6B21\u5C31\u80FD\u770B\u5230\u5177\u4F53\u9519\u8BEF\u3002",
-        "This record was written by an older version without the failure reason. Run it again to see the error."
-      ),
-      cls: "vs-hint"
-    });
-  }
-  const actions = body.createDiv({ cls: "vs-detail-actions" });
-  const file = ctx.plugin.resolveHistoryNote(record);
-  if (file) {
-    textButton(
-      actions,
-      tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
-      fire(() => ctx.openNote(file.path)),
-      "is-primary is-fill"
-    );
-    textButton(
-      actions,
-      tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)"),
-      fire(async () => {
-        await ctx.plugin.jobService.submitRerun(file, { ...ctx.submitOptions(), useCache: false });
-        ctx.closeDetail();
-      })
-    );
-  } else {
-    body.createDiv({
-      text: tr(
-        `\u8FD9\u7BC7\u7B14\u8BB0\u540E\u6765\u6539\u540D\u3001\u79FB\u8D70\u6216\u5220\u6389\u4E86\uFF0C\u8BB0\u5F55\u91CC\u53EA\u7559\u4E86\u5F53\u65F6\u7684\u540D\u5B57\uFF1A${record.file}`,
-        `The note was renamed, moved or deleted since; the record only kept its name then: ${record.file}`
-      ),
-      cls: "vs-hint"
-    });
-  }
-}
-function safeCoverUrl2(value) {
-  if (typeof value !== "string") return void 0;
-  const cover = value.trim();
-  if (!cover) return void 0;
-  return normalizeRemoteCoverUrl(cover);
-}
-function renderLogs(container, job) {
-  const box = container.createDiv({ cls: "vs-log-box" });
-  if (job.logs.length === 0) {
-    emptyState(
-      box,
-      "file-clock",
-      tr("\u6CA1\u6709\u65E5\u5FD7", "No log"),
-      tr("\u53EA\u6709\u4F1A\u4E0A\u62A5\u8FDB\u5EA6\u7684\u540E\u7AEF\u624D\u4F1A\u5199\u65E5\u5FD7", "Only backends that report progress write a log")
-    );
-    return;
-  }
-  job.logs.slice().reverse().forEach((entry) => {
-    const line = box.createDiv({ cls: "vs-log-line" });
-    line.createSpan({
-      text: new Date(entry.time).toLocaleTimeString("zh-CN"),
-      cls: "vs-log-time"
-    });
-    line.createSpan({ text: entry.text, cls: "vs-log-text" });
-  });
-}
-function renderText(container, text2, empty) {
-  if (!text2) {
-    container.createDiv({ text: empty, cls: "vs-hint" });
-    return;
-  }
-  container.createEl("pre", { text: text2.slice(0, 2e4), cls: "vs-pre" });
-}
-function isCookieError(error) {
-  return /cookie|登录|login|403|需要验证/i.test(error);
-}
-function openCookiesFolder(ctx) {
-  const path = ctx.plugin.settings.cookiesDirPath;
-  if (!path) {
-    new import_obsidian19.Notice(
-      tr(
-        "\u8FD8\u6CA1\u914D\u7F6E cookies \u76EE\u5F55\uFF0C\u5148\u53BB\u63D2\u4EF6\u8BBE\u7F6E\u91CC\u586B",
-        "No cookies folder yet; set it in the plugin settings first"
-      )
-    );
-    return;
-  }
-  if (!openPathInSystem(path)) {
-    new import_obsidian19.Notice(tr(`cookies \u76EE\u5F55\uFF1A${path}`, `Cookies folder: ${path}`));
-  }
-}
-function panelComponent(ctx) {
-  const component = new import_obsidian19.Component();
-  component.load();
-  ctx.registerPanelCleanup(() => component.unload());
-  return component;
-}
-
-// views/VideoSummaryView.ts
-var VIDEO_SUMMARY_VIEW_TYPE = "video-summary-view";
-var VideoSummaryView = class extends import_obsidian20.ItemView {
-  constructor(leaf, plugin) {
-    super(leaf);
-    this.actionHeaderEl = null;
-    this.panelEl = null;
-    this.unsubscribe = [];
-    this.renderQueued = false;
-    this.tickTimer = null;
-    this.resizeObserver = null;
-    this.lastActiveFilePath = "";
-    this.backend = "is-unknown";
-    this.panelCleanup = [];
-    this.headerQueued = false;
-    this.headerCleanup = [];
-    /** The bar changed while hidden (library or detail page); draw it when it shows again. */
-    this.headerStale = false;
-    this.plugin = plugin;
-    this.state = {
-      inputDraft: "",
-      transcriptDraft: "",
-      localFileDraft: "",
-      tab: plugin.settings.activePanelTab || "jobs",
-      detail: null,
-      detailTab: "preview",
-      librarySearch: "",
-      libraryFilter: plugin.settings.statusFilterValue || "all",
-      librarySort: plugin.settings.fileListSortBy || "mtime-desc",
-      ignoreCache: false,
-      advancedOpen: false,
-      partsEnabled: false,
-      partsStart: 1,
-      partsEnd: 5
-    };
-  }
-  getViewType() {
-    return VIDEO_SUMMARY_VIEW_TYPE;
-  }
-  getDisplayText() {
-    return tr("\u89C6\u9891\u603B\u7ED3", "Video summary");
-  }
-  getIcon() {
-    return "video";
-  }
-  async onOpen() {
-    const container = this.containerEl.children[1];
-    container.empty();
-    container.addClass("video-summary-view", "ap", "ap-view");
-    this.applySignature();
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = new ResizeObserver(([entry]) => {
-      const width = entry?.contentRect.width ?? container.clientWidth;
-      container.toggleClass("is-narrow", width <= 520);
-      container.toggleClass("is-tiny", width <= 260);
-    });
-    this.resizeObserver.observe(container);
-    container.toggleClass("is-narrow", container.clientWidth <= 520);
-    container.toggleClass("is-tiny", container.clientWidth <= 260);
-    const markActionsFocus = (event, focused) => {
-      const actions = event.target.closest(".vs-row-actions");
-      if (!actions) return;
-      if (!focused && actions.contains(event.relatedTarget)) return;
-      actions.closest(".vs-row")?.toggleClass("is-actions-focused", focused);
-    };
-    this.registerDomEvent(container, "focusin", (event) => markActionsFocus(event, true));
-    this.registerDomEvent(container, "focusout", (event) => markActionsFocus(event, false));
-    this.actionHeaderEl = container.createDiv({ cls: "vs-top" });
-    this.panelEl = container.createDiv({ cls: "vs-panels" });
-    this.unsubscribe.push(this.plugin.jobs.subscribe(() => this.schedulePanelRender()));
-    this.unsubscribe.push(this.plugin.noteIndex.subscribe(() => this.schedulePanelRender()));
-    this.registerEvent(
-      this.app.workspace.on("active-leaf-change", () => {
-        const path = this.app.workspace.getActiveFile()?.path ?? "";
-        if (path === this.lastActiveFilePath) return;
-        this.lastActiveFilePath = path;
-        this.scheduleHeaderRender();
-      })
-    );
-    this.tickTimer = window.setInterval(() => {
-      if (this.plugin.jobs.getActive().length > 0 && this.state.tab === "jobs" && !this.state.detail) {
-        this.schedulePanelRender();
-      }
-    }, 1e3);
-    this.renderAll();
-  }
-  /** Signature layer: the panel's one number in serif italic, as the setting says. */
-  applySignature() {
-    this.containerEl.children[1]?.toggleClass(
-      "ap-signed",
-      this.plugin.settings.serifNumbers !== false
-    );
-  }
-  async onClose() {
-    disconnectLibraryCoverObserver();
-    this.cleanupHeaderResources();
-    this.unsubscribe.forEach((off) => off());
-    this.unsubscribe = [];
-    if (this.tickTimer !== null) {
-      window.clearInterval(this.tickTimer);
-      this.tickTimer = null;
-    }
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
-    this.cleanupPanelResources();
-  }
-  /** 兼容旧调用方（main.ts 里的 refreshVideoSummaryView） */
-  async refreshView() {
-    this.renderAll();
-  }
-  /** 把一批链接放进添加框，由用户选模式后再点开始。 */
-  prefillInput(text2) {
-    this.state.inputDraft = text2;
-    this.state.detail = null;
-    this.renderAll();
-  }
-  /** Open a persisted artifact and optionally seek its synchronized reader. */
-  openArtifact(notePath, artifactId, seekSeconds) {
-    this.state.tab = "library";
-    this.state.detail = { kind: "note", path: notePath, artifactId };
-    this.state.detailTab = "reader";
-    this.state.readerSeekSeconds = typeof seekSeconds === "number" && Number.isFinite(seekSeconds) ? Math.max(0, seekSeconds) : void 0;
-    this.renderPanels();
-  }
-  context() {
-    return {
-      plugin: this.plugin,
-      state: this.state,
-      backendState: () => this.backend,
-      setBackendState: (state) => {
-        this.backend = state;
-      },
-      renderPanels: () => this.renderPanels(),
-      renderAll: () => this.renderAll(),
-      openNote: (path) => this.openNote(path),
-      openDetail: (ref) => {
-        this.state.detail = ref;
-        this.state.detailTab = ref.kind === "note" ? "reader" : "preview";
-        this.renderPanels();
-      },
-      closeDetail: () => {
-        this.state.detail = null;
-        this.renderPanels();
-      },
-      submitOptions: () => ({
-        mode: this.plugin.settings.defaultMode,
-        language: this.plugin.settings.defaultLanguage,
-        useCache: this.plugin.settings.enableCache && !this.state.ignoreCache,
-        previewBeforeWrite: this.plugin.settings.previewBeforeWrite === true,
-        processingDepth: this.plugin.settings.defaultProcessingDepth,
-        contentType: this.plugin.settings.defaultContentType,
-        autoRoute: this.plugin.settings.autoRouteContent,
-        attentionAssessment: this.plugin.settings.attentionAssessmentEnabled,
-        generateLearning: this.plugin.settings.generateLearningArtifacts
-      }),
-      registerPanelCleanup: (cleanup) => {
-        this.panelCleanup.push(cleanup);
-      },
-      registerHeaderCleanup: (cleanup) => {
-        this.headerCleanup.push(cleanup);
-      }
-    };
-  }
-  renderAll() {
-    if (!this.actionHeaderEl) return;
-    this.syncHeaderVisibility();
-    this.renderHeaderNow();
-    this.renderPanels();
-  }
-  scheduleHeaderRender() {
-    if (this.headerQueued) return;
-    this.headerQueued = true;
-    nextFrame(() => {
-      this.headerQueued = false;
-      this.renderHeaderNow();
-    });
-  }
-  /**
-   * Draws the top bar. While it is hidden nothing is drawn: switching notes on the library page
-   * used to rebuild the hidden input box, and its height measurement forced a layout on every
-   * note open. Each draw first drops the listeners the previous one added.
-   */
-  renderHeaderNow() {
-    const header = this.actionHeaderEl;
-    if (!header) return;
-    if (header.hasAttribute("hidden")) {
-      this.headerStale = true;
-      return;
-    }
-    this.headerStale = false;
-    this.cleanupHeaderResources();
-    header.empty();
-    renderActionBar(header, this.context());
-  }
-  cleanupHeaderResources() {
-    this.headerCleanup.splice(0).forEach((cleanup) => {
-      try {
-        cleanup();
-      } catch (error) {
-        console.warn("[Video Summary] \u9876\u90E8\u680F\u6E05\u7406\u5931\u8D25", error);
-      }
-    });
-  }
-  syncHeaderVisibility() {
-    this.actionHeaderEl?.toggleAttribute(
-      "hidden",
-      this.state.tab === "library" || this.state.detail !== null
-    );
-  }
-  schedulePanelRender() {
-    if (this.renderQueued) return;
-    this.renderQueued = true;
-    nextFrame(() => {
-      this.renderQueued = false;
-      this.renderPanels();
-    });
-  }
-  renderPanels() {
-    const panel = this.panelEl;
-    if (!panel) return;
-    const scrollTop = panel.scrollTop;
-    this.cleanupPanelResources();
-    disconnectLibraryCoverObserver();
-    panel.empty();
-    this.syncHeaderVisibility();
-    if (this.headerStale && !this.actionHeaderEl?.hasAttribute("hidden")) this.renderHeaderNow();
-    if (this.state.detail) {
-      panel.scrollTop = 0;
-      renderDetailPanel(panel, this.context());
-      return;
-    }
-    this.renderTabs(panel);
-    const body = panel.createDiv({ cls: "vs-panel-body" });
-    if (this.state.tab === "library") {
-      renderLibraryPanel(body, this.context());
-    } else {
-      renderJobsPanel(body, this.context());
-    }
-    panel.scrollTop = scrollTop;
-  }
-  renderTabs(panel) {
-    const activeCount = this.plugin.jobs.getActive().length + this.plugin.jobs.countByState("review");
-    const libraryCount = this.plugin.noteIndex.getAll().length;
-    const tabs = [
-      ["jobs", tr("\u4EFB\u52A1", "Jobs"), activeCount > 0 ? String(activeCount) : void 0],
-      ["library", tr("\u7B14\u8BB0\u5E93", "Library"), String(libraryCount)]
-    ];
-    const wrapper = panel.createDiv({ cls: "vs-tab-row ap-bar-glass" });
-    segmented(
-      wrapper,
-      tabs.map(([value, label, count2]) => ({ value, label, count: count2 })),
-      this.state.tab,
-      fire(async (value) => {
-        this.state.tab = value;
-        this.plugin.settings.activePanelTab = value;
-        await this.plugin.saveSettings();
-        if (value === "library") resetLibraryPaging();
-        this.renderPanels();
-      })
-    );
-  }
-  async openNote(path) {
-    let file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian20.TFile)) {
-      const job = this.plugin.jobs.getAll().find((item) => item.notePath === path);
-      const artifactId = job?.result?.artifact?.artifact_id || job?.input?.artifactId;
-      if (artifactId) {
-        try {
-          const artifact = await this.plugin.artifactStore.load(artifactId);
-          const resolved = artifact?.source?.note_path;
-          if (resolved) file = this.app.vault.getAbstractFileByPath(resolved);
-          if (file instanceof import_obsidian20.TFile) relinkVideoJobs(this.plugin.jobs, path, file);
-        } catch {
-        }
-      }
-    }
-    if (!(file instanceof import_obsidian20.TFile)) {
-      new import_obsidian20.Notice(
-        tr(
-          "\u7B14\u8BB0\u5DF2\u79FB\u52A8\u6216\u91CD\u547D\u540D\uFF0C\u8BF7\u4ECE\u7B14\u8BB0\u5E93\u6253\u5F00\u3002",
-          "The note was moved or renamed; open it from the library."
-        )
-      );
-      return;
-    }
-    try {
-      const leaf = this.app.workspace.getLeaf(false);
-      await leaf.openFile(file, { active: true });
-      await this.app.workspace.revealLeaf(leaf);
-    } catch (error) {
-      new import_obsidian20.Notice(
-        tr(
-          `\u6253\u5F00\u7B14\u8BB0\u5931\u8D25\uFF1A${error instanceof Error ? errorMessage(error) : String(error)}`,
-          `Could not open the note: ${error instanceof Error ? errorMessage(error) : String(error)}`
-        )
-      );
-    }
-  }
-  cleanupPanelResources() {
-    this.panelCleanup.splice(0).forEach((cleanup) => {
-      try {
-        cleanup();
-      } catch (error) {
-        console.error("[VideoSummaryView] panel cleanup failed", error);
-      }
-    });
-  }
-};
-function nextFrame(draw) {
-  let done = false;
-  const once = () => {
-    if (done) return;
-    done = true;
-    window.clearTimeout(timer);
-    draw();
-  };
-  const timer = window.setTimeout(once, 250);
-  window.requestAnimationFrame(once);
-}
-
-// utils/FileProcessor.ts
-var import_obsidian21 = require("obsidian");
-var FileProcessor = class {
-  constructor(app, plugin) {
-    this.app = app;
-    this.plugin = plugin;
-  }
-  /**
-   * 处理单个文件
-   */
-  async processFile(file) {
-    try {
-      const leaf = this.app.workspace.getLeaf();
-      await leaf.openFile(file);
-      window.setTimeout(() => {
-        const view = leaf.view;
-        if (view instanceof import_obsidian21.MarkdownView) {
-          new VideoSummaryModal(this.app, this.plugin, view.editor, view).open();
-        }
-      }, 100);
-    } catch (error) {
-      new import_obsidian21.Notice(
-        tr(
-          `\u5904\u7406\u6587\u4EF6\u5931\u8D25: ${errorMessage(error)}`,
-          `Could not process the file: ${errorMessage(error)}`
-        )
-      );
-    }
-  }
-  /**
-   * 检查文件是否包含视频内容
-   */
-  async hasVideoContent(file) {
-    try {
-      const content = await this.app.vault.read(file);
-      return VideoUtils.hasVideoMetadata(content);
-    } catch (error) {
-      console.error(`\u8BFB\u53D6\u6587\u4EF6\u5931\u8D25: ${file.path}`, error);
-      return false;
-    }
-  }
-  /**
-   * 获取文件的处理状态
-   */
-  async getFileStatus(file) {
-    try {
-      const content = await this.app.vault.read(file);
-      return VideoUtils.getProcessingStatus(content);
-    } catch (error) {
-      console.error(`\u8BFB\u53D6\u6587\u4EF6\u72B6\u6001\u5931\u8D25: ${file.path}`, error);
-      return null;
-    }
-  }
-  /**
-   * 从文件内容中提取视频URL
-   */
-  async extractVideoUrlFromFile(file) {
-    try {
-      const content = await this.app.vault.read(file);
-      return VideoUtils.extractVideoUrl(content);
-    } catch (error) {
-      console.error(`\u4ECE\u6587\u4EF6\u63D0\u53D6\u89C6\u9891URL\u5931\u8D25: ${file.path}`, error);
-      return null;
-    }
-  }
-  /**
-   * 从文件内容中提取提供的文稿
-   */
-  async extractProvidedTranscriptFromFile(file) {
-    try {
-      const content = await this.app.vault.read(file);
-      return VideoUtils.extractProvidedTranscript(content);
-    } catch (error) {
-      console.error(`\u4ECE\u6587\u4EF6\u63D0\u53D6\u6587\u7A3F\u5931\u8D25: ${file.path}`, error);
-      return null;
-    }
-  }
-  /**
-   * 从文件内容中提取本地文件名
-   */
-  async extractLocalFileNameFromFile(file) {
-    try {
-      const content = await this.app.vault.read(file);
-      return VideoUtils.extractLocalFileName(content);
-    } catch (error) {
-      console.error(`\u4ECE\u6587\u4EF6\u63D0\u53D6\u672C\u5730\u6587\u4EF6\u540D\u5931\u8D25: ${file.path}`, error);
-      return null;
-    }
-  }
-  /**
-   * 获取所有包含视频内容的Markdown文件
-   */
-  async getVideoFiles() {
-    const markdownFiles = this.app.vault.getMarkdownFiles();
-    const videoFiles = [];
-    for (const file of markdownFiles) {
-      if (await this.hasVideoContent(file)) {
-        videoFiles.push(file);
-      }
-    }
-    return videoFiles;
-  }
-  /**
-   * 按状态分组文件
-   */
-  async groupFilesByStatus(files) {
-    const groups = {
-      pending: [],
-      processing: [],
-      completed: [],
-      error: []
-    };
-    for (const file of files) {
-      const status = await this.getFileStatus(file);
-      if (!status || status === "pending") {
-        groups.pending.push(file);
-      } else if (status === "running") {
-        groups.processing.push(file);
-      } else if (status === "error") {
-        groups.error.push(file);
-      } else {
-        groups.completed.push(file);
-      }
-    }
-    return groups;
-  }
-  /**
-   * 获取文件统计信息
-   */
-  async getFileStatistics() {
-    const videoFiles = await this.getVideoFiles();
-    const groups = await this.groupFilesByStatus(videoFiles);
-    return {
-      total: videoFiles.length,
-      pending: groups.pending.length,
-      processing: groups.processing.length,
-      completed: groups.completed.length,
-      error: groups.error.length
-    };
-  }
-};
-
-// utils/NoteProcessor.ts
-var import_obsidian22 = require("obsidian");
-
-// utils/noteCssClass.ts
-function withCssClass(fm, cssClass) {
-  const name = cssClass.trim();
-  if (!/^[A-Za-z][\w-]*$/.test(name)) return;
-  const raw = fm.cssclasses ?? fm.cssclass;
-  const list2 = (Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[\s,]+/) : []).map((value) => String(value).trim()).filter(Boolean);
-  if (!list2.includes(name)) list2.push(name);
-  delete fm.cssclass;
-  fm.cssclasses = list2;
-}
-
-// utils/noteProperties.ts
-var LIST_KEYS = /* @__PURE__ */ new Set(["tags", "aliases", "cssclasses"]);
-var KEY_PATTERN = /^[A-Za-z_぀-ヿ一-鿿][\w぀-ヿ一-鿿-]*$/;
-var RESERVED_KEYS = /* @__PURE__ */ new Set([
-  "status",
-  "link",
-  "local_file",
-  "provided_transcript",
-  "summary",
-  "source_type",
-  "date",
-  "updated",
-  "processing_error",
-  "processing_error_code",
-  "processing_error_at"
-]);
-function isReserved(key) {
-  return RESERVED_KEYS.has(key) || key.startsWith("video_");
-}
-function defaultsForSource(defaults, isArticle, articleTags) {
-  if (!isArticle) return defaults;
-  const rest = defaults.filter((item) => item.key !== "tags");
-  const tags = splitList("tags", articleTags || "");
-  return tags.length ? [...rest, { key: "tags", values: tags, list: true }] : rest;
-}
-function isArticleNote(frontmatter) {
-  const filled = (value) => typeof value === "string" && value.trim() !== "";
-  if (frontmatter.source_type === "article") return true;
-  return !filled(frontmatter.link) && !filled(frontmatter.local_file);
-}
-function parseDefaultProperties(text2) {
-  const byKey = /* @__PURE__ */ new Map();
-  for (const rawLine of (text2 || "").split("\n")) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-    const colon = line.indexOf(":");
-    if (colon <= 0) continue;
-    const key = line.slice(0, colon).trim();
-    const value = line.slice(colon + 1).trim();
-    if (!KEY_PATTERN.test(key) || isReserved(key) || !value) continue;
-    const list2 = LIST_KEYS.has(key);
-    const values = list2 ? splitList(key, value) : [value];
-    if (values.length === 0) continue;
-    const existing = byKey.get(key);
-    if (existing && list2) {
-      for (const item of values) if (!existing.values.includes(item)) existing.values.push(item);
-    } else if (!existing) {
-      byKey.set(key, { key, values, list: list2 });
-    }
-  }
-  return Array.from(byKey.values());
-}
-function fill(value, values) {
-  let missing = false;
-  const filled = value.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_match, name) => {
-    const text2 = (values[name] || "").replace(/\s+/g, " ").trim();
-    if (!text2) missing = true;
-    return text2;
-  });
-  return missing ? "" : filled.trim();
-}
-function applyDefaultProperties(fm, rawDefaults, values = {}) {
-  let changed = false;
-  const defaults = rawDefaults.map((property) => ({
-    ...property,
-    values: property.values.map((value) => fill(value, values)).filter(Boolean)
-  })).filter((property) => property.values.length > 0);
-  for (const property of defaults) {
-    if (property.list) {
-      const current2 = toList(fm[property.key]);
-      const merged = [...current2];
-      for (const item of property.values) if (!merged.includes(item)) merged.push(item);
-      if (merged.length !== current2.length || !Array.isArray(fm[property.key])) {
-        fm[property.key] = merged;
-        changed = true;
-      }
-      continue;
-    }
-    const current = fm[property.key];
-    const empty = current === void 0 || current === null || typeof current === "string" && current.trim() === "";
-    if (empty) {
-      fm[property.key] = property.values[0];
-      changed = true;
-    }
-  }
-  return changed;
-}
-function splitList(key, value) {
-  return value.split(/[,，]/).map((item) => item.trim()).map((item) => key === "tags" ? item.replace(/^#/, "") : item).filter(Boolean);
-}
-function toList(value) {
-  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
-  if (typeof value === "string")
-    return value.split(/[,\s]+/).map((item) => item.trim()).filter(Boolean);
-  return [];
-}
-
-// utils/successStatus.ts
-var RESERVED_SUCCESS_TEXT = /* @__PURE__ */ new Set([
-  "pending",
-  "running",
-  "error",
-  "excluded",
-  "\u{1F4FA}",
-  "\u23F3",
-  "\u26D4",
-  "\u26D4\uFE0F",
-  "\u5F85\u5904\u7406",
-  "\u5904\u7406\u4E2D",
-  "\u5904\u7406\u5931\u8D25",
-  "\u975E\u89C6\u9891\u7B14\u8BB0"
-]);
-function normalizeSuccessStatusText(value, fallback = "success") {
-  const text2 = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
-  if (!text2) return fallback;
-  return RESERVED_SUCCESS_TEXT.has(text2.toLowerCase()) ? fallback : text2;
-}
-var MIRRORED_STATUS = /* @__PURE__ */ new Set([
-  "pending",
-  "running",
-  "success",
-  "error",
-  "excluded",
-  "\u{1F4FA}",
-  "\u23F3",
-  "\u274C",
-  "\u26D4\uFE0F",
-  "\u26D4",
-  "\u5F85\u5904\u7406",
-  "\u5904\u7406\u4E2D",
-  "\u5DF2\u5904\u7406",
-  "\u5904\u7406\u5931\u8D25",
-  "\u975E\u89C6\u9891\u7B14\u8BB0"
-]);
-function shouldMirrorStatus(value, successText) {
-  const text2 = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
-  if (text2 === "") return true;
-  if (successText && text2 === successText.trim()) return true;
-  return MIRRORED_STATUS.has(text2.toLowerCase());
-}
-function writePluginStatus(fm, state, displayText, successText) {
-  const mirror = shouldMirrorStatus(fm.status, successText);
-  fm.video_summary = true;
-  if (!fm.source_type) fm.source_type = "video";
-  fm.video_summary_status = state;
-  if (mirror) fm.status = displayText;
-}
-
-// utils/themeMarks.ts
-var SUBTITLE_CLASS = "ih-sub";
-var CIRCLE_CLASS = "ih-circ";
-var DONE_STAMP_CLASS = "ih-stamp-done";
-var STAMP_CLASSES = [
-  "ih-stamp-draft",
-  "ih-stamp-final",
-  "ih-stamp-sent",
-  "ih-stamp-wait",
-  "ih-stamp-done"
-];
-var DONE_STATUS = "\u2705";
-var GENERATED_BLOCK = /<!-- video-summary-generated:start -->([\s\S]*?)<!-- video-summary-generated:end -->/;
-var SPAN = /<span class="(ih-[^"]*)">(.*?)<\/span>/g;
-var sameClass = (a, b) => a.trim().split(/\s+/).sort().join(" ") === b.trim().split(/\s+/).sort().join(" ");
-function findMark(text2, cls) {
-  for (const match of text2.matchAll(SPAN)) if (sameClass(match[1], cls)) return match[2];
-  return void 0;
-}
-function readExistingMarks(body) {
-  const generated = body.match(GENERATED_BLOCK)?.[1] ?? "";
-  const outside = body.replace(GENERATED_BLOCK, "");
-  return {
-    subOutside: findMark(outside, SUBTITLE_CLASS) !== void 0,
-    subInside: findMark(generated, SUBTITLE_CLASS),
-    circleOutside: findMark(outside, CIRCLE_CLASS) !== void 0,
-    circleInside: findMark(generated, CIRCLE_CLASS)
-  };
-}
-function markNoteBody(note, takeaway, existing = { subOutside: false, circleOutside: false }) {
-  let body = note || "";
-  const circled = /<span class="ih-circ">/.test(body);
-  if (!existing.circleOutside) {
-    if (existing.circleInside !== void 0) {
-      body = circleText(
-        body.replace(/<span class="ih-circ">(.*?)<\/span>/g, "$1"),
-        existing.circleInside
-      );
-    } else if (!circled) {
-      body = circleFirstHighlight(body);
-    }
-  }
-  if (!existing.subOutside) {
-    const line = existing.subInside !== void 0 ? existing.subInside : escapeHtml((takeaway || "").replace(/\s+/g, " ").trim());
-    if (line.trim()) body = `<span class="${SUBTITLE_CLASS}">${line}</span>
-
-${body}`;
-  }
-  return body;
-}
-function editableParts(markdown) {
-  return markdown.split(
-    /(```[\s\S]*?```|`[^`\n]*`|<span class="ih-[^"]*">.*?<\/span>|\[\[[^\]\n]*\]\])/
-  );
-}
-function replaceFirst(markdown, find, wrap) {
-  let done = false;
-  return editableParts(markdown).map((part, index) => {
-    if (done || index % 2 === 1) return part;
-    return part.replace(find, (match, text2) => {
-      if (done) return match;
-      done = true;
-      return wrap(text2);
-    });
-  }).join("");
-}
-var circle = (text2) => `<span class="${CIRCLE_CLASS}">${text2}</span>`;
-function circleFirstHighlight(markdown) {
-  return replaceFirst(markdown, /==([^=\n]+?)==/, circle);
-}
-function circleText(markdown, text2) {
-  const words = text2.trim();
-  if (!words) return markdown;
-  const escaped = words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const highlighted = replaceFirst(markdown, new RegExp(`==(${escaped})==`), circle);
-  if (highlighted !== markdown) return highlighted;
-  return replaceFirst(markdown, new RegExp(`(${escaped})`), circle);
-}
-function addDoneStamp(fm) {
-  if (typeof fm.status !== "string" || fm.status.trim() !== DONE_STATUS) return;
-  const raw = fm.cssclasses ?? fm.cssclass;
-  const list2 = (Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[\s,]+/) : []).map((value) => String(value).trim()).filter(Boolean);
-  if (list2.some((cls) => STAMP_CLASSES.includes(cls))) return;
-  if ("cssclass" in fm && !("cssclasses" in fm)) delete fm.cssclass;
-  fm.cssclasses = [...list2, DONE_STAMP_CLASS];
-}
-function escapeHtml(text2) {
-  return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-// utils/wikiLinks.ts
-function unlinkMissingNotes(markdown, exists) {
-  if (!markdown || !markdown.includes("[[")) return markdown;
-  return markdown.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, index) => index % 2 === 1 ? part : unlinkPart(part, exists)).join("");
-}
-function unlinkPart(text2, exists) {
-  return text2.replace(
-    /(!?)\[\[([^\]|\n]+?)(?:\|([^\]\n]*))?\]\]/g,
-    (match, bang, target2, shown) => {
-      if (bang) return match;
-      const linkpath = target2.split("#")[0].trim();
-      if (!linkpath || exists(linkpath)) return match;
-      const label = shown !== void 0 && shown.trim() ? shown.trim() : target2.trim();
-      return label.replace(/#/g, " \u203A ");
-    }
-  );
-}
-
-// utils/NoteProcessor.ts
-var INTERNAL_PROPERTIES = [
-  "video_transcript",
-  "video_artifact_id",
-  "video_content_type",
-  "video_attention_action",
-  "video_processing_depth",
-  // Where the extension found Bilibili frames; used once to save the pictures.
-  "video_frames",
-  "video_frame_files"
-];
-var NoteProcessor = class {
-  constructor(vault, cssClass = () => "", prefs = () => ({ successText: "success", defaultProperties: "" })) {
-    this.vault = vault;
-    this.cssClass = cssClass;
-    this.prefs = prefs;
-  }
-  /**
-   * 解析 frontmatter 与正文
-   */
-  parseFrontmatter(content) {
-    const fmMatch = content.match(/^---\n([\s\S]*?)\n---\n?/);
-    if (fmMatch) {
-      const fmText = fmMatch[1];
-      let fm = {};
-      try {
-        fm = asRecord((0, import_obsidian22.parseYaml)(fmText));
-      } catch {
-        fm = {};
-      }
-      const body = content.slice(fmMatch[0].length);
-      return { fm, body };
-    }
-    return { fm: {}, body: content };
-  }
-  /**
-   * 构建包含 frontmatter 的内容
-   */
-  buildContent(fm, body) {
-    const fmText = (0, import_obsidian22.stringifyYaml)(fm);
-    return `---
-${(fmText || "").trim()}
----
-${body}`;
-  }
-  /**
-   * 从笔记内容中提取视频链接
-   */
-  extractVideoUrl(content) {
-    const { fm, body } = this.parseFrontmatter(content);
-    const linkField = fm.link;
-    if (Array.isArray(linkField)) {
-      for (const l of linkField) {
-        if (typeof l === "string" && this.isValidVideoUrl(l)) return l;
-      }
-    } else if (typeof linkField === "string") {
-      if (this.isValidVideoUrl(linkField)) return linkField;
-    }
-    const urlRegex = /https?:\/\/[^\s<>"{}|\\^`[\]]+/g;
-    const urls = body.match(urlRegex);
-    if (urls) {
-      for (const url of urls) {
-        if (this.isValidVideoUrl(url)) return url;
-      }
-    }
-    return null;
-  }
-  /**
-   * 从笔记内容中提取现有文稿
-   */
-  extractExistingTranscript(content) {
-    const { fm } = this.parseFrontmatter(content);
-    const v = fm.video_transcript;
-    return typeof v === "string" && v.trim() ? v.trim() : null;
-  }
-  extractProvidedTranscript(content) {
-    const { fm } = this.parseFrontmatter(content);
-    const provided = fm.provided_transcript;
-    if (typeof provided === "string" && provided.trim()) {
-      return provided.trim();
-    }
-    const existing = fm.video_transcript;
-    if (typeof existing === "string" && existing.trim()) {
-      return existing.trim();
-    }
-    return readTranscriptFold(content);
-  }
-  /**
-   * 从笔记内容中提取本地文件名
-   */
-  extractLocalFileName(content) {
-    const { fm } = this.parseFrontmatter(content);
-    const v = fm.local_file;
-    return typeof v === "string" && v.trim() ? v.trim() : null;
-  }
-  /**
-   * 从笔记内容中提取多个本地文件名（逗号分隔）
-   */
-  extractLocalFileNames(content) {
-    const raw = this.extractLocalFileName(content);
-    if (!raw) return [];
-    return raw.split(",").map((f) => f.trim()).filter((f) => f.length > 0);
-  }
-  /**
-   * 从笔记内容中提取元数据
-   */
-  extractMetadata(content) {
-    const { fm } = this.parseFrontmatter(content);
-    const md = {};
-    const fields = md;
-    const copy = (k) => {
-      const v = fm[k];
-      if (typeof v === "string") fields[k] = v;
-    };
-    [
-      "status",
-      "video_summary_status",
-      "link",
-      "video_title",
-      "video_author",
-      "video_duration",
-      "video_cover",
-      "video_artifact_id",
-      "video_content_type",
-      "video_attention_action",
-      "video_processing_depth",
-      "video_review_due",
-      "summary",
-      "video_transcript",
-      "date",
-      "updated"
-    ].forEach((k) => copy(k));
-    return md;
-  }
-  /**
-   * 检查笔记是否已经包含基础视频信息（用于 info-only 批量补全）
-   * 这里的「info」主要指：视频标题 / 作者 / 时长 等基础字段
-   */
-  hasBasicVideoInfo(content) {
-    const metadata = this.extractMetadata(content);
-    return !!(metadata.video_title || metadata.video_author || metadata.video_duration);
-  }
-  /**
-   * 更新笔记内容
-   */
-  async updateNote(file, result, mode, options) {
-    const content = await this.vault.read(file);
-    const { fm, body } = this.parseFrontmatter(content);
-    fm.video_summary = true;
-    const article = isArticleNote(fm);
-    if (article && (!fm.source_type || fm.source_type === "video")) fm.source_type = "article";
-    if (!fm.source_type) fm.source_type = "video";
-    withCssClass(fm, this.cssClass());
-    const prefs = this.prefs();
-    const defaults = defaultsForSource(
-      parseDefaultProperties(prefs.defaultProperties),
-      article,
-      prefs.articleTags || ""
-    );
-    applyDefaultProperties(fm, defaults, {
-      title: result.note_title,
-      tldr: result.tldr,
-      summary: result.summary,
-      video_title: result.video_title,
-      author: result.video_author
-    });
-    const linkExists = prefs.linkExists;
-    if (linkExists && result.note) {
-      result = {
-        ...result,
-        note: unlinkMissingNotes(result.note, (linkpath) => linkExists(linkpath, file.path))
-      };
-    }
-    if (result.note) {
-      const link = typeof fm.link === "string" ? fm.link : void 0;
-      const note = result.transcript_untimed ? dropTimestamps(result.note) : linkTimestamps(result.note, link);
-      result = {
-        ...result,
-        note: closeCjkBold(quietInlineQueries(separateTables(note)))
-      };
-    }
-    if (prefs.themeMarks) {
-      addDoneStamp(fm);
-      if (result.note) {
-        const takeaway = typeof fm.tldr === "string" && fm.tldr.trim() ? fm.tldr : result.tldr;
-        result = {
-          ...result,
-          note: markNoteBody(result.note, takeaway, readExistingMarks(body))
-        };
-      }
-    }
-    for (const key of INTERNAL_PROPERTIES) delete fm[key];
-    Object.assign(fm, buildRichFrontmatterFields(result));
-    const learningItems = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
-    if (learningItems > 0 && !fm.video_review_due) {
-      fm.video_review_due = (/* @__PURE__ */ new Date()).toISOString();
-    }
-    delete fm.processing_error;
-    delete fm.processing_error_code;
-    delete fm.processing_error_at;
-    if (fm.provided_transcript) delete fm.provided_transcript;
-    if (Array.isArray(fm.tags)) {
-      fm.tags = fm.tags.filter((tag) => tag !== "video-summary/inbox");
-      if (fm.tags.length === 0) delete fm.tags;
-    }
-    for (const key of ["local_file", "video_review_due"]) {
-      if (fm[key] === null || fm[key] === "") delete fm[key];
-    }
-    let newBody = body;
-    newBody = this.removeProcessingErrorBlock(newBody);
-    const sourceUrl = typeof fm.link === "string" ? fm.link : "";
-    newBody = writeManagedKnowledgeMarkdown(
-      newBody,
-      result,
-      sourceUrl,
-      managedWriteOptionsForMode(mode)
-    );
-    const newContent = this.buildContent(fm, newBody);
-    await this.vault.process(file, (current) => {
-      if (current !== content) throw new Error("\u7B14\u8BB0\u5728\u5904\u7406\u671F\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\uFF1B\u4F60\u7684\u4FEE\u6539\u5DF2\u4FDD\u7559\u3002");
-      return newContent;
-    });
-    if (options?.autoRename) {
-      await this.renameFileToVideoTitle(
-        file,
-        result.video_title || "",
-        newBody,
-        options.conflictStrategy || "append-number"
-      );
-    }
-  }
-  /**
-   * 设置处理状态（待处理 / 处理中 / 排除）。成功请用 markProcessingSuccess。
-   */
-  async setProcessingStatus(file, status) {
-    await this.writeStatus(file, canonicalPluginStatus(status), status);
-  }
-  /** 处理成功：插件真值写 success，status 写设置里的“成功状态值”（例如 ❌ 表示待人工整理）。 */
-  async markProcessingSuccess(file, statusText) {
-    await this.writeStatus(file, "success", statusText || "success");
-  }
-  async writeStatus(file, state, displayText) {
-    const content = await this.vault.read(file);
-    const { fm, body } = this.parseFrontmatter(content);
-    writePluginStatus(fm, state, displayText, this.prefs().successText);
-    if (state === "success" && this.prefs().readingView) markReadingView(fm);
-    const newContent = this.buildContent(fm, body);
-    await this.vault.process(file, (current) => {
-      if (current !== content) throw new Error("\u7B14\u8BB0\u5728\u5904\u7406\u671F\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\uFF1B\u4F60\u7684\u4FEE\u6539\u5DF2\u4FDD\u7559\u3002");
-      return newContent;
-    });
-  }
-  async setProcessingError(file, error) {
-    const content = await this.vault.read(file);
-    const { fm, body } = this.parseFrontmatter(content);
-    const errorMessage2 = this.normalizeErrorMessage(error);
-    writePluginStatus(fm, "error", "error", this.prefs().successText);
-    fm.processing_error = errorMessage2;
-    fm.processing_error_at = (/* @__PURE__ */ new Date()).toISOString();
-    const newBody = `${this.removeProcessingErrorBlock(body).trim()}
-
-${this.buildProcessingErrorBlock(errorMessage2)}
-`;
-    const newContent = this.buildContent(fm, newBody);
-    await this.vault.process(file, (current) => {
-      if (current !== content) throw new Error("\u7B14\u8BB0\u5728\u5904\u7406\u671F\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\uFF1B\u4F60\u7684\u4FEE\u6539\u5DF2\u4FDD\u7559\u3002");
-      return newContent;
-    });
-  }
-  /**
-   * 构建视频输入对象
-   */
-  buildVideoInput(content) {
-    const input = {};
-    const url = this.extractVideoUrl(content);
-    if (url) {
-      input.url = url;
-    }
-    const providedTranscript = this.extractProvidedTranscript(content);
-    if (providedTranscript) {
-      input.transcript = providedTranscript;
-    }
-    const localFiles = this.extractLocalFileNames(content);
-    if (localFiles.length > 0) {
-      if (localFiles.length === 1) {
-        input.localFile = localFiles[0];
-      } else {
-        input.localFile = localFiles.join(", ");
-        input.localFiles = localFiles;
-        input.merge = true;
-      }
-    }
-    return input;
-  }
-  /**
-   * 检查是否为有效的视频URL
-   */
-  isValidVideoUrl(url) {
-    return SUPPORTED_PLATFORMS.some((platform) => url.includes(platform));
-  }
-  /**
-   * 更新或添加frontmatter字段
-   */
-  updateOrAddField(fmText, field, value) {
-    const regex = new RegExp(`^${field}:.*$`, "m");
-    const newValue = `"${String(value).replace(/"/g, '\\"')}"`;
-    const fieldLine = `${field}: ${newValue}`;
-    if (regex.test(fmText)) {
-      return fmText.replace(regex, fieldLine);
-    } else {
-      return `${fmText.trim()}
-${fieldLine}`;
-    }
-  }
-  /**
-   * 更新文稿字段（使用YAML block scalar格式）
-   */
-  updateTranscriptField(fmText, transcript) {
-    const transcriptBlock = `|
-  ${transcript.replace(/\n/g, "\n  ")}`;
-    const regex = /^video_transcript:[\s\S]*?(?=\n\w+:\s|$)/m;
-    const fieldLine = `video_transcript: ${transcriptBlock}`;
-    if (regex.test(fmText)) {
-      return fmText.replace(regex, fieldLine);
-    } else {
-      return `${fmText}
-${fieldLine}`;
-    }
-  }
-  /**
-   * 移除frontmatter字段
-   */
-  removeField(fmText, field) {
-    const regex = new RegExp(`^${field}:.*$\\n?`, "gm");
-    return fmText.replace(regex, "").replace(/\n\n+/g, "\n").trim();
-  }
-  normalizeErrorMessage(error) {
-    if (error instanceof Error) return errorMessage(error);
-    return typeof error === "string" && error ? error : "\u672A\u77E5\u9519\u8BEF";
-  }
-  buildProcessingErrorBlock(errorMessage2) {
-    const lines = errorMessage2.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim().split("\n").map((line) => `> ${line}`).join("\n");
-    return [
-      "<!-- video-summary-error:start -->",
-      "## \u5904\u7406\u9519\u8BEF",
-      "> [!failure] \u89C6\u9891\u5904\u7406\u5931\u8D25",
-      lines || "> \u672A\u77E5\u9519\u8BEF",
-      ">",
-      "> \u51FA\u9519\u7684\u6B65\u9AA4\u53EF\u4EE5\u5728 n8n \u7684 Executions \u9875\u9762\u67E5\u770B\uFF1Ahttp://127.0.0.1:5678/home/executions",
-      "<!-- video-summary-error:end -->"
-    ].join("\n");
-  }
-  removeProcessingErrorBlock(body) {
-    return body.replace(
-      /\n?<!-- video-summary-error:start -->[\s\S]*?<!-- video-summary-error:end -->\n?/g,
-      "\n"
-    ).replace(/\n{3,}/g, "\n\n");
-  }
-  /**
-   * 检查笔记是否包含视频内容
-   */
-  hasVideoContent(content) {
-    return !!this.extractVideoUrl(content) || !!this.extractProvidedTranscript(content) || !!this.extractLocalFileName(content);
-  }
-  /**
-   * 获取笔记的处理状态
-   */
-  getProcessingStatus(content) {
-    const metadata = this.extractMetadata(content);
-    return metadata.video_summary_status || metadata.status || null;
-  }
-  /**
-   * 检查笔记是否需要处理
-   */
-  needsProcessing(content) {
-    const status = this.getProcessingStatus(content);
-    return !status || status === "error" || status === "running";
-  }
-  /**
-   * 从正文中提取标题
-   */
-  extractBodyTitle(body) {
-    const bodyOnly = body.replace(/^---\n[\s\S]*?\n---\n/, "");
-    const titleMatch = bodyOnly.match(/^#\s+(.+)$/m);
-    if (titleMatch) {
-      return titleMatch[1].trim();
-    }
-    const h2Match = bodyOnly.match(/^##\s+(.+)$/m);
-    if (h2Match) {
-      return h2Match[1].trim();
-    }
-    const h3Match = bodyOnly.match(/^###\s+(.+)$/m);
-    if (h3Match) {
-      return h3Match[1].trim();
-    }
-    const lines = bodyOnly.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
-    if (lines.length > 0) {
-      return lines[0].slice(0, 80);
-    }
-    return null;
-  }
-  /**
-   * 根据video_title或正文标题重命名文件
-   */
-  async renameFileToVideoTitle(file, videoTitle, body, strategy = "append-number") {
-    try {
-      let titleToUse = "";
-      if (videoTitle && videoTitle.trim()) {
-        titleToUse = videoTitle.trim();
-      } else {
-        const bodyTitle = this.extractBodyTitle(body);
-        if (bodyTitle && bodyTitle.trim()) {
-          titleToUse = bodyTitle.trim();
-        } else {
-          return;
-        }
-      }
-      const cleanTitle = fileTitle(titleToUse);
-      if (!cleanTitle) {
-        return;
-      }
-      const newFileName = `${cleanTitle}.md`;
-      if (file.parent && file.parent.path !== "") {
-        const newPath = `${file.parent.path}/${newFileName}`;
-        if (newPath === file.path) {
-          return;
-        }
-        let targetPath = newPath;
-        const exists = (p) => !!this.vault.getAbstractFileByPath(p);
-        if (exists(targetPath)) {
-          if (strategy === "skip") {
-            return;
-          }
-          if (strategy === "append-date") {
-            const date = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-            targetPath = `${file.parent.path}/${cleanTitle} ${date}.md`;
-            if (exists(targetPath)) {
-              strategy = "append-number";
-            }
-          }
-          if (strategy === "append-number") {
-            const taken = (p) => exists(p) && p !== file.path;
-            let index = 1;
-            while (taken(`${file.parent.path}/${cleanTitle} (${index}).md`)) index++;
-            targetPath = `${file.parent.path}/${cleanTitle} (${index}).md`;
-          }
-        }
-        await this.vault.rename(file, targetPath);
-      } else {
-        let targetPath = newFileName;
-        if (targetPath === file.path) {
-          return;
-        }
-        const exists = (p) => !!this.vault.getAbstractFileByPath(p);
-        if (exists(targetPath)) {
-          if (strategy === "skip") {
-            return;
-          }
-          if (strategy === "append-date") {
-            const date = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-            targetPath = `${cleanTitle} ${date}.md`;
-            if (exists(targetPath)) {
-              strategy = "append-number";
-            }
-          }
-          if (strategy === "append-number") {
-            const taken = (p) => exists(p) && p !== file.path;
-            let index = 1;
-            while (taken(`${cleanTitle} (${index}).md`)) index++;
-            targetPath = `${cleanTitle} (${index}).md`;
-          }
-        }
-        await this.vault.rename(file, targetPath);
-      }
-    } catch (error) {
-      console.error(`\u91CD\u547D\u540D\u6587\u4EF6\u5931\u8D25: ${errorMessage(error)}`);
-    }
-  }
-};
-function canonicalPluginStatus(value) {
-  const status = String(value || "").trim().toLowerCase();
-  if (status === "pending" || status === "\u{1F4FA}" || status === "\u5F85\u5904\u7406") return "pending";
-  if (status === "running" || status === "\u23F3" || status === "\u5904\u7406\u4E2D") return "running";
-  if (status === "error" || status === "\u274C" || status === "\u5904\u7406\u5931\u8D25") return "error";
-  if (status === "excluded" || status.includes("\u26D4") || status === "\u975E\u89C6\u9891\u7B14\u8BB0") return "excluded";
-  return "success";
-}
-
-// core/SafeFiles.ts
-function asideName(path, kind, now) {
-  const dot = path.lastIndexOf(".");
-  const slash = path.lastIndexOf("/");
-  const stem = dot > slash ? path.slice(0, dot) : path;
-  const ext = dot > slash ? path.slice(dot) : "";
-  return `${stem}.${kind}-${now}${ext}`;
-}
-async function readJsonGuarded(adapter, path, now = Date.now()) {
-  const tmp = `${path}.tmp`;
-  let present;
-  try {
-    present = await adapter.exists(path);
-  } catch {
-    return { state: "unreadable", backup: null };
-  }
-  if (!present) {
-    const recovered = await readParsed(adapter, tmp);
-    if (recovered === void 0) return { state: "missing" };
-    await adapter.rename(tmp, path).catch(() => void 0);
-    return { state: "ok", value: recovered, recovered: true };
-  }
-  const value = await readParsed(adapter, path);
-  if (value !== void 0) return { state: "ok", value };
-  const backup = asideName(path, "unreadable", now);
-  try {
-    await adapter.rename(path, backup);
-    return { state: "unreadable", backup };
-  } catch {
-    return { state: "unreadable", backup: null };
-  }
-}
-async function readParsed(adapter, path) {
-  try {
-    if (!await adapter.exists(path)) return void 0;
-    const raw = await adapter.read(path);
-    return raw.trim() ? JSON.parse(raw) : void 0;
-  } catch {
-    return void 0;
-  }
-}
-var SaveCheckError = class extends Error {
-  constructor(path) {
-    super(`${path} did not read back as written`);
-    this.name = "SaveCheckError";
-  }
-};
-async function writeJsonChecked(adapter, path, text2) {
-  const tmp = `${path}.tmp`;
-  await adapter.write(tmp, text2);
-  if (await adapter.read(tmp) !== text2) throw new SaveCheckError(tmp);
-  if (await adapter.exists(path)) await adapter.remove(path);
-  await adapter.rename(tmp, path);
-  if (await adapter.read(path) !== text2) throw new SaveCheckError(path);
-}
-function sameJson(raw, expected) {
-  try {
-    return JSON.stringify(JSON.parse(raw)) === JSON.stringify(expected);
-  } catch {
-    return false;
-  }
-}
-
-// core/PendingResults.ts
-var WriteFailedError = class extends Error {
-  constructor(message, result) {
-    super(message);
-    this.result = result;
-    this.name = "WriteFailedError";
-  }
-};
-var PendingResults = class {
-  constructor(adapter, dir) {
-    this.adapter = adapter;
-    this.dir = dir;
-  }
-  path(id) {
-    return `${this.dir}/${id.replace(/[^\w-]/g, "_")}.json`;
-  }
-  async save(job, result, error) {
-    if (!await this.adapter.exists(this.dir)) await this.adapter.mkdir(this.dir);
-    const record = {
-      version: 1,
-      savedAt: Date.now(),
-      job: {
-        id: job.id,
-        title: job.title,
-        notePath: job.notePath,
-        input: job.input,
-        mode: job.mode,
-        language: job.language,
-        platform: job.platform,
-        lite: job.lite,
-        noteCtime: job.noteCtime
-      },
-      result,
-      ...error ? { error } : {}
-    };
-    await writeJsonChecked(this.adapter, this.path(job.id), JSON.stringify(record));
-  }
-  async remove(id) {
-    const path = this.path(id);
-    if (await this.adapter.exists(path)) await this.adapter.remove(path);
-  }
-  /** Every kept result, oldest first; files that do not parse are set aside by readJsonGuarded. */
-  async list() {
-    if (!await this.adapter.exists(this.dir)) return [];
-    const { files } = await this.adapter.list(this.dir);
-    const records = [];
-    for (const file of files.filter((name) => /\.json$/.test(name))) {
-      const read = await readJsonGuarded(this.adapter, file);
-      if (read.state !== "ok") continue;
-      const record = read.value;
-      if (record?.version === 1 && record.job?.id && record.result) {
-        records.push(record);
-      }
-    }
-    return records.sort((a, b) => a.savedAt - b.savedAt);
-  }
-};
-
-// core/JobStore.ts
-var JobStore = class {
-  constructor() {
-    this.jobs = [];
-    this.listeners = /* @__PURE__ */ new Set();
-    /** Told about each new piece of a light-tier note, without redrawing the whole panel. */
-    this.liveListeners = /* @__PURE__ */ new Set();
-    this.runner = null;
-    this.running = 0;
-    this.seq = 0;
-    this.concurrency = 2;
-    this.cancelled = /* @__PURE__ */ new Set();
-    this.held = false;
-  }
-  /**
-   * 后端不在时按住队列：排队的任务留着不发，放开后按原顺序接着跑。
-   * 已经在跑的任务不受影响。
-   */
-  setHeld(held) {
-    if (this.held === held) return;
-    this.held = held;
-    this.emit();
-    if (!held) this.pump();
-  }
-  isHeld() {
-    return this.held;
-  }
-  setRunner(runner) {
-    this.runner = runner;
-  }
-  setConcurrency(value) {
-    this.concurrency = Math.max(1, value || 1);
-    this.pump();
-  }
-  subscribe(listener) {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-  subscribeLive(listener) {
-    this.liveListeners.add(listener);
-    return () => this.liveListeners.delete(listener);
-  }
-  emit() {
-    this.listeners.forEach((listener) => {
-      try {
-        listener();
-      } catch (error) {
-        console.error("[JobStore] listener failed", error);
-      }
-    });
-  }
-  getAll() {
-    return this.jobs;
-  }
-  get(id) {
-    return this.jobs.find((job) => job.id === id);
-  }
-  getActive() {
-    return this.jobs.filter((job) => job.state === "queued" || job.state === "running");
-  }
-  countByState(state) {
-    return this.jobs.filter((job) => job.state === state).length;
-  }
-  enqueue(spec) {
-    const job = {
-      id: `job-${Date.now().toString(36)}-${this.seq += 1}`,
-      title: spec.title,
-      notePath: spec.notePath,
-      noteCtime: spec.noteCtime,
-      input: spec.input,
-      mode: spec.mode,
-      language: spec.language,
-      useCache: spec.useCache,
-      platform: spec.platform,
-      awaitingWrite: spec.awaitingWrite === true,
-      lite: spec.lite === true,
-      state: "queued",
-      createdAt: Date.now(),
-      logs: []
-    };
-    this.jobs.unshift(job);
-    this.emit();
-    this.pump();
-    return job;
-  }
-  /** A result kept from an earlier session (PendingResults): back as ready to write. */
-  restore(record) {
-    const existing = this.get(record.job.id);
-    if (existing) return existing;
-    const job = {
-      ...record.job,
-      useCache: false,
-      state: "review",
-      result: record.result,
-      writeFailed: true,
-      error: record.error,
-      createdAt: record.savedAt,
-      endedAt: record.savedAt,
-      logs: []
-    };
-    this.jobs.push(job);
-    this.emit();
-    return job;
-  }
-  /** 等一个任务跑到终态（命令面板走的是同步语义，需要等结果） */
-  waitFor(id) {
-    const terminal = (state) => state === "success" || state === "error" || state === "cancelled" || state === "review";
-    const current = this.get(id);
-    if (!current || terminal(current.state)) return Promise.resolve(current);
-    return new Promise((resolve) => {
-      const off = this.subscribe(() => {
-        const job = this.get(id);
-        if (!job || terminal(job.state)) {
-          off();
-          resolve(job);
-        }
-      });
-    });
-  }
-  update(id, patch) {
-    const job = this.get(id);
-    if (!job) return;
-    Object.assign(job, patch);
-    this.emit();
-  }
-  log(id, text2) {
-    const job = this.get(id);
-    if (!job) return;
-    job.logs.push({ time: Date.now(), text: text2 });
-    if (job.logs.length > 200) job.logs.shift();
-    this.emit();
-  }
-  cancel(id) {
-    const job = this.get(id);
-    if (!job) return;
-    if (job.state === "queued") {
-      job.state = "cancelled";
-      job.endedAt = Date.now();
-      this.emit();
-      return;
-    }
-    if (job.state === "running") {
-      this.cancelled.add(id);
-      this.log(id, "\u5DF2\u8BF7\u6C42\u53D6\u6D88");
-    }
-  }
-  isCancelRequested(id) {
-    return this.cancelled.has(id);
-  }
-  retry(id) {
-    const job = this.get(id);
-    if (!job) return;
-    this.cancelled.delete(id);
-    job.state = "queued";
-    job.error = void 0;
-    job.result = void 0;
-    job.stageLabel = void 0;
-    job.progress = void 0;
-    job.startedAt = void 0;
-    job.endedAt = void 0;
-    job.useCache = false;
-    this.log(id, "\u91CD\u65B0\u6392\u961F\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09");
-    this.emit();
-    this.pump();
-  }
-  /**
-   * 链接拿不到文稿时，用户贴的文稿接着跑同一个任务：标题、目标笔记和来源链接都不变，后端不再下载或转写。
-   */
-  retryWithTranscript(id, transcript) {
-    const job = this.get(id);
-    const text2 = transcript.trim();
-    if (!job || !text2) return;
-    const source = job.input.url || job.input.sourceUrl;
-    job.input = {
-      ...job.input,
-      url: void 0,
-      localFile: void 0,
-      localFiles: void 0,
-      sourceUrl: source,
-      transcript: text2
-    };
-    this.log(id, "\u6539\u7528\u7C98\u8D34\u7684\u6587\u7A3F");
-    this.retry(id);
-  }
-  remove(id) {
-    this.jobs = this.jobs.filter((job) => job.id !== id);
-    this.cancelled.delete(id);
-    this.emit();
-  }
-  clearFinished() {
-    this.jobs = this.jobs.filter(
-      (job) => job.state === "queued" || job.state === "running" || job.state === "review"
-    );
-    this.emit();
-  }
-  pump() {
-    if (!this.runner) return;
-    while (this.running < this.concurrency) {
-      const next = this.jobs.filter((job) => job.state === "queued" && (!this.held || job.lite)).pop();
-      if (!next) return;
-      void this.run(next);
-    }
-  }
-  async run(job) {
-    if (!this.runner) return;
-    this.running += 1;
-    job.state = "running";
-    job.startedAt = Date.now();
-    job.error = void 0;
-    this.emit();
-    try {
-      const result = await this.runner(job, (progress) => {
-        const textOnly = progress.liveText !== void 0 && !!job.liveText && !!progress.liveText && !progress.message && progress.progress === void 0 && (progress.stageLabel === void 0 || progress.stageLabel === job.stageLabel);
-        if (progress.stageLabel !== void 0) job.stageLabel = progress.stageLabel;
-        if (progress.progress !== void 0) job.progress = progress.progress;
-        if (progress.liveText !== void 0) job.liveText = progress.liveText;
-        if (textOnly) {
-          const text2 = job.liveText || "";
-          this.liveListeners.forEach((listener) => listener(job.id, text2));
-          return;
-        }
-        if (progress.message) this.log(job.id, progress.message);
-        this.emit();
-      });
-      if (this.cancelled.has(job.id)) {
-        job.state = "cancelled";
-      } else {
-        job.result = result;
-        job.state = job.awaitingWrite ? "review" : "success";
-      }
-    } catch (error) {
-      job.state = this.cancelled.has(job.id) ? "cancelled" : "error";
-      job.error = error instanceof Error ? errorMessage(error) : String(error);
-      if (error instanceof WriteFailedError && job.state === "error") {
-        job.state = "review";
-        job.result = error.result;
-        job.writeFailed = true;
-      }
-      this.log(job.id, job.error);
-    } finally {
-      this.cancelled.delete(job.id);
-      job.endedAt = Date.now();
-      job.progress = void 0;
-      job.stageLabel = void 0;
-      job.liveText = void 0;
-      this.running -= 1;
-      this.emit();
-      this.pump();
-    }
-  }
-};
-
-// core/JobService.ts
-var import_obsidian25 = require("obsidian");
-
-// core/ArticleReader.ts
-function isArticleLink(url) {
-  if (!url) return false;
-  let parsed;
-  try {
-    parsed = new URL(url.trim());
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-  const platform = detectPlatform2(parsed.href);
-  if (platform !== "other" && platform !== "wechat") return false;
-  return !/\.(mp4|m4a|mp3|wav|webm|mov|mkv|flac|ogg|pdf|zip)$/i.test(parsed.pathname);
-}
-function wechatVideoKind(html) {
-  const block = html.split("mp_video_trans_info:").slice(1).map((part) => part.slice(0, Math.max(0, part.indexOf("]")))).find((part) => /url:\s*'https?:\/\/mpvideo\.qpic\.cn\//.test(part));
-  if (block && !/aDuration:\s*'0'/.test(block)) return "upload";
-  if (/<mp-common-videosnap\b/.test(html)) return "channels";
-  return null;
-}
-var MIN_ARTICLE_CHARS = 300;
-var DROP = [
-  "script, style, noscript, template, nav, header, footer, aside, form, iframe, svg, canvas",
-  'button, dialog, [aria-hidden="true"], [hidden]',
-  // Comments, sidebars and share or related blocks: on a short post they outweigh the post.
-  '#comments, [id^="comment"], [class*="comment"], .sidebar, .widget, [class*="related"], [class*="share"]'
-].join(", ");
-var CONTENT = ".entry-content, .post-content, .article-content, .post-body, .article-body, #js_content, .rich_media_content";
-var BLOCKS = "h1, h2, h3, h4, p, li, blockquote, pre, td";
-var clean = (text2) => (text2 || "").replace(/\s+/g, " ").trim();
-function extractArticle(doc) {
-  const meta = (selector) => clean(doc.querySelector(selector)?.getAttribute("content"));
-  const title = meta('meta[property="og:title"]') || meta('meta[name="twitter:title"]') || clean(doc.querySelector("h1")?.textContent) || clean(doc.title);
-  doc.querySelectorAll(DROP).forEach((element) => {
-    if (element === doc.body || element === doc.documentElement) return;
-    if (element.querySelector(`${CONTENT}, article, main`)) return;
-    element.remove();
-  });
-  const length = (element) => clean(element.textContent).length;
-  const longest = (selector) => Array.from(doc.querySelectorAll(selector)).sort((a, b) => length(b) - length(a))[0] || null;
-  let root = longest(CONTENT);
-  if (!root || length(root) < 200) root = longest('article, main, [role="main"]');
-  if (!root || length(root) < MIN_ARTICLE_CHARS) {
-    const score = /* @__PURE__ */ new Map();
-    doc.querySelectorAll("p").forEach((paragraph) => {
-      const parent = paragraph.parentElement;
-      if (parent) score.set(parent, (score.get(parent) || 0) + length(paragraph));
-    });
-    root = Array.from(score).sort((a, b) => b[1] - a[1])[0]?.[0] || doc.body;
-  }
-  if (!root) return { title, text: "" };
-  const lines = [];
-  root.querySelectorAll(BLOCKS).forEach((element) => {
-    const outer = element.parentElement?.closest(BLOCKS);
-    if (outer && root?.contains(outer)) return;
-    const text2 = clean(element.textContent);
-    if (!text2) return;
-    const tag = element.tagName.toLowerCase();
-    if (/^h[1-4]$/.test(tag)) lines.push(`${"#".repeat(Number(tag[1]) + 1)} ${text2}`);
-    else if (tag === "li") lines.push(`- ${text2}`);
-    else if (tag === "blockquote") lines.push(`> ${text2}`);
-    else lines.push(text2);
-  });
-  return { title, text: lines.join("\n\n") };
-}
 
 // vendor/rex-ai-kit/types.ts
 var AiError = class extends Error {
@@ -21653,53 +17300,8 @@ function nodeStream(idleMs = 12e4) {
   return transport;
 }
 
-// core/LiteChat.ts
-function maxTokensFor(provider) {
-  return ["openai", "anthropic", "gemini", "openrouter"].includes(provider) ? 32e3 : 8192;
-}
-function kitChat(client, slot, lang) {
-  return async (messages, jsonMode, onText, signal) => {
-    const system = messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n");
-    const turns = messages.filter(
-      (message) => message.role !== "system"
-    ).map((message) => ({ role: message.role, content: message.content }));
-    const ask = (json) => {
-      let full = "";
-      return client.complete(slot, {
-        system: system || void 0,
-        messages: turns,
-        json,
-        maxTokens: maxTokensFor(slot.provider),
-        // Same as the backend's chat node; reasoning models only take the default.
-        temperature: isReasoningModel(slot.model) ? void 0 : 0.4,
-        signal,
-        onText: (piece) => {
-          full += piece;
-          onText(full, 0);
-        }
-      });
-    };
-    try {
-      let reply;
-      try {
-        reply = await ask(jsonMode);
-      } catch (error) {
-        if (!(jsonMode && error instanceof AiError && error.status === 400)) throw error;
-        reply = await ask(false);
-      }
-      if (!reply.text.trim()) {
-        throw new AiError("The model sent an empty reply", "bad-response", void 0, void 0);
-      }
-      return reply.text;
-    } catch (error) {
-      if (error instanceof AiError && error.kind === "aborted") throw error;
-      throw new Error(explainError(error, lang));
-    }
-  };
-}
-
 // core/AiKit.ts
-var import_obsidian23 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 
 // core/ModelSettings.ts
 var DEFAULT_AI_SLOT = { provider: "anthropic", model: "claude-sonnet-5-5" };
@@ -21820,17 +17422,4645 @@ function aiLang() {
 function createAiClient(app, cache) {
   return new AiClient({
     keys: hasSecretStorage(app) ? app.secretStorage : void 0,
-    transport: requestUrlTransport(import_obsidian23.requestUrl),
-    stream: import_obsidian23.Platform.isDesktopApp ? nodeStream() : void 0,
+    transport: requestUrlTransport(import_obsidian15.requestUrl),
+    stream: import_obsidian15.Platform.isDesktopApp ? nodeStream() : void 0,
     cache: new ModelCache(cache),
-    cli: import_obsidian23.Platform.isDesktopApp ? nodeCliRunner() : void 0,
+    cli: import_obsidian15.Platform.isDesktopApp ? nodeCliRunner() : void 0,
     lang: aiLang()
   });
 }
 
+// core/NoBackendPaths.ts
+var CAPTURE_STORE_URL = "https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn";
+function backendNeverSetUp(facts) {
+  return facts.liteEnabled && !facts.hasBackend && !facts.backendDir.trim();
+}
+function describeTurnedAway(inputs, mode) {
+  const urls = inputs.map((input) => (input.url || "").trim()).filter(Boolean);
+  const away = {
+    count: inputs.length,
+    local: inputs.some((input) => !!input.localFile || !!input.localFiles?.length),
+    capture: inputs.some((input) => linkWantsPageCapture(input, true, mode)),
+    youtube: urls.some((url) => !!youTubeVideoId(url)),
+    urls
+  };
+  if (mode === "info-only") away.infoOnly = true;
+  if (mode === "transcript-only") away.modelFree = true;
+  return away;
+}
+function noBackendActions(away, modelReady) {
+  if (away.infoOnly) return ["backend"];
+  const paths = away.capture ? ["extension", "paste"] : ["paste"];
+  if (!modelReady) return ["model", paths[0], "backend"];
+  return [...paths, "backend"];
+}
+
+// views/panels/NoBackendCard.ts
+function openModelSetting(ctx) {
+  ctx.plugin.openSettingsAt(STRINGS[aiLang()].provider);
+}
+function openBackendSetting(ctx) {
+  ctx.plugin.openSettingsAt(tr("\u8FDE\u63A5", "Connection"));
+}
+function openStorePage() {
+  window.open(CAPTURE_STORE_URL, "_blank", "noopener,noreferrer");
+}
+function title(away) {
+  if (away.count > 1) {
+    return tr(
+      `${away.count} \u6761\u8981\u540E\u7AEF\u624D\u80FD\u5904\u7406`,
+      `${away.count} items need the backend`,
+      `${away.count} \u4EF6\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059`
+    );
+  }
+  return away.local ? tr(
+    "\u672C\u5730\u6587\u4EF6\u8981\u540E\u7AEF\u624D\u80FD\u5904\u7406",
+    "A local file needs the backend",
+    "\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059"
+  ) : tr(
+    "\u8FD9\u6761\u94FE\u63A5\u8981\u540E\u7AEF\u624D\u80FD\u5904\u7406",
+    "This link needs the backend",
+    "\u3053\u306E\u30EA\u30F3\u30AF\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5FC5\u8981\u3067\u3059"
+  );
+}
+function renderNoBackendCard(container, ctx, away) {
+  const modelReady = away.modelFree === true || ctx.plugin.liteReady();
+  const heading = title(away);
+  const card = container.createDiv({
+    cls: "vs-job-card vs-nobackend",
+    attr: { role: "group", "aria-label": heading }
+  });
+  const head = card.createDiv({ cls: "vs-nobackend-head" });
+  head.createDiv({ cls: "vs-nobackend-title", text: heading });
+  iconButton(head, "x", tr("\u5173\u95ED", "Dismiss", "\u9589\u3058\u308B"), () => ctx.plugin.jobs.setTurnedAway(null));
+  const done = () => ctx.plugin.jobs.setTurnedAway(null);
+  noBackendActions(away, modelReady).forEach((action, index) => {
+    const row = card.createDiv({ cls: "vs-nobackend-row" });
+    const text2 = rowText(action, away);
+    if (text2) row.createDiv({ cls: "vs-nobackend-text", text: text2 });
+    const button = row.createEl("button", {
+      text: buttonLabel(action),
+      cls: index === 0 ? "mod-cta" : "",
+      attr: { type: "button" }
+    });
+    button.addEventListener("click", () => {
+      if (action === "model") {
+        openModelSetting(ctx);
+        return;
+      }
+      done();
+      if (action === "extension") openStorePage();
+      if (action === "backend") openBackendSetting(ctx);
+      if (action === "paste") pasteTranscript(container, ctx, away);
+    });
+  });
+}
+function rowText(action, away) {
+  switch (action) {
+    case "model":
+      return away.capture ? tr(
+        "\u6269\u5C55\u548C\u8D34\u6587\u7A3F\u90FD\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B\u3002",
+        "The extension and a pasted transcript both need a summary model.",
+        "\u62E1\u5F35\u6A5F\u80FD\u3082\u6587\u5B57\u8D77\u3053\u3057\u306E\u8CBC\u308A\u4ED8\u3051\u3082\u3001\u8981\u7D04\u30E2\u30C7\u30EB\u304C\u5FC5\u8981\u3067\u3059\u3002"
+      ) : tr(
+        "\u8D34\u6587\u7A3F\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B\u3002",
+        "A pasted transcript needs a summary model.",
+        "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308B\u306B\u306F\u8981\u7D04\u30E2\u30C7\u30EB\u304C\u5FC5\u8981\u3067\u3059\u3002"
+      );
+    case "extension": {
+      const keys = captureShortcut(import_obsidian16.Platform.isMacOS);
+      return tr(
+        `Chrome\u3001Edge\u3001Brave \u53EF\u7528\uFF1A\u5728\u89C6\u9891\u9875\u6309 ${keys}\uFF0C\u8FDE\u5B57\u5E55\u4E00\u8D77\u53D1\u6765\u3002`,
+        `For Chrome, Edge or Brave: press ${keys} on the video page to send it with its captions.`,
+        `Chrome\u30FBEdge\u30FBBrave \u7528\uFF1A\u52D5\u753B\u30DA\u30FC\u30B8\u3067 ${keys} \u3092\u62BC\u3059\u3068\u5B57\u5E55\u3054\u3068\u9001\u308C\u307E\u3059\u3002`
+      );
+    }
+    case "paste":
+      return away.youtube ? tr(
+        "YouTube \u7684\u6587\u7A3F\u5728\u7B80\u4ECB\u4E0B\u65B9\u7684\u201C\u663E\u793A\u6587\u5B57\u8BB0\u5F55\u201D\u3002",
+        "On YouTube it is under the description: Show transcript.",
+        "YouTube \u3067\u306F\u8AAC\u660E\u6B04\u306E\u4E0B\u306E\u300C\u6587\u5B57\u8D77\u3053\u3057\u3092\u8868\u793A\u300D\u306B\u3042\u308A\u307E\u3059\u3002"
+      ) : "";
+    default:
+      return "";
+  }
+}
+function buttonLabel(action) {
+  switch (action) {
+    case "model":
+      return tr("\u9009\u62E9\u6A21\u578B", "Choose a model", "\u30E2\u30C7\u30EB\u3092\u9078\u3076");
+    case "extension":
+      return tr("\u5B89\u88C5\u6269\u5C55", "Get the extension", "\u62E1\u5F35\u6A5F\u80FD\u3092\u5165\u624B");
+    case "paste":
+      return tr("\u8D34\u6587\u7A3F", "Paste a transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308B");
+    default:
+      return tr("\u8BBE\u7F6E\u540E\u7AEF", "Set up backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8A2D\u5B9A");
+  }
+}
+function pasteTranscript(container, ctx, away) {
+  const view = container.closest(".video-summary-view");
+  if (away.urls.length > 0 && !away.local) {
+    ctx.state.advancedOpen = true;
+    ctx.renderAll();
+    view?.querySelector(".vs-transcript-input")?.focus();
+    return;
+  }
+  const input = view?.querySelector("textarea.vs-input");
+  input?.focus();
+  input?.select();
+}
+function renderModelWait(card, ctx) {
+  const row = card.createDiv({ cls: "vs-job-hint vs-nobackend-row" });
+  row.createDiv({
+    cls: "vs-nobackend-text",
+    text: tr(
+      "\u53EA\u5DEE\u4E00\u4E2A\u603B\u7ED3\u6A21\u578B\uFF0C\u9009\u597D\u540E\u81EA\u52A8\u5F00\u59CB\u3002",
+      "Only a summary model is missing. It starts once you choose one.",
+      "\u8DB3\u308A\u306A\u3044\u306E\u306F\u8981\u7D04\u30E2\u30C7\u30EB\u3060\u3051\u3067\u3059\u3002\u9078\u3076\u3068\u81EA\u52D5\u3067\u59CB\u307E\u308A\u307E\u3059\u3002"
+    )
+  });
+  const button = row.createEl("button", {
+    text: tr("\u9009\u62E9\u6A21\u578B", "Choose a model", "\u30E2\u30C7\u30EB\u3092\u9078\u3076"),
+    cls: "mod-cta",
+    attr: { type: "button" }
+  });
+  button.addEventListener("click", () => openModelSetting(ctx));
+}
+function modelWaitLabel(job) {
+  return job.waitsForModel ? tr("\u7B49\u603B\u7ED3\u6A21\u578B", "Waiting for a model", "\u30E2\u30C7\u30EB\u5F85\u3061") : void 0;
+}
+function noBackendHint(parent) {
+  const hint = parent.createDiv({ cls: "vs-empty-hint" });
+  hint.appendText(
+    tr(
+      "\u4E0D\u88C5\u540E\u7AEF\u4E5F\u884C\uFF1A\u5728\u4E0A\u9762\u8D34\u6587\u7A3F\uFF0C\u6216\u7528",
+      "No backend? Paste a transcript above, or use the ",
+      "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306A\u3057\u3067\u3082\u3001\u4E0A\u306B\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308B\u304B\u3001"
+    )
+  );
+  hint.createEl("a", {
+    text: tr("\u6D4F\u89C8\u5668\u6269\u5C55", "browser extension", "\u30D6\u30E9\u30A6\u30B6\u62E1\u5F35\u6A5F\u80FD"),
+    href: CAPTURE_STORE_URL,
+    attr: { target: "_blank", rel: "noopener" }
+  });
+  hint.appendText(tr("\u3002", ".", "\u3092\u4F7F\u3048\u307E\u3059\u3002"));
+  return hint;
+}
+
+// views/panels/JobsPanel.ts
+var RECENT_HISTORY_LIMIT = 3;
+var historyExpanded = false;
+function renderJobsPanel(container, ctx) {
+  const jobs = ctx.plugin.jobs.getAll();
+  const active = jobs.filter((job) => job.state === "queued" || job.state === "running");
+  const review = jobs.filter((job) => job.state === "review");
+  const finished = jobs.filter(
+    (job) => job.state === "success" || job.state === "error" || job.state === "cancelled"
+  );
+  const away = ctx.plugin.jobs.turnedAway();
+  if (away) renderNoBackendCard(container, ctx, away);
+  if (active.length + review.length > 0) {
+    section2(
+      container,
+      tr(`\u8FDB\u884C\u4E2D ${active.length + review.length}`, `In progress ${active.length + review.length}`)
+    );
+  }
+  if (active.length > 0) {
+    active.forEach((job) => renderActiveJob(container, ctx, job));
+    if (active.some((job) => job.lite)) followLiveText(container, ctx);
+  }
+  if (review.length > 0) {
+    review.forEach((job) => renderReviewJob(container, ctx, job));
+  }
+  const historyRows = buildHistoryRows(ctx, finished);
+  if (historyRows.length > 0) {
+    const header = section2(container, tr("\u6700\u8FD1\u5B8C\u6210", "Recently finished"));
+    iconButton(
+      header,
+      "history",
+      tr("\u4ECE webhook \u5386\u53F2\u7ED3\u679C\u91CC\u53D6\u56DE", "Fetched from webhook history"),
+      (event) => {
+        showWebhookHistoryMenu(ctx, event);
+      }
+    );
+    iconButton(header, "more-horizontal", tr("\u5217\u8868\u64CD\u4F5C", "List actions"), (event) => {
+      const missing = ctx.plugin.noteIndex.isScanning() ? 0 : ctx.plugin.missingHistory().length;
+      showMenu(event, [
+        {
+          title: tr("\u6E05\u6389\u5DF2\u5B8C\u6210\u7684\u4EFB\u52A1\u5361", "Clear finished job cards"),
+          icon: "eraser",
+          onClick: () => {
+            ctx.plugin.jobs.clearFinished();
+            ctx.renderPanels();
+          }
+        },
+        ...missing > 0 ? [
+          {
+            title: tr(
+              `\u6E05\u7406\u627E\u4E0D\u5230\u7B14\u8BB0\u7684\u8BB0\u5F55\uFF08${missing} \u6761\uFF09`,
+              `Remove records whose note is gone (${missing})`
+            ),
+            icon: "file-x",
+            onClick: async () => {
+              const removed = await ctx.plugin.pruneMissingHistory();
+              new import_obsidian17.Notice(
+                tr(
+                  `\u5DF2\u6E05\u7406 ${removed} \u6761\u8BB0\u5F55\uFF0C\u7B14\u8BB0\u672C\u8EAB\u6CA1\u52A8`,
+                  `Removed ${removed} records; no note was touched`
+                )
+              );
+              ctx.renderPanels();
+            }
+          }
+        ] : [],
+        {
+          title: tr("\u6E05\u7A7A\u5904\u7406\u5386\u53F2", "Clear processing history"),
+          icon: "trash",
+          onClick: async () => {
+            await ctx.plugin.clearProcessingHistory();
+            ctx.renderPanels();
+          }
+        },
+        {
+          title: tr("\u6E05\u7A7A\u7ED3\u679C\u7F13\u5B58", "Clear result cache"),
+          icon: "database",
+          onClick: async () => {
+            try {
+              ctx.plugin.api.clearCache();
+              new import_obsidian17.Notice(tr("\u7F13\u5B58\u5DF2\u6E05\u7A7A", "Cache cleared"));
+            } catch (error) {
+              new import_obsidian17.Notice(
+                tr(
+                  `\u6E05\u7A7A\u7F13\u5B58\u5931\u8D25: ${error instanceof Error ? errorMessage(error) : error}`,
+                  `Could not clear the cache: ${error instanceof Error ? errorMessage(error) : error}`
+                )
+              );
+            }
+          }
+        }
+      ]);
+    });
+    const visibleHistory = historyExpanded ? historyRows.slice(0, 60) : historyRows.slice(0, RECENT_HISTORY_LIMIT);
+    const group = container.createDiv({ cls: "vs-history-group ap-group" });
+    visibleHistory.forEach((row) => renderHistoryRow(group, ctx, row));
+    if (historyRows.length > RECENT_HISTORY_LIMIT) {
+      const more = container.createEl("button", {
+        text: historyExpanded ? tr("\u6536\u8D77\u6700\u8FD1\u5B8C\u6210", "Hide recent jobs") : tr(
+          `\u663E\u793A\u66F4\u591A \xB7 \u8FD8\u6709 ${historyRows.length - RECENT_HISTORY_LIMIT} \u6761`,
+          `Show more \xB7 ${historyRows.length - RECENT_HISTORY_LIMIT} more`
+        ),
+        cls: "vs-more-btn vs-history-more",
+        attr: { type: "button" }
+      });
+      more.addEventListener("click", () => {
+        historyExpanded = !historyExpanded;
+        ctx.renderPanels();
+      });
+    }
+  }
+  if (!away && active.length === 0 && review.length === 0 && historyRows.length === 0) {
+    const demo = {
+      label: tr("\u770B\u793A\u4F8B\u7B14\u8BB0", "See an example note", "\u30B5\u30F3\u30D7\u30EB\u30CE\u30FC\u30C8\u3092\u898B\u308B"),
+      run: () => void ctx.plugin.openDemoNote()
+    };
+    if (!ctx.plugin.hasBackend()) {
+      emptyState(
+        container,
+        "plug-zap",
+        tr("\u8FD8\u6CA1\u8FDE\u4E0A\u540E\u7AEF", "No backend connected yet", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u672A\u63A5\u7D9A"),
+        void 0,
+        {
+          label: tr("\u6253\u5F00\u9996\u6B21\u914D\u7F6E", "Open first-run setup", "\u521D\u56DE\u8A2D\u5B9A\u3092\u958B\u304F"),
+          run: () => ctx.plugin.openSettingsPage()
+        },
+        demo
+      );
+      const empty = container.lastElementChild;
+      const actions = empty?.querySelector(".vs-empty-actions");
+      if (ctx.plugin.settings.liteTierEnabled !== false && empty instanceof HTMLElement && actions) {
+        empty.insertBefore(noBackendHint(empty), actions);
+      }
+    } else {
+      emptyState(
+        container,
+        "inbox",
+        tr("\u8FD8\u6CA1\u6709\u4EFB\u52A1", "No jobs yet"),
+        tr(
+          "\u5728\u4E0A\u9762\u8D34\u4E00\u6761\u89C6\u9891\u94FE\u63A5\uFF0C\u6216\u8005\u5230\u7B14\u8BB0\u5E93\u91CC\u6311\u4E00\u7BC7\u5904\u7406\u3002",
+          "Paste a video link above, or pick a note from the library."
+        ),
+        demo
+      );
+    }
+  }
+}
+function section2(container, title2) {
+  const header = container.createDiv({ cls: "vs-section-header" });
+  header.createSpan({ text: title2, cls: "vs-section-title" });
+  return header.createDiv({ cls: "vs-section-actions" });
+}
+function renderActiveJob(container, ctx, job) {
+  const card = container.createDiv({ cls: "vs-job-card" });
+  const body = card.createDiv({ cls: "vs-job-body" });
+  const media = mediaOf(ctx, job);
+  thumbnail(body, { ...media, size: "lg" });
+  const info = body.createDiv({ cls: "vs-job-info" });
+  info.createDiv({
+    text: displayTaskTitle(job.title),
+    cls: "vs-job-title",
+    attr: { title: job.title }
+  });
+  const sub = info.createDiv({ cls: "vs-job-sub" });
+  platformText(sub, job.platform, platformLabel(job.platform));
+  if (job.lite) {
+    sub.createSpan({
+      text: tr("\u8F7B\u91CF\u6863", "Light tier"),
+      attr: {
+        title: tr("\u4E0D\u7ECF\u8FC7\u540E\u7AEF\uFF0C\u76F4\u63A5\u7528\u4F60\u7684\u603B\u7ED3\u6A21\u578B", "Straight to your summary model, no backend")
+      }
+    });
+  }
+  if (job.startedAt) {
+    sub.createSpan({
+      text: tr(
+        `\u5DF2\u7528 ${formatClock(Date.now() - job.startedAt)}`,
+        `${formatClock(Date.now() - job.startedAt)} so far`
+      ),
+      cls: "vs-mono"
+    });
+  }
+  if (!job.useCache) sub.createSpan({ text: tr("\u8DF3\u8FC7\u7F13\u5B58", "Skip cache") });
+  const side = body.createDiv({ cls: "vs-job-side" });
+  statusPill(side, job.state === "queued" ? "queued" : "running", {
+    label: modelWaitLabel(job) ?? (job.state === "queued" ? ctx.plugin.jobs.isHeld() ? tr("\u7B49\u5F85\u540E\u7AEF", "Waiting for backend") : tr("\u6392\u961F\u4E2D", "Queued") : job.stageLabel || tr("\u5904\u7406\u4E2D", "Processing")),
+    title: job.stageLabel || job.lite || job.waitsForModel ? void 0 : tr(
+      "\u8BE5\u540E\u7AEF\u4E0D\u4E0A\u62A5\u5904\u7406\u9636\u6BB5\uFF0C\u4EC5\u663E\u793A\u8BA1\u65F6",
+      "This backend does not report stages; only the timer is shown"
+    )
+  });
+  iconButton(
+    side,
+    "x",
+    tr("\u53D6\u6D88", "Cancel"),
+    fire(async () => {
+      await ctx.plugin.jobService.cancel(job);
+      ctx.renderPanels();
+    })
+  );
+  const bar = card.createDiv({ cls: "vs-progress" });
+  const fill2 = bar.createDiv({
+    cls: `vs-progress-fill${job.progress === void 0 ? " is-indeterminate" : ""}`
+  });
+  if (job.progress !== void 0) fill2.style.width = `${Math.round(job.progress * 100)}%`;
+  if (job.state === "queued" && job.waitsForModel) renderModelWait(card, ctx);
+  if (job.state === "queued" && !job.lite && ctx.plugin.jobs.isHeld() && linkWantsPageCapture(job.input, ctx.plugin.liteReady(), job.mode)) {
+    card.createDiv({
+      cls: "vs-job-hint",
+      text: tr(
+        `\u4E0D\u60F3\u5F00\u540E\u7AEF\uFF1A\u53D6\u6D88\u8FD9\u6761\uFF0C\u5728\u89C6\u9891\u9875\u6309 ${captureShortcut(import_obsidian17.Platform.isMacOS)}\u3002`,
+        `No backend? Cancel this one and press ${captureShortcut(import_obsidian17.Platform.isMacOS)} on the video page.`
+      )
+    });
+  }
+  if (job.liveText) {
+    const live = card.createDiv({
+      cls: "vs-job-live",
+      attr: {
+        "aria-label": tr("\u6B63\u5728\u5199\u7684\u7B14\u8BB0", "The note being written"),
+        "aria-busy": "true",
+        "data-job": job.id
+      }
+    });
+    live.createDiv({ cls: "vs-job-live-text", text: readableLive(job.liveText) });
+    window.requestAnimationFrame(() => {
+      live.scrollTop = live.scrollHeight;
+    });
+  }
+}
+function followLiveText(container, ctx) {
+  const off = ctx.plugin.jobs.subscribeLive((id, text2) => {
+    const live = Array.from(container.querySelectorAll(".vs-job-live")).find(
+      (el) => el.dataset.job === id
+    );
+    const body = live?.querySelector(".vs-job-live-text");
+    if (!live || !body) return;
+    const atEnd = live.scrollHeight - live.scrollTop - live.clientHeight < 24;
+    body.setText(readableLive(text2));
+    if (atEnd) live.scrollTop = live.scrollHeight;
+  });
+  ctx.registerPanelCleanup(off);
+}
+function renderReviewJob(container, ctx, job) {
+  const card = container.createDiv({ cls: "vs-job-card is-review" });
+  const body = card.createDiv({ cls: "vs-job-body" });
+  const media = mediaOf(ctx, job);
+  thumbnail(body, { ...media, size: "lg" });
+  const info = body.createDiv({ cls: "vs-job-info" });
+  info.createDiv({
+    text: displayTaskTitle(job.title),
+    cls: "vs-job-title",
+    attr: { title: job.title }
+  });
+  info.createDiv({ text: summarize(job), cls: "vs-job-sub" });
+  statusPill(
+    body.createDiv({ cls: "vs-job-side" }),
+    "review",
+    job.writeFailed ? { label: tr("\u5F85\u5199\u5165", "Not written") } : {}
+  );
+  if (job.writeFailed && job.error) {
+    card.createDiv({ cls: "vs-job-hint", text: job.error });
+  }
+  const actions = card.createDiv({ cls: "vs-job-actions" });
+  textButton(
+    actions,
+    tr("\u9884\u89C8", "Preview"),
+    () => ctx.openDetail({ kind: "job", id: job.id }),
+    "is-primary is-fill"
+  );
+  textButton(
+    actions,
+    job.writeFailed ? tr("\u91CD\u65B0\u5199\u5165\uFF08\u4E0D\u8C03 AI\uFF09", "Write again (no AI call)") : tr("\u76F4\u63A5\u5199\u5165", "Write now"),
+    fire(async () => {
+      if (await ctx.plugin.jobService.writeResult(job)) {
+        new import_obsidian17.Notice(tr("\u5DF2\u5199\u5165\u7B14\u8BB0", "Written to the note"));
+        ctx.renderPanels();
+      }
+    }),
+    "is-fill"
+  );
+  iconButton(
+    actions,
+    "trash-2",
+    tr("\u4E22\u5F03\u7ED3\u679C", "Discard result"),
+    fire(async () => {
+      await ctx.plugin.jobService.discardResult(job);
+      ctx.renderPanels();
+    }),
+    "vs-icon-btn-boxed"
+  );
+}
+function mediaOf(ctx, job) {
+  const entry = job.notePath ? ctx.plugin.noteIndex.get(job.notePath) : void 0;
+  const resultCover = safeCoverUrl(job.result?.video_cover);
+  if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
+  if (!resultCover && !entry?.cover && job.input.url) {
+    ctx.plugin.noteIndex.ensureCoverForUrl(job.input.url);
+  }
+  return {
+    cover: resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(job.input.url),
+    duration: entry?.duration || job.result?.video_duration,
+    platform: job.platform || entry?.platform
+  };
+}
+function buildHistoryRows(ctx, finishedJobs) {
+  const rows = finishedJobs.map((job) => ({
+    key: job.id,
+    title: job.title,
+    state: job.state === "success" ? "success" : job.state === "error" ? "error" : "cancelled",
+    time: job.endedAt || job.createdAt,
+    mode: job.mode,
+    platform: job.platform,
+    error: job.error,
+    durationMs: job.endedAt && job.startedAt ? job.endedAt - job.startedAt : void 0,
+    job
+  }));
+  const seen = new Set(rows.map((row) => `${row.title}|${Math.floor(row.time / 1e3)}`));
+  const history = ctx.plugin.settings.history || [];
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const record = history[index];
+    const time = parseLocaleTime(record.time) ?? 0;
+    const key = `${record.file}|${Math.floor(time / 1e3)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({
+      key: `h-${record.file}-${record.time}`,
+      title: record.file,
+      state: record.result === "success" ? "success" : "error",
+      time,
+      mode: record.mode,
+      platform: record.platform,
+      error: record.error,
+      durationMs: record.durationMs,
+      record
+    });
+  }
+  return rows.sort((a, b) => b.time - a.time);
+}
+function renderHistoryRow(container, ctx, row) {
+  const item = container.createDiv({ cls: "vs-row" });
+  const noteFile = noteFor(ctx, row);
+  const entry = noteFile ? ctx.plugin.noteIndex.get(noteFile.path) : void 0;
+  const sourceUrl = row.job?.input.url || row.record?.url;
+  const resultCover = safeCoverUrl(row.job?.result?.video_cover);
+  if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
+  if (!resultCover && !entry?.cover && sourceUrl) {
+    ctx.plugin.noteIndex.ensureCoverForUrl(sourceUrl);
+  }
+  thumbnail(item, {
+    cover: resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(sourceUrl),
+    duration: entry?.duration,
+    platform: row.platform || entry?.platform
+  });
+  const body = item.createDiv({ cls: "vs-row-body" });
+  const displayTitle = displayTaskTitle(row.title);
+  body.createDiv({
+    text: displayTitle,
+    cls: "vs-row-title",
+    attr: { title: displayTitle === row.title ? "" : row.title }
+  });
+  if (row.state === "error" && row.error) {
+    body.createDiv({
+      text: summarizeError(row.error),
+      cls: "vs-row-sub is-error",
+      attr: { title: tr("\u70B9\u51FB\u4EFB\u52A1\u67E5\u770B\u5B8C\u6574\u5931\u8D25\u8BE6\u60C5", "Click the job for the full failure details") }
+    });
+  } else {
+    const sub = body.createDiv({ cls: "vs-row-sub" });
+    if (row.state === "success" && !noteFile) {
+      sub.addClass("is-gone");
+      sub.createSpan({ text: tr("\u7B14\u8BB0\u5DF2\u6539\u540D\u6216\u5220\u9664", "Note renamed or deleted") });
+    }
+    if (row.time) sub.createSpan({ text: formatRelative(row.time) });
+    if (row.durationMs) sub.createSpan({ text: formatElapsed(row.durationMs), cls: "vs-mono" });
+    if (!row.time && !row.durationMs) sub.createSpan({ text: modeLabel(row.mode) });
+  }
+  const openDetails = () => {
+    if (row.job) {
+      ctx.openDetail({ kind: "job", id: row.job.id });
+    } else if (row.record) {
+      ctx.openDetail({ kind: "history", file: row.record.file, time: row.record.time });
+    }
+  };
+  const notePath = row.state === "success" ? noteFile?.path ?? null : null;
+  body.addEventListener("click", () => {
+    if (notePath) void ctx.openNote(notePath);
+    else openDetails();
+  });
+  body.tabIndex = 0;
+  body.setAttribute("role", "button");
+  body.setAttribute(
+    "aria-label",
+    notePath ? tr(`\u6253\u5F00\u7B14\u8BB0\uFF1A${displayTitle}`, `Open the note: ${displayTitle}`) : tr(`\u67E5\u770B\u4EFB\u52A1\u8BE6\u60C5\uFF1A${displayTitle}`, `Job details: ${displayTitle}`)
+  );
+  body.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    body.click();
+  });
+  const statePill = row.state === "error" ? statusPill(item, "error", {
+    label: tr("\u91CD\u8BD5", "Retry"),
+    title: tr("\u8DF3\u8FC7\u7F13\u5B58\u91CD\u65B0\u5904\u7406", "Process again, skipping the cache"),
+    onClick: () => void rerun(ctx, row)
+  }) : statusPill(item, row.state, {
+    label: row.state === "success" ? tr("\u5B8C\u6210", "Done") : tr("\u5DF2\u53D6\u6D88", "Cancelled")
+  });
+  statePill.addClass("vs-row-status");
+  if (row.state === "error" && row.error) renderNextStep(container, ctx, row);
+  const actions = item.createDiv({ cls: "vs-row-actions" });
+  if (notePath) iconButton(actions, "info", tr("\u4EFB\u52A1\u8BE6\u60C5", "Job details"), openDetails);
+  iconButton(actions, "more-horizontal", tr("\u66F4\u591A\u64CD\u4F5C", "More actions"), (event) => {
+    showMenu(event, [
+      ...noteFile ? [
+        {
+          title: tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
+          icon: "file-text",
+          onClick: () => void ctx.openNote(noteFile.path)
+        }
+      ] : [],
+      {
+        title: tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)"),
+        icon: "refresh-cw",
+        onClick: () => rerun(ctx, row)
+      },
+      {
+        title: tr("\u590D\u5236\u5931\u8D25\u539F\u56E0", "Copy the failure reason"),
+        icon: "clipboard",
+        disabled: !row.error,
+        onClick: () => {
+          void navigator.clipboard.writeText(row.error || "");
+          new import_obsidian17.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
+        }
+      }
+    ]);
+  });
+}
+function renderNextStep(container, ctx, row) {
+  const url = row.job?.input.url || row.record?.url || "";
+  const diagnosis = diagnoseSource(row.error || "", { isLink: !!url, url });
+  if (!diagnosis) return;
+  const strip = container.createDiv({ cls: "vs-next-step" });
+  if (diagnosis.problem === "backend") {
+    strip.createSpan({ text: tr("\u5904\u7406\u670D\u52A1\u6CA1\u6709\u8FDE\u4E0A", "The backend is not connected") });
+    textButton(strip, tr("\u91CD\u65B0\u68C0\u6D4B \u2192", "Check again \u2192"), () => {
+      document.querySelector(".vs-backend-line")?.click();
+    });
+    return;
+  }
+  if (diagnosis.problem === "login" && (row.job?.platform || row.record?.platform) === "bilibili") {
+    strip.createSpan({ text: tr("\u9700\u8981\u767B\u5F55 B \u7AD9", "Needs a Bilibili login") });
+    textButton(strip, tr("\u6253\u5F00\u8BBE\u7F6E \u2192", "Open settings \u2192"), () => openSettings(ctx));
+    return;
+  }
+  strip.createSpan({
+    text: diagnosis.problem === "rate-limit" ? tr("\u8BF7\u6C42\u592A\u9891\u7E41\uFF0C\u8FC7 10 \u5206\u949F\u518D\u8BD5", "Too many requests; try again in 10 minutes") : tr("\u62FF\u4E0D\u5230\u6587\u7A3F\uFF0C\u53EF\u4EE5\u8D34\u4E00\u4EFD\u63A5\u7740\u603B\u7ED3", "No transcript; paste one to finish")
+  });
+  textButton(strip, tr("\u8D34\u6587\u7A3F \u2192", "Paste a transcript \u2192"), () => {
+    if (row.job) {
+      ctx.state.pasteForJob = row.job.id;
+      ctx.openDetail({ kind: "job", id: row.job.id });
+      return;
+    }
+    ctx.state.inputDraft = url;
+    ctx.state.advancedOpen = true;
+    ctx.renderAll();
+    window.setTimeout(() => {
+      document.querySelector(".vs-fold .vs-transcript-input")?.focus();
+    }, 0);
+  });
+}
+var NO_TRANSCRIPT2 = /无字幕|没有字幕|未找到字幕|字幕不可用|no subtitles?|no captions?|subtitles? not (?:found|available)|transcript (?:not available|unavailable)|没有文稿/;
+function displayTaskTitle(raw) {
+  const match = raw.match(/^(文稿(?:处理)?|本地文件|YouTube视频|B站视频)_(?:\d{8}_\d{6}_)?(.+)$/);
+  if (!match) return raw;
+  const sourceLabel2 = {
+    \u6587\u7A3F: tr("\u6587\u7A3F", "Transcript"),
+    \u6587\u7A3F\u5904\u7406: tr("\u6587\u7A3F", "Transcript"),
+    \u672C\u5730\u6587\u4EF6: tr("\u672C\u5730", "Local"),
+    YouTube\u89C6\u9891: "YouTube",
+    B\u7AD9\u89C6\u9891: tr("B\u7AD9", "Bilibili")
+  };
+  const title2 = match[2].replace(/_\d{13}$/, "").replace(/_/g, " ").trim();
+  return title2 ? `${sourceLabel2[match[1]]} \xB7 ${title2}` : raw;
+}
+function safeCoverUrl(value) {
+  if (typeof value !== "string") return void 0;
+  const cover = value.trim();
+  if (!cover) return void 0;
+  const remote = normalizeRemoteCoverUrl(cover);
+  return remote;
+}
+function summarizeError(raw) {
+  const error = raw.toLowerCase();
+  if (NO_TRANSCRIPT2.test(error)) {
+    return tr("\u6CA1\u6709\u5B57\u5E55", "No subtitles");
+  }
+  if (/cookie|登录|login|session|需要验证|扫码|验证码/.test(error)) {
+    return tr(
+      "\u767B\u5F55\u72B6\u6001\u5DF2\u5931\u6548 \xB7 \u66F4\u65B0\u51ED\u8BC1\u540E\u91CD\u8BD5",
+      "Login expired \xB7 update the credentials and retry"
+    );
+  }
+  if (/429|rate.?limit|too many requests|请求过于频繁|限流|quota/.test(error)) {
+    return tr("\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41 \xB7 \u7A0D\u540E\u91CD\u8BD5", "Too many requests \xB7 try again later");
+  }
+  if (/401|unauthorized|api.?key|鉴权|授权失败|invalid.?key/.test(error)) {
+    return tr("\u670D\u52A1\u6388\u6743\u5931\u8D25 \xB7 \u68C0\u67E5\u5BC6\u94A5\u914D\u7F6E", "Auth failed \xB7 check the key");
+  }
+  if (/403|forbidden|拒绝访问|access denied/.test(error)) {
+    return tr("\u8BBF\u95EE\u88AB\u62D2\u7EDD \xB7 \u68C0\u67E5\u8D26\u53F7\u6743\u9650", "Access denied \xB7 check the account's permissions");
+  }
+  if (/404|webhook.*(?:不存在|not found)|workflow.*(?:未激活|inactive)/.test(error)) {
+    return tr("\u5904\u7406\u6D41\u7A0B\u672A\u542F\u7528 \xB7 \u68C0\u67E5 Webhook", "Workflow not active \xB7 check the webhook");
+  }
+  if (/空响应|empty response|no response body/.test(error)) {
+    return tr(
+      "\u670D\u52A1\u7AEF\u672A\u8FD4\u56DE\u5185\u5BB9 \xB7 \u68C0\u67E5\u5904\u7406\u6D41\u7A0B",
+      "The backend returned nothing \xB7 check the workflow"
+    );
+  }
+  if (/json|返回格式|unexpected token|parse response/.test(error)) {
+    return tr("\u670D\u52A1\u8FD4\u56DE\u683C\u5F0F\u5F02\u5E38 \xB7 \u67E5\u770B\u8BE6\u60C5", "The backend returned a bad format \xB7 see details");
+  }
+  if (/timeout|timed out|etimedout|超时|aborterror/.test(error)) {
+    return tr("\u8FDE\u63A5\u8D85\u65F6 \xB7 \u68C0\u67E5\u670D\u52A1\u6216\u7F51\u7EDC", "Timed out \xB7 check the backend or network");
+  }
+  if (/econnrefused|enotfound|network|failed to fetch|fetch failed|无法连接|连接失败/.test(error)) {
+    return tr("\u65E0\u6CD5\u8FDE\u63A5\u5904\u7406\u670D\u52A1 \xB7 \u68C0\u67E5\u540E\u7AEF", "Cannot reach the backend \xB7 check it");
+  }
+  if (/cookie|download|下载|video unavailable|视频不可用|解析视频|提取视频/.test(error)) {
+    return tr("\u89C6\u9891\u8BFB\u53D6\u5931\u8D25 \xB7 \u67E5\u770B\u8BE6\u60C5", "Could not read the video \xB7 see details");
+  }
+  if (/enoent|eacces|permission denied|本地文件|local file|文件不存在/.test(error)) {
+    return tr(
+      "\u672C\u673A\u6587\u4EF6\u65E0\u6CD5\u8BFB\u53D6 \xB7 \u68C0\u67E5\u8DEF\u5F84\u6743\u9650",
+      "Cannot read the local file \xB7 check its path and permissions"
+    );
+  }
+  if (/model|模型|gemini|openai|anthropic/.test(error)) {
+    return tr("\u6A21\u578B\u5904\u7406\u5931\u8D25 \xB7 \u67E5\u770B\u8BE6\u60C5", "The model failed \xB7 see details");
+  }
+  return tr("\u5904\u7406\u5931\u8D25 \xB7 \u70B9\u51FB\u67E5\u770B\u8BE6\u60C5", "Failed \xB7 click for details");
+}
+async function rerun(ctx, row) {
+  if (row.job && row.job.state !== "success") {
+    ctx.plugin.jobs.retry(row.job.id);
+    ctx.renderPanels();
+    return;
+  }
+  const file = noteFor(ctx, row);
+  if (!file) {
+    new import_obsidian17.Notice(
+      tr(`\u8FD9\u7BC7\u7B14\u8BB0\u5DF2\u6539\u540D\u6216\u5220\u9664\uFF1A${row.title}`, `This note was renamed or deleted: ${row.title}`)
+    );
+    return;
+  }
+  await ctx.plugin.jobService.submitRerun(file, { ...ctx.submitOptions(), useCache: false });
+  ctx.renderPanels();
+}
+function noteFor(ctx, row) {
+  const written = row.job?.notePath;
+  const file = written ? ctx.plugin.app.vault.getAbstractFileByPath(written) : null;
+  if (file instanceof import_obsidian17.TFile) return file;
+  return ctx.plugin.resolveHistoryNote({
+    file: row.title,
+    path: row.record?.path,
+    url: row.job?.input.url || row.record?.url
+  });
+}
+function summarize(job) {
+  const result = job.result;
+  if (!result) return tr("\u7B49\u5F85\u786E\u8BA4", "Waiting for confirmation");
+  const bits = [];
+  if (result.video_title) bits.push(result.video_title);
+  if (result.video_duration) bits.push(result.video_duration);
+  if (result.summary)
+    bits.push(tr(`\u603B\u7ED3 ${result.summary.length} \u5B57`, `Summary ${result.summary.length} chars`));
+  if (result.video_transcript)
+    bits.push(
+      tr(
+        `\u6587\u7A3F ${result.video_transcript.length} \u5B57`,
+        `Transcript ${result.video_transcript.length} chars`
+      )
+    );
+  return bits.join(" \xB7 ") || tr("\u7ED3\u679C\u5DF2\u5C31\u7EEA\uFF0C\u7B49\u5F85\u5199\u5165", "Result ready; waiting to be written");
+}
+function showWebhookHistoryMenu(ctx, event) {
+  const history = ctx.plugin.api.getWebhookHistory();
+  if (!history || history.length === 0) {
+    new import_obsidian17.Notice(tr("\u8FD8\u6CA1\u6709\u53EF\u590D\u7528\u7684 webhook \u7ED3\u679C", "No reusable webhook result yet"));
+    return;
+  }
+  showMenu(
+    event,
+    history.slice(0, 12).map((entry, index) => ({
+      title: tr(
+        `${index + 1}. ${entry.result.video_title || entry.input.url || "\u672A\u547D\u540D"}`,
+        `${index + 1}. ${entry.result.video_title || entry.input.url || "untitled"}`
+      ),
+      icon: "file-plus",
+      onClick: () => showWebhookEntryActions(ctx, entry, event)
+    }))
+  );
+}
+function showWebhookEntryActions(ctx, entry, event) {
+  showMenu(event, [
+    {
+      title: tr("\u65B0\u5EFA\u7B14\u8BB0", "New note"),
+      icon: "file-plus",
+      onClick: async () => {
+        await ctx.plugin.jobService.createNoteFromJson(
+          JSON.stringify({ ...entry.result, input: entry.input }),
+          entry.language
+        );
+        ctx.renderPanels();
+      }
+    },
+    {
+      title: tr("\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Apply to the current note"),
+      icon: "save",
+      onClick: async () => {
+        await ctx.plugin.jobService.applyToActiveNote(entry.result, entry.mode);
+        ctx.renderPanels();
+      }
+    },
+    {
+      title: tr("\u63D2\u5230\u5F53\u524D\u7B14\u8BB0\u672B\u5C3E", "Insert at the end of the current note"),
+      icon: "text-cursor-input",
+      onClick: () => ctx.plugin.jobService.insertIntoActiveNote(entry.result)
+    },
+    {
+      title: tr("\u590D\u5236 JSON", "Copy JSON"),
+      icon: "clipboard",
+      onClick: () => {
+        void navigator.clipboard.writeText(JSON.stringify(entry.result, null, 2));
+        new import_obsidian17.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
+      }
+    }
+  ]);
+}
+
+// views/panels/LibraryPanel.ts
+var import_obsidian18 = require("obsidian");
+var PAGE_SIZE = 30;
+var searchHadFocus = false;
+var visibleCount = PAGE_SIZE;
+var coverObserver = null;
+var moreObserver = null;
+function resetLibraryPaging() {
+  visibleCount = PAGE_SIZE;
+}
+function disconnectLibraryCoverObserver() {
+  coverObserver?.disconnect();
+  coverObserver = null;
+  moreObserver?.disconnect();
+  moreObserver = null;
+}
+function renderLibraryPanel(container, ctx) {
+  const { state, plugin } = ctx;
+  const entries2 = plugin.noteIndex.getAll();
+  const count2 = container.createDiv({ cls: "vs-library-count" });
+  count2.createSpan({ cls: "vs-library-count-num ap-sig-num", text: String(entries2.length) });
+  count2.createSpan({
+    cls: "vs-library-count-label",
+    text: tr("\u7BC7\u89C6\u9891\u7B14\u8BB0", entries2.length === 1 ? "video note" : "video notes")
+  });
+  const header = container.createDiv({ cls: "vs-library-header" });
+  const searchWrap = header.createDiv({ cls: "vs-search" });
+  const searchIcon = searchWrap.createDiv({ cls: "vs-search-icon" });
+  (0, import_obsidian18.setIcon)(searchIcon, "search");
+  const search = searchWrap.createEl("input", {
+    cls: "vs-search-input",
+    attr: {
+      type: "text",
+      placeholder: tr("\u641C\u7D22\u7B14\u8BB0\u540D\u2026", "Search note names\u2026"),
+      value: state.librarySearch
+    }
+  });
+  iconButton(header, "arrow-up-down", tr("\u6392\u5E8F\u65B9\u5F0F", "Sort by"), (event) => {
+    showMenu(
+      event,
+      [
+        { value: "mtime-desc", title: tr("\u6700\u8FD1\u4FEE\u6539", "Recently modified") },
+        { value: "ctime-desc", title: tr("\u6700\u8FD1\u521B\u5EFA", "Recently created") },
+        { value: "name-asc", title: tr("\u540D\u79F0 A\u2192Z", "Name A\u2192Z") },
+        { value: "status", title: tr("\u6309\u72B6\u6001", "By status") }
+      ].map((option) => ({
+        title: option.title + (state.librarySort === option.value ? " \u2713" : ""),
+        onClick: async () => {
+          state.librarySort = option.value;
+          plugin.settings.fileListSortBy = option.value;
+          await plugin.saveSettings();
+          ctx.renderPanels();
+        }
+      }))
+    );
+  });
+  const counts = countByStatus(entries2, ctx);
+  const runningLabel = counts.active > 0 && counts.interrupted > 0 ? tr(
+    `\u8FDB\u884C ${counts.active} \xB7 \u4E2D\u65AD ${counts.interrupted}`,
+    `Running ${counts.active} \xB7 interrupted ${counts.interrupted}`
+  ) : counts.active > 0 ? tr(`\u5904\u7406\u4E2D ${counts.active}`, `Processing ${counts.active}`) : counts.interrupted > 0 ? tr(`\u5DF2\u4E2D\u65AD ${counts.interrupted}`, `Interrupted ${counts.interrupted}`) : tr("\u5904\u7406\u4E2D 0", "Processing 0");
+  const filters = container.createDiv({ cls: "vs-filter-row" });
+  [
+    ["all", tr(`\u5168\u90E8 ${entries2.length}`, `All ${entries2.length}`), ""],
+    ["pending", tr(`\u5F85\u5904\u7406 ${counts.pending}`, `Pending ${counts.pending}`), "is-pending"],
+    [
+      "running",
+      runningLabel,
+      counts.active === 0 && counts.interrupted > 0 ? "is-interrupted" : "is-running"
+    ],
+    ["error", tr(`\u5931\u8D25 ${counts.error}`, `Failed ${counts.error}`), "is-error"],
+    ["success", tr(`\u5DF2\u5B8C\u6210 ${counts.success}`, `Done ${counts.success}`), "is-success"]
+  ].forEach(([value, label, tone]) => {
+    const chip = filters.createEl("button", {
+      text: label,
+      cls: `vs-filter-chip ${tone}${state.libraryFilter === value ? " is-active" : ""}`,
+      attr: {
+        type: "button",
+        title: value === "running" ? tr(
+          "\u67E5\u770B\u672C\u6B21\u4F1A\u8BDD\u4E2D\u8FDB\u884C\u7684\u4EFB\u52A1\u548C\u4E0A\u6B21\u4E2D\u65AD\u7684\u7B14\u8BB0",
+          "Jobs from this session and notes that were interrupted last time"
+        ) : label
+      }
+    });
+    chip.addEventListener(
+      "click",
+      fire(async () => {
+        state.libraryFilter = value;
+        plugin.settings.statusFilterValue = value;
+        await plugin.saveSettings();
+        resetLibraryPaging();
+        ctx.renderPanels();
+      })
+    );
+  });
+  const listEl = container.createDiv({ cls: "vs-list" });
+  const filtered = filterAndSort(
+    entries2,
+    state.librarySearch,
+    state.libraryFilter,
+    state.librarySort,
+    ctx
+  );
+  const renderList = () => {
+    coverObserver?.disconnect();
+    coverObserver = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      const observer = new IntersectionObserver(
+        (observed) => {
+          observed.forEach((item) => {
+            if (!item.isIntersecting) return;
+            const element = item.target;
+            observer.unobserve(element);
+            const path = element.dataset.coverPath;
+            if (path) plugin.noteIndex.ensureCover(path);
+          });
+        },
+        { rootMargin: "96px 0px", threshold: 0.01 }
+      );
+      coverObserver = observer;
+    }
+    listEl.empty();
+    if (filtered.length === 0) {
+      if (plugin.noteIndex.isScanning()) {
+        emptyState(
+          listEl,
+          "loader",
+          tr("\u6B63\u5728\u5EFA\u7ACB\u7D22\u5F15\u2026", "Building the index\u2026"),
+          tr(
+            "\u7B2C\u4E00\u6B21\u6253\u5F00\u4F1A\u626B\u4E00\u904D\u5E93\uFF0C\u7A0D\u7B49\u51E0\u79D2",
+            "The first time scans the vault; wait a few seconds"
+          )
+        );
+      } else {
+        emptyState(
+          listEl,
+          "file-search",
+          tr("\u6CA1\u6709\u5339\u914D\u7684\u89C6\u9891\u7B14\u8BB0", "No matching video notes"),
+          tr("\u6362\u4E2A\u5173\u952E\u8BCD\uFF0C\u6216\u6E05\u6389\u72B6\u6001\u7B5B\u9009", "Try another word, or clear the status filter")
+        );
+      }
+      return;
+    }
+    filtered.slice(0, visibleCount).forEach((entry) => renderRow(listEl, ctx, entry, coverObserver));
+    addMoreButton();
+  };
+  const addMoreButton = () => {
+    moreObserver?.disconnect();
+    moreObserver = null;
+    if (filtered.length <= visibleCount) return;
+    const more = listEl.createEl("button", {
+      text: tr(
+        `\u663E\u793A\u66F4\u591A \xB7 \u8FD8\u6709 ${filtered.length - visibleCount} \u6761`,
+        `Show more \xB7 ${filtered.length - visibleCount} more`
+      ),
+      cls: "vs-more-btn",
+      attr: { type: "button" }
+    });
+    const showMore = () => {
+      if (!more.isConnected) return;
+      more.remove();
+      const from = visibleCount;
+      visibleCount += PAGE_SIZE;
+      filtered.slice(from, visibleCount).forEach((entry) => renderRow(listEl, ctx, entry, coverObserver));
+      addMoreButton();
+    };
+    more.addEventListener("click", showMore);
+    if (typeof IntersectionObserver !== "undefined") {
+      moreObserver = new IntersectionObserver(
+        (seen) => {
+          if (seen.some((item) => item.isIntersecting)) showMore();
+        },
+        { rootMargin: "200px 0px" }
+      );
+      moreObserver.observe(more);
+    }
+  };
+  renderList();
+  search.addEventListener("input", () => {
+    state.librarySearch = search.value;
+    resetLibraryPaging();
+    const next = filterAndSort(
+      entries2,
+      state.librarySearch,
+      state.libraryFilter,
+      state.librarySort,
+      ctx
+    );
+    filtered.length = 0;
+    filtered.push(...next);
+    renderList();
+  });
+  search.addEventListener("focus", () => {
+    searchHadFocus = true;
+  });
+  search.addEventListener("blur", () => {
+    searchHadFocus = false;
+  });
+  if (searchHadFocus) {
+    search.focus();
+    search.setSelectionRange(search.value.length, search.value.length);
+  }
+  if (plugin.noteIndex.isScanning() && filtered.length > 0) {
+    container.createDiv({
+      text: tr("\u4ECD\u5728\u540E\u53F0\u626B\u63CF\u5386\u53F2\u7B14\u8BB0\u2026", "Still scanning older notes in the background\u2026"),
+      cls: "vs-scan-hint"
+    });
+  }
+}
+function renderRow(listEl, ctx, entry, observer) {
+  const row = listEl.createDiv({ cls: "vs-row" });
+  if (!entry.cover && canLoadRemoteCover(entry.link)) {
+    row.dataset.coverPath = entry.path;
+    if (observer) {
+      observer.observe(row);
+    } else {
+      const loadCover = () => ctx.plugin.noteIndex.ensureCover(entry.path);
+      row.addEventListener("pointerenter", loadCover, { once: true });
+      row.addEventListener("focusin", loadCover, { once: true });
+    }
+  }
+  const displayStatus = noteDisplayStatus(entry, ctx.plugin.jobs);
+  const filterStatus = filterForDisplayStatus(displayStatus);
+  thumbnail(row, { cover: entry.cover, duration: entry.duration, platform: entry.platform });
+  const body = row.createDiv({ cls: "vs-row-body" });
+  body.createDiv({ text: entry.basename, cls: "vs-row-title" });
+  const sub = body.createDiv({ cls: "vs-row-sub" });
+  platformText(sub, entry.platform, platformLabel(entry.platform));
+  sub.createSpan({ text: formatRelative(entry.mtime) });
+  body.addEventListener(
+    "click",
+    fire(() => ctx.openNote(entry.path))
+  );
+  body.tabIndex = 0;
+  body.setAttribute("role", "button");
+  body.setAttribute(
+    "aria-label",
+    tr(`\u6253\u5F00\u7B14\u8BB0\uFF1A${entry.basename}`, `Open note: ${entry.basename}`)
+  );
+  body.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    body.click();
+  });
+  const statePill = statusPill(row, displayStatus, {
+    onClick: async () => {
+      ctx.state.libraryFilter = filterStatus;
+      ctx.plugin.settings.statusFilterValue = filterStatus;
+      await ctx.plugin.saveSettings();
+      resetLibraryPaging();
+      ctx.renderPanels();
+    },
+    title: entry.status === "running" ? tr("\u53EA\u770B\u8FDB\u884C\u4E2D\u6216\u5DF2\u4E2D\u65AD", "Only running or interrupted") : tr(
+      `\u53EA\u770B${displayStatus === "success" ? "\u5DF2\u5B8C\u6210" : displayStatus === "error" ? "\u5931\u8D25" : "\u5F85\u5904\u7406"}`,
+      `Only ${displayStatus === "success" ? "done" : displayStatus === "error" ? "failed" : "pending"}`
+    )
+  });
+  statePill.addClass("vs-row-status");
+  const actions = row.createDiv({ cls: "vs-row-actions" });
+  const liveJob = liveJobForNote(ctx.plugin.jobs, entry.path);
+  if (displayStatus === "queued" || displayStatus === "running") {
+    iconButton(
+      actions,
+      "x",
+      tr("\u53D6\u6D88", "Cancel"),
+      fire(async () => {
+        if (liveJob) await ctx.plugin.jobService.cancel(liveJob);
+        ctx.renderPanels();
+      }),
+      "is-accent"
+    );
+  } else if (displayStatus === "review" && liveJob) {
+    iconButton(
+      actions,
+      "eye",
+      tr("\u786E\u8BA4\u7ED3\u679C", "Confirm result"),
+      () => ctx.openDetail({ kind: "job", id: liveJob.id }),
+      "is-accent"
+    );
+  } else {
+    iconButton(
+      actions,
+      displayStatus === "interrupted" ? "refresh-cw" : "play",
+      displayStatus === "success" || displayStatus === "interrupted" ? tr("\u91CD\u8DD1", "Run again") : tr("\u5904\u7406", "Process"),
+      fire(async () => {
+        const file = fileOf(ctx, entry);
+        if (!file) return;
+        await ctx.plugin.jobService.submitRerun(file, ctx.submitOptions());
+        ctx.state.tab = "jobs";
+        ctx.renderPanels();
+      }),
+      "is-accent"
+    );
+  }
+  if (entry.artifactId) {
+    iconButton(
+      actions,
+      "book-open",
+      tr("\u6253\u5F00\u540C\u6B65\u966A\u8BFB", "Open synced read-along"),
+      () => ctx.openDetail({
+        kind: "note",
+        path: entry.path,
+        artifactId: entry.artifactId
+      }),
+      "is-accent"
+    );
+  }
+  iconButton(actions, "more-horizontal", tr("\u66F4\u591A\u64CD\u4F5C", "More actions"), (event) => {
+    const menuItems = [
+      {
+        title: tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
+        icon: "file-text",
+        onClick: () => ctx.openNote(entry.path)
+      },
+      ...entry.artifactId ? [
+        {
+          title: tr("\u540C\u6B65\u966A\u8BFB", "Reader"),
+          icon: "book-open",
+          onClick: () => ctx.openDetail({
+            kind: "note",
+            path: entry.path,
+            artifactId: entry.artifactId
+          })
+        }
+      ] : [],
+      {
+        title: tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)"),
+        icon: "refresh-cw",
+        onClick: async () => {
+          const file = fileOf(ctx, entry);
+          if (!file) return;
+          await ctx.plugin.jobService.submitRerun(file, {
+            ...ctx.submitOptions(),
+            useCache: false
+          });
+          ctx.state.tab = "jobs";
+          ctx.renderPanels();
+        }
+      },
+      {
+        title: tr("\u590D\u5236\u94FE\u63A5", "Copy link"),
+        icon: "clipboard",
+        disabled: !entry.link,
+        onClick: () => {
+          void navigator.clipboard.writeText(entry.link || "");
+          new import_obsidian18.Notice(tr("\u5DF2\u590D\u5236\u94FE\u63A5", "Link copied"));
+        }
+      },
+      {
+        title: tr("\u6807\u8BB0\u4E3A\u5F85\u5904\u7406", "Mark as pending"),
+        icon: "rotate-ccw",
+        onClick: async () => {
+          const file = fileOf(ctx, entry);
+          if (file) await ctx.plugin.noteProcessor.setProcessingStatus(file, "pending");
+          ctx.renderPanels();
+        }
+      },
+      {
+        title: tr("\u5220\u9664\u7B14\u8BB0", "Delete note"),
+        icon: "trash-2",
+        onClick: () => confirmDelete(ctx, entry)
+      }
+    ];
+    showMenu(event, menuItems);
+  });
+}
+function confirmDelete(ctx, entry) {
+  new ConfirmModal(
+    ctx.plugin.app,
+    tr("\u5220\u9664\u7B14\u8BB0", "Delete note"),
+    tr(
+      `\u786E\u5B9A\u5220\u9664 "${entry.basename}"\uFF1F\u4F1A\u6309 Obsidian \u7684\u201C\u5220\u9664\u6587\u4EF6\u201D\u8BBE\u7F6E\u79FB\u5230\u56DE\u6536\u7AD9\u3002`,
+      `Delete "${entry.basename}"? It goes to the trash according to Obsidian's "Deleted files" setting.`
+    ),
+    fire(async (confirmed) => {
+      if (!confirmed) return;
+      const file = fileOf(ctx, entry);
+      if (!file) return;
+      await ctx.plugin.app.fileManager.trashFile(file);
+      new import_obsidian18.Notice(tr(`\u5DF2\u5220\u9664 ${entry.basename}`, `Deleted ${entry.basename}`));
+      ctx.renderPanels();
+    })
+  ).open();
+}
+function fileOf(ctx, entry) {
+  const file = ctx.plugin.app.vault.getAbstractFileByPath(entry.path);
+  return file instanceof import_obsidian18.TFile ? file : null;
+}
+function countByStatus(entries2, ctx) {
+  const counts = { pending: 0, active: 0, interrupted: 0, success: 0, error: 0 };
+  entries2.forEach((entry) => {
+    const displayStatus = noteDisplayStatus(entry, ctx.plugin.jobs);
+    if (displayStatus === "queued" || displayStatus === "running" || displayStatus === "review") {
+      counts.active += 1;
+    } else if (displayStatus === "interrupted") {
+      counts.interrupted += 1;
+    } else if (displayStatus === "success") {
+      counts.success += 1;
+    } else if (displayStatus === "error") {
+      counts.error += 1;
+    } else {
+      counts.pending += 1;
+    }
+  });
+  return counts;
+}
+function filterAndSort(entries2, keyword, filter, sort, ctx) {
+  const lowered = keyword.trim().toLowerCase();
+  const filtered = entries2.filter((entry) => {
+    const nameMatch = !lowered || entry.basename.toLowerCase().includes(lowered);
+    const statusMatch = filter === "all" || filterForDisplayStatus(noteDisplayStatus(entry, ctx.plugin.jobs)) === filter;
+    return nameMatch && statusMatch;
+  });
+  const statusOrder = {
+    error: 0,
+    interrupted: 1,
+    pending: 2,
+    queued: 3,
+    running: 3,
+    review: 3,
+    success: 4
+  };
+  switch (sort) {
+    case "name-asc":
+      return filtered.sort((a, b) => a.basename.localeCompare(b.basename));
+    case "ctime-desc":
+      return filtered.sort((a, b) => b.ctime - a.ctime);
+    case "status":
+      return filtered.sort(
+        (a, b) => statusOrder[noteDisplayStatus(a, ctx.plugin.jobs)] - statusOrder[noteDisplayStatus(b, ctx.plugin.jobs)] || b.mtime - a.mtime
+      );
+    default:
+      return filtered.sort((a, b) => b.mtime - a.mtime);
+  }
+}
+function filterForDisplayStatus(status) {
+  if (status === "queued" || status === "running" || status === "review" || status === "interrupted") {
+    return "running";
+  }
+  return status;
+}
+
+// views/panels/DetailPanel.ts
+var import_obsidian21 = require("obsidian");
+
+// views/panels/ReaderPanel.ts
+var import_obsidian19 = require("obsidian");
+var PAGE_SIZE2 = 240;
+function renderReaderPanel(container, ctx, job) {
+  const segments = job.result?.video_segments || [];
+  const sourceUrl = job.input.url || job.result?.artifact?.source_url || "";
+  const reader = container.createDiv({ cls: "vs-reader" });
+  const playerHost = reader.createDiv({ cls: "vs-reader-player" });
+  const requested = ctx.state.readerSeekSeconds;
+  const initialSeek = typeof requested === "number" && Number.isFinite(requested) ? requested : void 0;
+  ctx.state.readerSeekSeconds = void 0;
+  const player = createPlayer(playerHost, ctx, job, sourceUrl, initialSeek);
+  ctx.registerPanelCleanup(() => player.destroy());
+  if (initialSeek !== void 0 && !player.startsAtRequest) {
+    window.setTimeout(() => player.seek(initialSeek), 0);
+  }
+  const toolbar = reader.createDiv({ cls: "vs-reader-toolbar" });
+  const search = toolbar.createEl("input", {
+    cls: "vs-reader-search",
+    attr: {
+      type: "search",
+      placeholder: tr("\u641C\u7D22\u6587\u7A3F\u2026", "Search the transcript\u2026"),
+      "aria-label": tr("\u641C\u7D22\u6587\u7A3F", "Search the transcript")
+    }
+  });
+  const count2 = toolbar.createSpan({
+    text: tr(
+      `${segments.length.toLocaleString()} \u6BB5`,
+      `${segments.length.toLocaleString()} segments`
+    ),
+    cls: "vs-reader-count"
+  });
+  void count2;
+  if (segments.length === 0) {
+    reader.createDiv({
+      text: tr(
+        "\u5F53\u524D\u7ED3\u679C\u6CA1\u6709\u7ED3\u6784\u5316\u65F6\u95F4\u8F74\u3002\u91CD\u65B0\u5904\u7406\u65F6\u9009\u62E9\u201C\u8BC1\u636E\u6A21\u5F0F\u201D\u5373\u53EF\u751F\u6210\u3002",
+        'This result has no structured timeline. Process it again in "Evidence" mode to get one.'
+      ),
+      cls: "vs-hint"
+    });
+    return;
+  }
+  const list2 = reader.createDiv({ cls: "vs-reader-transcript" });
+  const footer = reader.createDiv({ cls: "vs-reader-footer" });
+  const highlights = /* @__PURE__ */ new Set();
+  let visibleCount2 = Math.min(PAGE_SIZE2, segments.length);
+  let activeId = "";
+  const recordId = ctx.state.detail?.kind === "note" ? ctx.state.detail.artifactId : "";
+  const kept = recordId && ctx.state.readerQuery?.artifactId === recordId ? ctx.state.readerQuery.text : "";
+  if (kept) search.value = kept;
+  let query = kept.trim().toLocaleLowerCase();
+  const renderRows = () => {
+    list2.empty();
+    footer.empty();
+    const matching = query ? segments.filter(
+      (segment) => `${segment.speaker || ""} ${segment.text} ${segment.visual_text || ""}`.toLocaleLowerCase().includes(query)
+    ) : segments;
+    const visible = matching.slice(0, query ? 400 : visibleCount2);
+    visible.forEach((segment) => {
+      const row = list2.createEl("button", {
+        cls: `vs-reader-segment${segment.id === activeId ? " is-active" : ""}${highlights.has(segment.id) ? " is-highlighted" : ""}`,
+        attr: {
+          type: "button",
+          "data-segment-id": segment.id,
+          draggable: "true",
+          title: tr(
+            "\u70B9\u51FB\u8DF3\u5230\u8FD9\u91CC \xB7 \u53F3\u952E\u590D\u5236\u5F15\u7528 \xB7 \u62D6\u8FDB\u7B14\u8BB0\u63D2\u5165\u5F15\u7528",
+            "Click to jump here \xB7 right-click to copy a quote \xB7 drag into a note to insert a quote"
+          )
+        }
+      });
+      const time = row.createSpan({
+        text: formatTimestamp(segment.start),
+        cls: "vs-reader-time"
+      });
+      if (segment.start === null || segment.timing_quality === "none") {
+        time.addClass("is-untimed");
+      }
+      const content = row.createSpan({ cls: "vs-reader-copy" });
+      if (segment.speaker) {
+        content.createSpan({ text: segment.speaker, cls: "vs-reader-speaker" });
+      }
+      content.createSpan({ text: segment.text, cls: "vs-reader-text" });
+      if (segment.visual_text) {
+        content.createSpan({
+          text: tr(`\u5C4F\u5E55\uFF1A${segment.visual_text}`, `On screen: ${segment.visual_text}`),
+          cls: "vs-reader-visual-text"
+        });
+      }
+      const highlighted = highlights.has(segment.id);
+      const highlightLabel = highlighted ? tr("\u53D6\u6D88\u91CD\u70B9", "Unmark highlight") : tr("\u6807\u8BB0\u91CD\u70B9", "Mark as highlight");
+      const star = row.createSpan({
+        cls: "vs-reader-highlight",
+        attr: {
+          title: highlightLabel,
+          role: "button",
+          tabindex: "0",
+          "aria-label": highlightLabel,
+          "aria-pressed": String(highlighted)
+        }
+      });
+      (0, import_obsidian19.setIcon)(star, highlighted ? "star" : "star-off");
+      const activateHighlight = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        void toggleHighlight(ctx, job, segment, highlights).then(renderRows);
+      };
+      star.addEventListener("click", activateHighlight);
+      star.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") activateHighlight(event);
+      });
+      row.addEventListener("dragstart", (event) => {
+        event.dataTransfer?.setData("text/plain", quoteFor(ctx, job, sourceUrl, segment));
+      });
+      row.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        const quote = quoteFor(ctx, job, sourceUrl, segment);
+        showMenu(event, [
+          {
+            title: tr("\u590D\u5236\u5F15\u7528", "Copy quote"),
+            icon: "quote",
+            onClick: () => {
+              void navigator.clipboard.writeText(quote).then(() => new import_obsidian19.Notice(tr("\u5DF2\u590D\u5236\u5F15\u7528", "Quote copied")));
+            }
+          },
+          {
+            title: tr("\u63D2\u5165\u5230\u7B14\u8BB0", "Insert into note"),
+            icon: "text-cursor-input",
+            onClick: () => insertIntoRecentNote(ctx, quote)
+          },
+          {
+            title: highlightLabel,
+            icon: highlighted ? "star-off" : "star",
+            onClick: () => void toggleHighlight(ctx, job, segment, highlights).then(renderRows)
+          }
+        ]);
+      });
+      row.addEventListener("click", () => {
+        if (segment.start === null || segment.timing_quality === "none") {
+          new import_obsidian19.Notice(
+            tr("\u8FD9\u6BB5\u6587\u7A3F\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This transcript line has no reliable timestamp")
+          );
+          return;
+        }
+        activeId = segment.id;
+        player.seek(segment.start);
+        markActiveRow(list2, activeId);
+      });
+    });
+    if (!query && visibleCount2 < matching.length) {
+      const more = footer.createEl("button", {
+        text: tr(
+          `\u7EE7\u7EED\u52A0\u8F7D ${Math.min(PAGE_SIZE2, matching.length - visibleCount2)} \u6BB5`,
+          `Load ${Math.min(PAGE_SIZE2, matching.length - visibleCount2)} more`
+        ),
+        cls: "vs-text-btn",
+        attr: { type: "button" }
+      });
+      more.addEventListener("click", () => {
+        visibleCount2 = Math.min(visibleCount2 + PAGE_SIZE2, matching.length);
+        renderRows();
+      });
+    }
+    if (query && matching.length > visible.length) {
+      footer.createSpan({
+        text: tr(
+          `\u663E\u793A\u524D ${visible.length} \u6761\uFF0C\u5171 ${matching.length} \u6761\u5339\u914D`,
+          `Showing ${visible.length} of ${matching.length} matches`
+        ),
+        cls: "vs-hint"
+      });
+    }
+  };
+  const offTime = player.onTimeChange((seconds) => {
+    const active = activeSegmentAt(segments, seconds);
+    if (!active || active.id === activeId) return;
+    activeId = active.id;
+    markActiveRow(list2, activeId, true);
+  });
+  ctx.registerPanelCleanup(offTime);
+  let searchTimer = 0;
+  search.addEventListener("input", () => {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => {
+      query = search.value.trim().toLocaleLowerCase();
+      if (recordId) ctx.state.readerQuery = { artifactId: recordId, text: search.value };
+      renderRows();
+    }, 120);
+  });
+  ctx.registerPanelCleanup(() => window.clearTimeout(searchTimer));
+  void loadHighlights(ctx, job).then((stored) => {
+    stored.forEach((highlight) => highlights.add(highlight.segment_id));
+    const segmentIds = new Set(segments.map((segment) => segment.id));
+    const needsReview = stored.filter(
+      (highlight) => highlight.needs_review || !segmentIds.has(highlight.segment_id)
+    ).length;
+    if (needsReview > 0) {
+      toolbar.createSpan({
+        text: tr(
+          `${needsReview} \u4E2A\u65E7\u91CD\u70B9\u5F85\u91CD\u65B0\u5B9A\u4F4D`,
+          `${needsReview} older highlights need relocating`
+        ),
+        cls: "vs-hint is-warning"
+      });
+    }
+    renderRows();
+  });
+  renderRows();
+}
+function quoteFor(ctx, job, sourceUrl, segment) {
+  const timed = segment.start !== null && segment.timing_quality !== "none";
+  return formatTranscriptQuote(editableText(ctx.plugin.settings, "readerQuoteTemplate"), {
+    text: segment.text,
+    start: timed ? segment.start : null,
+    speaker: segment.speaker,
+    sourceUrl,
+    title: job.title,
+    notePath: job.notePath
+  });
+}
+function insertIntoRecentNote(ctx, text2) {
+  const { workspace } = ctx.plugin.app;
+  const view = workspace.getMostRecentLeaf(workspace.rootSplit)?.view;
+  if (!(view instanceof import_obsidian19.MarkdownView)) {
+    new import_obsidian19.Notice(
+      tr(
+        "\u5148\u5728\u4E3B\u7F16\u8F91\u533A\u6253\u5F00\u4E00\u7BC7\u7B14\u8BB0\uFF0C\u518D\u63D2\u5165\u5F15\u7528",
+        "Open a note in the main editor first, then insert the quote"
+      )
+    );
+    return;
+  }
+  view.editor.replaceSelection(`${text2}
+`);
+  new import_obsidian19.Notice(
+    tr(
+      `\u5DF2\u63D2\u5165\u5230 ${view.file?.basename ?? "\u7B14\u8BB0"}`,
+      `Inserted into ${view.file?.basename ?? "the note"}`
+    )
+  );
+}
+function createPlayer(container, ctx, job, sourceUrl, startAt) {
+  const localSource = resolveLocalSource(ctx, job.input.localFile);
+  if (localSource) return createHtmlPlayer(container, localSource);
+  const youtubeId = extractYouTubeId(sourceUrl);
+  if (youtubeId) return createYouTubePlayer(container, youtubeId, startAt);
+  const bilibiliId = extractBilibiliId(sourceUrl);
+  if (bilibiliId)
+    return createBilibiliPlayer(container, bilibiliId, startAt, bilibiliPage(sourceUrl));
+  const fallback = container.createDiv({ cls: "vs-reader-player-fallback" });
+  const icon = fallback.createDiv({ cls: "vs-reader-player-icon" });
+  (0, import_obsidian19.setIcon)(icon, "external-link");
+  fallback.createDiv({
+    text: tr("\u5F53\u524D\u5E73\u53F0\u4F7F\u7528\u5916\u90E8\u64AD\u653E\u5668", "This platform uses an external player"),
+    cls: "vs-reader-player-title"
+  });
+  let listener = null;
+  return {
+    seek(seconds) {
+      const url = safeExternalHttpUrl(buildTimestampUrl(sourceUrl, seconds) || sourceUrl);
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
+      listener?.(seconds);
+    },
+    onTimeChange(next) {
+      listener = next;
+      return () => {
+        if (listener === next) listener = null;
+      };
+    },
+    destroy() {
+      listener = null;
+    }
+  };
+}
+function createHtmlPlayer(container, source) {
+  const video = container.createEl("video", {
+    cls: "vs-reader-video",
+    attr: { controls: "true", preload: "metadata", src: source }
+  });
+  const listeners = /* @__PURE__ */ new Set();
+  const onTimeUpdate = () => listeners.forEach((listener) => listener(video.currentTime));
+  video.addEventListener("timeupdate", onTimeUpdate);
+  return {
+    seek(seconds) {
+      video.currentTime = seconds;
+      void video.play().catch(() => void 0);
+    },
+    onTimeChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {
+      video.removeEventListener("timeupdate", onTimeUpdate);
+      listeners.clear();
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+  };
+}
+function createYouTubePlayer(container, videoId, startAt) {
+  const frameId = `vs-reader-${Date.now().toString(36)}`;
+  const start = startAt !== void 0 ? `&start=${Math.max(0, Math.floor(startAt))}&autoplay=1` : "";
+  const iframe = container.createEl("iframe", {
+    cls: "vs-reader-iframe",
+    attr: {
+      id: frameId,
+      src: `https://www.youtube.com/embed/${encodeURIComponent(
+        videoId
+      )}?enablejsapi=1&playsinline=1&rel=0${start}`,
+      title: tr("YouTube \u89C6\u9891", "YouTube video"),
+      allow: "accelerometer; autoplay; encrypted-media; picture-in-picture",
+      allowfullscreen: "true"
+    }
+  });
+  const listeners = /* @__PURE__ */ new Set();
+  const onMessage = (event) => {
+    if (event.source !== iframe.contentWindow) return;
+    let payload = event.data;
+    if (typeof payload === "string") {
+      try {
+        payload = JSON.parse(payload);
+      } catch {
+        return;
+      }
+    }
+    const message = asRecord(payload);
+    const currentTime = Number(asRecord(message.info).currentTime);
+    if (message.event === "infoDelivery" && Number.isFinite(currentTime)) {
+      listeners.forEach((listener) => listener(currentTime));
+    }
+  };
+  window.addEventListener("message", onMessage);
+  iframe.addEventListener("load", () => {
+    iframe.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: frameId }), "*");
+  });
+  if (startAt !== void 0)
+    window.setTimeout(() => listeners.forEach((listener) => listener(startAt)), 0);
+  return {
+    startsAtRequest: startAt !== void 0,
+    seek(seconds) {
+      iframe.contentWindow?.postMessage(
+        JSON.stringify({ event: "command", func: "seekTo", args: [seconds, true], id: frameId }),
+        "*"
+      );
+      iframe.contentWindow?.postMessage(
+        JSON.stringify({ event: "command", func: "playVideo", args: [], id: frameId }),
+        "*"
+      );
+      listeners.forEach((listener) => listener(seconds));
+    },
+    onTimeChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {
+      window.removeEventListener("message", onMessage);
+      listeners.clear();
+      iframe.src = "about:blank";
+    }
+  };
+}
+function createBilibiliPlayer(container, bvid, startAt, page = 1) {
+  const iframe = container.createEl("iframe", {
+    cls: "vs-reader-iframe",
+    attr: {
+      title: tr("Bilibili \u89C6\u9891", "Bilibili video"),
+      allow: "autoplay; fullscreen",
+      allowfullscreen: "true"
+    }
+  });
+  container.createDiv({
+    text: tr(
+      "B\u7AD9\u5D4C\u5165\u64AD\u653E\u5668\u4E0D\u63D0\u4F9B\u7A33\u5B9A\u7684\u64AD\u653E\u65F6\u95F4\u4E8B\u4EF6\uFF1A\u70B9\u51FB\u6587\u7A3F\u53EF\u8DF3\u8F6C\uFF0C\u64AD\u653E\u65F6\u6682\u4E0D\u81EA\u52A8\u8DDF\u968F\u3002",
+      "The Bilibili embedded player has no reliable playback time: clicking the transcript jumps, but it does not follow along while playing."
+    ),
+    cls: "vs-hint is-warning"
+  });
+  const listeners = /* @__PURE__ */ new Set();
+  const loadAt = (seconds) => {
+    iframe.src = `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
+      bvid
+    )}&page=${page}&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
+  };
+  loadAt(startAt ?? 0);
+  return {
+    startsAtRequest: startAt !== void 0,
+    seek(seconds) {
+      loadAt(seconds);
+      listeners.forEach((listener) => listener(seconds));
+    },
+    onTimeChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {
+      listeners.clear();
+      iframe.src = "about:blank";
+    }
+  };
+}
+function resolveLocalSource(ctx, localFile) {
+  const vaultPath = safeVaultRelativeMediaPath(localFile);
+  if (!vaultPath) return "";
+  const direct = ctx.plugin.app.vault.getAbstractFileByPath(vaultPath);
+  if (direct instanceof import_obsidian19.TFile) return ctx.plugin.app.vault.getResourcePath(direct);
+  return "";
+}
+function extractYouTubeId(sourceUrl) {
+  try {
+    const safeSource = safeExternalHttpUrl(sourceUrl);
+    if (!safeSource) return "";
+    const url = new URL(safeSource);
+    if (url.hostname === "youtu.be") return url.pathname.split("/").filter(Boolean)[0] || "";
+    if (isExactHostOrSubdomain(url.hostname, "youtube.com")) {
+      if (url.pathname.startsWith("/shorts/")) {
+        return url.pathname.split("/").filter(Boolean)[1] || "";
+      }
+      return url.searchParams.get("v") || "";
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+function bilibiliPage(sourceUrl) {
+  try {
+    const page = Number(new URL(sourceUrl).searchParams.get("p"));
+    return Number.isInteger(page) && page > 0 ? page : 1;
+  } catch {
+    return 1;
+  }
+}
+function extractBilibiliId(sourceUrl) {
+  try {
+    const safeSource = safeExternalHttpUrl(sourceUrl);
+    if (!safeSource) return "";
+    const url = new URL(safeSource);
+    if (!isExactHostOrSubdomain(url.hostname, "bilibili.com")) return "";
+    return url.pathname.match(/^\/video\/(BV[a-zA-Z0-9]{10})(?:\/|$)/)?.[1] || "";
+  } catch {
+    return "";
+  }
+}
+function activeSegmentAt(segments, seconds) {
+  let candidate;
+  for (const segment of segments) {
+    if (segment.start === null || segment.start > seconds) break;
+    candidate = segment;
+    if (segment.end !== void 0 && segment.end !== null && seconds < segment.end) break;
+  }
+  return candidate;
+}
+function markActiveRow(list2, activeId, scroll = false) {
+  list2.querySelectorAll(".vs-reader-segment.is-active").forEach((row2) => {
+    row2.removeClass("is-active");
+  });
+  const row = list2.querySelector(
+    `.vs-reader-segment[data-segment-id="${cssEscape(activeId)}"]`
+  );
+  if (!row) return;
+  row.addClass("is-active");
+  if (scroll) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+async function loadHighlights(ctx, job) {
+  const artifactId = job.result?.artifact?.artifact_id;
+  const store = ctx.plugin.artifactStore;
+  if (!artifactId || !store?.load) return [];
+  try {
+    const artifact = await store.load(artifactId);
+    return Array.isArray(artifact?.highlights) ? artifact.highlights : [];
+  } catch {
+    return [];
+  }
+}
+async function toggleHighlight(ctx, job, segment, highlights) {
+  const removing = highlights.has(segment.id);
+  if (removing) highlights.delete(segment.id);
+  else highlights.add(segment.id);
+  const artifactId = job.result?.artifact?.artifact_id;
+  const store = ctx.plugin.artifactStore;
+  if (!artifactId || !store?.updateHighlights) return;
+  try {
+    const updated = await store.updateHighlights(artifactId, (current) => {
+      if (removing) return current.filter((item) => item.segment_id !== segment.id);
+      if (current.some((item) => item.segment_id === segment.id)) return current;
+      const added = {
+        id: `highlight-${segment.id}`,
+        segment_id: segment.id,
+        created_at: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      return [...current, added];
+    });
+    highlights.clear();
+    updated.highlights.forEach((item) => highlights.add(item.segment_id));
+  } catch (error) {
+    if (removing) highlights.add(segment.id);
+    else highlights.delete(segment.id);
+    new import_obsidian19.Notice(
+      tr(
+        `\u4FDD\u5B58\u91CD\u70B9\u5931\u8D25\uFF1A${error instanceof Error ? errorMessage(error) : String(error)}`,
+        `Could not save the highlight: ${error instanceof Error ? errorMessage(error) : String(error)}`
+      )
+    );
+  }
+}
+function cssEscape(value) {
+  return value.replace(/["\\]/g, "\\$&");
+}
+
+// utils/labels.ts
+function contentTypeLabel(type) {
+  return {
+    course: tr("\u8BFE\u7A0B", "Lecture"),
+    interview: tr("\u8BBF\u8C08", "Interview"),
+    tutorial: tr("\u6559\u7A0B", "Tutorial"),
+    news: tr("\u65B0\u95FB", "News"),
+    meeting: tr("\u4F1A\u8BAE", "Meeting"),
+    review: tr("\u8BC4\u6D4B", "Review"),
+    general: tr("\u901A\u7528", "General")
+  }[type] || type;
+}
+
+// views/panels/SourceHealthCard.ts
+var import_obsidian20 = require("obsidian");
+var SPEECH_TTL_MS = 5 * 60 * 1e3;
+var speechCheck = { at: 0 };
+function speechConfigured(ctx) {
+  if (speechCheck.pending || Date.now() - speechCheck.at < SPEECH_TTL_MS) {
+    return speechCheck.configured;
+  }
+  speechCheck = { at: Date.now(), pending: true };
+  void ctx.plugin.api.checkBackend(false).then((outcome) => {
+    const backend = isRecord2(outcome.report) ? outcome.report.backend : void 0;
+    const speech = isRecord2(backend) ? backend.speech : void 0;
+    const configured = isRecord2(speech) ? speech.configured === true : void 0;
+    speechCheck = { at: Date.now(), configured };
+    ctx.renderPanels();
+  });
+  return void 0;
+}
+function subtitlesText(diagnosis) {
+  switch (diagnosis.subtitles) {
+    case "missing":
+      return tr("\u8FD9\u6761\u89C6\u9891\u6CA1\u6709", "None for this video");
+    case "login":
+      return tr("\u9700\u8981\u767B\u5F55", "Needs a login");
+    case "rate-limit":
+      return tr("\u8BF7\u6C42\u592A\u9891\u7E41\uFF0C\u88AB\u6682\u65F6\u6321\u4F4F", "Blocked for now: too many requests");
+    case "blocked":
+      return tr("\u5E73\u53F0\u4E0D\u8BA9\u8BFB\u53D6", "The platform does not allow reading it");
+    default:
+      return tr("\u6CA1\u62FF\u5230", "Not received");
+  }
+}
+function speechText(diagnosis) {
+  if (diagnosis.speech === "off") return tr("\u6CA1\u6709\u914D\u7F6E", "Not set up");
+  if (diagnosis.speech === "on") return tr("\u5DF2\u914D\u7F6E", "Set up");
+  return speechCheck.pending ? tr("\u6B63\u5728\u68C0\u67E5\u2026", "Checking\u2026") : tr("\u540E\u7AEF\u6CA1\u8FDE\u4E0A\uFF0C\u67E5\u4E0D\u5230", "Unknown: the backend is not connected");
+}
+function nextStep(diagnosis, platform) {
+  switch (diagnosis.problem) {
+    case "rate-limit":
+      return {
+        text: tr(
+          "\u8FC7 10 \u5206\u949F\u518D\u8BD5\u3002\u73B0\u5728\u91CD\u8BD5\u8FD8\u4F1A\u88AB\u6321\uFF1B\u6025\u7528\u5C31\u8D34\u6587\u7A3F\u3002",
+          "Try again in 10 minutes; retrying now gets blocked again. If it is urgent, paste a transcript."
+        ),
+        action: "paste"
+      };
+    case "login":
+      return platform === "bilibili" ? {
+        text: tr(
+          "\u5728\u9996\u6B21\u914D\u7F6E\u91CC\u626B\u7801\u767B\u5F55 B \u7AD9\uFF0C\u518D\u91CD\u8BD5\u3002",
+          "Log in to Bilibili in first-run setup, then retry."
+        ),
+        action: "settings"
+      } : platform === "x" || platform === "douyin" ? {
+        text: tr(
+          `\u5728 Chrome \u91CC\u767B\u5F55${platform === "x" ? " x.com" : "\u6296\u97F3"}\uFF0C\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u8BBE\u7F6E\u91CC\u70B9\u201C${platform === "x" ? "X" : "\u6296\u97F3"}\u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002`,
+          `Sign in at ${platform === "x" ? "x.com" : "douyin.com"} in Chrome, press ${platform === "x" ? "X" : "Douyin"} sign-in \xB7 Sync in the browser extension settings, then retry.`
+        ),
+        action: "paste"
+      } : {
+        text: tr("\u767B\u5F55\u540E\u518D\u91CD\u8BD5\uFF0C\u6216\u8005\u8D34\u6587\u7A3F\u3002", "Log in and retry, or paste a transcript."),
+        action: "paste"
+      };
+    case "blocked":
+      return {
+        text: tr(
+          "\u628A\u6587\u6848\u8D34\u8FDB\u6765\u603B\u7ED3\uFF1B\u4E5F\u53EF\u4EE5\u624B\u52A8\u4E0B\u8F7D\u89C6\u9891\uFF0C\u62D6\u8FDB\u4FA7\u680F\u3002",
+          "Paste the text to summarise it, or download the video yourself and drop it into the side panel."
+        ),
+        action: "paste"
+      };
+    case "speech-off":
+      return {
+        text: tr(
+          "\u8D34\u4E00\u4EFD\u6587\u7A3F\uFF1B\u6216\u8005\u5728\u540E\u7AEF\u6587\u4EF6\u5939\u8FD0\u884C ./vs-backend.sh keys \u586B\u4E0A\u8BED\u97F3\u8F6C\u5199\u5BC6\u94A5\uFF0C\u4EE5\u540E\u6CA1\u5B57\u5E55\u7684\u89C6\u9891\u4E5F\u80FD\u8F6C\u5199\u3002",
+          "Paste a transcript, or run ./vs-backend.sh keys in the backend folder and add a speech-to-text key so videos without subtitles get transcribed."
+        ),
+        action: "paste"
+      };
+    case "no-subtitles":
+      if (diagnosis.speech !== "on") {
+        return {
+          text: tr("\u8D34\u4E00\u4EFD\u6587\u7A3F\u5C31\u80FD\u63A5\u7740\u603B\u7ED3\u3002", "Paste a transcript to finish."),
+          action: "paste"
+        };
+      }
+      return {
+        text: tr(
+          "\u8BED\u97F3\u8F6C\u5199\u4E5F\u6CA1\u6210\u529F\u3002\u8D34\u4E00\u4EFD\u6587\u7A3F\u5C31\u80FD\u63A5\u7740\u603B\u7ED3\u3002",
+          "Speech-to-text did not work either. Paste a transcript to finish."
+        ),
+        action: "paste"
+      };
+    default:
+      return {
+        text: tr(
+          "\u540E\u7AEF\u6CA1\u6709\u8FDE\u4E0A\u3002\u6253\u5F00 Docker\uFF0C\u518D\u8FD0\u884C\u542F\u52A8\u811A\u672C\u3002",
+          "The backend is not connected. Open Docker, then run the start script."
+        )
+      };
+  }
+}
+function renderSourceHealth(body, ctx, job) {
+  const isLink = !!job.input.url;
+  const url = job.input.url;
+  const first = diagnoseSource(job.error || "", { isLink, url });
+  if (!first) return false;
+  const speechMatters = first.problem === "no-subtitles" || first.problem === "speech-off";
+  const diagnosis = speechMatters && isLink ? diagnoseSource(job.error || "", {
+    isLink,
+    url,
+    speechConfigured: speechConfigured(ctx)
+  }) ?? first : first;
+  const card = body.createDiv({ cls: "vs-source-health" });
+  if (diagnosis.problem !== "backend") {
+    const group = card.createDiv({ cls: "ap-group" });
+    const row = (title2, value, bad) => {
+      const el = group.createDiv({ cls: "ap-row" });
+      el.createDiv({ cls: "ap-row-main" }).createDiv({ cls: "ap-row-title", text: title2 });
+      el.createDiv({ cls: `ap-row-value${bad ? " is-bad" : ""}`, text: value });
+    };
+    if (isLink) row(tr("\u89C6\u9891\u5B57\u5E55", "Video subtitles"), subtitlesText(diagnosis), true);
+    if (speechMatters) {
+      row(tr("\u8BED\u97F3\u8F6C\u5199", "Speech-to-text"), speechText(diagnosis), diagnosis.speech === "off");
+    }
+  }
+  const step2 = nextStep(diagnosis, job.platform);
+  card.createDiv({ cls: "vs-source-next", text: step2.text });
+  const actions = card.createDiv({ cls: "vs-detail-actions" });
+  const pasteBox = card.createDiv({ cls: "vs-source-paste" });
+  pasteBox.hide();
+  if (step2.action === "paste" && diagnosis.canPaste) {
+    const area = pasteBox.createEl("textarea", {
+      cls: "vs-field-input",
+      attr: { rows: "6", "aria-label": tr("\u6587\u7A3F", "Transcript") }
+    });
+    const run = textButton(
+      pasteBox,
+      tr("\u7528\u8FD9\u4EFD\u6587\u7A3F\u603B\u7ED3", "Summarise this transcript"),
+      () => {
+        if (!area.value.trim()) {
+          new import_obsidian20.Notice(tr("\u5148\u8D34\u4E00\u4EFD\u6587\u7A3F", "Paste a transcript first"));
+          return;
+        }
+        ctx.plugin.jobs.retryWithTranscript(job.id, area.value);
+        ctx.closeDetail();
+      },
+      "is-primary is-fill"
+    );
+    run.addClass("vs-source-run");
+    const open = () => {
+      pasteBox.show();
+      area.focus();
+    };
+    textButton(actions, tr("\u8D34\u6587\u7A3F", "Paste a transcript"), open, "is-primary is-fill");
+    if (ctx.state.pasteForJob === job.id) {
+      ctx.state.pasteForJob = void 0;
+      window.setTimeout(open, 0);
+    }
+  } else if (step2.action === "settings") {
+    textButton(
+      actions,
+      tr("\u6253\u5F00\u9996\u6B21\u914D\u7F6E", "Open first-run setup"),
+      () => openSettings(ctx),
+      "is-primary is-fill"
+    );
+  }
+  if (!diagnosis.retryUseless) {
+    textButton(actions, tr("\u91CD\u8BD5", "Retry"), () => {
+      ctx.plugin.jobs.retry(job.id);
+      ctx.closeDetail();
+    });
+  }
+  textButton(actions, tr("\u590D\u5236\u9519\u8BEF", "Copy error"), () => {
+    void navigator.clipboard.writeText(job.error || "");
+    new import_obsidian20.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
+  });
+  return true;
+}
+
+// core/NoteArtifactLinks.ts
+var NoteArtifactLinks = class _NoteArtifactLinks {
+  constructor() {
+    this.byPath = /* @__PURE__ */ new Map();
+    /** Every known record's id and source, kept in step with every save, for NoteRecords. */
+    this.views = /* @__PURE__ */ new Map();
+    this.listeners = /* @__PURE__ */ new Set();
+    /** Settles once the records have been read at start-up; saves wait for it before claiming. */
+    this.ready = new Promise((resolve) => this.markReady = resolve);
+    /** When each known record was last saved, so a late-read record does not displace a newer one. */
+    this.updated = /* @__PURE__ */ new Map();
+  }
+  remember(artifact) {
+    this.updated.set(artifact.artifact_id, String(artifact.updated_at || ""));
+    this.views.set(artifact.artifact_id, {
+      artifact_id: artifact.artifact_id,
+      source: { ...artifact.source }
+    });
+  }
+  /** Start-up reading failed: saves go ahead with what is known rather than wait forever. */
+  settle() {
+    this.markReady();
+  }
+  /** Every known record whose note path is this path. */
+  idsAt(path) {
+    const ids = [];
+    for (const view of this.views.values())
+      if (view.source.note_path === path) ids.push(view.artifact_id);
+    return ids;
+  }
+  /** Every known record's id. */
+  ids() {
+    return [...this.views.keys()];
+  }
+  /** A known record's id and source. */
+  view(id) {
+    return this.views.get(id);
+  }
+  /** A record whose file is gone. */
+  forget(id) {
+    this.views.delete(id);
+    for (const [path, link] of this.byPath) if (link.artifactId === id) this.byPath.delete(path);
+  }
+  static fromArtifact(artifact) {
+    return {
+      artifactId: artifact.artifact_id,
+      contentType: artifact.content_type || void 0,
+      attentionAction: artifact.attention?.action || void 0,
+      processingDepth: artifact.provenance?.processing_depth || void 0
+    };
+  }
+  rebuild(artifacts) {
+    this.byPath.clear();
+    this.views.clear();
+    for (const artifact of artifacts) this.remember(artifact);
+    const sorted = [...artifacts].sort(
+      (a, b) => String(a.updated_at || "").localeCompare(String(b.updated_at || ""))
+    );
+    for (const artifact of sorted) {
+      const path = artifact.source?.note_path;
+      if (path) this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
+    }
+    this.markReady();
+    this.emit();
+  }
+  record(artifact) {
+    this.remember(artifact);
+    const path = artifact.source?.note_path;
+    if (!path) {
+      let changed = false;
+      for (const [key, link] of this.byPath) {
+        if (link.artifactId === artifact.artifact_id) changed = this.byPath.delete(key) || changed;
+      }
+      if (changed) this.emit();
+      return;
+    }
+    for (const [key, link] of this.byPath) {
+      if (link.artifactId === artifact.artifact_id && key !== path) this.byPath.delete(key);
+    }
+    this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
+    this.emit();
+  }
+  /**
+   * A record read late (its file could not be read at start-up): known from now on, and the note's
+   * link only when no newer record already holds it, as a rebuild would have decided.
+   */
+  adopt(artifact) {
+    this.remember(artifact);
+    const path = artifact.source?.note_path;
+    if (!path) return;
+    const current = this.byPath.get(path);
+    const newer = current && String(this.updated.get(current.artifactId) || "") > String(artifact.updated_at || "");
+    if (!newer) this.byPath.set(path, _NoteArtifactLinks.fromArtifact(artifact));
+    this.emit();
+  }
+  rename(oldPath, newPath) {
+    const link = this.byPath.get(oldPath);
+    if (!link) return;
+    this.byPath.delete(oldPath);
+    this.byPath.set(newPath, link);
+    this.emit();
+  }
+  remove(path) {
+    if (this.byPath.delete(path)) this.emit();
+  }
+  get(path) {
+    return this.byPath.get(path);
+  }
+  /** The note a record belongs to, if this map knows it. */
+  pathFor(artifactId) {
+    for (const [path, link] of this.byPath) if (link.artifactId === artifactId) return path;
+    return void 0;
+  }
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  emit() {
+    this.listeners.forEach((listener) => listener());
+  }
+};
+function historyDetailTarget(record, notePath, artifactId) {
+  if (record.result !== "success" || !notePath || !artifactId) return null;
+  return { kind: "note", path: notePath, artifactId };
+}
+
+// views/panels/DetailPanel.ts
+function renderDetailPanel(container, ctx) {
+  const ref = ctx.state.detail;
+  if (!ref) return;
+  if (ref.kind === "job") {
+    const job = ctx.plugin.jobs.get(ref.id);
+    if (!job) {
+      ctx.closeDetail();
+      return;
+    }
+    renderJobDetail(container, ctx, job);
+    return;
+  }
+  if (ref.kind === "note") {
+    renderStoredArtifactDetail(container, ctx, ref.path, ref.artifactId);
+    return;
+  }
+  const record = (ctx.plugin.settings.history || []).find(
+    (item) => item.file === ref.file && item.time === ref.time
+  );
+  if (!record) {
+    ctx.closeDetail();
+    return;
+  }
+  const file = ctx.plugin.resolveHistoryNote(record);
+  const target2 = historyDetailTarget(
+    record,
+    file?.path,
+    file ? ctx.plugin.noteRecords.recordIdFor(file.path) : void 0
+  );
+  if (target2) {
+    ctx.state.detail = target2;
+    ctx.state.detailTab = "reader";
+    renderStoredArtifactDetail(container, ctx, target2.path, target2.artifactId);
+    return;
+  }
+  renderRecordDetail(container, ctx, record);
+}
+function renderBanner(container, ctx, options) {
+  const banner = container.createDiv({
+    cls: `vs-banner ${platformClass(options.platform)}`
+  });
+  (0, import_obsidian21.setIcon)(banner.createSpan({ cls: "vs-banner-icon", attr: { "aria-hidden": "true" } }), "play");
+  if (options.cover) {
+    const img = banner.createEl("img", {
+      cls: "vs-banner-img",
+      attr: {
+        src: options.cover,
+        alt: "",
+        decoding: "async",
+        referrerpolicy: "no-referrer"
+      }
+    });
+    let src = options.cover;
+    const drop = () => {
+      const smaller = smallerCover(src);
+      if (smaller) {
+        src = smaller;
+        img.src = smaller;
+        return;
+      }
+      img.remove();
+      banner.addClass("is-empty");
+    };
+    img.addEventListener("error", drop);
+    img.addEventListener("load", () => {
+      if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
+    });
+  } else {
+    banner.addClass("is-empty");
+  }
+  banner.createSpan({ cls: "vs-banner-bar" });
+  iconButton(
+    banner,
+    "arrow-left",
+    tr("\u8FD4\u56DE\u5217\u8868", "Back to list"),
+    () => ctx.closeDetail(),
+    "vs-banner-back"
+  );
+  statusPill(banner, options.status, { label: statusMeta(options.status).label }).addClass(
+    "vs-banner-pill"
+  );
+  if (options.duration) {
+    banner.createSpan({ text: options.duration, cls: "vs-banner-time" });
+  }
+}
+function renderJobDetail(container, ctx, job, persistedArtifact = false) {
+  const entry = job.notePath ? ctx.plugin.noteIndex.get(job.notePath) : void 0;
+  const duration = job.result?.video_duration || entry?.duration;
+  const resultCover = safeCoverUrl2(job.result?.video_cover);
+  if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
+  if (!resultCover && !entry?.cover && job.input.url) {
+    ctx.plugin.noteIndex.ensureCoverForUrl(job.input.url);
+  }
+  renderBanner(container, ctx, {
+    status: job.state,
+    platform: job.platform || entry?.platform,
+    cover: resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(job.input.url),
+    duration
+  });
+  const body = container.createDiv({ cls: "vs-detail-main" });
+  body.createDiv({ text: job.title, cls: "vs-detail-title" });
+  const meta = body.createDiv({ cls: "vs-meta-line" });
+  const platformPill = meta.createSpan({ cls: "vs-meta-pill" });
+  platformPill.createSpan({
+    text: platformLabel(job.platform || entry?.platform),
+    cls: `vs-platform ${platformClass(job.platform || entry?.platform)}`
+  });
+  if (job.result?.video_author) platformPill.createSpan({ text: ` \xB7 ${job.result.video_author}` });
+  meta.createSpan({
+    text: `${modeLabel(job.mode)} \xB7 ${languageLabel(job.language)}`,
+    cls: "vs-meta-pill"
+  });
+  if (job.startedAt) {
+    meta.createSpan({
+      text: tr(
+        `\u8017\u65F6 ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`,
+        `Took ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`
+      ),
+      cls: "vs-meta-pill"
+    });
+  }
+  if (job.input.url) body.createDiv({ text: job.input.url, cls: "vs-meta-link" });
+  const actions = body.createDiv({ cls: "vs-detail-actions" });
+  renderKnowledgeSignals(body, ctx, job);
+  if (job.state === "error" && job.error && renderSourceHealth(body, ctx, job)) {
+    actions.remove();
+    renderLogs(body, job);
+    return;
+  }
+  if (job.state === "error" && job.error) {
+    actions.remove();
+    const errorBox = body.createDiv({ cls: "vs-error-box" });
+    const icon = errorBox.createDiv({ cls: "vs-error-icon" });
+    (0, import_obsidian21.setIcon)(icon, "alert-triangle");
+    errorBox.createDiv({ text: job.error, cls: "vs-error-text" });
+    const errorActions = body.createDiv({ cls: "vs-detail-actions" });
+    textButton(
+      errorActions,
+      tr("\u91CD\u8BD5\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Retry (skip cache)"),
+      () => {
+        ctx.plugin.jobs.retry(job.id);
+        ctx.closeDetail();
+      },
+      "is-primary is-fill"
+    );
+    textButton(errorActions, tr("\u590D\u5236\u9519\u8BEF", "Copy error"), () => {
+      void navigator.clipboard.writeText(job.error || "");
+      new import_obsidian21.Notice(tr("\u5DF2\u590D\u5236", "Copied"));
+    });
+    if (isCookieError(job.error)) {
+      textButton(
+        errorActions,
+        tr("\u6253\u5F00 cookies \u76EE\u5F55", "Open cookies folder"),
+        () => openCookiesFolder(ctx)
+      );
+    }
+    renderLogs(body, job);
+    return;
+  }
+  if (!job.result) {
+    actions.remove();
+    renderLogs(body, job);
+    return;
+  }
+  segmented(
+    body,
+    [
+      { value: "reader", label: tr("\u966A\u8BFB", "Reader") },
+      { value: "evidence", label: tr("\u8BC1\u636E", "Evidence") },
+      { value: "preview", label: tr("\u9884\u89C8", "Preview") },
+      { value: "transcript", label: tr("\u6587\u7A3F", "Transcript") },
+      { value: "meta", label: tr("\u5143\u6570\u636E", "Metadata") },
+      { value: "logs", label: tr("\u65E5\u5FD7", "Log") }
+    ],
+    ctx.state.detailTab,
+    (value) => {
+      ctx.state.detailTab = value;
+      ctx.renderPanels();
+    }
+  );
+  const pane = body.createDiv({ cls: "vs-detail-body" });
+  switch (ctx.state.detailTab) {
+    case "reader":
+      renderReaderPanel(pane, ctx, job);
+      break;
+    case "evidence":
+      renderEvidence(pane, ctx, job);
+      break;
+    case "transcript":
+      renderText(
+        pane,
+        job.result.video_transcript,
+        tr("\u8FD9\u6B21\u6CA1\u6709\u8FD4\u56DE\u6587\u7A3F", "No transcript came back this time")
+      );
+      break;
+    case "meta":
+      renderText(
+        pane,
+        JSON.stringify(job.result, null, 2).slice(0, 8e3),
+        tr("\u6CA1\u6709\u5143\u6570\u636E", "No metadata")
+      );
+      break;
+    case "logs":
+      renderLogs(pane, job);
+      break;
+    default:
+      renderPreview(pane, ctx, job, persistedArtifact);
+  }
+  if (job.state === "review") {
+    const write = textButton(
+      actions,
+      tr("\u5199\u5165\u7B14\u8BB0", "Write note"),
+      fire(async () => {
+        if (await ctx.plugin.jobService.writeResult(job)) {
+          new import_obsidian21.Notice(tr("\u5DF2\u5199\u5165\u7B14\u8BB0", "Written to the note"));
+          ctx.closeDetail();
+        }
+      }),
+      "is-primary is-fill has-icon"
+    );
+    prependIcon(write, "check");
+  } else if (job.notePath) {
+    const open = textButton(
+      actions,
+      tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
+      fire(() => ctx.openNote(job.notePath)),
+      "is-primary is-fill has-icon"
+    );
+    prependIcon(open, "file-text");
+  }
+  if (persistedArtifact) {
+    const copy = textButton(actions, tr("\u590D\u5236\u5DE5\u4EF6 JSON", "Copy artifact JSON"), () => {
+      void navigator.clipboard.writeText(JSON.stringify(job.result, null, 2));
+      new import_obsidian21.Notice(tr("\u5DF2\u590D\u5236\u5DE5\u4EF6 JSON", "Artifact JSON copied"));
+    });
+    prependIcon(copy, "clipboard");
+  } else {
+    const more = textButton(actions, tr("\u66F4\u591A", "More"), () => void 0, "has-caret");
+    more.addEventListener("click", (event) => {
+      showMenu(event, [
+        {
+          title: tr("\u65B0\u5EFA\u7B14\u8BB0", "New note"),
+          icon: "file-plus",
+          onClick: async () => {
+            await ctx.plugin.jobService.createNoteFromResult(job);
+            ctx.renderPanels();
+          }
+        },
+        {
+          title: tr("\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Apply to the current note"),
+          icon: "save",
+          onClick: async () => {
+            if (job.result) await ctx.plugin.jobService.applyToActiveNote(job.result, job.mode);
+          }
+        },
+        {
+          title: tr("\u63D2\u5165\u5F53\u524D\u7B14\u8BB0\u672B\u5C3E", "Insert at the end of the current note"),
+          icon: "text-cursor-input",
+          onClick: async () => {
+            if (job.result) await ctx.plugin.jobService.insertIntoActiveNote(job.result);
+          }
+        },
+        {
+          title: tr("\u590D\u5236 JSON", "Copy JSON"),
+          icon: "clipboard",
+          onClick: () => {
+            void navigator.clipboard.writeText(JSON.stringify(job.result, null, 2));
+            new import_obsidian21.Notice(tr("\u5DF2\u590D\u5236 JSON", "JSON copied"));
+          }
+        }
+      ]);
+    });
+    prependCaret(more);
+    if (job.state === "review") {
+      iconButton(
+        actions,
+        "trash-2",
+        tr("\u4E22\u5F03\u7ED3\u679C", "Discard result"),
+        fire(async () => {
+          await ctx.plugin.jobService.discardResult(job);
+          ctx.closeDetail();
+        }),
+        "vs-icon-btn-boxed is-danger"
+      );
+    }
+  }
+}
+function renderStoredArtifactDetail(container, ctx, notePath, artifactId) {
+  emptyState(
+    container,
+    "loader",
+    tr("\u6B63\u5728\u52A0\u8F7D\u540C\u6B65\u966A\u8BFB\u2026", "Loading the reader\u2026"),
+    tr(
+      "\u4ECE\u672C\u5730 sidecar \u6062\u590D\u65F6\u95F4\u8F74\u548C\u91CD\u70B9",
+      "Restoring the timeline and highlights from the local sidecar"
+    )
+  );
+  let active = true;
+  ctx.registerPanelCleanup(() => {
+    active = false;
+  });
+  void ctx.plugin.artifactStore.load(artifactId).then((artifact) => {
+    const ref = ctx.state.detail;
+    if (!active || ref?.kind !== "note" || ref.path !== notePath || ref.artifactId !== artifactId) {
+      return;
+    }
+    container.empty();
+    renderJobDetail(container, ctx, artifactToJob(artifact, notePath), true);
+  }).catch((error) => {
+    if (!active) return;
+    container.empty();
+    emptyState(
+      container,
+      "alert-triangle",
+      tr("\u65E0\u6CD5\u6253\u5F00\u540C\u6B65\u966A\u8BFB", "Cannot open the reader"),
+      error instanceof Error ? errorMessage(error) : String(error)
+    );
+    const actions = container.createDiv({ cls: "vs-detail-actions" });
+    textButton(
+      actions,
+      tr("\u8FD4\u56DE\u7B14\u8BB0\u5E93", "Back to library"),
+      () => ctx.closeDetail(),
+      "is-primary"
+    );
+    textButton(
+      actions,
+      tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
+      fire(() => ctx.openNote(notePath))
+    );
+  });
+}
+function artifactToJob(artifact, notePath) {
+  const createdAt = Date.parse(artifact.created_at) || Date.now();
+  const endedAt = Date.parse(artifact.updated_at) || createdAt;
+  return {
+    id: `artifact-${artifact.artifact_id}`,
+    title: artifact.title || notePath.split("/").pop()?.replace(/\.md$/i, "") || tr("\u89C6\u9891\u5DE5\u4EF6", "Video artifact"),
+    notePath,
+    input: {
+      url: artifact.source.url,
+      localFile: artifact.source.local_file,
+      artifactId: artifact.artifact_id,
+      processingDepth: artifact.provenance.processing_depth
+    },
+    mode: "summary",
+    language: "zh",
+    useCache: true,
+    state: "success",
+    createdAt,
+    endedAt,
+    logs: [],
+    platform: artifact.platform,
+    result: {
+      video_title: artifact.title,
+      video_author: artifact.author,
+      video_duration: artifact.duration,
+      video_cover: artifact.cover,
+      video_platform: artifact.platform,
+      video_transcript: artifact.transcript,
+      transcript_source: artifact.provenance.transcript_source,
+      timing_quality: artifact.timing_quality,
+      video_segments: artifact.segments,
+      evidence_claims: artifact.claims,
+      visual_evidence: artifact.visual_evidence,
+      content_type: artifact.content_type,
+      attention: artifact.attention,
+      learning: artifact.learning,
+      related_notes: artifact.related_notes,
+      artifact: {
+        ...artifact.provenance,
+        artifact_id: artifact.artifact_id,
+        source_url: artifact.source.url,
+        source_hash: artifact.source.source_hash
+      }
+    }
+  };
+}
+function renderKnowledgeSignals(body, ctx, job) {
+  const result = job.result;
+  if (!result) return;
+  const hasSignals = result.content_type || result.attention || result.visual_evidence?.length || result.learning || job.input.processingDepth;
+  if (!hasSignals) return;
+  const signals = body.createDiv({ cls: "vs-knowledge-signals" });
+  if (result.content_type) {
+    const route = signals.createDiv({ cls: "vs-signal" });
+    const icon = route.createSpan({ cls: "vs-signal-icon" });
+    (0, import_obsidian21.setIcon)(icon, "route");
+    route.createSpan({
+      text: tr(
+        `\u7ED3\u6784 \xB7 ${contentTypeLabel(result.content_type)}`,
+        `Structure \xB7 ${contentTypeLabel(result.content_type)}`
+      )
+    });
+  }
+  if (result.attention) {
+    const decision2 = signals.createDiv({
+      cls: `vs-signal is-attention is-${result.attention.action}`
+    });
+    const icon = decision2.createSpan({ cls: "vs-signal-icon" });
+    (0, import_obsidian21.setIcon)(
+      icon,
+      result.attention.action === "watch" ? "eye" : result.attention.action === "skim" ? "scan" : "skip-forward"
+    );
+    const score = typeof result.attention.score === "number" ? ` \xB7 ${Math.round(result.attention.score * 100)}` : "";
+    decision2.createSpan({ text: `${attentionLabel(result.attention.action)}${score}` });
+  }
+  if (result.visual_evidence?.length) {
+    const visual = signals.createDiv({ cls: "vs-signal is-visual" });
+    const icon = visual.createSpan({ cls: "vs-signal-icon" });
+    (0, import_obsidian21.setIcon)(icon, "scan-eye");
+    visual.createSpan({
+      text: tr(
+        `\u771F\u5B9E\u753B\u9762\u8BC1\u636E \xB7 ${result.visual_evidence.length}`,
+        `Real visual evidence \xB7 ${result.visual_evidence.length}`
+      )
+    });
+  }
+  const learningCount = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
+  if (learningCount > 0) {
+    const learning = signals.createDiv({ cls: "vs-signal is-learning" });
+    const icon = learning.createSpan({ cls: "vs-signal-icon" });
+    (0, import_obsidian21.setIcon)(icon, "graduation-cap");
+    learning.createSpan({
+      text: tr(`\u5B66\u4E60\u7EC3\u4E60 \xB7 ${learningCount}`, `Learning exercises \xB7 ${learningCount}`)
+    });
+  }
+  if (result.attention) {
+    const card = body.createDiv({
+      cls: `vs-attention-card is-${result.attention.action}`
+    });
+    const heading = card.createDiv({ cls: "vs-attention-heading" });
+    heading.createSpan({ text: attentionLabel(result.attention.action) });
+    if (typeof result.attention.confidence === "number") {
+      heading.createSpan({
+        text: tr(
+          `\u7F6E\u4FE1 ${Math.round(result.attention.confidence * 100)}%`,
+          `Confidence ${Math.round(result.attention.confidence * 100)}%`
+        ),
+        cls: "vs-attention-confidence"
+      });
+    }
+    card.createDiv({ text: result.attention.rationale, cls: "vs-attention-rationale" });
+    const ranges = result.attention.must_watch || [];
+    if (ranges.length > 0) {
+      card.createDiv({
+        text: tr(
+          `\u4F18\u5148\u770B ${ranges.slice(0, 3).map((range) => `${formatShortTime(range.start)}\u2013${formatShortTime(range.end)}`).join("\u3001")}`,
+          `Watch first ${ranges.slice(0, 3).map((range) => `${formatShortTime(range.start)}\u2013${formatShortTime(range.end)}`).join(", ")}`
+        ),
+        cls: "vs-attention-ranges"
+      });
+    }
+    if (result.attention.limitations?.length) {
+      card.createDiv({
+        text: tr(
+          `\u9650\u5236\uFF1A${result.attention.limitations.slice(0, 2).join("\uFF1B")}`,
+          `Limits: ${result.attention.limitations.slice(0, 2).join("; ")}`
+        ),
+        cls: "vs-hint"
+      });
+    }
+  }
+  if (job.state !== "success" && job.state !== "review") return;
+  const actionRow = body.createDiv({ cls: "vs-signal-actions" });
+  if (!result.attention) {
+    textButton(
+      actionRow,
+      tr("\u5148\u505A\u89C2\u770B\u5224\u65AD", "Get a watch verdict first"),
+      fire(() => queueKnowledgeUpgrade(ctx, job, "quick")),
+      "has-icon"
+    );
+  }
+  if (learningCount > 0 && job.notePath) {
+    const review = textButton(
+      actionRow,
+      tr(`\u5F00\u59CB\u590D\u4E60 \xB7 ${learningCount}`, `Start review \xB7 ${learningCount}`),
+      () => {
+        const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath || "");
+        if (!(file instanceof import_obsidian21.TFile)) {
+          new import_obsidian21.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
+          return;
+        }
+        void ctx.plugin.openLearningReviewForFile(file);
+      },
+      "has-icon"
+    );
+    prependIcon(review, "graduation-cap");
+  } else if (learningCount === 0 && job.notePath) {
+    const generate = textButton(
+      actionRow,
+      tr("\u751F\u6210\u5B66\u4E60\u5361", "Make study cards"),
+      fire(() => queueLearningUpgrade(ctx, job)),
+      "has-icon"
+    );
+    prependIcon(generate, "graduation-cap");
+  }
+  if (actionRow.childElementCount === 0) actionRow.remove();
+}
+async function queueKnowledgeUpgrade(ctx, job, depth) {
+  if (!job.notePath) {
+    new import_obsidian21.Notice(
+      tr("\u5148\u628A\u7ED3\u679C\u4FDD\u5B58\u4E3A\u7B14\u8BB0\uFF0C\u624D\u80FD\u8FFD\u52A0\u5904\u7406", "Save the result as a note before adding processing")
+    );
+    return;
+  }
+  const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath);
+  if (!(file instanceof import_obsidian21.TFile)) {
+    new import_obsidian21.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
+    return;
+  }
+  const queued = await ctx.plugin.jobService.submitFile(file, {
+    ...ctx.submitOptions(),
+    processingDepth: depth,
+    attentionAssessment: true,
+    generateLearning: false,
+    previewBeforeWrite: true,
+    useCache: true
+  });
+  if (!queued) return;
+  ctx.state.tab = "jobs";
+  ctx.closeDetail();
+  new import_obsidian21.Notice(tr("\u5DF2\u63D0\u4EA4\u5FEB\u901F\u89C2\u770B\u5224\u65AD", "Sent for a quick worth-watching check"));
+}
+async function queueLearningUpgrade(ctx, job) {
+  if (!job.notePath) {
+    new import_obsidian21.Notice(
+      tr(
+        "\u5148\u628A\u7ED3\u679C\u4FDD\u5B58\u4E3A\u7B14\u8BB0\uFF0C\u624D\u80FD\u751F\u6210\u5B66\u4E60\u5361",
+        "Save the result as a note before generating learning cards"
+      )
+    );
+    return;
+  }
+  const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath);
+  if (!(file instanceof import_obsidian21.TFile)) {
+    new import_obsidian21.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
+    return;
+  }
+  const queued = await ctx.plugin.jobService.submitFile(file, {
+    ...ctx.submitOptions(),
+    processingDepth: job.input.processingDepth || "evidence",
+    attentionAssessment: Boolean(job.result?.attention),
+    generateLearning: true,
+    previewBeforeWrite: true,
+    useCache: true
+  });
+  if (!queued) return;
+  ctx.state.tab = "jobs";
+  ctx.closeDetail();
+  new import_obsidian21.Notice(tr("\u5DF2\u63D0\u4EA4\u5B66\u4E60\u5361\u751F\u6210\u4EFB\u52A1", "Sent to generate learning cards"));
+}
+function attentionLabel(action) {
+  return {
+    watch: tr("\u503C\u5F97\u5B8C\u6574\u89C2\u770B", "Worth watching in full"),
+    skim: tr("\u5EFA\u8BAE\u9009\u6BB5\u6D4F\u89C8", "Skim selected parts"),
+    skip: tr("\u53EF\u4EE5\u8DF3\u8FC7", "Can skip")
+  }[action];
+}
+function formatShortTime(seconds) {
+  const safe = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor(safe % 3600 / 60);
+  const remainder = safe % 60;
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}` : `${minutes}:${String(remainder).padStart(2, "0")}`;
+}
+function renderEvidence(container, ctx, job) {
+  if (!job.result) return;
+  const markdown = renderEvidenceMarkdown(
+    job.result,
+    job.input.url || job.result.artifact?.source_url
+  );
+  const markdownEl = container.createDiv({ cls: "vs-markdown vs-evidence-map" });
+  void import_obsidian21.MarkdownRenderer.render(
+    ctx.plugin.app,
+    markdown,
+    markdownEl,
+    job.notePath || "",
+    panelComponent(ctx)
+  );
+}
+function prependIcon(button, icon) {
+  const holder = createSpan({ cls: "vs-btn-icon" });
+  (0, import_obsidian21.setIcon)(holder, icon);
+  button.prepend(holder);
+}
+function prependCaret(button) {
+  const holder = createSpan({ cls: "vs-btn-caret" });
+  (0, import_obsidian21.setIcon)(holder, "chevron-down");
+  button.append(holder);
+}
+function renderPreview(body, ctx, job, persisted = false) {
+  const result = job.result;
+  if (!result) return;
+  if (persisted && !result.note && !result.summary) {
+    const card = body.createDiv({ cls: "vs-write-card" });
+    (0, import_obsidian21.setIcon)(card.createDiv({ cls: "vs-write-icon" }), "file-text");
+    const text2 = card.createDiv({ cls: "vs-write-text" });
+    text2.createDiv({ text: tr("\u6B63\u6587\u5728\u7B14\u8BB0\u91CC", "The body is in the note") });
+    if (result.video_transcript) {
+      text2.createDiv({
+        text: tr(
+          `\u8FD9\u91CC\u5B58\u7740\u65F6\u95F4\u8F74\u548C\u6587\u7A3F\uFF08${result.video_transcript.length.toLocaleString()} \u5B57\uFF09`,
+          `Kept here: the timeline and transcript (${result.video_transcript.length.toLocaleString()} characters)`
+        )
+      });
+    }
+    return;
+  }
+  const fields = [];
+  if (result.video_title) fields.push("title");
+  if (result.video_author) fields.push("author");
+  if (result.video_duration) fields.push("duration");
+  if (result.summary) fields.push("summary");
+  const diff = body.createDiv({ cls: "vs-write-card" });
+  const diffIcon = diff.createDiv({ cls: "vs-write-icon" });
+  (0, import_obsidian21.setIcon)(diffIcon, "file-diff");
+  const diffText = diff.createDiv({ cls: "vs-write-text" });
+  diffText.createDiv({
+    text: tr(
+      `\u5C06\u5199\u5165 frontmatter\uFF1A${fields.join(" \xB7 ") || "\u65E0"}`,
+      `Will write to frontmatter: ${fields.join(" \xB7 ") || "nothing"}`
+    )
+  });
+  diffText.createDiv({
+    text: tr(
+      `\u6B63\u6587 ${(result.note || result.summary || "").length.toLocaleString()} \u5B57${result.video_transcript ? ` \xB7 \u6587\u7A3F ${result.video_transcript.length.toLocaleString()} \u5B57` : ""}`,
+      `Body ${(result.note || result.summary || "").length.toLocaleString()} characters${result.video_transcript ? ` \xB7 transcript ${result.video_transcript.length.toLocaleString()} characters` : ""}`
+    )
+  });
+  const markdown = sanitizeGeneratedMarkdownActiveResources(
+    [
+      result.summary ? tr(`## \u603B\u7ED3
+
+${result.summary}`, `## Summary
+
+${result.summary}`) : "",
+      result.note ? tr(`## \u7B14\u8BB0
+
+${result.note}`, `## Notes
+
+${result.note}`) : ""
+    ].filter(Boolean).join("\n\n")
+  );
+  const markdownEl = body.createDiv({ cls: "vs-markdown" });
+  if (!markdown) {
+    markdownEl.setText(tr("\u8FD9\u6B21\u6CA1\u6709\u8FD4\u56DE\u53EF\u5199\u5165\u7684\u6B63\u6587", "Nothing writable came back this time"));
+    return;
+  }
+  void import_obsidian21.MarkdownRenderer.render(
+    ctx.plugin.app,
+    markdown.slice(0, 6e3),
+    markdownEl,
+    job.notePath || "",
+    panelComponent(ctx)
+  );
+}
+function renderRecordDetail(container, ctx, record) {
+  const entry = ctx.plugin.noteIndex.getAll().find((item) => item.basename === record.file);
+  if (entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
+  if (!entry?.cover && record.url) ctx.plugin.noteIndex.ensureCoverForUrl(record.url);
+  renderBanner(container, ctx, {
+    status: record.result,
+    platform: record.platform || entry?.platform,
+    cover: entry?.cover || ctx.plugin.noteIndex.coverForUrl(record.url),
+    duration: entry?.duration
+  });
+  const body = container.createDiv({ cls: "vs-detail-main" });
+  body.createDiv({ text: record.file, cls: "vs-detail-title" });
+  const meta = body.createDiv({ cls: "vs-meta-line" });
+  if (record.platform || entry?.platform) {
+    const pill = meta.createSpan({ cls: "vs-meta-pill" });
+    pill.createSpan({
+      text: platformLabel(record.platform || entry?.platform),
+      cls: `vs-platform ${platformClass(record.platform || entry?.platform)}`
+    });
+  }
+  meta.createSpan({
+    text: `${modeLabel(record.mode)}${record.language ? ` \xB7 ${languageLabel(record.language)}` : ""}`,
+    cls: "vs-meta-pill"
+  });
+  const time = parseLocaleTime(record.time);
+  meta.createSpan({ text: time ? formatRelative(time) : record.time, cls: "vs-meta-pill" });
+  if (record.durationMs) {
+    meta.createSpan({
+      text: tr(
+        `\u8017\u65F6 ${formatElapsed(record.durationMs)}`,
+        `Took ${formatElapsed(record.durationMs)}`
+      ),
+      cls: "vs-meta-pill"
+    });
+  }
+  if (record.url) body.createDiv({ text: record.url, cls: "vs-meta-link" });
+  if (record.error) {
+    const errorBox = body.createDiv({ cls: "vs-error-box" });
+    const icon = errorBox.createDiv({ cls: "vs-error-icon" });
+    (0, import_obsidian21.setIcon)(icon, "alert-triangle");
+    errorBox.createDiv({ text: record.error, cls: "vs-error-text" });
+  } else if (record.result === "error") {
+    body.createDiv({
+      text: tr(
+        "\u8FD9\u6761\u8BB0\u5F55\u662F\u65E7\u7248\u672C\u5199\u7684\uFF0C\u6CA1\u6709\u4FDD\u5B58\u5931\u8D25\u539F\u56E0\u3002\u91CD\u8DD1\u4E00\u6B21\u5C31\u80FD\u770B\u5230\u5177\u4F53\u9519\u8BEF\u3002",
+        "This record was written by an older version without the failure reason. Run it again to see the error."
+      ),
+      cls: "vs-hint"
+    });
+  }
+  const actions = body.createDiv({ cls: "vs-detail-actions" });
+  const file = ctx.plugin.resolveHistoryNote(record);
+  if (file) {
+    textButton(
+      actions,
+      tr("\u6253\u5F00\u7B14\u8BB0", "Open note"),
+      fire(() => ctx.openNote(file.path)),
+      "is-primary is-fill"
+    );
+    textButton(
+      actions,
+      tr("\u91CD\u8DD1\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09", "Run again (skip cache)"),
+      fire(async () => {
+        await ctx.plugin.jobService.submitRerun(file, { ...ctx.submitOptions(), useCache: false });
+        ctx.closeDetail();
+      })
+    );
+  } else {
+    body.createDiv({
+      text: tr(
+        `\u8FD9\u7BC7\u7B14\u8BB0\u540E\u6765\u6539\u540D\u3001\u79FB\u8D70\u6216\u5220\u6389\u4E86\uFF0C\u8BB0\u5F55\u91CC\u53EA\u7559\u4E86\u5F53\u65F6\u7684\u540D\u5B57\uFF1A${record.file}`,
+        `The note was renamed, moved or deleted since; the record only kept its name then: ${record.file}`
+      ),
+      cls: "vs-hint"
+    });
+  }
+}
+function safeCoverUrl2(value) {
+  if (typeof value !== "string") return void 0;
+  const cover = value.trim();
+  if (!cover) return void 0;
+  return normalizeRemoteCoverUrl(cover);
+}
+function renderLogs(container, job) {
+  const box = container.createDiv({ cls: "vs-log-box" });
+  if (job.logs.length === 0) {
+    emptyState(
+      box,
+      "file-clock",
+      tr("\u6CA1\u6709\u65E5\u5FD7", "No log"),
+      tr("\u53EA\u6709\u4F1A\u4E0A\u62A5\u8FDB\u5EA6\u7684\u540E\u7AEF\u624D\u4F1A\u5199\u65E5\u5FD7", "Only backends that report progress write a log")
+    );
+    return;
+  }
+  job.logs.slice().reverse().forEach((entry) => {
+    const line = box.createDiv({ cls: "vs-log-line" });
+    line.createSpan({
+      text: new Date(entry.time).toLocaleTimeString("zh-CN"),
+      cls: "vs-log-time"
+    });
+    line.createSpan({ text: entry.text, cls: "vs-log-text" });
+  });
+}
+function renderText(container, text2, empty) {
+  if (!text2) {
+    container.createDiv({ text: empty, cls: "vs-hint" });
+    return;
+  }
+  container.createEl("pre", { text: text2.slice(0, 2e4), cls: "vs-pre" });
+}
+function isCookieError(error) {
+  return /cookie|登录|login|403|需要验证/i.test(error);
+}
+function openCookiesFolder(ctx) {
+  const path = ctx.plugin.settings.cookiesDirPath;
+  if (!path) {
+    new import_obsidian21.Notice(
+      tr(
+        "\u8FD8\u6CA1\u914D\u7F6E cookies \u76EE\u5F55\uFF0C\u5148\u53BB\u63D2\u4EF6\u8BBE\u7F6E\u91CC\u586B",
+        "No cookies folder yet; set it in the plugin settings first"
+      )
+    );
+    return;
+  }
+  if (!openPathInSystem(path)) {
+    new import_obsidian21.Notice(tr(`cookies \u76EE\u5F55\uFF1A${path}`, `Cookies folder: ${path}`));
+  }
+}
+function panelComponent(ctx) {
+  const component = new import_obsidian21.Component();
+  component.load();
+  ctx.registerPanelCleanup(() => component.unload());
+  return component;
+}
+
+// views/VideoSummaryView.ts
+var VIDEO_SUMMARY_VIEW_TYPE = "video-summary-view";
+var VideoSummaryView = class extends import_obsidian22.ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.actionHeaderEl = null;
+    this.panelEl = null;
+    this.unsubscribe = [];
+    this.renderQueued = false;
+    this.tickTimer = null;
+    this.resizeObserver = null;
+    this.lastActiveFilePath = "";
+    this.backend = "is-unknown";
+    this.panelCleanup = [];
+    this.headerQueued = false;
+    this.headerCleanup = [];
+    /** The bar changed while hidden (library or detail page); draw it when it shows again. */
+    this.headerStale = false;
+    this.plugin = plugin;
+    this.state = {
+      inputDraft: "",
+      transcriptDraft: "",
+      localFileDraft: "",
+      tab: plugin.settings.activePanelTab || "jobs",
+      detail: null,
+      detailTab: "preview",
+      librarySearch: "",
+      libraryFilter: plugin.settings.statusFilterValue || "all",
+      librarySort: plugin.settings.fileListSortBy || "mtime-desc",
+      ignoreCache: false,
+      advancedOpen: false,
+      partsEnabled: false,
+      partsStart: 1,
+      partsEnd: 5
+    };
+  }
+  getViewType() {
+    return VIDEO_SUMMARY_VIEW_TYPE;
+  }
+  getDisplayText() {
+    return tr("\u89C6\u9891\u603B\u7ED3", "Video summary");
+  }
+  getIcon() {
+    return "video";
+  }
+  async onOpen() {
+    const container = this.containerEl.children[1];
+    container.empty();
+    container.addClass("video-summary-view", "ap", "ap-view");
+    this.applySignature();
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width ?? container.clientWidth;
+      container.toggleClass("is-narrow", width <= 520);
+      container.toggleClass("is-tiny", width <= 260);
+    });
+    this.resizeObserver.observe(container);
+    container.toggleClass("is-narrow", container.clientWidth <= 520);
+    container.toggleClass("is-tiny", container.clientWidth <= 260);
+    const markActionsFocus = (event, focused) => {
+      const actions = event.target.closest(".vs-row-actions");
+      if (!actions) return;
+      if (!focused && actions.contains(event.relatedTarget)) return;
+      actions.closest(".vs-row")?.toggleClass("is-actions-focused", focused);
+    };
+    this.registerDomEvent(container, "focusin", (event) => markActionsFocus(event, true));
+    this.registerDomEvent(container, "focusout", (event) => markActionsFocus(event, false));
+    this.actionHeaderEl = container.createDiv({ cls: "vs-top" });
+    this.panelEl = container.createDiv({ cls: "vs-panels" });
+    this.unsubscribe.push(this.plugin.jobs.subscribe(() => this.schedulePanelRender()));
+    this.unsubscribe.push(this.plugin.noteIndex.subscribe(() => this.schedulePanelRender()));
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", () => {
+        const path = this.app.workspace.getActiveFile()?.path ?? "";
+        if (path === this.lastActiveFilePath) return;
+        this.lastActiveFilePath = path;
+        this.scheduleHeaderRender();
+      })
+    );
+    this.tickTimer = window.setInterval(() => {
+      if (this.plugin.jobs.getActive().length > 0 && this.state.tab === "jobs" && !this.state.detail) {
+        this.schedulePanelRender();
+      }
+    }, 1e3);
+    this.renderAll();
+  }
+  /** Signature layer: the panel's one number in serif italic, as the setting says. */
+  applySignature() {
+    this.containerEl.children[1]?.toggleClass(
+      "ap-signed",
+      this.plugin.settings.serifNumbers !== false
+    );
+  }
+  async onClose() {
+    disconnectLibraryCoverObserver();
+    this.cleanupHeaderResources();
+    this.unsubscribe.forEach((off) => off());
+    this.unsubscribe = [];
+    if (this.tickTimer !== null) {
+      window.clearInterval(this.tickTimer);
+      this.tickTimer = null;
+    }
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.cleanupPanelResources();
+  }
+  /** 兼容旧调用方（main.ts 里的 refreshVideoSummaryView） */
+  async refreshView() {
+    this.renderAll();
+  }
+  /** 把一批链接放进添加框，由用户选模式后再点开始。 */
+  prefillInput(text2) {
+    this.state.inputDraft = text2;
+    this.state.detail = null;
+    this.renderAll();
+  }
+  /** Open a persisted artifact and optionally seek its synchronized reader. */
+  openArtifact(notePath, artifactId, seekSeconds) {
+    this.state.tab = "library";
+    this.state.detail = { kind: "note", path: notePath, artifactId };
+    this.state.detailTab = "reader";
+    this.state.readerSeekSeconds = typeof seekSeconds === "number" && Number.isFinite(seekSeconds) ? Math.max(0, seekSeconds) : void 0;
+    this.renderPanels();
+  }
+  context() {
+    return {
+      plugin: this.plugin,
+      state: this.state,
+      backendState: () => this.backend,
+      setBackendState: (state) => {
+        this.backend = state;
+      },
+      renderPanels: () => this.renderPanels(),
+      renderAll: () => this.renderAll(),
+      openNote: (path) => this.openNote(path),
+      openDetail: (ref) => {
+        this.state.detail = ref;
+        this.state.detailTab = ref.kind === "note" ? "reader" : "preview";
+        this.renderPanels();
+      },
+      closeDetail: () => {
+        this.state.detail = null;
+        this.renderPanels();
+      },
+      submitOptions: () => ({
+        mode: this.plugin.settings.defaultMode,
+        language: this.plugin.settings.defaultLanguage,
+        useCache: this.plugin.settings.enableCache && !this.state.ignoreCache,
+        previewBeforeWrite: this.plugin.settings.previewBeforeWrite === true,
+        processingDepth: this.plugin.settings.defaultProcessingDepth,
+        contentType: this.plugin.settings.defaultContentType,
+        autoRoute: this.plugin.settings.autoRouteContent,
+        attentionAssessment: this.plugin.settings.attentionAssessmentEnabled,
+        generateLearning: this.plugin.settings.generateLearningArtifacts
+      }),
+      registerPanelCleanup: (cleanup) => {
+        this.panelCleanup.push(cleanup);
+      },
+      registerHeaderCleanup: (cleanup) => {
+        this.headerCleanup.push(cleanup);
+      }
+    };
+  }
+  renderAll() {
+    if (!this.actionHeaderEl) return;
+    this.syncHeaderVisibility();
+    this.renderHeaderNow();
+    this.renderPanels();
+  }
+  scheduleHeaderRender() {
+    if (this.headerQueued) return;
+    this.headerQueued = true;
+    nextFrame(() => {
+      this.headerQueued = false;
+      this.renderHeaderNow();
+    });
+  }
+  /**
+   * Draws the top bar. While it is hidden nothing is drawn: switching notes on the library page
+   * used to rebuild the hidden input box, and its height measurement forced a layout on every
+   * note open. Each draw first drops the listeners the previous one added.
+   */
+  renderHeaderNow() {
+    const header = this.actionHeaderEl;
+    if (!header) return;
+    if (header.hasAttribute("hidden")) {
+      this.headerStale = true;
+      return;
+    }
+    this.headerStale = false;
+    this.cleanupHeaderResources();
+    header.empty();
+    renderActionBar(header, this.context());
+  }
+  cleanupHeaderResources() {
+    this.headerCleanup.splice(0).forEach((cleanup) => {
+      try {
+        cleanup();
+      } catch (error) {
+        console.warn("[Video Summary] \u9876\u90E8\u680F\u6E05\u7406\u5931\u8D25", error);
+      }
+    });
+  }
+  syncHeaderVisibility() {
+    this.actionHeaderEl?.toggleAttribute(
+      "hidden",
+      this.state.tab === "library" || this.state.detail !== null
+    );
+  }
+  schedulePanelRender() {
+    if (this.renderQueued) return;
+    this.renderQueued = true;
+    nextFrame(() => {
+      this.renderQueued = false;
+      this.renderPanels();
+    });
+  }
+  renderPanels() {
+    const panel = this.panelEl;
+    if (!panel) return;
+    const scrollTop = panel.scrollTop;
+    this.cleanupPanelResources();
+    disconnectLibraryCoverObserver();
+    panel.empty();
+    this.syncHeaderVisibility();
+    if (this.headerStale && !this.actionHeaderEl?.hasAttribute("hidden")) this.renderHeaderNow();
+    if (this.state.detail) {
+      panel.scrollTop = 0;
+      renderDetailPanel(panel, this.context());
+      return;
+    }
+    this.renderTabs(panel);
+    const body = panel.createDiv({ cls: "vs-panel-body" });
+    if (this.state.tab === "library") {
+      renderLibraryPanel(body, this.context());
+    } else {
+      renderJobsPanel(body, this.context());
+    }
+    panel.scrollTop = scrollTop;
+  }
+  renderTabs(panel) {
+    const activeCount = this.plugin.jobs.getActive().length + this.plugin.jobs.countByState("review");
+    const libraryCount = this.plugin.noteIndex.getAll().length;
+    const tabs = [
+      ["jobs", tr("\u4EFB\u52A1", "Jobs"), activeCount > 0 ? String(activeCount) : void 0],
+      ["library", tr("\u7B14\u8BB0\u5E93", "Library"), String(libraryCount)]
+    ];
+    const wrapper = panel.createDiv({ cls: "vs-tab-row ap-bar-glass" });
+    segmented(
+      wrapper,
+      tabs.map(([value, label, count2]) => ({ value, label, count: count2 })),
+      this.state.tab,
+      fire(async (value) => {
+        this.state.tab = value;
+        this.plugin.settings.activePanelTab = value;
+        await this.plugin.saveSettings();
+        if (value === "library") resetLibraryPaging();
+        this.renderPanels();
+      })
+    );
+  }
+  async openNote(path) {
+    let file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof import_obsidian22.TFile)) {
+      const job = this.plugin.jobs.getAll().find((item) => item.notePath === path);
+      const artifactId = job?.result?.artifact?.artifact_id || job?.input?.artifactId;
+      if (artifactId) {
+        try {
+          const artifact = await this.plugin.artifactStore.load(artifactId);
+          const resolved = artifact?.source?.note_path;
+          if (resolved) file = this.app.vault.getAbstractFileByPath(resolved);
+          if (file instanceof import_obsidian22.TFile) relinkVideoJobs(this.plugin.jobs, path, file);
+        } catch {
+        }
+      }
+    }
+    if (!(file instanceof import_obsidian22.TFile)) {
+      new import_obsidian22.Notice(
+        tr(
+          "\u7B14\u8BB0\u5DF2\u79FB\u52A8\u6216\u91CD\u547D\u540D\uFF0C\u8BF7\u4ECE\u7B14\u8BB0\u5E93\u6253\u5F00\u3002",
+          "The note was moved or renamed; open it from the library."
+        )
+      );
+      return;
+    }
+    try {
+      const leaf = this.app.workspace.getLeaf(false);
+      await leaf.openFile(file, { active: true });
+      await this.app.workspace.revealLeaf(leaf);
+    } catch (error) {
+      new import_obsidian22.Notice(
+        tr(
+          `\u6253\u5F00\u7B14\u8BB0\u5931\u8D25\uFF1A${error instanceof Error ? errorMessage(error) : String(error)}`,
+          `Could not open the note: ${error instanceof Error ? errorMessage(error) : String(error)}`
+        )
+      );
+    }
+  }
+  cleanupPanelResources() {
+    this.panelCleanup.splice(0).forEach((cleanup) => {
+      try {
+        cleanup();
+      } catch (error) {
+        console.error("[VideoSummaryView] panel cleanup failed", error);
+      }
+    });
+  }
+};
+function nextFrame(draw) {
+  let done = false;
+  const once = () => {
+    if (done) return;
+    done = true;
+    window.clearTimeout(timer);
+    draw();
+  };
+  const timer = window.setTimeout(once, 250);
+  window.requestAnimationFrame(once);
+}
+
+// utils/FileProcessor.ts
+var import_obsidian23 = require("obsidian");
+var FileProcessor = class {
+  constructor(app, plugin) {
+    this.app = app;
+    this.plugin = plugin;
+  }
+  /**
+   * 处理单个文件
+   */
+  async processFile(file) {
+    try {
+      const leaf = this.app.workspace.getLeaf();
+      await leaf.openFile(file);
+      window.setTimeout(() => {
+        const view = leaf.view;
+        if (view instanceof import_obsidian23.MarkdownView) {
+          new VideoSummaryModal(this.app, this.plugin, view.editor, view).open();
+        }
+      }, 100);
+    } catch (error) {
+      new import_obsidian23.Notice(
+        tr(
+          `\u5904\u7406\u6587\u4EF6\u5931\u8D25: ${errorMessage(error)}`,
+          `Could not process the file: ${errorMessage(error)}`
+        )
+      );
+    }
+  }
+  /**
+   * 检查文件是否包含视频内容
+   */
+  async hasVideoContent(file) {
+    try {
+      const content = await this.app.vault.read(file);
+      return VideoUtils.hasVideoMetadata(content);
+    } catch (error) {
+      console.error(`\u8BFB\u53D6\u6587\u4EF6\u5931\u8D25: ${file.path}`, error);
+      return false;
+    }
+  }
+  /**
+   * 获取文件的处理状态
+   */
+  async getFileStatus(file) {
+    try {
+      const content = await this.app.vault.read(file);
+      return VideoUtils.getProcessingStatus(content);
+    } catch (error) {
+      console.error(`\u8BFB\u53D6\u6587\u4EF6\u72B6\u6001\u5931\u8D25: ${file.path}`, error);
+      return null;
+    }
+  }
+  /**
+   * 从文件内容中提取视频URL
+   */
+  async extractVideoUrlFromFile(file) {
+    try {
+      const content = await this.app.vault.read(file);
+      return VideoUtils.extractVideoUrl(content);
+    } catch (error) {
+      console.error(`\u4ECE\u6587\u4EF6\u63D0\u53D6\u89C6\u9891URL\u5931\u8D25: ${file.path}`, error);
+      return null;
+    }
+  }
+  /**
+   * 从文件内容中提取提供的文稿
+   */
+  async extractProvidedTranscriptFromFile(file) {
+    try {
+      const content = await this.app.vault.read(file);
+      return VideoUtils.extractProvidedTranscript(content);
+    } catch (error) {
+      console.error(`\u4ECE\u6587\u4EF6\u63D0\u53D6\u6587\u7A3F\u5931\u8D25: ${file.path}`, error);
+      return null;
+    }
+  }
+  /**
+   * 从文件内容中提取本地文件名
+   */
+  async extractLocalFileNameFromFile(file) {
+    try {
+      const content = await this.app.vault.read(file);
+      return VideoUtils.extractLocalFileName(content);
+    } catch (error) {
+      console.error(`\u4ECE\u6587\u4EF6\u63D0\u53D6\u672C\u5730\u6587\u4EF6\u540D\u5931\u8D25: ${file.path}`, error);
+      return null;
+    }
+  }
+  /**
+   * 获取所有包含视频内容的Markdown文件
+   */
+  async getVideoFiles() {
+    const markdownFiles = this.app.vault.getMarkdownFiles();
+    const videoFiles = [];
+    for (const file of markdownFiles) {
+      if (await this.hasVideoContent(file)) {
+        videoFiles.push(file);
+      }
+    }
+    return videoFiles;
+  }
+  /**
+   * 按状态分组文件
+   */
+  async groupFilesByStatus(files) {
+    const groups = {
+      pending: [],
+      processing: [],
+      completed: [],
+      error: []
+    };
+    for (const file of files) {
+      const status = await this.getFileStatus(file);
+      if (!status || status === "pending") {
+        groups.pending.push(file);
+      } else if (status === "running") {
+        groups.processing.push(file);
+      } else if (status === "error") {
+        groups.error.push(file);
+      } else {
+        groups.completed.push(file);
+      }
+    }
+    return groups;
+  }
+  /**
+   * 获取文件统计信息
+   */
+  async getFileStatistics() {
+    const videoFiles = await this.getVideoFiles();
+    const groups = await this.groupFilesByStatus(videoFiles);
+    return {
+      total: videoFiles.length,
+      pending: groups.pending.length,
+      processing: groups.processing.length,
+      completed: groups.completed.length,
+      error: groups.error.length
+    };
+  }
+};
+
+// utils/NoteProcessor.ts
+var import_obsidian24 = require("obsidian");
+
+// utils/noteCssClass.ts
+function withCssClass(fm, cssClass) {
+  const name = cssClass.trim();
+  if (!/^[A-Za-z][\w-]*$/.test(name)) return;
+  const raw = fm.cssclasses ?? fm.cssclass;
+  const list2 = (Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[\s,]+/) : []).map((value) => String(value).trim()).filter(Boolean);
+  if (!list2.includes(name)) list2.push(name);
+  delete fm.cssclass;
+  fm.cssclasses = list2;
+}
+
+// utils/noteProperties.ts
+var LIST_KEYS = /* @__PURE__ */ new Set(["tags", "aliases", "cssclasses"]);
+var KEY_PATTERN = /^[A-Za-z_぀-ヿ一-鿿][\w぀-ヿ一-鿿-]*$/;
+var RESERVED_KEYS = /* @__PURE__ */ new Set([
+  "status",
+  "link",
+  "local_file",
+  "provided_transcript",
+  "summary",
+  "source_type",
+  "date",
+  "updated",
+  "processing_error",
+  "processing_error_code",
+  "processing_error_at"
+]);
+function isReserved(key) {
+  return RESERVED_KEYS.has(key) || key.startsWith("video_");
+}
+function defaultsForSource(defaults, isArticle, articleTags) {
+  if (!isArticle) return defaults;
+  const rest = defaults.filter((item) => item.key !== "tags");
+  const tags = splitList("tags", articleTags || "");
+  return tags.length ? [...rest, { key: "tags", values: tags, list: true }] : rest;
+}
+function isArticleNote(frontmatter) {
+  const filled = (value) => typeof value === "string" && value.trim() !== "";
+  if (frontmatter.source_type === "article") return true;
+  return !filled(frontmatter.link) && !filled(frontmatter.local_file);
+}
+function parseDefaultProperties(text2) {
+  const byKey = /* @__PURE__ */ new Map();
+  for (const rawLine of (text2 || "").split("\n")) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const key = line.slice(0, colon).trim();
+    const value = line.slice(colon + 1).trim();
+    if (!KEY_PATTERN.test(key) || isReserved(key) || !value) continue;
+    const list2 = LIST_KEYS.has(key);
+    const values = list2 ? splitList(key, value) : [value];
+    if (values.length === 0) continue;
+    const existing = byKey.get(key);
+    if (existing && list2) {
+      for (const item of values) if (!existing.values.includes(item)) existing.values.push(item);
+    } else if (!existing) {
+      byKey.set(key, { key, values, list: list2 });
+    }
+  }
+  return Array.from(byKey.values());
+}
+function fill(value, values) {
+  let missing = false;
+  const filled = value.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_match, name) => {
+    const text2 = (values[name] || "").replace(/\s+/g, " ").trim();
+    if (!text2) missing = true;
+    return text2;
+  });
+  return missing ? "" : filled.trim();
+}
+function applyDefaultProperties(fm, rawDefaults, values = {}) {
+  let changed = false;
+  const defaults = rawDefaults.map((property) => ({
+    ...property,
+    values: property.values.map((value) => fill(value, values)).filter(Boolean)
+  })).filter((property) => property.values.length > 0);
+  for (const property of defaults) {
+    if (property.list) {
+      const current2 = toList(fm[property.key]);
+      const merged = [...current2];
+      for (const item of property.values) if (!merged.includes(item)) merged.push(item);
+      if (merged.length !== current2.length || !Array.isArray(fm[property.key])) {
+        fm[property.key] = merged;
+        changed = true;
+      }
+      continue;
+    }
+    const current = fm[property.key];
+    const empty = current === void 0 || current === null || typeof current === "string" && current.trim() === "";
+    if (empty) {
+      fm[property.key] = property.values[0];
+      changed = true;
+    }
+  }
+  return changed;
+}
+function splitList(key, value) {
+  return value.split(/[,，]/).map((item) => item.trim()).map((item) => key === "tags" ? item.replace(/^#/, "") : item).filter(Boolean);
+}
+function toList(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
+  if (typeof value === "string")
+    return value.split(/[,\s]+/).map((item) => item.trim()).filter(Boolean);
+  return [];
+}
+
+// utils/successStatus.ts
+var RESERVED_SUCCESS_TEXT = /* @__PURE__ */ new Set([
+  "pending",
+  "running",
+  "error",
+  "excluded",
+  "\u{1F4FA}",
+  "\u23F3",
+  "\u26D4",
+  "\u26D4\uFE0F",
+  "\u5F85\u5904\u7406",
+  "\u5904\u7406\u4E2D",
+  "\u5904\u7406\u5931\u8D25",
+  "\u975E\u89C6\u9891\u7B14\u8BB0"
+]);
+function normalizeSuccessStatusText(value, fallback = "success") {
+  const text2 = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+  if (!text2) return fallback;
+  return RESERVED_SUCCESS_TEXT.has(text2.toLowerCase()) ? fallback : text2;
+}
+var MIRRORED_STATUS = /* @__PURE__ */ new Set([
+  "pending",
+  "running",
+  "success",
+  "error",
+  "excluded",
+  "\u{1F4FA}",
+  "\u23F3",
+  "\u274C",
+  "\u26D4\uFE0F",
+  "\u26D4",
+  "\u5F85\u5904\u7406",
+  "\u5904\u7406\u4E2D",
+  "\u5DF2\u5904\u7406",
+  "\u5904\u7406\u5931\u8D25",
+  "\u975E\u89C6\u9891\u7B14\u8BB0"
+]);
+function shouldMirrorStatus(value, successText) {
+  const text2 = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+  if (text2 === "") return true;
+  if (successText && text2 === successText.trim()) return true;
+  return MIRRORED_STATUS.has(text2.toLowerCase());
+}
+function writePluginStatus(fm, state, displayText, successText) {
+  const mirror = shouldMirrorStatus(fm.status, successText);
+  fm.video_summary = true;
+  if (!fm.source_type) fm.source_type = "video";
+  fm.video_summary_status = state;
+  if (mirror) fm.status = displayText;
+}
+
+// utils/themeMarks.ts
+var SUBTITLE_CLASS = "ih-sub";
+var CIRCLE_CLASS = "ih-circ";
+var DONE_STAMP_CLASS = "ih-stamp-done";
+var STAMP_CLASSES = [
+  "ih-stamp-draft",
+  "ih-stamp-final",
+  "ih-stamp-sent",
+  "ih-stamp-wait",
+  "ih-stamp-done"
+];
+var DONE_STATUS = "\u2705";
+var GENERATED_BLOCK = /<!-- video-summary-generated:start -->([\s\S]*?)<!-- video-summary-generated:end -->/;
+var SPAN = /<span class="(ih-[^"]*)">(.*?)<\/span>/g;
+var sameClass = (a, b) => a.trim().split(/\s+/).sort().join(" ") === b.trim().split(/\s+/).sort().join(" ");
+function findMark(text2, cls) {
+  for (const match of text2.matchAll(SPAN)) if (sameClass(match[1], cls)) return match[2];
+  return void 0;
+}
+function readExistingMarks(body) {
+  const generated = body.match(GENERATED_BLOCK)?.[1] ?? "";
+  const outside = body.replace(GENERATED_BLOCK, "");
+  return {
+    subOutside: findMark(outside, SUBTITLE_CLASS) !== void 0,
+    subInside: findMark(generated, SUBTITLE_CLASS),
+    circleOutside: findMark(outside, CIRCLE_CLASS) !== void 0,
+    circleInside: findMark(generated, CIRCLE_CLASS)
+  };
+}
+function markNoteBody(note, takeaway, existing = { subOutside: false, circleOutside: false }) {
+  let body = note || "";
+  const circled = /<span class="ih-circ">/.test(body);
+  if (!existing.circleOutside) {
+    if (existing.circleInside !== void 0) {
+      body = circleText(
+        body.replace(/<span class="ih-circ">(.*?)<\/span>/g, "$1"),
+        existing.circleInside
+      );
+    } else if (!circled) {
+      body = circleFirstHighlight(body);
+    }
+  }
+  if (!existing.subOutside) {
+    const line = existing.subInside !== void 0 ? existing.subInside : escapeHtml((takeaway || "").replace(/\s+/g, " ").trim());
+    if (line.trim()) body = `<span class="${SUBTITLE_CLASS}">${line}</span>
+
+${body}`;
+  }
+  return body;
+}
+function editableParts(markdown) {
+  return markdown.split(
+    /(```[\s\S]*?```|`[^`\n]*`|<span class="ih-[^"]*">.*?<\/span>|\[\[[^\]\n]*\]\])/
+  );
+}
+function replaceFirst(markdown, find, wrap) {
+  let done = false;
+  return editableParts(markdown).map((part, index) => {
+    if (done || index % 2 === 1) return part;
+    return part.replace(find, (match, text2) => {
+      if (done) return match;
+      done = true;
+      return wrap(text2);
+    });
+  }).join("");
+}
+var circle = (text2) => `<span class="${CIRCLE_CLASS}">${text2}</span>`;
+function circleFirstHighlight(markdown) {
+  return replaceFirst(markdown, /==([^=\n]+?)==/, circle);
+}
+function circleText(markdown, text2) {
+  const words = text2.trim();
+  if (!words) return markdown;
+  const escaped = words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const highlighted = replaceFirst(markdown, new RegExp(`==(${escaped})==`), circle);
+  if (highlighted !== markdown) return highlighted;
+  return replaceFirst(markdown, new RegExp(`(${escaped})`), circle);
+}
+function addDoneStamp(fm) {
+  if (typeof fm.status !== "string" || fm.status.trim() !== DONE_STATUS) return;
+  const raw = fm.cssclasses ?? fm.cssclass;
+  const list2 = (Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[\s,]+/) : []).map((value) => String(value).trim()).filter(Boolean);
+  if (list2.some((cls) => STAMP_CLASSES.includes(cls))) return;
+  if ("cssclass" in fm && !("cssclasses" in fm)) delete fm.cssclass;
+  fm.cssclasses = [...list2, DONE_STAMP_CLASS];
+}
+function escapeHtml(text2) {
+  return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// utils/wikiLinks.ts
+function unlinkMissingNotes(markdown, exists) {
+  if (!markdown || !markdown.includes("[[")) return markdown;
+  return markdown.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, index) => index % 2 === 1 ? part : unlinkPart(part, exists)).join("");
+}
+function unlinkPart(text2, exists) {
+  return text2.replace(
+    /(!?)\[\[([^\]|\n]+?)(?:\|([^\]\n]*))?\]\]/g,
+    (match, bang, target2, shown) => {
+      if (bang) return match;
+      const linkpath = target2.split("#")[0].trim();
+      if (!linkpath || exists(linkpath)) return match;
+      const label = shown !== void 0 && shown.trim() ? shown.trim() : target2.trim();
+      return label.replace(/#/g, " \u203A ");
+    }
+  );
+}
+
+// utils/NoteProcessor.ts
+var INTERNAL_PROPERTIES = [
+  "video_transcript",
+  "video_artifact_id",
+  "video_content_type",
+  "video_attention_action",
+  "video_processing_depth",
+  // Where the extension found Bilibili frames; used once to save the pictures.
+  "video_frames",
+  "video_frame_files"
+];
+var NoteProcessor = class {
+  constructor(vault, cssClass = () => "", prefs = () => ({ successText: "success", defaultProperties: "" })) {
+    this.vault = vault;
+    this.cssClass = cssClass;
+    this.prefs = prefs;
+  }
+  /**
+   * 解析 frontmatter 与正文
+   */
+  parseFrontmatter(content) {
+    const fmMatch = content.match(/^---\n([\s\S]*?)\n---\n?/);
+    if (fmMatch) {
+      const fmText = fmMatch[1];
+      let fm = {};
+      try {
+        fm = asRecord((0, import_obsidian24.parseYaml)(fmText));
+      } catch {
+        fm = {};
+      }
+      const body = content.slice(fmMatch[0].length);
+      return { fm, body };
+    }
+    return { fm: {}, body: content };
+  }
+  /**
+   * 构建包含 frontmatter 的内容
+   */
+  buildContent(fm, body) {
+    const fmText = (0, import_obsidian24.stringifyYaml)(fm);
+    return `---
+${(fmText || "").trim()}
+---
+${body}`;
+  }
+  /**
+   * 从笔记内容中提取视频链接
+   */
+  extractVideoUrl(content) {
+    const { fm, body } = this.parseFrontmatter(content);
+    const linkField = fm.link;
+    if (Array.isArray(linkField)) {
+      for (const l of linkField) {
+        if (typeof l === "string" && this.isValidVideoUrl(l)) return l;
+      }
+    } else if (typeof linkField === "string") {
+      if (this.isValidVideoUrl(linkField)) return linkField;
+    }
+    const urlRegex = /https?:\/\/[^\s<>"{}|\\^`[\]]+/g;
+    const urls = body.match(urlRegex);
+    if (urls) {
+      for (const url of urls) {
+        if (this.isValidVideoUrl(url)) return url;
+      }
+    }
+    return null;
+  }
+  /**
+   * 从笔记内容中提取现有文稿
+   */
+  extractExistingTranscript(content) {
+    const { fm } = this.parseFrontmatter(content);
+    const v = fm.video_transcript;
+    return typeof v === "string" && v.trim() ? v.trim() : null;
+  }
+  extractProvidedTranscript(content) {
+    const { fm } = this.parseFrontmatter(content);
+    const provided = fm.provided_transcript;
+    if (typeof provided === "string" && provided.trim()) {
+      return provided.trim();
+    }
+    const existing = fm.video_transcript;
+    if (typeof existing === "string" && existing.trim()) {
+      return existing.trim();
+    }
+    return readTranscriptFold(content);
+  }
+  /**
+   * 从笔记内容中提取本地文件名
+   */
+  extractLocalFileName(content) {
+    const { fm } = this.parseFrontmatter(content);
+    const v = fm.local_file;
+    return typeof v === "string" && v.trim() ? v.trim() : null;
+  }
+  /**
+   * 从笔记内容中提取多个本地文件名（逗号分隔）
+   */
+  extractLocalFileNames(content) {
+    const raw = this.extractLocalFileName(content);
+    if (!raw) return [];
+    return raw.split(",").map((f) => f.trim()).filter((f) => f.length > 0);
+  }
+  /**
+   * 从笔记内容中提取元数据
+   */
+  extractMetadata(content) {
+    const { fm } = this.parseFrontmatter(content);
+    const md = {};
+    const fields = md;
+    const copy = (k) => {
+      const v = fm[k];
+      if (typeof v === "string") fields[k] = v;
+    };
+    [
+      "status",
+      "video_summary_status",
+      "link",
+      "video_title",
+      "video_author",
+      "video_duration",
+      "video_cover",
+      "video_artifact_id",
+      "video_content_type",
+      "video_attention_action",
+      "video_processing_depth",
+      "video_review_due",
+      "summary",
+      "video_transcript",
+      "date",
+      "updated"
+    ].forEach((k) => copy(k));
+    return md;
+  }
+  /**
+   * 检查笔记是否已经包含基础视频信息（用于 info-only 批量补全）
+   * 这里的「info」主要指：视频标题 / 作者 / 时长 等基础字段
+   */
+  hasBasicVideoInfo(content) {
+    const metadata = this.extractMetadata(content);
+    return !!(metadata.video_title || metadata.video_author || metadata.video_duration);
+  }
+  /**
+   * 更新笔记内容
+   */
+  async updateNote(file, result, mode, options) {
+    const content = await this.vault.read(file);
+    const { fm, body } = this.parseFrontmatter(content);
+    fm.video_summary = true;
+    const article = isArticleNote(fm);
+    if (article && (!fm.source_type || fm.source_type === "video")) fm.source_type = "article";
+    if (!fm.source_type) fm.source_type = "video";
+    withCssClass(fm, this.cssClass());
+    const prefs = this.prefs();
+    const defaults = defaultsForSource(
+      parseDefaultProperties(prefs.defaultProperties),
+      article,
+      prefs.articleTags || ""
+    );
+    applyDefaultProperties(fm, defaults, {
+      title: result.note_title,
+      tldr: result.tldr,
+      summary: result.summary,
+      video_title: result.video_title,
+      author: result.video_author
+    });
+    const linkExists = prefs.linkExists;
+    if (linkExists && result.note) {
+      result = {
+        ...result,
+        note: unlinkMissingNotes(result.note, (linkpath) => linkExists(linkpath, file.path))
+      };
+    }
+    if (result.note) {
+      const link = typeof fm.link === "string" ? fm.link : void 0;
+      const note = result.transcript_untimed ? dropTimestamps(result.note) : linkTimestamps(result.note, link);
+      result = {
+        ...result,
+        note: closeCjkBold(quietInlineQueries(separateTables(note)))
+      };
+    }
+    if (prefs.themeMarks) {
+      addDoneStamp(fm);
+      if (result.note) {
+        const takeaway = typeof fm.tldr === "string" && fm.tldr.trim() ? fm.tldr : result.tldr;
+        result = {
+          ...result,
+          note: markNoteBody(result.note, takeaway, readExistingMarks(body))
+        };
+      }
+    }
+    for (const key of INTERNAL_PROPERTIES) delete fm[key];
+    Object.assign(fm, buildRichFrontmatterFields(result));
+    const learningItems = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
+    if (learningItems > 0 && !fm.video_review_due) {
+      fm.video_review_due = (/* @__PURE__ */ new Date()).toISOString();
+    }
+    delete fm.processing_error;
+    delete fm.processing_error_code;
+    delete fm.processing_error_at;
+    if (fm.provided_transcript) delete fm.provided_transcript;
+    if (Array.isArray(fm.tags)) {
+      fm.tags = fm.tags.filter((tag) => tag !== "video-summary/inbox");
+      if (fm.tags.length === 0) delete fm.tags;
+    }
+    for (const key of ["local_file", "video_review_due"]) {
+      if (fm[key] === null || fm[key] === "") delete fm[key];
+    }
+    let newBody = body;
+    newBody = this.removeProcessingErrorBlock(newBody);
+    const sourceUrl = typeof fm.link === "string" ? fm.link : "";
+    newBody = writeManagedKnowledgeMarkdown(
+      newBody,
+      result,
+      sourceUrl,
+      managedWriteOptionsForMode(mode)
+    );
+    const newContent = this.buildContent(fm, newBody);
+    await this.vault.process(file, (current) => {
+      if (current !== content) throw new Error("\u7B14\u8BB0\u5728\u5904\u7406\u671F\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\uFF1B\u4F60\u7684\u4FEE\u6539\u5DF2\u4FDD\u7559\u3002");
+      return newContent;
+    });
+    if (options?.autoRename) {
+      await this.renameFileToVideoTitle(
+        file,
+        result.video_title || "",
+        newBody,
+        options.conflictStrategy || "append-number"
+      );
+    }
+  }
+  /**
+   * 设置处理状态（待处理 / 处理中 / 排除）。成功请用 markProcessingSuccess。
+   */
+  async setProcessingStatus(file, status) {
+    await this.writeStatus(file, canonicalPluginStatus(status), status);
+  }
+  /** 处理成功：插件真值写 success，status 写设置里的“成功状态值”（例如 ❌ 表示待人工整理）。 */
+  async markProcessingSuccess(file, statusText) {
+    await this.writeStatus(file, "success", statusText || "success");
+  }
+  async writeStatus(file, state, displayText) {
+    const content = await this.vault.read(file);
+    const { fm, body } = this.parseFrontmatter(content);
+    writePluginStatus(fm, state, displayText, this.prefs().successText);
+    if (state === "success" && this.prefs().readingView) markReadingView(fm);
+    const newContent = this.buildContent(fm, body);
+    await this.vault.process(file, (current) => {
+      if (current !== content) throw new Error("\u7B14\u8BB0\u5728\u5904\u7406\u671F\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\uFF1B\u4F60\u7684\u4FEE\u6539\u5DF2\u4FDD\u7559\u3002");
+      return newContent;
+    });
+  }
+  async setProcessingError(file, error) {
+    const content = await this.vault.read(file);
+    const { fm, body } = this.parseFrontmatter(content);
+    const errorMessage2 = this.normalizeErrorMessage(error);
+    writePluginStatus(fm, "error", "error", this.prefs().successText);
+    fm.processing_error = errorMessage2;
+    fm.processing_error_at = (/* @__PURE__ */ new Date()).toISOString();
+    const newBody = `${this.removeProcessingErrorBlock(body).trim()}
+
+${this.buildProcessingErrorBlock(errorMessage2)}
+`;
+    const newContent = this.buildContent(fm, newBody);
+    await this.vault.process(file, (current) => {
+      if (current !== content) throw new Error("\u7B14\u8BB0\u5728\u5904\u7406\u671F\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\uFF1B\u4F60\u7684\u4FEE\u6539\u5DF2\u4FDD\u7559\u3002");
+      return newContent;
+    });
+  }
+  /**
+   * 构建视频输入对象
+   */
+  buildVideoInput(content) {
+    const input = {};
+    const url = this.extractVideoUrl(content);
+    if (url) {
+      input.url = url;
+    }
+    const providedTranscript = this.extractProvidedTranscript(content);
+    if (providedTranscript) {
+      input.transcript = providedTranscript;
+    }
+    const localFiles = this.extractLocalFileNames(content);
+    if (localFiles.length > 0) {
+      if (localFiles.length === 1) {
+        input.localFile = localFiles[0];
+      } else {
+        input.localFile = localFiles.join(", ");
+        input.localFiles = localFiles;
+        input.merge = true;
+      }
+    }
+    return input;
+  }
+  /**
+   * 检查是否为有效的视频URL
+   */
+  isValidVideoUrl(url) {
+    return SUPPORTED_PLATFORMS.some((platform) => url.includes(platform));
+  }
+  /**
+   * 更新或添加frontmatter字段
+   */
+  updateOrAddField(fmText, field, value) {
+    const regex = new RegExp(`^${field}:.*$`, "m");
+    const newValue = `"${String(value).replace(/"/g, '\\"')}"`;
+    const fieldLine = `${field}: ${newValue}`;
+    if (regex.test(fmText)) {
+      return fmText.replace(regex, fieldLine);
+    } else {
+      return `${fmText.trim()}
+${fieldLine}`;
+    }
+  }
+  /**
+   * 更新文稿字段（使用YAML block scalar格式）
+   */
+  updateTranscriptField(fmText, transcript) {
+    const transcriptBlock = `|
+  ${transcript.replace(/\n/g, "\n  ")}`;
+    const regex = /^video_transcript:[\s\S]*?(?=\n\w+:\s|$)/m;
+    const fieldLine = `video_transcript: ${transcriptBlock}`;
+    if (regex.test(fmText)) {
+      return fmText.replace(regex, fieldLine);
+    } else {
+      return `${fmText}
+${fieldLine}`;
+    }
+  }
+  /**
+   * 移除frontmatter字段
+   */
+  removeField(fmText, field) {
+    const regex = new RegExp(`^${field}:.*$\\n?`, "gm");
+    return fmText.replace(regex, "").replace(/\n\n+/g, "\n").trim();
+  }
+  normalizeErrorMessage(error) {
+    if (error instanceof Error) return errorMessage(error);
+    return typeof error === "string" && error ? error : "\u672A\u77E5\u9519\u8BEF";
+  }
+  buildProcessingErrorBlock(errorMessage2) {
+    const lines = errorMessage2.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim().split("\n").map((line) => `> ${line}`).join("\n");
+    return [
+      "<!-- video-summary-error:start -->",
+      "## \u5904\u7406\u9519\u8BEF",
+      "> [!failure] \u89C6\u9891\u5904\u7406\u5931\u8D25",
+      lines || "> \u672A\u77E5\u9519\u8BEF",
+      ">",
+      "> \u51FA\u9519\u7684\u6B65\u9AA4\u53EF\u4EE5\u5728 n8n \u7684 Executions \u9875\u9762\u67E5\u770B\uFF1Ahttp://127.0.0.1:5678/home/executions",
+      "<!-- video-summary-error:end -->"
+    ].join("\n");
+  }
+  removeProcessingErrorBlock(body) {
+    return body.replace(
+      /\n?<!-- video-summary-error:start -->[\s\S]*?<!-- video-summary-error:end -->\n?/g,
+      "\n"
+    ).replace(/\n{3,}/g, "\n\n");
+  }
+  /**
+   * 检查笔记是否包含视频内容
+   */
+  hasVideoContent(content) {
+    return !!this.extractVideoUrl(content) || !!this.extractProvidedTranscript(content) || !!this.extractLocalFileName(content);
+  }
+  /**
+   * 获取笔记的处理状态
+   */
+  getProcessingStatus(content) {
+    const metadata = this.extractMetadata(content);
+    return metadata.video_summary_status || metadata.status || null;
+  }
+  /**
+   * 检查笔记是否需要处理
+   */
+  needsProcessing(content) {
+    const status = this.getProcessingStatus(content);
+    return !status || status === "error" || status === "running";
+  }
+  /**
+   * 从正文中提取标题
+   */
+  extractBodyTitle(body) {
+    const bodyOnly = body.replace(/^---\n[\s\S]*?\n---\n/, "");
+    const titleMatch = bodyOnly.match(/^#\s+(.+)$/m);
+    if (titleMatch) {
+      return titleMatch[1].trim();
+    }
+    const h2Match = bodyOnly.match(/^##\s+(.+)$/m);
+    if (h2Match) {
+      return h2Match[1].trim();
+    }
+    const h3Match = bodyOnly.match(/^###\s+(.+)$/m);
+    if (h3Match) {
+      return h3Match[1].trim();
+    }
+    const lines = bodyOnly.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+    if (lines.length > 0) {
+      return lines[0].slice(0, 80);
+    }
+    return null;
+  }
+  /**
+   * 根据video_title或正文标题重命名文件
+   */
+  async renameFileToVideoTitle(file, videoTitle, body, strategy = "append-number") {
+    try {
+      let titleToUse = "";
+      if (videoTitle && videoTitle.trim()) {
+        titleToUse = videoTitle.trim();
+      } else {
+        const bodyTitle = this.extractBodyTitle(body);
+        if (bodyTitle && bodyTitle.trim()) {
+          titleToUse = bodyTitle.trim();
+        } else {
+          return;
+        }
+      }
+      const cleanTitle = fileTitle(titleToUse);
+      if (!cleanTitle) {
+        return;
+      }
+      const newFileName = `${cleanTitle}.md`;
+      if (file.parent && file.parent.path !== "") {
+        const newPath = `${file.parent.path}/${newFileName}`;
+        if (newPath === file.path) {
+          return;
+        }
+        let targetPath = newPath;
+        const exists = (p) => !!this.vault.getAbstractFileByPath(p);
+        if (exists(targetPath)) {
+          if (strategy === "skip") {
+            return;
+          }
+          if (strategy === "append-date") {
+            const date = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+            targetPath = `${file.parent.path}/${cleanTitle} ${date}.md`;
+            if (exists(targetPath)) {
+              strategy = "append-number";
+            }
+          }
+          if (strategy === "append-number") {
+            const taken = (p) => exists(p) && p !== file.path;
+            let index = 1;
+            while (taken(`${file.parent.path}/${cleanTitle} (${index}).md`)) index++;
+            targetPath = `${file.parent.path}/${cleanTitle} (${index}).md`;
+          }
+        }
+        await this.vault.rename(file, targetPath);
+      } else {
+        let targetPath = newFileName;
+        if (targetPath === file.path) {
+          return;
+        }
+        const exists = (p) => !!this.vault.getAbstractFileByPath(p);
+        if (exists(targetPath)) {
+          if (strategy === "skip") {
+            return;
+          }
+          if (strategy === "append-date") {
+            const date = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+            targetPath = `${cleanTitle} ${date}.md`;
+            if (exists(targetPath)) {
+              strategy = "append-number";
+            }
+          }
+          if (strategy === "append-number") {
+            const taken = (p) => exists(p) && p !== file.path;
+            let index = 1;
+            while (taken(`${cleanTitle} (${index}).md`)) index++;
+            targetPath = `${cleanTitle} (${index}).md`;
+          }
+        }
+        await this.vault.rename(file, targetPath);
+      }
+    } catch (error) {
+      console.error(`\u91CD\u547D\u540D\u6587\u4EF6\u5931\u8D25: ${errorMessage(error)}`);
+    }
+  }
+};
+function canonicalPluginStatus(value) {
+  const status = String(value || "").trim().toLowerCase();
+  if (status === "pending" || status === "\u{1F4FA}" || status === "\u5F85\u5904\u7406") return "pending";
+  if (status === "running" || status === "\u23F3" || status === "\u5904\u7406\u4E2D") return "running";
+  if (status === "error" || status === "\u274C" || status === "\u5904\u7406\u5931\u8D25") return "error";
+  if (status === "excluded" || status.includes("\u26D4") || status === "\u975E\u89C6\u9891\u7B14\u8BB0") return "excluded";
+  return "success";
+}
+
+// core/SafeFiles.ts
+function asideName(path, kind, now) {
+  const dot = path.lastIndexOf(".");
+  const slash = path.lastIndexOf("/");
+  const stem = dot > slash ? path.slice(0, dot) : path;
+  const ext = dot > slash ? path.slice(dot) : "";
+  return `${stem}.${kind}-${now}${ext}`;
+}
+async function readJsonGuarded(adapter, path, now = Date.now()) {
+  const tmp = `${path}.tmp`;
+  let present;
+  try {
+    present = await adapter.exists(path);
+  } catch {
+    return { state: "unreadable", backup: null };
+  }
+  if (!present) {
+    const recovered = await readParsed(adapter, tmp);
+    if (recovered === void 0) return { state: "missing" };
+    await adapter.rename(tmp, path).catch(() => void 0);
+    return { state: "ok", value: recovered, recovered: true };
+  }
+  const value = await readParsed(adapter, path);
+  if (value !== void 0) return { state: "ok", value };
+  const backup = asideName(path, "unreadable", now);
+  try {
+    await adapter.rename(path, backup);
+    return { state: "unreadable", backup };
+  } catch {
+    return { state: "unreadable", backup: null };
+  }
+}
+async function readParsed(adapter, path) {
+  try {
+    if (!await adapter.exists(path)) return void 0;
+    const raw = await adapter.read(path);
+    return raw.trim() ? JSON.parse(raw) : void 0;
+  } catch {
+    return void 0;
+  }
+}
+var SaveCheckError = class extends Error {
+  constructor(path) {
+    super(`${path} did not read back as written`);
+    this.name = "SaveCheckError";
+  }
+};
+async function writeJsonChecked(adapter, path, text2) {
+  const tmp = `${path}.tmp`;
+  await adapter.write(tmp, text2);
+  if (await adapter.read(tmp) !== text2) throw new SaveCheckError(tmp);
+  if (await adapter.exists(path)) await adapter.remove(path);
+  await adapter.rename(tmp, path);
+  if (await adapter.read(path) !== text2) throw new SaveCheckError(path);
+}
+function sameJson(raw, expected) {
+  try {
+    return JSON.stringify(JSON.parse(raw)) === JSON.stringify(expected);
+  } catch {
+    return false;
+  }
+}
+
+// core/PendingResults.ts
+var WriteFailedError = class extends Error {
+  constructor(message, result) {
+    super(message);
+    this.result = result;
+    this.name = "WriteFailedError";
+  }
+};
+var PendingResults = class {
+  constructor(adapter, dir) {
+    this.adapter = adapter;
+    this.dir = dir;
+  }
+  path(id) {
+    return `${this.dir}/${id.replace(/[^\w-]/g, "_")}.json`;
+  }
+  async save(job, result, error) {
+    if (!await this.adapter.exists(this.dir)) await this.adapter.mkdir(this.dir);
+    const record = {
+      version: 1,
+      savedAt: Date.now(),
+      job: {
+        id: job.id,
+        title: job.title,
+        notePath: job.notePath,
+        input: job.input,
+        mode: job.mode,
+        language: job.language,
+        platform: job.platform,
+        lite: job.lite,
+        noteCtime: job.noteCtime
+      },
+      result,
+      ...error ? { error } : {}
+    };
+    await writeJsonChecked(this.adapter, this.path(job.id), JSON.stringify(record));
+  }
+  async remove(id) {
+    const path = this.path(id);
+    if (await this.adapter.exists(path)) await this.adapter.remove(path);
+  }
+  /** Every kept result, oldest first; files that do not parse are set aside by readJsonGuarded. */
+  async list() {
+    if (!await this.adapter.exists(this.dir)) return [];
+    const { files } = await this.adapter.list(this.dir);
+    const records = [];
+    for (const file of files.filter((name) => /\.json$/.test(name))) {
+      const read = await readJsonGuarded(this.adapter, file);
+      if (read.state !== "ok") continue;
+      const record = read.value;
+      if (record?.version === 1 && record.job?.id && record.result) {
+        records.push(record);
+      }
+    }
+    return records.sort((a, b) => a.savedAt - b.savedAt);
+  }
+};
+
+// core/JobStore.ts
+var JobStore = class {
+  constructor() {
+    this.jobs = [];
+    this.listeners = /* @__PURE__ */ new Set();
+    /** Told about each new piece of a light-tier note, without redrawing the whole panel. */
+    this.liveListeners = /* @__PURE__ */ new Set();
+    this.runner = null;
+    this.running = 0;
+    this.seq = 0;
+    this.concurrency = 2;
+    this.cancelled = /* @__PURE__ */ new Set();
+    this.held = false;
+    this.away = null;
+  }
+  /** What the side panel did not queue because no backend is set up; drawn as a card until cleared. */
+  turnedAway() {
+    return this.away;
+  }
+  setTurnedAway(away) {
+    if (this.away === away) return;
+    this.away = away;
+    this.emit();
+  }
+  /** Queued jobs that only wait for a summary model. */
+  waitingForModel() {
+    return this.jobs.filter((job) => job.state === "queued" && job.waitsForModel);
+  }
+  /**
+   * A summary model became ready: each waiting job the light tier now takes runs there. With
+   * toBackend, the rest go to the backend instead. Returns how many were released.
+   */
+  releaseModelWaits(takesLite, toBackend = false) {
+    let released = 0;
+    for (const job of this.waitingForModel()) {
+      const lite = takesLite(job);
+      if (!lite && !toBackend) continue;
+      job.waitsForModel = false;
+      job.lite = lite;
+      released += 1;
+    }
+    if (released > 0) {
+      this.emit();
+      this.pump();
+    }
+    return released;
+  }
+  /**
+   * 后端不在时按住队列：排队的任务留着不发，放开后按原顺序接着跑。
+   * 已经在跑的任务不受影响。
+   */
+  setHeld(held) {
+    if (this.held === held) return;
+    this.held = held;
+    this.emit();
+    if (!held) this.pump();
+  }
+  isHeld() {
+    return this.held;
+  }
+  setRunner(runner) {
+    this.runner = runner;
+  }
+  setConcurrency(value) {
+    this.concurrency = Math.max(1, value || 1);
+    this.pump();
+  }
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  subscribeLive(listener) {
+    this.liveListeners.add(listener);
+    return () => this.liveListeners.delete(listener);
+  }
+  emit() {
+    this.listeners.forEach((listener) => {
+      try {
+        listener();
+      } catch (error) {
+        console.error("[JobStore] listener failed", error);
+      }
+    });
+  }
+  getAll() {
+    return this.jobs;
+  }
+  get(id) {
+    return this.jobs.find((job) => job.id === id);
+  }
+  getActive() {
+    return this.jobs.filter((job) => job.state === "queued" || job.state === "running");
+  }
+  countByState(state) {
+    return this.jobs.filter((job) => job.state === state).length;
+  }
+  enqueue(spec) {
+    const job = {
+      id: `job-${Date.now().toString(36)}-${this.seq += 1}`,
+      title: spec.title,
+      notePath: spec.notePath,
+      noteCtime: spec.noteCtime,
+      input: spec.input,
+      mode: spec.mode,
+      language: spec.language,
+      useCache: spec.useCache,
+      platform: spec.platform,
+      awaitingWrite: spec.awaitingWrite === true,
+      lite: spec.lite === true,
+      ...spec.waitsForModel ? { waitsForModel: true } : {},
+      state: "queued",
+      createdAt: Date.now(),
+      logs: []
+    };
+    this.jobs.unshift(job);
+    this.emit();
+    this.pump();
+    return job;
+  }
+  /** A result kept from an earlier session (PendingResults): back as ready to write. */
+  restore(record) {
+    const existing = this.get(record.job.id);
+    if (existing) return existing;
+    const job = {
+      ...record.job,
+      useCache: false,
+      state: "review",
+      result: record.result,
+      writeFailed: true,
+      error: record.error,
+      createdAt: record.savedAt,
+      endedAt: record.savedAt,
+      logs: []
+    };
+    this.jobs.push(job);
+    this.emit();
+    return job;
+  }
+  /** 等一个任务跑到终态（命令面板走的是同步语义，需要等结果） */
+  waitFor(id) {
+    const terminal = (state) => state === "success" || state === "error" || state === "cancelled" || state === "review";
+    const current = this.get(id);
+    if (!current || terminal(current.state)) return Promise.resolve(current);
+    return new Promise((resolve) => {
+      const off = this.subscribe(() => {
+        const job = this.get(id);
+        if (!job || terminal(job.state)) {
+          off();
+          resolve(job);
+        }
+      });
+    });
+  }
+  update(id, patch) {
+    const job = this.get(id);
+    if (!job) return;
+    Object.assign(job, patch);
+    this.emit();
+  }
+  log(id, text2) {
+    const job = this.get(id);
+    if (!job) return;
+    job.logs.push({ time: Date.now(), text: text2 });
+    if (job.logs.length > 200) job.logs.shift();
+    this.emit();
+  }
+  cancel(id) {
+    const job = this.get(id);
+    if (!job) return;
+    if (job.state === "queued") {
+      job.state = "cancelled";
+      job.endedAt = Date.now();
+      this.emit();
+      return;
+    }
+    if (job.state === "running") {
+      this.cancelled.add(id);
+      this.log(id, "\u5DF2\u8BF7\u6C42\u53D6\u6D88");
+    }
+  }
+  isCancelRequested(id) {
+    return this.cancelled.has(id);
+  }
+  retry(id) {
+    const job = this.get(id);
+    if (!job) return;
+    this.cancelled.delete(id);
+    job.state = "queued";
+    job.error = void 0;
+    job.result = void 0;
+    job.stageLabel = void 0;
+    job.progress = void 0;
+    job.startedAt = void 0;
+    job.endedAt = void 0;
+    job.useCache = false;
+    this.log(id, "\u91CD\u65B0\u6392\u961F\uFF08\u8DF3\u8FC7\u7F13\u5B58\uFF09");
+    this.emit();
+    this.pump();
+  }
+  /**
+   * 链接拿不到文稿时，用户贴的文稿接着跑同一个任务：标题、目标笔记和来源链接都不变，后端不再下载或转写。
+   */
+  retryWithTranscript(id, transcript) {
+    const job = this.get(id);
+    const text2 = transcript.trim();
+    if (!job || !text2) return;
+    const source = job.input.url || job.input.sourceUrl;
+    job.input = {
+      ...job.input,
+      url: void 0,
+      localFile: void 0,
+      localFiles: void 0,
+      sourceUrl: source,
+      transcript: text2
+    };
+    this.log(id, "\u6539\u7528\u7C98\u8D34\u7684\u6587\u7A3F");
+    this.retry(id);
+  }
+  remove(id) {
+    this.jobs = this.jobs.filter((job) => job.id !== id);
+    this.cancelled.delete(id);
+    this.emit();
+  }
+  clearFinished() {
+    this.jobs = this.jobs.filter(
+      (job) => job.state === "queued" || job.state === "running" || job.state === "review"
+    );
+    this.emit();
+  }
+  pump() {
+    if (!this.runner) return;
+    while (this.running < this.concurrency) {
+      const next = this.jobs.filter((job) => job.state === "queued" && !job.waitsForModel && (!this.held || job.lite)).pop();
+      if (!next) return;
+      void this.run(next);
+    }
+  }
+  async run(job) {
+    if (!this.runner) return;
+    this.running += 1;
+    job.state = "running";
+    job.startedAt = Date.now();
+    job.error = void 0;
+    this.emit();
+    try {
+      const result = await this.runner(job, (progress) => {
+        const textOnly = progress.liveText !== void 0 && !!job.liveText && !!progress.liveText && !progress.message && progress.progress === void 0 && (progress.stageLabel === void 0 || progress.stageLabel === job.stageLabel);
+        if (progress.stageLabel !== void 0) job.stageLabel = progress.stageLabel;
+        if (progress.progress !== void 0) job.progress = progress.progress;
+        if (progress.liveText !== void 0) job.liveText = progress.liveText;
+        if (textOnly) {
+          const text2 = job.liveText || "";
+          this.liveListeners.forEach((listener) => listener(job.id, text2));
+          return;
+        }
+        if (progress.message) this.log(job.id, progress.message);
+        this.emit();
+      });
+      if (this.cancelled.has(job.id)) {
+        job.state = "cancelled";
+      } else {
+        job.result = result;
+        job.state = job.awaitingWrite ? "review" : "success";
+      }
+    } catch (error) {
+      job.state = this.cancelled.has(job.id) ? "cancelled" : "error";
+      job.error = error instanceof Error ? errorMessage(error) : String(error);
+      if (error instanceof WriteFailedError && job.state === "error") {
+        job.state = "review";
+        job.result = error.result;
+        job.writeFailed = true;
+      }
+      this.log(job.id, job.error);
+    } finally {
+      this.cancelled.delete(job.id);
+      job.endedAt = Date.now();
+      job.progress = void 0;
+      job.stageLabel = void 0;
+      job.liveText = void 0;
+      this.running -= 1;
+      this.emit();
+      this.pump();
+    }
+  }
+};
+
+// core/JobService.ts
+var import_obsidian26 = require("obsidian");
+
+// core/ArticleReader.ts
+function isArticleLink(url) {
+  if (!url) return false;
+  let parsed;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  const platform = detectPlatform2(parsed.href);
+  if (platform !== "other" && platform !== "wechat") return false;
+  return !/\.(mp4|m4a|mp3|wav|webm|mov|mkv|flac|ogg|pdf|zip)$/i.test(parsed.pathname);
+}
+function wechatVideoKind(html) {
+  const block = html.split("mp_video_trans_info:").slice(1).map((part) => part.slice(0, Math.max(0, part.indexOf("]")))).find((part) => /url:\s*'https?:\/\/mpvideo\.qpic\.cn\//.test(part));
+  if (block && !/aDuration:\s*'0'/.test(block)) return "upload";
+  if (/<mp-common-videosnap\b/.test(html)) return "channels";
+  return null;
+}
+var MIN_ARTICLE_CHARS = 300;
+var DROP = [
+  "script, style, noscript, template, nav, header, footer, aside, form, iframe, svg, canvas",
+  'button, dialog, [aria-hidden="true"], [hidden]',
+  // Comments, sidebars and share or related blocks: on a short post they outweigh the post.
+  '#comments, [id^="comment"], [class*="comment"], .sidebar, .widget, [class*="related"], [class*="share"]'
+].join(", ");
+var CONTENT = ".entry-content, .post-content, .article-content, .post-body, .article-body, #js_content, .rich_media_content";
+var BLOCKS = "h1, h2, h3, h4, p, li, blockquote, pre, td";
+var clean = (text2) => (text2 || "").replace(/\s+/g, " ").trim();
+function extractArticle(doc) {
+  const meta = (selector) => clean(doc.querySelector(selector)?.getAttribute("content"));
+  const title2 = meta('meta[property="og:title"]') || meta('meta[name="twitter:title"]') || clean(doc.querySelector("h1")?.textContent) || clean(doc.title);
+  doc.querySelectorAll(DROP).forEach((element) => {
+    if (element === doc.body || element === doc.documentElement) return;
+    if (element.querySelector(`${CONTENT}, article, main`)) return;
+    element.remove();
+  });
+  const length = (element) => clean(element.textContent).length;
+  const longest = (selector) => Array.from(doc.querySelectorAll(selector)).sort((a, b) => length(b) - length(a))[0] || null;
+  let root = longest(CONTENT);
+  if (!root || length(root) < 200) root = longest('article, main, [role="main"]');
+  if (!root || length(root) < MIN_ARTICLE_CHARS) {
+    const score = /* @__PURE__ */ new Map();
+    doc.querySelectorAll("p").forEach((paragraph) => {
+      const parent = paragraph.parentElement;
+      if (parent) score.set(parent, (score.get(parent) || 0) + length(paragraph));
+    });
+    root = Array.from(score).sort((a, b) => b[1] - a[1])[0]?.[0] || doc.body;
+  }
+  if (!root) return { title: title2, text: "" };
+  const lines = [];
+  root.querySelectorAll(BLOCKS).forEach((element) => {
+    const outer = element.parentElement?.closest(BLOCKS);
+    if (outer && root?.contains(outer)) return;
+    const text2 = clean(element.textContent);
+    if (!text2) return;
+    const tag = element.tagName.toLowerCase();
+    if (/^h[1-4]$/.test(tag)) lines.push(`${"#".repeat(Number(tag[1]) + 1)} ${text2}`);
+    else if (tag === "li") lines.push(`- ${text2}`);
+    else if (tag === "blockquote") lines.push(`> ${text2}`);
+    else lines.push(text2);
+  });
+  return { title: title2, text: lines.join("\n\n") };
+}
+
+// core/LiteChat.ts
+function maxTokensFor(provider) {
+  return ["openai", "anthropic", "gemini", "openrouter"].includes(provider) ? 32e3 : 8192;
+}
+function kitChat(client, slot, lang) {
+  return async (messages, jsonMode, onText, signal) => {
+    const system = messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n");
+    const turns = messages.filter(
+      (message) => message.role !== "system"
+    ).map((message) => ({ role: message.role, content: message.content }));
+    const ask = (json) => {
+      let full = "";
+      return client.complete(slot, {
+        system: system || void 0,
+        messages: turns,
+        json,
+        maxTokens: maxTokensFor(slot.provider),
+        // Same as the backend's chat node; reasoning models only take the default.
+        temperature: isReasoningModel(slot.model) ? void 0 : 0.4,
+        signal,
+        onText: (piece) => {
+          full += piece;
+          onText(full, 0);
+        }
+      });
+    };
+    try {
+      let reply;
+      try {
+        reply = await ask(jsonMode);
+      } catch (error) {
+        if (!(jsonMode && error instanceof AiError && error.status === 400)) throw error;
+        reply = await ask(false);
+      }
+      if (!reply.text.trim()) {
+        throw new AiError("The model sent an empty reply", "bad-response", void 0, void 0);
+      }
+      return reply.text;
+    } catch (error) {
+      if (error instanceof AiError && error.kind === "aborted") throw error;
+      throw new Error(explainError(error, lang));
+    }
+  };
+}
+
 // core/VideoOEmbed.ts
-function isPlaceholderTitle(title, url) {
-  const text2 = (title || "").trim();
+function isPlaceholderTitle(title2, url) {
+  const text2 = (title2 || "").trim();
   if (!text2) return true;
   if (!url) return false;
   const id = youTubeVideoId(url);
@@ -21846,9 +22076,9 @@ async function youTubeOEmbed(url, get) {
     const json = await get(endpoint);
     const text2 = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
     const info = {};
-    const title = text2(json?.title);
+    const title2 = text2(json?.title);
     const author = text2(json?.author_name);
-    if (title) info.title = title;
+    if (title2) info.title = title2;
     if (author) info.author = author;
     return info;
   } catch {
@@ -23125,8 +23355,8 @@ function firstJsonObject(text2) {
     return null;
   }
 }
-var languageName = (language) => language === "en" ? "English" : language === "ja" ? "Japanese" : "Simplified Chinese";
-function momentsPrompt(file, language) {
+var languageName = (language2) => language2 === "en" ? "English" : language2 === "ja" ? "Japanese" : "Simplified Chinese";
+function momentsPrompt(file, language2) {
   return [
     `Watch the video file ${file} in this folder, with its sound. Do not use any tool to extract frames, transcode or zoom; watch the video itself.`,
     "Find the moments where the screen carries information the speech does not fully say: code, commands, settings and menus, slides, formulas, tables, diagrams, on-screen lists and numbers. Skip talking heads, b-roll, the platform logo and burned-in subtitles.",
@@ -23134,7 +23364,7 @@ function momentsPrompt(file, language) {
     "Reply with one JSON object and nothing else:",
     '{"moments":[{"t":"MM:SS","title":"short title","what":"one or two sentences: what the screen shows that the speech leaves out","exact":true}]}',
     '"exact" is true when the screen has text worth copying word for word: code, commands, names, numbers.',
-    `Write "title" (at most 12 words) and "what" in ${languageName(language)}.`,
+    `Write "title" (at most 12 words) and "what" in ${languageName(language2)}.`,
     'If nothing on screen is worth it, reply {"moments":[]}.'
   ].join("\n");
 }
@@ -23160,7 +23390,7 @@ function parseMoments(reply, duration) {
 }
 var CANDIDATE_OFFSETS = [-6, -3, 0, 3];
 var candidateName = (moment, candidate) => `m${String(moment + 1).padStart(2, "0")}_${"abcdefgh"[candidate]}.jpg`;
-function framesPrompt(moments, language) {
+function framesPrompt(moments, language2) {
   const list2 = moments.map(
     (moment, index) => `Moment ${index + 1}: "${moment.title}" \u2014 ${moment.what}
 Candidates: ${moment.files.join(", ")}`
@@ -23170,7 +23400,7 @@ Candidates: ${moment.files.join(", ")}`
     ...list2,
     "For each moment, pick the one candidate that shows the described screen most fully and clearly. If no candidate shows it (for example they show a face, b-roll or another screen), pick none.",
     "For the picked image, copy word for word the screen text that matters: code, commands, menu and setting names, list items, numbers, slide text. Keep the line breaks. Leave out burned-in subtitles, watermarks and the platform logo. Where text is cut off or unreadable, copy what you can see and then write \u2026; never fill in from common sense.",
-    `Then rewrite "what" in ${languageName(language)} as one sentence saying what this screen tells the viewer: its point, in your own words. The copied text sits next to it, so do not list its words or describe the layout. Give a short "title" (at most 12 words).`,
+    `Then rewrite "what" in ${languageName(language2)} as one sentence saying what this screen tells the viewer: its point, in your own words. The copied text sits next to it, so do not list its words or describe the layout. Give a short "title" (at most 12 words).`,
     "Do not use any tool to crop or zoom.",
     "Reply with one JSON object and nothing else:",
     '{"moments":[{"n":1,"file":"m01_c.jpg","title":"...","what":"...","text":"..."}]}',
@@ -23250,7 +23480,7 @@ function frameStem(basename) {
 }
 
 // core/VisualReader.ts
-var import_obsidian24 = require("obsidian");
+var import_obsidian25 = require("obsidian");
 
 // core/ScreenPlacement.ts
 var CALLOUT = "> [!screen]";
@@ -23571,14 +23801,14 @@ var VisualReader = class {
   /** Queues the note; a note already queued is not queued twice. */
   enqueue(file, sourceUrl) {
     if (this.running.has(file.path)) {
-      new import_obsidian24.Notice(tr("\u8FD9\u7BC7\u5DF2\u7ECF\u5728\u8BFB\u753B\u9762\u4E86\u3002", "This note is already being read."));
+      new import_obsidian25.Notice(tr("\u8FD9\u7BC7\u5DF2\u7ECF\u5728\u8BFB\u753B\u9762\u4E86\u3002", "This note is already being read."));
       return;
     }
     this.running.add(file.path);
     this.queue = this.queue.then(() => this.read(file, sourceUrl)).catch(() => void 0).finally(() => this.running.delete(file.path));
   }
   async read(file, sourceUrl) {
-    const notice = new import_obsidian24.Notice(
+    const notice = new import_obsidian25.Notice(
       tr(`\u6B63\u5728\u8BFB\u753B\u9762\uFF1A${file.basename}`, `Reading the screen: ${file.basename}`),
       0
     );
@@ -23595,7 +23825,7 @@ var VisualReader = class {
       );
       const count2 = moments.length ? await this.place(file, moments, sourceUrl, true) : 0;
       notice.hide();
-      new import_obsidian24.Notice(
+      new import_obsidian25.Notice(
         count2 ? tr(
           `\u753B\u9762\u5DF2\u653E\u8FDB\u300C${file.basename}\u300D\u5BF9\u5E94\u7684\u6BB5\u843D\uFF0C\u5171 ${count2} \u5904\u3002`,
           `Placed ${count2} screens in "${file.basename}", next to the parts they belong to.`
@@ -23611,7 +23841,7 @@ var VisualReader = class {
     } catch (error) {
       notice.hide();
       const message = error instanceof Error ? error.message : String(error);
-      new import_obsidian24.Notice(tr(`\u8BFB\u753B\u9762\u6CA1\u6210\u529F\uFF1A${message}`, `Could not read the screen: ${message}`), 12e3);
+      new import_obsidian25.Notice(tr(`\u8BFB\u753B\u9762\u6CA1\u6210\u529F\uFF1A${message}`, `Could not read the screen: ${message}`), 12e3);
       console.warn("[Video Summary] visual reader", error);
     }
   }
@@ -23841,7 +24071,7 @@ var VisualReader = class {
         const data = fs.readFileSync(path.join(hostDir, shot.name)).slice().buffer;
         const existing = this.deps.app.vault.getFiles().find((item) => item.name === imageName);
         let image;
-        if (existing instanceof import_obsidian24.TFile) {
+        if (existing instanceof import_obsidian25.TFile) {
           await this.deps.app.vault.modifyBinary(existing, data);
           image = existing.path;
         } else {
@@ -23879,6 +24109,9 @@ var JobService = class {
     this.courseProgressLocks = /* @__PURE__ */ new Map();
     /** Light-tier jobs talk to the model directly; cancelling aborts that request. */
     this.liteControllers = /* @__PURE__ */ new Map();
+    /** Looks every two seconds whether a summary model is ready, while a job or the card waits for one. */
+    this.modelTimer = null;
+    this.releasingToBackend = false;
     /** Re-run copies made this session that have no record yet, and the record each came from. */
     this.copyOrigins = /* @__PURE__ */ new Map();
     this.claimLocks = new ClaimLocks();
@@ -23890,6 +24123,56 @@ var JobService = class {
     this.noteFactory = new NoteFactory(plugin.app);
     this.store.setRunner((job, report) => this.runJob(job, report));
     this.store.setConcurrency(plugin.settings.batchConcurrency || 2);
+    plugin.register(this.store.subscribe(() => this.watchModel()));
+    plugin.register(() => this.stopModelWatch());
+  }
+  watchModel() {
+    if (this.modelTimer !== null || !this.waitsForModel()) return;
+    this.modelTimer = window.setInterval(() => this.modelMaybeReady(), 2e3);
+  }
+  stopModelWatch() {
+    if (this.modelTimer === null) return;
+    window.clearInterval(this.modelTimer);
+    this.modelTimer = null;
+  }
+  waitsForModel() {
+    const away = this.store.turnedAway();
+    return this.store.waitingForModel().length > 0 || !!away && !away.infoOnly && !away.modelFree && !this.plugin.liteReady();
+  }
+  modelMaybeReady() {
+    if (!this.waitsForModel()) {
+      this.stopModelWatch();
+      const away = this.store.turnedAway();
+      if (away) this.store.setTurnedAway({ ...away });
+      return;
+    }
+    if (this.plugin.liteReady()) {
+      this.stopModelWatch();
+      this.store.releaseModelWaits((job) => this.liteFor(job.input, job.mode).lite);
+      return;
+    }
+    if (this.store.waitingForModel().length > 0 && !this.backendNeverSetUp()) {
+      void this.releaseToBackend();
+    }
+  }
+  async releaseToBackend() {
+    if (this.releasingToBackend) return;
+    this.releasingToBackend = true;
+    this.stopModelWatch();
+    try {
+      await this.plugin.backend.readyOrHold(false);
+      this.store.releaseModelWaits(() => false, true);
+    } finally {
+      this.releasingToBackend = false;
+    }
+  }
+  /** No backend was ever set up here (see NoBackendPaths). */
+  backendNeverSetUp() {
+    return backendNeverSetUp({
+      liteEnabled: this.plugin.settings.liteTierEnabled !== false,
+      hasBackend: this.plugin.hasBackend(),
+      backendDir: this.plugin.settings.backendDirPath || ""
+    });
   }
   /** 提交一批草稿：JSON 直接落笔记，其余建占位笔记后入队 */
   async submit(drafts, options) {
@@ -23902,12 +24185,36 @@ var JobService = class {
         jsonCreated += 1;
       }
     }
+    this.store.setTurnedAway(null);
     if (runnableDrafts.length === 0) return jsonCreated;
     await this.readArticles(runnableDrafts, options.mode);
-    const liteFlags = runnableDrafts.map(
-      (draft) => this.liteFor(withAnalysisOptions(draft.input, options), options.mode).lite
+    let decisions = runnableDrafts.map(
+      (draft) => this.liteFor(withAnalysisOptions(draft.input, options), options.mode)
     );
-    if (liteFlags.some((lite) => !lite)) {
+    const waitsForModel = decisions.map(() => false);
+    if (this.backendNeverSetUp()) {
+      const away = runnableDrafts.filter((_, i) => {
+        const decision2 = decisions[i];
+        return !decision2.lite && decision2.why !== "no-key";
+      });
+      if (away.length > 0) {
+        this.store.setTurnedAway(
+          describeTurnedAway(
+            away.map((draft) => draft.input),
+            options.mode
+          )
+        );
+      }
+      const kept = runnableDrafts.filter((draft) => !away.includes(draft));
+      decisions = kept.map((draft) => decisions[runnableDrafts.indexOf(draft)]);
+      runnableDrafts.splice(0, runnableDrafts.length, ...kept);
+      decisions.forEach((decision2, i) => {
+        if (!decision2.lite) waitsForModel[i] = true;
+      });
+      if (runnableDrafts.length === 0) return jsonCreated;
+    }
+    const liteFlags = decisions.map((decision2) => decision2.lite);
+    if (liteFlags.some((lite, i) => !lite && !waitsForModel[i])) {
       await this.waitForBackendOrExplain(
         runnableDrafts.filter((_, i) => !liteFlags[i]).map((draft) => withAnalysisOptions(draft.input, options)),
         options.mode
@@ -23920,7 +24227,7 @@ var JobService = class {
         successStatusValue: this.plugin.settings.successStatusValue ?? "success"
       });
       if (!file) {
-        new import_obsidian25.Notice(tr(`\u521B\u5EFA\u7B14\u8BB0\u5931\u8D25: ${draft.title}`, `Could not create the note: ${draft.title}`));
+        new import_obsidian26.Notice(tr(`\u521B\u5EFA\u7B14\u8BB0\u5931\u8D25: ${draft.title}`, `Could not create the note: ${draft.title}`));
         continue;
       }
       this.store.enqueue({
@@ -23933,7 +24240,8 @@ var JobService = class {
         noteCtime: file.stat.ctime,
         platform: draft.platform,
         awaitingWrite: options.previewBeforeWrite,
-        lite: liteFlags[runnableDrafts.indexOf(draft)]
+        lite: liteFlags[runnableDrafts.indexOf(draft)],
+        waitsForModel: waitsForModel[runnableDrafts.indexOf(draft)]
       });
       queued += 1;
     }
@@ -23966,7 +24274,7 @@ var JobService = class {
       await this.plugin.app.fileManager.trashFile(copy);
       return null;
     }
-    new import_obsidian25.Notice(
+    new import_obsidian26.Notice(
       tr(
         `\u65B0\u7ED3\u679C\u5199\u8FDB\u300C${copy.basename}\u300D\uFF0C\u539F\u7B14\u8BB0\u4FDD\u7559`,
         `The new result goes to \u201C${copy.basename}\u201D; the original note stays`
@@ -23980,18 +24288,21 @@ var JobService = class {
    */
   async submitPreparedFile(file, input, options) {
     if (!input.url && !input.transcript && !input.localFile && !input.localFiles?.length) {
-      new import_obsidian25.Notice(
+      new import_obsidian26.Notice(
         tr("\u7B14\u8BB0\u91CC\u6CA1\u6709\u94FE\u63A5\u3001\u6587\u7A3F\u6216\u672C\u5730\u6587\u4EF6", "The note has no link, transcript or local file")
       );
       return null;
     }
-    const lite = this.liteFor(withAnalysisOptions(input, options), options.mode).lite;
-    if (!lite)
+    const decision2 = this.liteFor(withAnalysisOptions(input, options), options.mode);
+    const lite = decision2.lite;
+    const waitsForModel = !decision2.lite && decision2.why === "no-key" && this.backendNeverSetUp();
+    if (!lite && !waitsForModel)
       await this.waitForBackendOrExplain([withAnalysisOptions(input, options)], options.mode);
     await this.updateCourseProgressForFile(file, "queued", 0, input.artifactId);
     try {
       return this.store.enqueue({
         lite,
+        waitsForModel,
         title: file.basename,
         input: withAnalysisOptions(input, options),
         mode: options.mode,
@@ -24023,7 +24334,7 @@ var JobService = class {
     if (!job.result) return false;
     const file = this.fileFor(job);
     if (!file) {
-      new import_obsidian25.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
+      new import_obsidian26.Notice(tr("\u76EE\u6807\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728", "The target note no longer exists"));
       return false;
     }
     try {
@@ -24050,7 +24361,7 @@ var JobService = class {
       });
       return true;
     } catch (error) {
-      new import_obsidian25.Notice(tr(`\u5199\u5165\u5931\u8D25: ${messageOf3(error)}`, `Could not write: ${messageOf3(error)}`));
+      new import_obsidian26.Notice(tr(`\u5199\u5165\u5931\u8D25: ${messageOf3(error)}`, `Could not write: ${messageOf3(error)}`));
       return false;
     }
   }
@@ -24081,7 +24392,7 @@ var JobService = class {
   async applyToActiveNote(result, mode) {
     const activeFile = this.plugin.app.workspace.getActiveFile();
     if (!activeFile) {
-      new import_obsidian25.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first"));
+      new import_obsidian26.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first"));
       return;
     }
     try {
@@ -24104,16 +24415,16 @@ var JobService = class {
       const saved = await this.persistArtifact(context, result);
       await this.applyResult(activeFile, result, mode, context);
       await this.updateCourseProgressForFile(activeFile, "complete", 100, saved.artifact_id);
-      new import_obsidian25.Notice(tr("\u5DF2\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Applied to the current note"));
+      new import_obsidian26.Notice(tr("\u5DF2\u5E94\u7528\u5230\u5F53\u524D\u7B14\u8BB0", "Applied to the current note"));
     } catch (error) {
-      new import_obsidian25.Notice(tr(`\u5E94\u7528\u5931\u8D25: ${messageOf3(error)}`, `Could not apply: ${messageOf3(error)}`));
+      new import_obsidian26.Notice(tr(`\u5E94\u7528\u5931\u8D25: ${messageOf3(error)}`, `Could not apply: ${messageOf3(error)}`));
     }
   }
   /** 把结果插到当前打开的笔记末尾 */
   async insertIntoActiveNote(result) {
     const activeFile = this.plugin.app.workspace.getActiveFile();
     if (!activeFile) {
-      new import_obsidian25.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first"));
+      new import_obsidian26.Notice(tr("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u7B14\u8BB0", "Open a note first"));
       return;
     }
     await this.plugin.app.vault.process(
@@ -24122,7 +24433,7 @@ var JobService = class {
 
 ${buildInsertionContent(result)}`
     );
-    new import_obsidian25.Notice(tr("\u5DF2\u63D2\u5165\u5F53\u524D\u7B14\u8BB0", "Inserted into the current note"));
+    new import_obsidian26.Notice(tr("\u5DF2\u63D2\u5165\u5F53\u524D\u7B14\u8BB0", "Inserted into the current note"));
   }
   /** 用结果新建一篇笔记 */
   async createNoteFromResult(job) {
@@ -24140,9 +24451,9 @@ ${buildInsertionContent(result)}`
         successStatusValue: this.plugin.settings.successStatusValue ?? "success"
       }
     );
-    if (file) new import_obsidian25.Notice(tr(`\u5DF2\u521B\u5EFA\u7B14\u8BB0: ${file.basename}`, `Created note: ${file.basename}`));
+    if (file) new import_obsidian26.Notice(tr(`\u5DF2\u521B\u5EFA\u7B14\u8BB0: ${file.basename}`, `Created note: ${file.basename}`));
   }
-  async createNoteFromJson(jsonText, language) {
+  async createNoteFromJson(jsonText, language2) {
     let parsed;
     let result;
     let input;
@@ -24151,7 +24462,7 @@ ${buildInsertionContent(result)}`
       result = this.plugin.api.normalizeWebhookPayload(parsed);
       input = extractVideoInputFromPayload(parsed);
     } catch (error) {
-      new import_obsidian25.Notice(
+      new import_obsidian26.Notice(
         tr(`JSON \u89E3\u6790\u5931\u8D25: ${messageOf3(error)}`, `Could not parse the JSON: ${messageOf3(error)}`)
       );
       return null;
@@ -24161,13 +24472,13 @@ ${buildInsertionContent(result)}`
       await this.plugin.noteLinks.ready;
       const ownerPath = videoId ? this.plugin.noteRecords.noteForVideo(videoId) : void 0;
       const owner = ownerPath ? this.plugin.app.vault.getAbstractFileByPath(ownerPath) : null;
-      const existingFile = owner instanceof import_obsidian25.TFile ? owner : null;
+      const existingFile = owner instanceof import_obsidian26.TFile ? owner : null;
       const file = existingFile || await this.noteFactory.createNoteFromResult(
         {
           result,
           input,
           mode: "summary",
-          language,
+          language: language2,
           timestamp: Date.now()
         },
         {
@@ -24192,7 +24503,7 @@ ${buildInsertionContent(result)}`
             file,
             this.plugin.settings.successStatusValue ?? "success"
           );
-          new import_obsidian25.Notice(
+          new import_obsidian26.Notice(
             tr(
               `${existingFile ? "\u5DF2\u66F4\u65B0" : "\u5DF2\u6839\u636E JSON \u521B\u5EFA"}\u7B14\u8BB0: ${file.basename}`,
               `${existingFile ? "Updated" : "Created from JSON"}: ${file.basename}`
@@ -24205,7 +24516,7 @@ ${buildInsertionContent(result)}`
           } catch (statusError) {
             console.error("[Video Summary] JSON \u5931\u8D25\u72B6\u6001\u5199\u56DE\u5931\u8D25", statusError);
           }
-          new import_obsidian25.Notice(
+          new import_obsidian26.Notice(
             tr(
               `JSON \u7B14\u8BB0\u5199\u5165\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u4E3A\u9519\u8BEF\u72B6\u6001: ${messageOf3(error)}`,
               `Could not write the JSON note; kept as an error: ${messageOf3(error)}`
@@ -24217,7 +24528,7 @@ ${buildInsertionContent(result)}`
       }
       return null;
     } catch (error) {
-      new import_obsidian25.Notice(
+      new import_obsidian26.Notice(
         tr(
           `JSON \u5DE5\u4EF6\u6216\u7B14\u8BB0\u521B\u5EFA\u5931\u8D25: ${messageOf3(error)}`,
           `Could not create the JSON artifact or note: ${messageOf3(error)}`
@@ -24266,7 +24577,7 @@ ${buildInsertionContent(result)}`
         }
       } catch (error) {
         if (error instanceof JobCancelledError) throw error;
-        new import_obsidian25.Notice(
+        new import_obsidian26.Notice(
           tr(
             `\u8BFB\u753B\u9762\u6CA1\u6210\u529F\uFF0C\u8FD9\u7BC7\u5148\u53EA\u7528\u6587\u7A3F\u5199\uFF1A${messageOf3(error)}`,
             `Could not read the screen; this note is written from the speech only: ${messageOf3(error)}`
@@ -24389,23 +24700,23 @@ ${buildInsertionContent(result)}`
       (draft) => isArticleLink(draft.input.url) && !draft.input.transcript?.trim() && !draft.input.localFile && !draft.input.localFiles?.length
     );
     if (pages.length === 0) return;
-    const notice = new import_obsidian25.Notice(tr("\u6B63\u5728\u8BFB\u53D6\u7F51\u9875\u6B63\u6587\u2026", "Reading the page\u2026"), 0);
+    const notice = new import_obsidian26.Notice(tr("\u6B63\u5728\u8BFB\u53D6\u7F51\u9875\u6B63\u6587\u2026", "Reading the page\u2026"), 0);
     try {
       await Promise.all(
         pages.map(async (draft) => {
           const url = draft.input.url;
           try {
-            const reply = await (0, import_obsidian25.requestUrl)({ url, method: "GET", throw: false });
+            const reply = await (0, import_obsidian26.requestUrl)({ url, method: "GET", throw: false });
             if (reply.status >= 400 || !reply.text) return;
             const doc = new DOMParser().parseFromString(reply.text, "text/html");
-            const { title, text: text2 } = extractArticle(doc);
+            const { title: title2, text: text2 } = extractArticle(doc);
             if (detectPlatform2(url) === "wechat" && wechatVideoKind(reply.text) === "upload") {
-              if (title) draft.title = title;
+              if (title2) draft.title = title2;
               return;
             }
             if (text2.length < MIN_ARTICLE_CHARS) return;
             draft.input = { ...draft.input, transcript: text2, article: true };
-            if (title) draft.title = title;
+            if (title2) draft.title = title2;
             draft.platform = "web";
           } catch (error) {
             console.warn("[Video Summary] \u8BFB\u53D6\u7F51\u9875\u5931\u8D25", url, error);
@@ -24434,7 +24745,7 @@ ${buildInsertionContent(result)}`
       return;
     }
     this.plugin.jobs.setHeld(true);
-    new import_obsidian25.Notice(
+    new import_obsidian26.Notice(
       tr(
         "\u8FD9\u6761\u8981\u5B8C\u6574\u6863\uFF1A\u53EA\u6709\u94FE\u63A5\u6216\u672C\u5730\u6587\u4EF6\u65F6\uFF0C\u7531\u540E\u7AEF\u4E0B\u8F7D\u5E76\u8F6C\u5199\u3002\u88C5\u597D\u540E\u7AEF\u540E\u5B83\u4F1A\u81EA\u52A8\u5F00\u59CB\u3002\n\u4E0D\u88C5\u540E\u7AEF\uFF1A\u5728 YouTube \u6216 B \u7AD9\u7684\u89C6\u9891\u9875\u7528\u6D4F\u89C8\u5668\u6269\u5C55\u53D1\u9001\uFF0C\u6216\u8D34\u6587\u7A3F\u3002",
         "This one needs the full tier: with only a link or a local file, the backend downloads and transcribes it. It starts by itself once a backend is installed.\nWithout a backend: send from the YouTube or Bilibili page with the browser extension, or paste a transcript."
@@ -24448,26 +24759,26 @@ ${buildInsertionContent(result)}`
     let fm = file ? this.plugin.app.metadataCache.getFileCache(file)?.frontmatter : void 0;
     if (file && !fm) {
       try {
-        const info = (0, import_obsidian25.getFrontMatterInfo)(await this.plugin.app.vault.read(file));
-        fm = info.exists ? (0, import_obsidian25.parseYaml)(info.frontmatter) : void 0;
+        const info = (0, import_obsidian26.getFrontMatterInfo)(await this.plugin.app.vault.read(file));
+        fm = info.exists ? (0, import_obsidian26.parseYaml)(info.frontmatter) : void 0;
       } catch {
         fm = void 0;
       }
     }
     const text2 = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
     const url = job.input?.url || job.input?.sourceUrl;
-    let title = text2(fm?.video_title) || job.title;
+    let title2 = text2(fm?.video_title) || job.title;
     let author = text2(fm?.video_author);
-    if (isPlaceholderTitle(title, url) || !author) {
+    if (isPlaceholderTitle(title2, url) || !author) {
       const info = await youTubeOEmbed(url, async (endpoint) => {
-        const response = await (0, import_obsidian25.requestUrl)({ url: endpoint, throw: false });
+        const response = await (0, import_obsidian26.requestUrl)({ url: endpoint, throw: false });
         return response.status === 200 ? response.json : null;
       });
-      if (info.title && isPlaceholderTitle(title, url)) title = info.title;
+      if (info.title && isPlaceholderTitle(title2, url)) title2 = info.title;
       author = author || info.author;
     }
     return {
-      title,
+      title: title2,
       author,
       duration: text2(fm?.video_duration),
       cover: text2(fm?.video_cover),
@@ -24770,14 +25081,14 @@ ${buildInsertionContent(result)}`
    */
   async dropStaleRecordId(notePath, staleId, created) {
     const file = this.plugin.app.vault.getAbstractFileByPath(notePath);
-    if (!(file instanceof import_obsidian25.TFile) || file.stat.ctime !== created) return;
+    if (!(file instanceof import_obsidian26.TFile) || file.stat.ctime !== created) return;
     await this.plugin.app.fileManager.processFrontMatter(file, (fm) => {
       if (fm.video_artifact_id === staleId) delete fm.video_artifact_id;
     });
   }
   noteCreatedAt(path) {
     const file = path ? this.plugin.app.vault.getAbstractFileByPath(path) : null;
-    return file instanceof import_obsidian25.TFile ? file.stat.ctime : void 0;
+    return file instanceof import_obsidian26.TFile ? file.stat.ctime : void 0;
   }
   /** Whether study progress or a reproducibility manifest still use an id whose record is gone. */
   async idStillUsed(id) {
@@ -24806,7 +25117,7 @@ ${buildInsertionContent(result)}`
   attentionContextFor(job) {
     if (!job.notePath) return void 0;
     const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
-    if (!(file instanceof import_obsidian25.TFile)) return void 0;
+    if (!(file instanceof import_obsidian26.TFile)) return void 0;
     const frontmatter = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
     const terms = uniqueStrings4(
       [
@@ -24877,7 +25188,7 @@ ${buildInsertionContent(result)}`
     const ids = new Set(previous?.course_ids || []);
     if (!job.notePath) return [...ids].sort();
     const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
-    if (!(file instanceof import_obsidian25.TFile)) return [...ids].sort();
+    if (!(file instanceof import_obsidian26.TFile)) return [...ids].sort();
     const frontmatter = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
     const values = [frontmatter?.video_course_id, frontmatter?.video_course_ids].flat();
     const currentFileIds = /* @__PURE__ */ new Set();
@@ -24898,7 +25209,7 @@ ${buildInsertionContent(result)}`
   fileFor(job) {
     if (!job.notePath) return null;
     const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
-    if (!(file instanceof import_obsidian25.TFile)) return null;
+    if (!(file instanceof import_obsidian26.TFile)) return null;
     return job.noteCtime === void 0 || file.stat.ctime === job.noteCtime ? file : null;
   }
 };
@@ -24961,7 +25272,7 @@ function withAnalysisOptions(input, options) {
 }
 
 // core/BackendControl.ts
-var import_obsidian26 = require("obsidian");
+var import_obsidian27 = require("obsidian");
 var FRESH_MS = 6e4;
 var INTERVAL_MS = 5 * 6e4;
 var BackendControl = class {
@@ -25018,7 +25329,7 @@ var BackendControl = class {
   }
   /** Start backend only makes sense for a backend on this computer. */
   canStart() {
-    return import_obsidian26.Platform.isDesktopApp && isLocalEndpoint(this.endpoint());
+    return import_obsidian27.Platform.isDesktopApp && isLocalEndpoint(this.endpoint());
   }
   /** The address or the token changed: forget what was known and look again. */
   endpointChanged() {
@@ -25039,7 +25350,7 @@ var BackendControl = class {
     const snapshot = this.monitor.snapshot();
     if (snapshot.status === "starting") {
       this.notice?.hide();
-      this.notice = new import_obsidian26.Notice(
+      this.notice = new import_obsidian27.Notice(
         tr(
           `\u4EFB\u52A1\u5728\u7B49\u540E\u7AEF\uFF1A${snapshot.step || "\u6B63\u5728\u542F\u52A8"}\u3002\u540E\u7AEF\u5E94\u7B54\u540E\u81EA\u52A8\u5F00\u59CB\u3002`,
           `The job is waiting: ${snapshot.step || "the backend is starting"}. It starts by itself once the backend answers.`
@@ -25146,12 +25457,12 @@ var BackendControl = class {
           await this.rememberBackendDir(picked);
           result = await this.launchOnce(picked);
         } else if (picked) {
-          new import_obsidian26.Notice(tr("\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\u6CA1\u6709 compose.yaml", "That folder has no compose.yaml"), 6e3);
+          new import_obsidian27.Notice(tr("\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\u6CA1\u6709 compose.yaml", "That folder has no compose.yaml"), 6e3);
         }
       }
       if (result.backendDir) await this.rememberBackendDir(result.backendDir);
       if (result.ok) {
-        new import_obsidian26.Notice(
+        new import_obsidian27.Notice(
           waiting > 0 ? tr(
             `\u540E\u7AEF\u5DF2\u542F\u52A8\uFF0C${waiting} \u4E2A\u7B49\u5F85\u7684\u4EFB\u52A1\u5F00\u59CB\u5904\u7406`,
             `Backend started; ${waiting} waiting ${waiting === 1 ? "job is" : "jobs are"} now running`
@@ -25165,7 +25476,7 @@ var BackendControl = class {
         this.monitor.snapshot().diagnosis,
         this.endpoint()
       );
-      new import_obsidian26.Notice(this.lastStartFailure, 12e3);
+      new import_obsidian27.Notice(this.lastStartFailure, 12e3);
       return false;
     } finally {
       this.monitor.endStart();
@@ -25196,7 +25507,7 @@ var BackendControl = class {
       ) : faultNextStep(diagnosis, endpoint, false)
     });
     if (fromPage) {
-      const keys = captureShortcut(import_obsidian26.Platform.isMacOS);
+      const keys = captureShortcut(import_obsidian27.Platform.isMacOS);
       box.createDiv({
         cls: "vs-backend-notice-step",
         text: tr(
@@ -25219,12 +25530,12 @@ var BackendControl = class {
         })
       );
     }
-    this.notice = new import_obsidian26.Notice(fragment, startable ? 2e4 : 1e4);
+    this.notice = new import_obsidian27.Notice(fragment, startable ? 2e4 : 1e4);
   }
 };
 
 // core/BackendInstaller.ts
-var import_obsidian27 = require("obsidian");
+var import_obsidian28 = require("obsidian");
 
 // core/ManagedBackend.ts
 var BACKEND_IMAGE_REPO = "ghcr.io/rexxall/video-summary-backend";
@@ -25436,7 +25747,7 @@ async function applyModelConfig(run, containerId, config) {
 }
 
 // core/BackendInstaller.ts
-var import_obsidian28 = require("obsidian");
+var import_obsidian29 = require("obsidian");
 var ONLINE_WAIT_MS = 30 * 6e4;
 var RESTART_WAIT_MS = 4 * 6e4;
 var APPLY_DEBOUNCE_MS = 1500;
@@ -25466,7 +25777,7 @@ var BackendInstaller = class {
   }
   /** Only a backend on this computer, on a desktop that can run docker, can be set up from here. */
   supported() {
-    return import_obsidian27.Platform.isDesktopApp && (import_obsidian27.Platform.isMacOS || import_obsidian27.Platform.isLinux);
+    return import_obsidian28.Platform.isDesktopApp && (import_obsidian28.Platform.isMacOS || import_obsidian28.Platform.isLinux);
   }
   /** Where the backend folder is, or where it will be written. */
   backendDir() {
@@ -25636,7 +25947,7 @@ var BackendInstaller = class {
           `\u6CA1\u80FD\u628A\u8BBE\u7F6E\u4EA4\u7ED9\u540E\u7AEF\uFF1A${result.detail || "\u672A\u77E5\u539F\u56E0"}`,
           `Could not hand the settings to the backend: ${result.detail || "unknown reason"}`
         );
-        if (announce) new import_obsidian27.Notice(message, 1e4);
+        if (announce) new import_obsidian28.Notice(message, 1e4);
         throw new Error(message);
       }
       monitor.setStep(
@@ -25648,13 +25959,13 @@ var BackendInstaller = class {
           "\u540E\u7AEF\u91CD\u542F\u540E\u6CA1\u6709\u5E94\u7B54\u3002\u6253\u5F00\u540E\u7AEF\u4F53\u68C0\u770B\u5361\u5728\u54EA\u4E00\u6B65\u3002",
           "The backend did not answer after restarting. Open the backend check-up to see where it stopped."
         );
-        if (announce) new import_obsidian27.Notice(message, 1e4);
+        if (announce) new import_obsidian28.Notice(message, 1e4);
         throw new Error(message);
       }
       settings.backendAppliedConfig = fingerprint;
       await this.plugin.saveSettings();
       if (announce)
-        new import_obsidian27.Notice(
+        new import_obsidian28.Notice(
           tr("\u540E\u7AEF\u5DF2\u6362\u4E0A\u65B0\u7684\u6A21\u578B\u548C\u5BC6\u94A5", "The backend now uses the new model and keys"),
           4e3
         );
@@ -25692,7 +26003,7 @@ var BackendInstaller = class {
       writeTextOutsideVault(
         dir,
         INSTALL_SCRIPT_NAME,
-        installScript({ chinese: (0, import_obsidian28.getLanguage)().startsWith("zh"), update }),
+        installScript({ chinese: (0, import_obsidian29.getLanguage)().startsWith("zh"), update }),
         493
       );
     } catch (error) {
@@ -25711,7 +26022,7 @@ var BackendInstaller = class {
   }
   async openTerminal() {
     const script = joinPath(this.backendDir(), INSTALL_SCRIPT_NAME);
-    const opened = import_obsidian27.Platform.isMacOS ? (await runProgram("/usr/bin/open", ["-a", "Terminal", script], { timeoutMs: 8e3 })).code === 0 : await openFileInSystem(script);
+    const opened = import_obsidian28.Platform.isMacOS ? (await runProgram("/usr/bin/open", ["-a", "Terminal", script], { timeoutMs: 8e3 })).code === 0 : await openFileInSystem(script);
     if (!opened) {
       throw new Error(
         tr(
@@ -25855,10 +26166,10 @@ function sleep(ms) {
 }
 
 // views/BackendSettings.ts
-var import_obsidian30 = require("obsidian");
+var import_obsidian31 = require("obsidian");
 
 // vendor/rex-ai-kit/settingsUI.ts
-var import_obsidian29 = require("obsidian");
+var import_obsidian30 = require("obsidian");
 var MANUAL = "__manual__";
 function renderAiSettings(containerEl, o) {
   const s = STRINGS[o.lang ?? "en"];
@@ -25875,9 +26186,9 @@ function renderAiSettings(containerEl, o) {
   const draw = () => {
     root.empty();
     const p = resolveProvider(slot);
-    if (o.heading !== false) new import_obsidian29.Setting(root).setName(s.heading).setHeading();
+    if (o.heading !== false) new import_obsidian30.Setting(root).setName(s.heading).setHeading();
     const showHint = !!p.hint && !p.localAgent && (p.id !== "gemini" || !!o.privateContent);
-    new import_obsidian29.Setting(root).setName(s.provider).setDesc(showHint ? p.hint : "").addDropdown((d) => {
+    new import_obsidian30.Setting(root).setName(s.provider).setDesc(showHint ? p.hint : "").addDropdown((d) => {
       const local = !!o.allowLocalAgents && o.client.canRunLocal;
       fillProviders(d, s, o.lang ?? "en", (p2) => (!p2.localAgent || local) && (!o.filter || o.filter(p2)));
       d.setValue(getProvider(slot.provider) ? slot.provider : "custom");
@@ -25894,7 +26205,7 @@ function renderAiSettings(containerEl, o) {
       });
     });
     if (p.localAgent) {
-      const row = new import_obsidian29.Setting(root).setName(s.program).setDesc(p.hint ?? "");
+      const row = new import_obsidian30.Setting(root).setName(s.program).setDesc(p.hint ?? "");
       if (status.kind === "busy") row.controlEl.createSpan({ cls: "rak-dot is-busy" });
       row.addButton(
         (b) => b.setButtonText(status.kind === "busy" ? s.checking : s.check).setDisabled(status.kind === "busy").onClick(async () => {
@@ -25908,9 +26219,9 @@ function renderAiSettings(containerEl, o) {
       if (status.kind === "ok" || status.kind === "missing")
         row.descEl.createDiv({ cls: `rak-keyline` }).createSpan({ cls: `rak-status is-${status.kind}`, text: status.detail ?? "" });
     } else if (p.needsKey) {
-      const keyRow = new import_obsidian29.Setting(root).setName(s.key).setDesc(s.keyDesc);
+      const keyRow = new import_obsidian30.Setting(root).setName(s.key).setDesc(s.keyDesc);
       keyRow.addComponent(
-        (el) => new import_obsidian29.SecretComponent(o.app, el).setValue(p.secretName).onChange(async (name) => {
+        (el) => new import_obsidian30.SecretComponent(o.app, el).setValue(p.secretName).onChange(async (name) => {
           slot.secretName = name && name !== resolveProvider({ provider: slot.provider }).secretName ? name : void 0;
           status = { kind: "idle" };
           balanceText = null;
@@ -25944,9 +26255,9 @@ function renderAiSettings(containerEl, o) {
         line.createSpan({ cls: "rak-expiry", text: s.expiresSoon(warn) });
       }
     } else if (!p.localAgent) {
-      new import_obsidian29.Setting(root).setName(s.key).setDesc(s.keyNone);
+      new import_obsidian30.Setting(root).setName(s.key).setDesc(s.keyNone);
     }
-    const modelRow = new import_obsidian29.Setting(root).setName(s.model).setDesc(p.modelsPath ? s.modelDesc : "");
+    const modelRow = new import_obsidian30.Setting(root).setName(s.model).setDesc(p.modelsPath ? s.modelDesc : "");
     if (modelError) modelRow.descEl.createDiv({ cls: "rak-keyline" }).createSpan({ cls: "rak-status is-invalid", text: s.modelError(modelError) });
     const cached = o.client.cache.get(p);
     const rows = pickerRows(p, cached, scene);
@@ -26005,14 +26316,14 @@ function renderAiSettings(containerEl, o) {
     }
     const det = root.createEl("details", { cls: "rak-advanced" });
     det.createEl("summary", { text: s.advanced });
-    new import_obsidian29.Setting(det).setName(p.localAgent ? s.programPath : s.baseUrl).setDesc(p.localAgent ? s.programPathDesc : s.baseUrlDesc).addText(
+    new import_obsidian30.Setting(det).setName(p.localAgent ? s.programPath : s.baseUrl).setDesc(p.localAgent ? s.programPathDesc : s.baseUrlDesc).addText(
       (t) => t.setPlaceholder(p.localAgent ? `/usr/local/bin/${p.localAgent}` : resolveProvider({ provider: slot.provider }).baseUrl || "https://\u2026/v1").setValue(slot.baseUrl ?? "").onChange(async (v) => {
         slot.baseUrl = v.trim() || void 0;
         await save2();
       })
     );
     if (p.needsKey) {
-      new import_obsidian29.Setting(det).setName(s.expiry).setDesc(s.expiryDesc).addText((t) => {
+      new import_obsidian30.Setting(det).setName(s.expiry).setDesc(s.expiryDesc).addText((t) => {
         t.inputEl.type = "date";
         t.setValue(slot.grantExpiry ?? "").onChange(async (v) => {
           slot.grantExpiry = v || void 0;
@@ -26133,7 +26444,7 @@ function renderModelSettings(parent, host) {
       applyToBackend: managed,
       onChange: () => refreshBackendGroup?.()
     });
-    new import_obsidian30.Setting(root).setName(tr("\u8F7B\u91CF\u6863", "Light tier")).setDesc(
+    new import_obsidian31.Setting(root).setName(tr("\u8F7B\u91CF\u6863", "Light tier")).setDesc(
       tr(
         "YouTube \u6709\u5B57\u5E55\u7684\u89C6\u9891\u548C\u7C98\u8D34\u7684\u6587\u7A3F\u76F4\u63A5\u4EA4\u7ED9\u603B\u7ED3\u6A21\u578B\uFF0C\u4E0D\u7ECF\u8FC7\u540E\u7AEF\uFF0C\u8FB9\u5199\u8FB9\u663E\u793A\u3002",
         "YouTube videos with captions and pasted transcripts go straight to the summary model, without the backend, and appear as they are written."
@@ -26222,13 +26533,13 @@ function drawFirstRun(root, host, redraw) {
   const progress = installer.progress();
   if (progress.phase === "failed") drawFailure(root, host);
   if (!facts) {
-    new import_obsidian30.Setting(root).setName(
+    new import_obsidian31.Setting(root).setName(
       tr("\u6B63\u5728\u770B\u8FD9\u53F0\u7535\u8111\u4E0A\u6709\u6CA1\u6709 Docker\u2026", "Looking for Docker on this computer\u2026")
     );
     return;
   }
   if (facts.docker === "missing") {
-    const setting = new import_obsidian30.Setting(root).setName(tr("\u5148\u88C5 Docker", "Install Docker first"));
+    const setting = new import_obsidian31.Setting(root).setName(tr("\u5148\u88C5 Docker", "Install Docker first"));
     const desc = createFragment();
     desc.appendText(
       tr(
@@ -26252,7 +26563,7 @@ function drawFirstRun(root, host, redraw) {
   }
   if (facts.docker === "stopped") {
     const app = dockerEngineApp();
-    new import_obsidian30.Setting(root).setName(tr("\u6253\u5F00 Docker", "Open Docker")).setDesc(tr("Docker \u5DF2\u7ECF\u88C5\u4E86\uFF0C\u4F46\u6CA1\u5728\u8FD0\u884C\u3002", "Docker is installed but not running.")).addButton(
+    new import_obsidian31.Setting(root).setName(tr("\u6253\u5F00 Docker", "Open Docker")).setDesc(tr("Docker \u5DF2\u7ECF\u88C5\u4E86\uFF0C\u4F46\u6CA1\u5728\u8FD0\u884C\u3002", "Docker is installed but not running.")).addButton(
       (button) => button.setButtonText(
         app ? tr(`\u6253\u5F00 ${app.name}`, `Open ${app.name}`) : tr("\u91CD\u65B0\u68C0\u67E5", "Check again")
       ).setCta().onClick(async () => {
@@ -26269,7 +26580,7 @@ function drawFirstRun(root, host, redraw) {
     return;
   }
   const ready = plugin.ai.hasKey(plugin.settings.ai);
-  new import_obsidian30.Setting(root).setName(tr("\u5B89\u88C5\u5E76\u542F\u52A8", "Install and start")).setDesc(
+  new import_obsidian31.Setting(root).setName(tr("\u5B89\u88C5\u5E76\u542F\u52A8", "Install and start")).setDesc(
     ready ? tr(
       `\u5199\u597D\u540E\u7AEF\u6587\u4EF6\u5939\uFF08${installer.backendDir()}\uFF09\uFF0C\u518D\u6253\u5F00\u7EC8\u7AEF\uFF0C\u7531\u4F60\u6309\u56DE\u8F66\u4E0B\u8F7D\u7EA6 550 MB \u7684\u540E\u7AEF\u955C\u50CF\u3002\u4E4B\u540E\u7684\u68C0\u67E5\u548C\u8BD5\u8DD1\u81EA\u52A8\u5B8C\u6210\u3002`,
       `Writes the backend folder (${installer.backendDir()}), then opens Terminal, where you press Return to download the backend image (about 550 MB). The check and the trial run follow by themselves.`
@@ -26302,7 +26613,7 @@ function drawInstalled(root, host) {
   }
   host.renderBilibili(root);
   if (managed && facts?.container) {
-    new import_obsidian30.Setting(root).setName(tr("\u5F00\u673A\u540E\u81EA\u52A8\u542F\u52A8", "Start with the computer")).setDesc(
+    new import_obsidian31.Setting(root).setName(tr("\u5F00\u673A\u540E\u81EA\u52A8\u542F\u52A8", "Start with the computer")).setDesc(
       tr(
         "Docker \u542F\u52A8\u65F6\u628A\u540E\u7AEF\u4E00\u8D77\u5E26\u8D77\u6765\u3002Docker \u81EA\u5DF1\u8981\u8BBE\u6210\u767B\u5F55\u65F6\u6253\u5F00\u3002",
         "Docker brings the backend up when it starts. Docker itself has to open at login."
@@ -26310,7 +26621,7 @@ function drawInstalled(root, host) {
     ).addToggle(
       (toggle) => toggle.setValue(installer.autoStart()).onChange(async (value) => {
         if (!await installer.setAutoStart(value)) {
-          new import_obsidian30.Notice(tr("\u6CA1\u6539\u6210\uFF0CDocker \u6CA1\u6709\u63A5\u53D7\u3002", "Not changed; Docker did not accept it."));
+          new import_obsidian31.Notice(tr("\u6CA1\u6539\u6210\uFF0CDocker \u6CA1\u6709\u63A5\u53D7\u3002", "Not changed; Docker did not accept it."));
         }
       })
     );
@@ -26415,12 +26726,12 @@ function drawModelRows(root, host, options) {
   };
   localNote();
   if (!hasSecretStorage(app)) return () => ui.destroy();
-  const speech = new import_obsidian30.Setting(root).setName(tr("\u8BED\u97F3\u8F6C\u5199\u5BC6\u94A5", "Speech-to-text key"));
+  const speech = new import_obsidian31.Setting(root).setName(tr("\u8BED\u97F3\u8F6C\u5199\u5BC6\u94A5", "Speech-to-text key"));
   const desc = createFragment();
   desc.createEl("a", { text: tr("\u53BB\u54EA\u62FF", "Where to get one"), href: SPEECH_DEFAULTS.keyUrl });
   speech.setDesc(desc);
   speech.addComponent(
-    (el) => new import_obsidian30.SecretComponent(app, el).setValue(settings.speechKeySecret || "").onChange(async (value) => {
+    (el) => new import_obsidian31.SecretComponent(app, el).setValue(settings.speechKeySecret || "").onChange(async (value) => {
       settings.speechKeySecret = (value || "").trim();
       await changed();
     })
@@ -26666,7 +26977,7 @@ function buildClaimLabReport(inputArtifacts, options = {}) {
   const generatedAt = (options.now || /* @__PURE__ */ new Date()).toISOString();
   const artifactIds = artifacts.map((artifact) => artifact.artifact_id).sort();
   const labId = `claim-lab-${stableTextHash(artifactIds.join("|"))}`;
-  const title = cleanText(options.title) || `\u591A\u89C6\u9891\u8BBA\u70B9\u5B9E\u9A8C\u5BA4 \xB7 ${artifacts.length} \u4E2A\u89C6\u9891`;
+  const title2 = cleanText(options.title) || `\u591A\u89C6\u9891\u8BBA\u70B9\u5B9E\u9A8C\u5BA4 \xB7 ${artifacts.length} \u4E2A\u89C6\u9891`;
   const resolved = new Map(
     artifacts.map((artifact) => [
       artifact.artifact_id,
@@ -26706,7 +27017,7 @@ function buildClaimLabReport(inputArtifacts, options = {}) {
   const reportBase = {
     contract_version: CLAIM_LAB_CONTRACT_VERSION,
     lab_id: labId,
-    title,
+    title: title2,
     artifact_ids: artifactIds,
     generated_at: generatedAt,
     findings,
@@ -26976,15 +27287,15 @@ function artifactClaimSource(claim) {
   return `${escapeMarkdownText(claim.artifact_title)} \xB7 \`${claim.artifact_id}\``;
 }
 function artifactSourceLink(artifact) {
-  const title = escapeMarkdownText(cleanText(artifact.title) || artifact.artifact_id);
+  const title2 = escapeMarkdownText(cleanText(artifact.title) || artifact.artifact_id);
   const sourceUrl = safeExternalHttpUrl(artifact.source.url);
   if (sourceUrl) {
-    return `[${title}](<${escapeLinkDestination(sourceUrl)}>)`;
+    return `[${title2}](<${escapeLinkDestination(sourceUrl)}>)`;
   }
   if (artifact.source.note_path) {
-    return `[[${artifact.source.note_path.replace(/\|/g, "\\|")}|${title}]]`;
+    return `[[${artifact.source.note_path.replace(/\|/g, "\\|")}|${title2}]]`;
   }
-  return title;
+  return title2;
 }
 function relationCounts(findings) {
   const counts = {
@@ -27701,7 +28012,7 @@ function mergeSameVideo(artifactOf) {
 }
 
 // modals/KnowledgeLabModal.ts
-var import_obsidian31 = require("obsidian");
+var import_obsidian32 = require("obsidian");
 
 // core/NoteMenuLabels.ts
 function noteMenuEntries(files, width = 48) {
@@ -27748,7 +28059,7 @@ function shortened(name, width = 48) {
 }
 
 // modals/KnowledgeLabModal.ts
-var KnowledgeLabModal = class extends import_obsidian31.Modal {
+var KnowledgeLabModal = class extends import_obsidian32.Modal {
   constructor(app, plugin, mode) {
     super(app);
     this.artifacts = [];
@@ -27925,7 +28236,7 @@ var KnowledgeLabModal = class extends import_obsidian31.Modal {
         heading.createEl("strong", { text: result.title });
       }
       const evidence = evidenceTypeView(result.evidence_type);
-      (0, import_obsidian31.setIcon)(
+      (0, import_obsidian32.setIcon)(
         heading.createSpan({
           cls: "vs-memory-evidence-type",
           attr: { "aria-label": evidence.label, title: evidence.label }
@@ -27977,12 +28288,12 @@ var KnowledgeLabModal = class extends import_obsidian31.Modal {
     const files = result.notes.map((note) => {
       const path = this.plugin.noteRecords.noteFor(note.artifact_id);
       const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
-      if (!(file instanceof import_obsidian31.TFile)) return null;
+      if (!(file instanceof import_obsidian32.TFile)) return null;
       recordOf.set(file.path, note.artifact_id);
       return file;
     });
     const notes = noteMenuEntries(
-      files.filter((file) => file instanceof import_obsidian31.TFile),
+      files.filter((file) => file instanceof import_obsidian32.TFile),
       64
     );
     if (notes.length < 2) {
@@ -27998,7 +28309,7 @@ var KnowledgeLabModal = class extends import_obsidian31.Modal {
       }
     });
     chip.createSpan({ text: tr(`${notes.length} \u7BC7\u7B14\u8BB0`, `${notes.length} notes`) });
-    (0, import_obsidian31.setIcon)(chip.createSpan({ cls: "vs-memory-notes-caret" }), "chevron-down");
+    (0, import_obsidian32.setIcon)(chip.createSpan({ cls: "vs-memory-notes-caret" }), "chevron-down");
     slot.replaceWith(chip);
     chip.setAttr("aria-expanded", "false");
     let list2 = null;
@@ -28023,7 +28334,7 @@ var KnowledgeLabModal = class extends import_obsidian31.Modal {
           cls: "vs-memory-notes-item",
           attr: { type: "button", role: "menuitem", title: note.file.path }
         });
-        (0, import_obsidian31.setIcon)(item.createSpan(), isCopy(recordOf.get(note.file.path)) ? "copy" : "file-text");
+        (0, import_obsidian32.setIcon)(item.createSpan(), isCopy(recordOf.get(note.file.path)) ? "copy" : "file-text");
         item.createSpan({ text: note.label });
         item.addEventListener("click", () => {
           this.close();
@@ -28045,8 +28356,8 @@ var KnowledgeLabModal = class extends import_obsidian31.Modal {
     let source;
     const localPath = safeManagedVaultImagePath(reference.path, result.media_asset_root);
     if (localPath) {
-      const file = this.app.vault.getAbstractFileByPath((0, import_obsidian31.normalizePath)(localPath));
-      if (file instanceof import_obsidian31.TFile) source = this.app.vault.getResourcePath(file);
+      const file = this.app.vault.getAbstractFileByPath((0, import_obsidian32.normalizePath)(localPath));
+      if (file instanceof import_obsidian32.TFile) source = this.app.vault.getResourcePath(file);
     }
     if (!source) return;
     card.createEl("img", {
@@ -28136,7 +28447,7 @@ var KnowledgeLabModal = class extends import_obsidian31.Modal {
       return;
     }
     const toolbar = this.contentEl.createDiv({ cls: "vs-claim-lab-toolbar" });
-    const title = labeledInput(
+    const title2 = labeledInput(
       toolbar,
       tr("\u5B9E\u9A8C\u5BA4\u6807\u9898", "Lab title"),
       tr("\u591A\u89C6\u9891\u8BBA\u70B9\u5B9E\u9A8C\u5BA4", "Multi-video claim lab")
@@ -28190,7 +28501,7 @@ var KnowledgeLabModal = class extends import_obsidian31.Modal {
     const status = actions.createSpan();
     generate.onclick = async () => {
       if (selected.size < 2) {
-        new import_obsidian31.Notice(tr("\u8BF7\u81F3\u5C11\u9009\u62E9\u4E24\u4E2A\u6301\u4E45\u5316\u5DE5\u4EF6", "Pick at least two saved artifacts"));
+        new import_obsidian32.Notice(tr("\u8BF7\u81F3\u5C11\u9009\u62E9\u4E24\u4E2A\u6301\u4E45\u5316\u5DE5\u4EF6", "Pick at least two saved artifacts"));
         return;
       }
       generate.disabled = true;
@@ -28198,7 +28509,7 @@ var KnowledgeLabModal = class extends import_obsidian31.Modal {
       try {
         const artifacts = this.artifacts.filter((artifact) => selected.has(artifact.artifact_id));
         const report = buildClaimLabReport(artifacts, {
-          title: title.value.trim() || void 0
+          title: title2.value.trim() || void 0
         });
         const file = await this.saveClaimLab(report.lab_id, report);
         status.setText(tr(`\u5DF2\u4FDD\u5B58\uFF1A${file.path}`, `Saved: ${file.path}`));
@@ -28213,21 +28524,21 @@ var KnowledgeLabModal = class extends import_obsidian31.Modal {
     };
   }
   async saveClaimLab(labId, report) {
-    const baseFolder = (0, import_obsidian31.normalizePath)(
+    const baseFolder = (0, import_obsidian32.normalizePath)(
       `${this.plugin.settings.outputFolder || "\u89C6\u9891\u603B\u7ED3"}/\u77E5\u8BC6\u5B9E\u9A8C\u5BA4`
     );
     await ensureFolder(this.app, baseFolder);
     const selectionHash = stableTextHash(report.artifact_ids.join("|"));
-    const path = (0, import_obsidian31.normalizePath)(
+    const path = (0, import_obsidian32.normalizePath)(
       `${baseFolder}/\u8BBA\u70B9\u5B9E\u9A8C\u5BA4-${selectionHash || labId.replace(/^claim-lab-/, "")}.md`
     );
     const existing = this.app.vault.getAbstractFileByPath(path);
-    if (existing && !(existing instanceof import_obsidian31.TFile)) {
+    if (existing && !(existing instanceof import_obsidian32.TFile)) {
       throw new Error(`\u76EE\u6807\u8DEF\u5F84\u4E0D\u662F Markdown \u6587\u4EF6\uFF1A${path}`);
     }
-    const before = existing instanceof import_obsidian31.TFile ? await this.app.vault.read(existing) : "";
+    const before = existing instanceof import_obsidian32.TFile ? await this.app.vault.read(existing) : "";
     const after = upsertClaimLabMarkdown(before, report);
-    if (existing instanceof import_obsidian31.TFile) {
+    if (existing instanceof import_obsidian32.TFile) {
       if (after !== before) await this.app.vault.modify(existing, after);
       return existing;
     }
@@ -28236,12 +28547,12 @@ var KnowledgeLabModal = class extends import_obsidian31.Modal {
 };
 async function ensureFolder(app, folderPath) {
   let current = "";
-  for (const part of (0, import_obsidian31.normalizePath)(folderPath).split("/").filter(Boolean)) {
+  for (const part of (0, import_obsidian32.normalizePath)(folderPath).split("/").filter(Boolean)) {
     current = current ? `${current}/${part}` : part;
     const existing = app.vault.getAbstractFileByPath(current);
     if (!existing) {
       await app.vault.createFolder(current);
-    } else if (!(existing instanceof import_obsidian31.TFolder)) {
+    } else if (!(existing instanceof import_obsidian32.TFolder)) {
       throw new Error(`\u65E0\u6CD5\u521B\u5EFA\u6587\u4EF6\u5939\uFF0C\u8DEF\u5F84\u5DF2\u88AB\u6587\u4EF6\u5360\u7528\uFF1A${current}`);
     }
   }
@@ -28823,8 +29134,8 @@ function clone3(value) {
 }
 
 // views/LearningReviewModal.ts
-var import_obsidian32 = require("obsidian");
-var LearningReviewModal = class extends import_obsidian32.Modal {
+var import_obsidian33 = require("obsidian");
+var LearningReviewModal = class extends import_obsidian33.Modal {
   constructor(app, options) {
     super(app);
     this.queue = [];
@@ -29034,7 +29345,7 @@ var LearningReviewModal = class extends import_obsidian32.Modal {
     submit2.addEventListener("click", () => {
       const answer = this.selectedAnswer.trim();
       if (!answer) {
-        new import_obsidian32.Notice(tr("\u8BF7\u5148\u9009\u62E9\u6216\u586B\u5199\u7B54\u6848", "Pick or write an answer first"));
+        new import_obsidian33.Notice(tr("\u8BF7\u5148\u9009\u62E9\u6216\u586B\u5199\u7B54\u6848", "Pick or write an answer first"));
         return;
       }
       void this.record(item, answer, answersMatch(answer, item.answer));
@@ -29079,7 +29390,7 @@ var LearningReviewModal = class extends import_obsidian32.Modal {
       this.completedKeys.add(learningItemKey(item.item_kind, item.item_id));
       this.render();
     } catch (error) {
-      new import_obsidian32.Notice(error instanceof Error ? errorMessage(error) : String(error));
+      new import_obsidian33.Notice(error instanceof Error ? errorMessage(error) : String(error));
     }
   }
   renderResult(container, result) {
@@ -29135,7 +29446,7 @@ var LearningReviewModal = class extends import_obsidian32.Modal {
     const path = this.options.artifact.source.note_path;
     if (!path) return;
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian32.TFile)) return;
+    if (!(file instanceof import_obsidian33.TFile)) return;
     const sidecar = await this.options.store.getArtifactProgress(this.options.artifact.artifact_id);
     const currentItems = learningItemsFromArtifact(this.options.artifact);
     const progressByKey = sidecar?.items || {};
@@ -29191,7 +29502,7 @@ var LearningReviewModal = class extends import_obsidian32.Modal {
       window.open(externalUrl, "_blank", "noopener,noreferrer");
       return;
     }
-    new import_obsidian32.Notice(
+    new import_obsidian33.Notice(
       tr(
         "\u8BC1\u636E\u6709\u65F6\u95F4\u70B9\uFF0C\u4F46\u5F53\u524D\u5165\u53E3\u6CA1\u6709\u64AD\u653E\u5668\u5B9A\u4F4D\u56DE\u8C03",
         "The evidence has a timestamp, but this view cannot move the player"
@@ -29263,14 +29574,14 @@ async function createCaptureNoteDraft(input) {
   validateAction(input.action);
   const capturedAt = normalizeIso3(input.captured_at);
   const source = await canonicalizeCaptureSource(input);
-  const title = normalizeTitle(input.title, source);
+  const title2 = normalizeTitle(input.title, source);
   const status = "inbox";
   const properties = {
     video_summary: true,
     source_type: "video",
     video_summary_status: status,
     video_review_due: null,
-    video_title: title,
+    video_title: title2,
     video_platform: source.platform,
     video_source_identity: source.identity,
     video_source_hash: source.source_hash,
@@ -29285,16 +29596,16 @@ async function createCaptureNoteDraft(input) {
   };
   const folder = normalizeVaultFolder(input.output_folder || "Video Inbox");
   const suffix = source.source_id || source.source_hash.slice(0, 10);
-  const filename = sanitizeFilename(`${title} - ${suffix}`) || `video-${source.source_hash.slice(0, 10)}`;
+  const filename = sanitizeFilename(`${title2} - ${suffix}`) || `video-${source.source_hash.slice(0, 10)}`;
   const path = `${folder}/${filename}.md`;
   return {
     schema_version: CAPTURE_INBOX_SCHEMA_VERSION,
     source,
     action: input.action,
     path,
-    title,
+    title: title2,
     properties,
-    content: buildCaptureNoteContent(title, properties, source)
+    content: buildCaptureNoteContent(title2, properties, source)
   };
 }
 async function canonicalizeCaptureSource(input) {
@@ -29344,7 +29655,7 @@ async function canonicalizeCaptureSource(input) {
     source_id: details.sourceId
   };
 }
-function buildCaptureNoteContent(title, properties, source) {
+function buildCaptureNoteContent(title2, properties, source) {
   const frontmatter = Object.entries(properties).map(([key, value]) => `${key}: ${yamlValue(value)}`).join("\n");
   const sourceLink = source.canonical_url ? `[\u6253\u5F00\u539F\u89C6\u9891](${escapeMarkdownDestination2(source.canonical_url)})` : `\u672C\u5730\u6587\u4EF6\uFF1A\`${String(source.local_file || "").replace(/`/g, "\\`")}\``;
   return [
@@ -29352,7 +29663,7 @@ function buildCaptureNoteContent(title, properties, source) {
     frontmatter,
     "---",
     "",
-    `# ${escapeMarkdownText2(title)}`,
+    `# ${escapeMarkdownText2(title2)}`,
     "",
     "> [!info] Video Summary Inbox",
     "> \u5DF2\u79BB\u7EBF\u6355\u83B7\u6765\u6E90\uFF1B\u5904\u7406\u3001\u8F6C\u5199\u548C\u5199\u56DE\u4F1A\u4F5C\u4E3A\u540E\u7EED\u663E\u5F0F\u4EFB\u52A1\u6267\u884C\u3002",
@@ -29398,8 +29709,8 @@ function validateRepositoryResult(result, source) {
   }
 }
 function normalizeTitle(value, source) {
-  const title = String(value || "").replace(/\s+/g, " ").trim();
-  if (title) return title.slice(0, 160);
+  const title2 = String(value || "").replace(/\s+/g, " ").trim();
+  if (title2) return title2.slice(0, 160);
   if (source.platform === "youtube") return `YouTube ${source.source_id}`;
   if (source.platform === "bilibili") return `Bilibili ${source.source_id}`;
   if (source.platform === "local") {
@@ -29876,11 +30187,11 @@ function clone4(value) {
 }
 
 // main.ts
-var import_obsidian35 = require("obsidian");
+var import_obsidian36 = require("obsidian");
 
 // modals/ReconnectRecordModal.ts
-var import_obsidian33 = require("obsidian");
-var ReconnectRecordModal = class extends import_obsidian33.FuzzySuggestModal {
+var import_obsidian34 = require("obsidian");
+var ReconnectRecordModal = class extends import_obsidian34.FuzzySuggestModal {
   constructor(app, records, onPick) {
     super(app);
     this.records = records;
@@ -30267,7 +30578,7 @@ function followRename(history, oldPath, newPath, newName) {
 }
 
 // main.ts
-var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
+var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
   constructor() {
     super(...arguments);
     /** The extension's local endpoint; null on mobile or before layout is ready. */
@@ -30282,12 +30593,12 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       linkedPath: (id) => this.noteLinks.pathFor(id),
       propertyId: (path) => {
         const file = this.app.vault.getAbstractFileByPath(path);
-        const named = file instanceof import_obsidian34.TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id : void 0;
+        const named = file instanceof import_obsidian35.TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id : void 0;
         return typeof named === "string" && named.trim() ? named.trim() : void 0;
       },
       noteSource: (path) => {
         const file = this.app.vault.getAbstractFileByPath(path);
-        if (!(file instanceof import_obsidian34.TFile)) return void 0;
+        if (!(file instanceof import_obsidian35.TFile)) return void 0;
         const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
         return noteSourceFrom(frontmatter, this.bodyLinks.get(path));
       },
@@ -30298,10 +30609,10 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       recordsAt: (path) => this.noteLinks.idsAt(path),
       noteCreated: (path) => {
         const file = this.app.vault.getAbstractFileByPath(path);
-        return file instanceof import_obsidian34.TFile ? file.stat.ctime : void 0;
+        return file instanceof import_obsidian35.TFile ? file.stat.ctime : void 0;
       },
       notesCreatedAt: (created) => this.creationCounts().get(created) ?? 0,
-      exists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian34.TFile
+      exists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian35.TFile
     });
     /** Video links found in notes' text (only where the properties have none), as notes change. */
     this.bodyLinks = /* @__PURE__ */ new Map();
@@ -30352,7 +30663,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
     );
   }
   async onload() {
-    setInterfaceLanguage((0, import_obsidian34.getLanguage)());
+    setInterfaceLanguage((0, import_obsidian35.getLanguage)());
     await this.loadSettings();
     this.ai = createAiClient(this.app, this.settings.modelCache);
     this.initializeApiInstance();
@@ -30472,7 +30783,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
     this.addSettingTab(this.settingTab);
     this.registerEvent(
       this.app.metadataCache.on("changed", (file, data, cache) => {
-        if (file instanceof import_obsidian34.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian35.TFile && file.extension === "md") {
           void this.noteIndex.refreshFile(file);
           const body = noteSourceFrom(cache?.frontmatter) ? void 0 : bodyVideoUrl(data);
           if (body) this.bodyLinks.set(file.path, body);
@@ -30484,7 +30795,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       this.app.vault.on("delete", (file) => {
         this.noteIndex.handleDelete(file);
         this.historyLookupCache = null;
-        if (file instanceof import_obsidian34.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian35.TFile && file.extension === "md") {
           this.creationCountCache = null;
           this.bodyLinks.delete(file.path);
           this.jobService.forgetCopy(file.path);
@@ -30494,14 +30805,14 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
     );
     this.registerEvent(
       this.app.vault.on("create", (file) => {
-        if (file instanceof import_obsidian34.TFile && file.extension === "md") this.creationCountCache = null;
+        if (file instanceof import_obsidian35.TFile && file.extension === "md") this.creationCountCache = null;
       })
     );
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
         this.noteIndex.handleRename(file, oldPath);
         this.historyLookupCache = null;
-        if (file instanceof import_obsidian34.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian35.TFile && file.extension === "md") {
           if (followRename(this.settings.history || [], oldPath, file.path, file.basename)) {
             this.queueHistorySave();
           }
@@ -30734,10 +31045,10 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       const reading = el?.closest(".markdown-reading-view");
       if (!el || !reading || el.closest("a")) return;
       if ((window.getSelection()?.toString() ?? "").trim()) return;
-      const view = this.app.workspace.getActiveViewOfType(import_obsidian34.MarkdownView);
+      const view = this.app.workspace.getActiveViewOfType(import_obsidian35.MarkdownView);
       if (!view || !view.containerEl.contains(reading) || !this.isVideoFile(view.file)) return;
       const target2 = el.closest(".metadata-container, .frontmatter-container") ? "properties" : el.closest('.callout[data-callout="screen"], .vs-screen-row') ? "screen" : el.closest("blockquote") ? "quote" : "style";
-      const menu = new import_obsidian34.Menu();
+      const menu = new import_obsidian35.Menu();
       menu.addItem(
         (item) => item.setTitle(targetMenuTitle(target2, tr)).setIcon("settings-2").onClick(() => this.openSettingsAt(targetSettingName(target2, tr)))
       );
@@ -30748,7 +31059,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
   registerContextMenu() {
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
-        if (file instanceof import_obsidian34.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian35.TFile && file.extension === "md") {
           menu.addItem((item) => {
             item.setTitle(tr("\u89C6\u9891\u603B\u7ED3 - \u5FEB\u901F\u5904\u7406", "Video Summary - quick process")).setIcon("video").onClick(async () => {
               await this.processFile(file);
@@ -30767,7 +31078,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian34.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian35.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
@@ -30775,7 +31086,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       const providedTranscript = this.extractProvidedTranscript(content);
       const localFileName = this.extractLocalFileName(content);
       if (!url && !providedTranscript && !localFileName) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -30785,7 +31096,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       }
       new VideoSummaryModal(this.app, this, editor, view).open();
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u5904\u7406\u5F53\u524D\u7B14\u8BB0\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not process the current note: ${this.formatErrorForNotice(error)}`
@@ -30798,7 +31109,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian34.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian35.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
@@ -30806,7 +31117,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       const providedTranscript = this.extractProvidedTranscript(content);
       const localFileName = this.extractLocalFileName(content);
       if (!url && !providedTranscript && !localFileName) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -30816,7 +31127,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       }
       await this.processFileWithMode(file, mode);
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u5904\u7406\u5F53\u524D\u7B14\u8BB0\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not process the current note: ${this.formatErrorForNotice(error)}`
@@ -30829,13 +31140,13 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian34.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian35.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
       const videoInput = this.noteProcessor.buildVideoInput(content);
       if (!videoInput.url && !videoInput.transcript && !videoInput.localFile) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -30848,7 +31159,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       }
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.jobService.updateCourseProgressForFile(file, "processing", 10);
-      const statusNotice = new import_obsidian34.Notice(tr("\u6B63\u5728\u83B7\u53D6\u89C6\u9891\u4FE1\u606F...", "Getting video info..."), 0);
+      const statusNotice = new import_obsidian35.Notice(tr("\u6B63\u5728\u83B7\u53D6\u89C6\u9891\u4FE1\u606F...", "Getting video info..."), 0);
       try {
         const result = await this.api.processVideo(
           file.basename,
@@ -30895,7 +31206,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
         window.setTimeout(() => statusNotice.hide(), 3e3);
       }
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u66F4\u65B0\u89C6\u9891\u4FE1\u606F\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not update the video info: ${this.formatErrorForNotice(error)}`
@@ -30932,9 +31243,9 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
           }
         });
         this.memoryIndex.upsert(saved);
-        new import_obsidian34.Notice(tr("\u5DF2\u91CD\u65B0\u8FDE\u63A5", "Reconnected"));
+        new import_obsidian35.Notice(tr("\u5DF2\u91CD\u65B0\u8FDE\u63A5", "Reconnected"));
       })().catch(
-        (error) => new import_obsidian34.Notice(
+        (error) => new import_obsidian35.Notice(
           tr(`\u6CA1\u8FDE\u4E0A\uFF1A${errorMessage(error)}`, `Could not reconnect: ${errorMessage(error)}`)
         )
       );
@@ -30942,7 +31253,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
   }
   onMarkdownNote(run) {
     return (checking) => {
-      const view = this.app.workspace.getActiveViewOfType(import_obsidian34.MarkdownView);
+      const view = this.app.workspace.getActiveViewOfType(import_obsidian35.MarkdownView);
       if (!view?.file) return false;
       if (!checking) run(view.editor, view);
       return true;
@@ -30952,12 +31263,12 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian34.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian35.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       await this.processFile(file);
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u91CD\u65B0\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not process again: ${this.formatErrorForNotice(error)}`
@@ -30970,7 +31281,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian34.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian35.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const content = await this.app.vault.read(file);
@@ -30978,7 +31289,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       const providedTranscript = this.extractProvidedTranscript(content);
       const localFileName = this.extractLocalFileName(content);
       if (!url && !providedTranscript && !localFileName) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
             "No video link, transcript or local file name in this note"
@@ -30991,7 +31302,7 @@ var VideoSummaryPlugin = class extends import_obsidian34.Plugin {
       }
       const requestLanguage = mode === "summary" ? this.settings.quickSummaryOptions.language : mode === "transcript-only" ? this.settings.quickTranscriptOptions.language : this.settings.defaultLanguage;
       const requestTimeoutMinutes = mode === "summary" ? this.settings.quickSummaryOptions.timeoutMinutes : mode === "transcript-only" ? this.settings.quickTranscriptOptions.timeoutMinutes : this.settings.timeoutMinutes;
-      const statusNotice = new import_obsidian34.Notice(
+      const statusNotice = new import_obsidian35.Notice(
         tr(
           `\u6B63\u5728\u5904\u7406: ${this.getModeDisplayText(mode)}`,
           `Processing: ${this.getModeDisplayText(mode)}`
@@ -31152,7 +31463,7 @@ ${extractResult.video_transcript}
         window.setTimeout(() => statusNotice.hide(), 3e3);
       }
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Processing failed: ${this.formatErrorForNotice(error)}`
@@ -31165,12 +31476,12 @@ ${extractResult.video_transcript}
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian34.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian35.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       const fullText = editor.getValue();
       if (!fullText.trim()) {
-        new import_obsidian34.Notice(tr("\u7B14\u8BB0\u4E2D\u6CA1\u6709\u53D1\u73B0\u4EFB\u4F55\u6587\u672C\u5185\u5BB9", "The note has no text"));
+        new import_obsidian35.Notice(tr("\u7B14\u8BB0\u4E2D\u6CA1\u6709\u53D1\u73B0\u4EFB\u4F55\u6587\u672C\u5185\u5BB9", "The note has no text"));
         return;
       }
       const requestLanguage = this.settings.quickSummaryOptions?.language || this.settings.defaultLanguage;
@@ -31180,7 +31491,7 @@ ${extractResult.video_transcript}
       }
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.jobService.updateCourseProgressForFile(file, "processing", 10);
-      const statusNotice = new import_obsidian34.Notice(
+      const statusNotice = new import_obsidian35.Notice(
         tr(`\u6B63\u5728\u5C06\u5168\u6587\u53D1\u9001\u5904\u7406...`, `Sending the whole note for processing...`),
         0
       );
@@ -31251,7 +31562,7 @@ ${extractResult.video_transcript}
         window.setTimeout(() => statusNotice.hide(), 5e3);
       }
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u5904\u7406\u542F\u52A8\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Could not start: ${this.formatErrorForNotice(error)}`
@@ -31285,7 +31596,7 @@ ${extractResult.video_transcript}
         }
       }
       if (pendingFiles.length === 0) {
-        new import_obsidian34.Notice(tr("\u6CA1\u6709\u627E\u5230\u5F85\u5904\u7406\u7684\u89C6\u9891\u7B14\u8BB0", "No pending video notes found"));
+        new import_obsidian35.Notice(tr("\u6CA1\u6709\u627E\u5230\u5F85\u5904\u7406\u7684\u89C6\u9891\u7B14\u8BB0", "No pending video notes found"));
         return;
       }
       const confirmed = await this.showConfirmDialog(
@@ -31304,7 +31615,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
       if (!await this.ensureBackendReady()) {
         return;
       }
-      const progressNotice = new import_obsidian34.Notice(
+      const progressNotice = new import_obsidian35.Notice(
         tr(
           `\u6B63\u5728\u5904\u7406 ${pendingFiles.length} \u4E2A\u89C6\u9891...`,
           `Processing ${pendingFiles.length} videos...`
@@ -31341,7 +31652,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
       );
       window.setTimeout(() => progressNotice.hide(), 3e3);
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u6279\u91CF\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `Batch processing failed: ${this.formatErrorForNotice(error)}`
@@ -31351,12 +31662,12 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
     }
   }
   /** Asks before something that replaces what the reader wrote. */
-  confirm(title, message) {
-    return this.showConfirmDialog(title, message);
+  confirm(title2, message) {
+    return this.showConfirmDialog(title2, message);
   }
-  async showConfirmDialog(title, message) {
+  async showConfirmDialog(title2, message) {
     return new Promise((resolve) => {
-      const modal = new ConfirmModal(this.app, title, message, resolve);
+      const modal = new ConfirmModal(this.app, title2, message, resolve);
       modal.open();
     });
   }
@@ -31384,9 +31695,9 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
     try {
       this.settings.history = [];
       await this.saveSettings();
-      new import_obsidian34.Notice(tr("\u5904\u7406\u5386\u53F2\u5DF2\u6E05\u7406", "Processing history cleared"));
+      new import_obsidian35.Notice(tr("\u5904\u7406\u5386\u53F2\u5DF2\u6E05\u7406", "Processing history cleared"));
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u6E05\u7406\u5386\u53F2\u5931\u8D25: ${errorMessage(error)}`,
           `Could not clear the history: ${errorMessage(error)}`
@@ -31412,7 +31723,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
       const result = await this.api.testConnection();
       const label = tr("\u517C\u5BB9 n8n \u7684 webhook", "n8n-compatible webhook");
       if (result.success) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             `${label} \u8FDE\u63A5\u6210\u529F\uFF08${result.durationMs ?? 0}ms\uFF09`,
             `${label} connected (${result.durationMs ?? 0} ms)`
@@ -31422,7 +31733,7 @@ ${pendingFiles.slice(0, 10).map((f) => `\u2022 ${f.basename}`).join("\n")}${pend
         const hint = result.hint ? tr(`
 \u5EFA\u8BAE: ${result.hint}`, `
 Suggestion: ${result.hint}`) : "";
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             `${label} \u8FDE\u63A5\u5931\u8D25: ${result.error || "\u672A\u77E5\u9519\u8BEF"}${hint}`,
             `${label} connection failed: ${result.error || "unknown error"}${hint}`
@@ -31431,7 +31742,7 @@ Suggestion: ${result.hint}`) : "";
         );
       }
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u8FDE\u63A5\u5931\u8D25: ${this.api.formatUserFacingError(error)}`,
           `Connection failed: ${this.api.formatUserFacingError(error)}`
@@ -31457,7 +31768,7 @@ Suggestion: ${result.hint}`) : "";
     const content = await this.app.vault.cachedRead(file);
     const urls = VideoUtils.extractVideoUrls(content);
     if (urls.length === 0) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u201C${file.basename}\u201D\u91CC\u6CA1\u6709\u627E\u5230\u652F\u6301\u7684\u89C6\u9891\u94FE\u63A5`,
           `No supported video link in "${file.basename}"`
@@ -31467,7 +31778,7 @@ Suggestion: ${result.hint}`) : "";
     }
     const view = await this.activateView();
     view?.prefillInput(urls.join("\n"));
-    new import_obsidian34.Notice(
+    new import_obsidian35.Notice(
       tr(
         `\u5DF2\u628A ${urls.length} \u4E2A\u89C6\u9891\u94FE\u63A5\u653E\u8FDB\u4FA7\u680F\uFF0C\u9009\u597D\u6A21\u5F0F\u540E\u70B9\u201C\u5F00\u59CB\u201D`,
         `Put ${urls.length} video links into the side panel; pick a mode and press Start`
@@ -31519,7 +31830,7 @@ Suggestion: ${result.hint}`) : "";
       } catch {
         this.settingsWriteBlocked = true;
       }
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         kept ? tr(
           `Video Summary\uFF1A\u8BBE\u7F6E\u6587\u4EF6\u8BFB\u4E0D\u51FA\u6765\uFF0C\u5148\u7528\u9ED8\u8BA4\u8BBE\u7F6E\uFF1B\u539F\u6587\u4EF6\u5DF2\u53E6\u5B58\u4E3A ${aside}\u3002`,
           `Video Summary: the settings file could not be read, so defaults are in use. The original is kept as ${aside}.`
@@ -31535,7 +31846,7 @@ Suggestion: ${result.hint}`) : "";
       const salvage = salvageSettingsJson(raw);
       if (!salvage.corrupt) return { stored: salvage.settings, migrated: false };
       await adapter.write(`${this.pluginDir}/data.corrupt-${Date.now()}.json`, raw);
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `Video Summary\uFF1A\u8BBE\u7F6E\u6587\u4EF6\u635F\u574F\uFF08\u540C\u6B65\u51B2\u7A81\uFF09\uFF0C\u5DF2\u6551\u56DE ${salvage.history.length} \u6761\u5904\u7406\u8BB0\u5F55\u548C ${salvage.webhookHistory.length} \u6761\u7ED3\u679C\uFF0C\u539F\u6587\u4EF6\u53E6\u5B58\u4E3A data.corrupt-*.json\u3002`,
           `Video Summary: the settings file was damaged by a sync conflict. Recovered ${salvage.history.length} job records and ${salvage.webhookHistory.length} results; the original is saved as data.corrupt-*.json.`
@@ -31589,7 +31900,7 @@ Suggestion: ${result.hint}`) : "";
         }
       }
       await this.copyFolder(`${folder}/data`, `${this.pluginDir}/data`);
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `Video Summary\uFF1A\u5DF2\u4ECE\u65E7\u7248\u63D2\u4EF6\u76EE\u5F55\uFF08${folder}\uFF09\u5BFC\u5165\u8BBE\u7F6E\u3001${history.length} \u6761\u5904\u7406\u8BB0\u5F55\u548C ${webhookHistory.length} \u6761\u7ED3\u679C\u3002\u786E\u8BA4\u65E0\u8BEF\u540E\u53EF\u505C\u7528\u5E76\u5220\u9664\u65E7\u7248\u3002`,
           `Video Summary: imported settings, ${history.length} job records and ${webhookHistory.length} results from the old plugin folder (${folder}). Once everything looks right, disable and delete the old version.`
@@ -31787,7 +32098,7 @@ Suggestion: ${result.hint}`) : "";
   warnSaveFailed(file) {
     if (this.saveWarned) return;
     this.saveWarned = true;
-    new import_obsidian34.Notice(
+    new import_obsidian35.Notice(
       tr(
         `Video Summary\uFF1A${file} \u4FDD\u5B58\u540E\u8BFB\u56DE\u6765\u4E0D\u4E00\u81F4\uFF0C\u53EF\u80FD\u662F\u78C1\u76D8\u6216\u540C\u6B65\u51FA\u4E86\u95EE\u9898\u3002\u63D2\u4EF6\u4F1A\u7EE7\u7EED\u91CD\u8BD5\uFF0C\u8BF7\u5148\u522B\u5220\u63D2\u4EF6\u6587\u4EF6\u5939\u3002`,
         `Video Summary: ${file} did not read back as saved, perhaps a disk or sync problem. The plugin keeps retrying; do not delete the plugin folder for now.`
@@ -31819,7 +32130,7 @@ Suggestion: ${result.hint}`) : "";
     }
     if (!backup) this.historyWriteBlocked = true;
     console.error("[VideoSummary] history.json \u8BFB\u4E0D\u51FA\u6765", backup ?? "\u672A\u80FD\u53E6\u5B58");
-    new import_obsidian34.Notice(
+    new import_obsidian35.Notice(
       backup ? tr(
         `Video Summary\uFF1A\u5904\u7406\u8BB0\u5F55 history.json \u8BFB\u4E0D\u51FA\u6765\uFF0C\u5DF2\u53E6\u5B58\u4E3A ${backup}\uFF0C\u8FD9\u6B21\u4ECE\u7A7A\u8BB0\u5F55\u5F00\u59CB\u3002`,
         `Video Summary: the job history (history.json) could not be read. It is kept as ${backup}; this session starts with an empty history.`
@@ -31860,15 +32171,15 @@ Suggestion: ${result.hint}`) : "";
     const titles = /* @__PURE__ */ new Map();
     const urls = /* @__PURE__ */ new Map();
     for (const entry of this.noteIndex.getAll()) {
-      const title = entry.title?.normalize("NFC").trim();
-      if (title && !titles.has(title)) titles.set(title, entry.path);
+      const title2 = entry.title?.normalize("NFC").trim();
+      if (title2 && !titles.has(title2)) titles.set(title2, entry.path);
       if (entry.link && !urls.has(entry.link)) urls.set(entry.link, entry.path);
     }
     const vault = this.app.vault;
     this.historyLookupCache = {
-      exists: (path) => vault.getAbstractFileByPath(path) instanceof import_obsidian34.TFile,
+      exists: (path) => vault.getAbstractFileByPath(path) instanceof import_obsidian35.TFile,
       byName: (name) => names.get(name),
-      byTitle: (title) => titles.get(title),
+      byTitle: (title2) => titles.get(title2),
       byUrl: (url) => urls.get(url)
     };
     return this.historyLookupCache;
@@ -31877,7 +32188,7 @@ Suggestion: ${result.hint}`) : "";
   resolveHistoryNote(record) {
     const path = resolveHistoryPath(record, this.historyLookup());
     const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    return file instanceof import_obsidian34.TFile ? file : null;
+    return file instanceof import_obsidian35.TFile ? file : null;
   }
   /**
    * Older records kept only the name at the time. Once the index has every video note, the ones
@@ -32045,7 +32356,7 @@ Suggestion: ${result.hint}`) : "";
   async setActiveWebhook(profileId, options = {}) {
     const profile = this.settings.webhookProfiles.find((p) => p.id === profileId);
     if (!profile) {
-      new import_obsidian34.Notice(tr("\u672A\u627E\u5230\u5BF9\u5E94\u7684 webhook \u914D\u7F6E", "Webhook configuration not found"));
+      new import_obsidian35.Notice(tr("\u672A\u627E\u5230\u5BF9\u5E94\u7684 webhook \u914D\u7F6E", "Webhook configuration not found"));
       return null;
     }
     this.settings.activeWebhookId = profileId;
@@ -32053,7 +32364,7 @@ Suggestion: ${result.hint}`) : "";
     this.initializeApiInstance(profile.url);
     await this.saveSettings();
     if (!options.silent) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(`\u5DF2\u5207\u6362\u5230 ${profile.name || profile.url}`, `Switched to ${profile.name || profile.url}`)
       );
     }
@@ -32082,7 +32393,7 @@ Suggestion: ${result.hint}`) : "";
   async openDemoNote() {
     const path = DEMO_NOTE_NAME();
     let file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian34.TFile)) {
+    if (!(file instanceof import_obsidian35.TFile)) {
       const created = await this.app.vault.create(path, demoNoteContent());
       const cssClass = this.settings.noteCssClass ?? "";
       if (cssClass) {
@@ -32093,7 +32404,7 @@ Suggestion: ${result.hint}`) : "";
       }
       file = created;
     }
-    if (file instanceof import_obsidian34.TFile) await this.app.workspace.getLeaf(false).openFile(file);
+    if (file instanceof import_obsidian35.TFile) await this.app.workspace.getLeaf(false).openFile(file);
   }
   openSettingsPage() {
     const settingApi = this.app.setting;
@@ -32142,7 +32453,7 @@ Suggestion: ${result.hint}`) : "";
     const finished = await this.jobs.waitFor(job.id);
     if (!finished) return;
     if (finished.state === "error") {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u5904\u7406\u5931\u8D25: ${finished.error || "\u672A\u77E5\u9519\u8BEF"}`,
           `Processing failed: ${finished.error || "unknown error"}`
@@ -32152,11 +32463,11 @@ Suggestion: ${result.hint}`) : "";
       throw new Error(finished.error || "\u5904\u7406\u5931\u8D25");
     }
     if (finished.state === "cancelled") {
-      new import_obsidian34.Notice(tr("\u5904\u7406\u5DF2\u53D6\u6D88", "Processing cancelled"));
+      new import_obsidian35.Notice(tr("\u5904\u7406\u5DF2\u53D6\u6D88", "Processing cancelled"));
       return;
     }
     if (finished.state === "review") {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `${this.getModeDisplayText(mode)}\u5DF2\u5C31\u7EEA\uFF0C\u53BB\u4FA7\u680F\u786E\u8BA4\u5199\u5165`,
           `${this.getModeDisplayText(mode)} ready; confirm writing it in the side panel`
@@ -32165,7 +32476,7 @@ Suggestion: ${result.hint}`) : "";
       );
       return;
     }
-    new import_obsidian34.Notice(tr(`${this.getModeDisplayText(mode)}\u5B8C\u6210`, `${this.getModeDisplayText(mode)} done`));
+    new import_obsidian35.Notice(tr(`${this.getModeDisplayText(mode)}\u5B8C\u6210`, `${this.getModeDisplayText(mode)} done`));
   }
   /**
    * 刷新视频总结视图
@@ -32242,13 +32553,13 @@ Suggestion: ${result.hint}`) : "";
     try {
       const file = view.file;
       if (!file) {
-        new import_obsidian34.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
+        new import_obsidian35.Notice(tr("\u65E0\u6CD5\u83B7\u53D6\u5F53\u524D\u6587\u4EF6", "Cannot get the current file"));
         return;
       }
       await this.noteProcessor.setProcessingStatus(file, "excluded");
-      new import_obsidian34.Notice(tr("\u5DF2\u6807\u8BB0\u4E3A\u975E\u89C6\u9891\u7B14\u8BB0", "Marked as not a video note"));
+      new import_obsidian35.Notice(tr("\u5DF2\u6807\u8BB0\u4E3A\u975E\u89C6\u9891\u7B14\u8BB0", "Marked as not a video note"));
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u6807\u8BB0\u4E3A\u975E\u89C6\u9891\u7B14\u8BB0\u5931\u8D25: ${errorMessage(error)}`,
           `Could not mark it: ${errorMessage(error)}`
@@ -32260,7 +32571,7 @@ Suggestion: ${result.hint}`) : "";
     try {
       const artifactId = await this.artifactIdForFile(file);
       if (!artifactId) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             "\u5F53\u524D\u7B14\u8BB0\u8FD8\u6CA1\u6709\u6301\u4E45\u5316\u89C6\u9891\u5DE5\u4EF6\uFF0C\u8BF7\u5148\u5904\u7406\u4E00\u6B21\u3002",
             "This note has no saved video artifact yet; process it once first."
@@ -32272,7 +32583,7 @@ Suggestion: ${result.hint}`) : "";
       const artifact = await this.artifactStore.load(artifactId);
       const learningCount = (artifact.learning?.flashcards?.length || 0) + (artifact.learning?.questions?.length || 0);
       if (learningCount === 0) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             "\u8FD9\u4EFD\u5DE5\u4EF6\u6CA1\u6709\u5B66\u4E60\u5361\uFF1B\u91CD\u65B0\u5904\u7406\u65F6\u5F00\u542F\u201C\u751F\u6210\u5B66\u4E60\u7EC3\u4E60\u201D\u3002",
             'This artifact has no learning cards; turn on "Generate learning exercises" and process it again.'
@@ -32286,7 +32597,7 @@ Suggestion: ${result.hint}`) : "";
         artifact,
         onOpenEvidence: async (_source, target2) => {
           if (target2.start === null) {
-            new import_obsidian34.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
+            new import_obsidian35.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
             return;
           }
           const view = await this.activateView();
@@ -32295,7 +32606,7 @@ Suggestion: ${result.hint}`) : "";
         }
       }).open();
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u6253\u5F00\u5B66\u4E60\u590D\u4E60\u5931\u8D25\uFF1A${this.formatErrorForNotice(error)}`,
           `Could not open the review: ${this.formatErrorForNotice(error)}`
@@ -32325,11 +32636,11 @@ Suggestion: ${result.hint}`) : "";
         (left, right) => left.firstDue.localeCompare(right.firstDue) || right.dueCount - left.dueCount || String(left.artifact.title || "").localeCompare(String(right.artifact.title || ""))
       );
       if (candidates.length === 0) {
-        new import_obsidian34.Notice(tr("\u5F53\u524D\u6CA1\u6709\u5230\u671F\u7684\u89C6\u9891\u5B66\u4E60\u5361\u3002", "No video learning cards are due."));
+        new import_obsidian35.Notice(tr("\u5F53\u524D\u6CA1\u6709\u5230\u671F\u7684\u89C6\u9891\u5B66\u4E60\u5361\u3002", "No video learning cards are due."));
         return;
       }
       const total = candidates.reduce((sum, item) => sum + item.dueCount, 0);
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u5171\u6709 ${candidates.length} \u4E2A\u89C6\u9891\u3001${total} \u5F20\u5B66\u4E60\u5361\u5230\u671F\u3002`,
           `${candidates.length} videos, ${total} cards due.`
@@ -32339,7 +32650,7 @@ Suggestion: ${result.hint}`) : "";
       const openAt = (index) => {
         const candidate = candidates[index];
         if (!candidate) {
-          new import_obsidian34.Notice(tr("\u672C\u8F6E\u5230\u671F\u590D\u4E60\u5DF2\u5B8C\u6210\u3002", "All due reviews done."));
+          new import_obsidian35.Notice(tr("\u672C\u8F6E\u5230\u671F\u590D\u4E60\u5DF2\u5B8C\u6210\u3002", "All due reviews done."));
           return;
         }
         new LearningReviewModal(this.app, {
@@ -32348,12 +32659,12 @@ Suggestion: ${result.hint}`) : "";
           mode: "due",
           onOpenEvidence: async (artifact, target2) => {
             if (target2.start === null) {
-              new import_obsidian34.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
+              new import_obsidian35.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
               return;
             }
             const notePath = artifact.source.note_path;
             const noteFile = notePath ? this.app.vault.getAbstractFileByPath(notePath) : null;
-            if (notePath && noteFile instanceof import_obsidian34.TFile) {
+            if (notePath && noteFile instanceof import_obsidian35.TFile) {
               const view = await this.activateView();
               view?.openArtifact(notePath, artifact.artifact_id, target2.start);
               return;
@@ -32363,7 +32674,7 @@ Suggestion: ${result.hint}`) : "";
               window.open(externalUrl, "_blank", "noopener,noreferrer");
               return;
             }
-            new import_obsidian34.Notice(
+            new import_obsidian35.Notice(
               tr(
                 "\u5DE5\u4EF6\u539F\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\uFF0C\u65E0\u6CD5\u5B9A\u4F4D\u64AD\u653E\u5668\u3002",
                 "The artifact's original note is gone; cannot find the player."
@@ -32381,7 +32692,7 @@ Suggestion: ${result.hint}`) : "";
       };
       openAt(0);
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u6253\u5F00\u5230\u671F\u590D\u4E60\u5931\u8D25\uFF1A${this.formatErrorForNotice(error)}`,
           `Could not open the due review: ${this.formatErrorForNotice(error)}`
@@ -32395,7 +32706,7 @@ Suggestion: ${result.hint}`) : "";
       await this.noteLinks.ready;
       const artifactId = this.noteRecords.inputRecordFor(file.path);
       if (!artifactId) {
-        new import_obsidian34.Notice(tr("\u5F53\u524D\u7B14\u8BB0\u6CA1\u6709\u53EF\u590D\u73B0\u5DE5\u4EF6\u3002", "This note has no reproducible artifact."), 6e3);
+        new import_obsidian35.Notice(tr("\u5F53\u524D\u7B14\u8BB0\u6CA1\u6709\u53EF\u590D\u73B0\u5DE5\u4EF6\u3002", "This note has no reproducible artifact."), 6e3);
         return;
       }
       const manifest = await this.reproducibilityStore.load(artifactId);
@@ -32433,7 +32744,7 @@ Suggestion: ${result.hint}`) : "";
         }
       );
       if (!job) return;
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           "\u5DF2\u63D0\u4EA4\u65E0\u6E90\u91CD\u5904\u7406\uFF1A\u672C\u5730\u6587\u7A3F\u4F1A\u91CD\u65B0\u603B\u7ED3\uFF0C\u6821\u9A8C\u8FC7\u7684\u65E7\u8BC1\u636E\u4F5C\u4E3A\u7F3A\u5931\u56DE\u9000\uFF1B\u4E0D\u4F1A\u4E0B\u8F7D\u6765\u6E90\uFF0C\u7ED3\u679C\u4F7F\u7528\u5F53\u524D\u540E\u7AEF\u914D\u7F6E\u3002",
           "Sent for source-free reprocessing: the local transcript is summarised again and checked old evidence is kept as a fallback; nothing is downloaded and the current backend settings are used."
@@ -32445,7 +32756,7 @@ Suggestion: ${result.hint}`) : "";
         throw new Error(finished.error || "\u53EF\u590D\u73B0\u91CD\u5904\u7406\u5931\u8D25");
       }
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `\u53EF\u590D\u73B0\u91CD\u5904\u7406\u5931\u8D25\uFF1A${this.formatErrorForNotice(error)}`,
           `Reproducible reprocessing failed: ${this.formatErrorForNotice(error)}`
@@ -32461,7 +32772,7 @@ Suggestion: ${result.hint}`) : "";
     const target2 = event.target instanceof Element ? event.target : null;
     if (!target2) return;
     const leaf = this.app.workspace.getLeavesOfType("markdown").find((candidate) => candidate.view.containerEl.contains(target2));
-    const view = leaf?.view instanceof import_obsidian34.MarkdownView ? leaf.view : null;
+    const view = leaf?.view instanceof import_obsidian35.MarkdownView ? leaf.view : null;
     const file = view?.file ?? null;
     if (!view || !file) return;
     const anchor = target2.closest("a");
@@ -32493,11 +32804,11 @@ Suggestion: ${result.hint}`) : "";
     await this.ensureVaultFolder(folder);
     const path = folder ? `${folder}/Video Summary Library.base` : "Video Summary Library.base";
     const existing = this.app.vault.getAbstractFileByPath(path);
-    const existingContent = existing instanceof import_obsidian34.TFile ? await this.app.vault.read(existing) : void 0;
+    const existingContent = existing instanceof import_obsidian35.TFile ? await this.app.vault.read(existing) : void 0;
     const result = upsertVideoSummaryBase(existingContent);
     if (result.status === "created") {
       await this.app.vault.create(path, result.content);
-    } else if (result.status === "updated" && existing instanceof import_obsidian34.TFile) {
+    } else if (result.status === "updated" && existing instanceof import_obsidian35.TFile) {
       await this.app.vault.modify(existing, result.content);
     }
     if (notify) {
@@ -32505,7 +32816,7 @@ Suggestion: ${result.hint}`) : "";
         `\u5DF2\u4FDD\u7559\u7528\u6237\u4FEE\u6539\u7684 Base\uFF1A${path}\u3002\u5982\u9700\u65B0\u7248\uFF0C\u8BF7\u5148\u53E6\u5B58\u6216\u624B\u52A8\u5220\u9664\u8BE5\u6587\u4EF6\u3002`,
         `Kept your edited Base: ${path}. Save it under another name or delete it to get the new version.`
       ) : `${result.reason} ${path}`;
-      new import_obsidian34.Notice(message, 7e3);
+      new import_obsidian35.Notice(message, 7e3);
     }
   }
   async putCaptureIfAbsent(sourceHash, draft) {
@@ -32515,7 +32826,7 @@ Suggestion: ${result.hint}`) : "";
       const remembered = this.capturedEntries.get(sourceHash);
       if (remembered) {
         const rememberedFile = this.app.vault.getAbstractFileByPath(remembered.path);
-        if (rememberedFile instanceof import_obsidian34.TFile && await this.noteIsAbout(rememberedFile, draft.source.identity)) {
+        if (rememberedFile instanceof import_obsidian35.TFile && await this.noteIsAbout(rememberedFile, draft.source.identity)) {
           return { created: false, entry: { ...remembered } };
         }
         this.capturedEntries.delete(sourceHash);
@@ -32559,7 +32870,7 @@ Suggestion: ${result.hint}`) : "";
     const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     let frontmatter;
     try {
-      frontmatter = block ? (0, import_obsidian34.parseYaml)(block[1] ?? "") : void 0;
+      frontmatter = block ? (0, import_obsidian35.parseYaml)(block[1] ?? "") : void 0;
     } catch {
       frontmatter = void 0;
     }
@@ -32741,7 +33052,7 @@ Suggestion: ${result.hint}`) : "";
   }
   /** Start, restart or stop the extension's local endpoint to match the settings. */
   async startExtensionBridge() {
-    if (!import_obsidian34.Platform.isDesktopApp) return;
+    if (!import_obsidian35.Platform.isDesktopApp) return;
     if (this.settings.extensionBridgeEnabled !== true) {
       this.bridge?.stop();
       return;
@@ -32761,7 +33072,7 @@ Suggestion: ${result.hint}`) : "";
       const rawUrl = (params.url || params.link || "").trim();
       const localFile = (params.local_file || params.localFile || "").trim();
       if (!rawUrl && !localFile) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             "\u534F\u8BAE\u8C03\u7528 video-summary \u7F3A\u5C11 URL \u6216 local_file \u53C2\u6570",
             "The video-summary link is missing a URL or local_file"
@@ -32782,7 +33093,7 @@ Suggestion: ${result.hint}`) : "";
         captured_at: (params.captured_at || "").trim() || void 0
       });
       const file = this.app.vault.getAbstractFileByPath(result.entry.path);
-      if (!(file instanceof import_obsidian34.TFile)) {
+      if (!(file instanceof import_obsidian35.TFile)) {
         throw new Error(`\u6355\u83B7\u4ED3\u50A8\u8FD4\u56DE\u7684\u7B14\u8BB0\u4E0D\u5B58\u5728\uFF1A${result.entry.path}`);
       }
       const transcript = (params.transcript || "").trim();
@@ -32814,13 +33125,13 @@ Suggestion: ${result.hint}`) : "";
       }
       if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);
       if (!result.should_process) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           result.status === "created" ? tr("\u5DF2\u79BB\u7EBF\u52A0\u5165\u89C6\u9891\u6536\u4EF6\u7BB1", "Added to the video inbox offline") : tr("\u8BE5\u6765\u6E90\u5DF2\u5B58\u5728\uFF0C\u5DF2\u6253\u5F00\u539F\u7B14\u8BB0", "Already captured; opened the existing note")
         );
         return;
       }
       if (rawUrl && !isSupportedProtocolVideoUrl(rawUrl)) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             "\u5DF2\u6355\u83B7\u5230\u6536\u4EF6\u7BB1\uFF1B\u5F53\u524D\u81EA\u52A8\u5904\u7406\u53EA\u652F\u6301 YouTube\u3001\u54D4\u54E9\u54D4\u54E9\u3001\u6296\u97F3\u3001\u6296\u97F3\u56FD\u9645\u7248\u548C\u5C0F\u7EA2\u4E66\u94FE\u63A5\uFF0C\u901A\u7528 URL \u672A\u53D1\u9001\u5230\u540E\u7AEF\u3002",
             "Captured to the inbox. Automatic processing supports YouTube, Bilibili, Douyin, TikTok and Xiaohongshu links only, so this URL was not sent."
@@ -32831,7 +33142,7 @@ Suggestion: ${result.hint}`) : "";
       }
       if (localFile) {
         if (!isSupportedLocalMediaPath(localFile)) {
-          new import_obsidian34.Notice(
+          new import_obsidian35.Notice(
             tr(
               "\u5DF2\u6355\u83B7\u5230\u6536\u4EF6\u7BB1\uFF1B\u8BE5\u672C\u5730\u8DEF\u5F84\u4E0D\u662F\u53D7\u652F\u6301\u7684\u97F3\u89C6\u9891\u6587\u4EF6\uFF0C\u672A\u8BFB\u53D6\u6216\u53D1\u9001\u3002",
               "Captured to the inbox. This local path is not a supported media file and was not read or sent."
@@ -32840,7 +33151,7 @@ Suggestion: ${result.hint}`) : "";
           );
           return;
         }
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             "\u5DF2\u6355\u83B7\u5230\u6536\u4EF6\u7BB1\uFF1B\u540E\u7AEF\u8BFB\u4E0D\u5230\u7535\u8111\u4E0A\u7684\u7EDD\u5BF9\u8DEF\u5F84\u3002\u8BF7\u5148\u628A\u6587\u4EF6\u590D\u5236\u5230\u540E\u7AEF\u6587\u4EF6\u5939\u7684 uploads \u91CC\uFF0C\u518D\u7528\u6587\u4EF6\u540D\u63D0\u4EA4\u3002",
             "Captured to the inbox. The backend cannot read absolute paths on your computer: copy the file into the backend's uploads folder and submit its name."
@@ -32862,7 +33173,7 @@ Confirm only if you recognise where it came from.`
           )
         );
         if (!confirmed) {
-          new import_obsidian34.Notice(
+          new import_obsidian35.Notice(
             tr(
               "\u5DF2\u4FDD\u7559\u5728\u89C6\u9891\u6536\u4EF6\u7BB1\uFF1B\u672C\u5730\u6587\u4EF6\u672A\u8BFB\u53D6\u6216\u53D1\u9001\u3002",
               "Kept in the video inbox; the local file was not read or sent."
@@ -32872,7 +33183,7 @@ Confirm only if you recognise where it came from.`
           return;
         }
       }
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         result.status === "created" ? tr("\u5DF2\u6355\u83B7\uFF0C\u5F00\u59CB\u5904\u7406", "Captured; processing") : tr("\u8BE5\u6765\u6E90\u5DF2\u5B58\u5728\uFF0C\u5F00\u59CB\u91CD\u65B0\u5904\u7406", "Already captured; processing again")
       );
       const requestedMode = (params.mode || "").trim();
@@ -32881,7 +33192,7 @@ Confirm only if you recognise where it came from.`
       ) ? requestedMode : this.settings.defaultMode;
       const activeProcessing = this.captureProcessingLocks.get(result.entry.source_hash);
       if (activeProcessing) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr("\u8BE5\u6765\u6E90\u5DF2\u7ECF\u5728\u5904\u7406\uFF0C\u672C\u6B21\u6CA1\u6709\u91CD\u590D\u63D0\u4EA4\u3002", "Already processing; not sent twice."),
           5e3
         );
@@ -32897,7 +33208,7 @@ Confirm only if you recognise where it came from.`
         }
       }
     } catch (error) {
-      new import_obsidian34.Notice(
+      new import_obsidian35.Notice(
         tr(
           `video-summary \u534F\u8BAE\u5904\u7406\u5931\u8D25: ${this.formatErrorForNotice(error)}`,
           `video-summary link failed: ${this.formatErrorForNotice(error)}`
@@ -32915,7 +33226,7 @@ function rowName(row) {
   const first = nameEl?.firstChild;
   return (first?.nodeType === Node.TEXT_NODE ? first.textContent : nameEl?.textContent)?.trim() ?? "";
 }
-var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
+var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     /** Where the page was last drawn: containerEl before Obsidian 1.13, the definition row from 1.13. */
@@ -32963,7 +33274,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
   }
   /** A row of buttons outside any group, ending on the same right line as the controls. */
   buttonRow(parent, build) {
-    build(new import_obsidian34.ButtonComponent(parent.createDiv({ cls: "ap-button-row" })));
+    build(new import_obsidian35.ButtonComponent(parent.createDiv({ cls: "ap-button-row" })));
   }
   redraw() {
     if (this.host) this.renderPage(this.host);
@@ -33018,7 +33329,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     this.createFileProcessingSection(stage);
     this.createBasicSection(stage);
     this.createQuickProcessingSection(stage);
-    if (import_obsidian34.Platform.isDesktopApp) this.createExtensionBridgeSection(stage);
+    if (import_obsidian35.Platform.isDesktopApp) this.createExtensionBridgeSection(stage);
     const rows = /* @__PURE__ */ new Map();
     stage.querySelectorAll(".setting-item:not(.setting-item-heading)").forEach((row) => {
       const name = rowName(row);
@@ -33072,8 +33383,8 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     const row = containerEl.createDiv({ cls: "vs-settings-feedback" });
     const env = {
       pluginVersion: this.plugin.manifest.version,
-      obsidianVersion: import_obsidian34.apiVersion,
-      os: platformName(import_obsidian34.Platform)
+      obsidianVersion: import_obsidian35.apiVersion,
+      os: platformName(import_obsidian35.Platform)
     };
     const link = (text2, kind) => {
       const button = row.createEl("button", {
@@ -33089,8 +33400,8 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     link(tr("\u529F\u80FD\u5EFA\u8BAE", "Suggest a feature"), "feature");
   }
   /** 一段的标题 */
-  group(containerEl, title) {
-    const head = new import_obsidian34.Setting(containerEl).setName(title).setHeading();
+  group(containerEl, title2) {
+    const head = new import_obsidian35.Setting(containerEl).setName(title2).setHeading();
     head.settingEl.addClass("vs-settings-group");
   }
   /**
@@ -33100,7 +33411,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
   renderConnection(containerEl) {
     const { backend } = this.plugin;
     const section3 = containerEl.createDiv({ cls: "vs-settings-section vs-settings-connection" });
-    const line = new import_obsidian34.Setting(section3).setName(tr("\u8FDE\u63A5", "Connection"));
+    const line = new import_obsidian35.Setting(section3).setName(tr("\u8FDE\u63A5", "Connection"));
     const body = containerEl.createDiv({ cls: "vs-settings-connection-body" });
     const ready = () => backend.monitor.snapshot().status === "online" || this.plugin.liteReady();
     if (this.connectionOpen === null) this.connectionOpen = !ready();
@@ -33200,12 +33511,12 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     pill.addEventListener("click", () => new BackendHealthModal(this.app, this.plugin).open());
   }
   /** 段内小节：一行小标题，不画卡片框 */
-  sectionCard(containerEl, _icon, title, extraCls = "") {
+  sectionCard(containerEl, _icon, title2, extraCls = "") {
     const section3 = containerEl.createDiv({
       cls: `vs-settings-section ${extraCls}`.trim()
     });
     const titleRow = section3.createDiv({ cls: "vs-settings-section-title" });
-    titleRow.createSpan({ text: title });
+    titleRow.createSpan({ text: title2 });
     return { section: section3, titleRow };
   }
   /** 首次配置：粘贴连接码 → 检查 → 试运行。每一步出错都写明怎么修。 */
@@ -33218,7 +33529,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     );
     titleRow.addClass("setup-guide-title-row");
     if (this.plugin.settings.setupGuideDismissed) {
-      new import_obsidian34.Setting(section3).setName(tr("\u9996\u6B21\u914D\u7F6E\u5DF2\u5B8C\u6210", "First-run setup done")).setDesc(
+      new import_obsidian35.Setting(section3).setName(tr("\u9996\u6B21\u914D\u7F6E\u5DF2\u5B8C\u6210", "First-run setup done")).setDesc(
         tr(
           "\u6362\u4E86\u540E\u7AEF\u3001\u8FDE\u63A5\u51FA\u9519\u6216\u60F3\u91CD\u65B0\u68C0\u67E5\u65F6\uFF0C\u518D\u6253\u5F00\u5B83\u3002",
           "Open it again after changing the backend, when the connection fails, or to check again."
@@ -33260,7 +33571,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     const applyCode = async (raw) => {
       const code = parseConnectionCode(raw, DEFAULT_N8N_WEBHOOK_URL);
       if (!code) {
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             "\u8FD9\u4E0D\u662F\u8FDE\u63A5\u7801\u3002\u8BF7\u7C98\u8D34\u542F\u52A8\u811A\u672C\u6700\u540E\u663E\u793A\u7684\u90A3\u4E00\u6574\u884C\u3002",
             "That is not a connection code. Paste the whole last line the start script printed."
@@ -33271,10 +33582,10 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
       }
       await this.applyConnectionCode(code);
       if (codeInput) codeInput.value = "";
-      new import_obsidian34.Notice(tr("\u8FDE\u63A5\u7801\u5DF2\u4FDD\u5B58\uFF0C\u6B63\u5728\u68C0\u67E5\u2026", "Connection code saved; checking\u2026"));
+      new import_obsidian35.Notice(tr("\u8FDE\u63A5\u7801\u5DF2\u4FDD\u5B58\uFF0C\u6B63\u5728\u68C0\u67E5\u2026", "Connection code saved; checking\u2026"));
       await runCheck(false);
     };
-    new import_obsidian34.Setting(section3).setName(tr("\u2460 \u8FDE\u63A5\u7801", "\u2460 Connection code")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u2460 \u8FDE\u63A5\u7801", "\u2460 Connection code")).setDesc(
       tr(
         "\u542F\u52A8\u811A\u672C\u7684\u6700\u540E\u4E00\u884C\uFF0C\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F\u3002\u8FDE\u63A5\u7801\u76F8\u5F53\u4E8E\u53E3\u4EE4\uFF0C\u4E0D\u8981\u53D1\u7ED9\u522B\u4EBA\u3002",
         "The last line of the start script, already on your clipboard. It works like a password; keep it to yourself."
@@ -33295,7 +33606,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
         try {
           clip = await navigator.clipboard.readText();
         } catch {
-          new import_obsidian34.Notice(
+          new import_obsidian35.Notice(
             tr(
               "\u8BFB\u4E0D\u5230\u526A\u8D34\u677F\uFF0C\u8BF7\u624B\u52A8\u7C98\u8D34\u5230\u8F93\u5165\u6846\u540E\u6309\u56DE\u8F66\u3002",
               "Cannot read the clipboard; paste into the box and press Enter."
@@ -33306,7 +33617,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
         await applyCode(clip);
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u2461 \u68C0\u67E5", "\u2461 Check")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u2461 \u68C0\u67E5", "\u2461 Check")).setDesc(
       tr(
         "\u5FEB\u901F\u68C0\u67E5\u53EA\u770B\u540E\u7AEF\u548C\u8FDE\u63A5\u7801\uFF1B\u5B8C\u6574\u68C0\u67E5\u8FD8\u4F1A\u786E\u8BA4\u6A21\u578B\u548C\u8BED\u97F3\u8F6C\u5199\u7684\u5BC6\u94A5\u771F\u7684\u80FD\u7528\u3002",
         "The quick check covers the backend and the connection code; the full check also confirms the model and speech-to-text keys work."
@@ -33326,7 +33637,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     );
     section3.appendChild(results);
     const trialResult = section3.createDiv({ cls: "setup-diagnostic-result" });
-    new import_obsidian34.Setting(section3).setName(tr("\u2462 \u8BD5\u8FD0\u884C", "\u2462 Trial run")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u2462 \u8BD5\u8FD0\u884C", "\u2462 Trial run")).setDesc(
       tr(
         "\u7528\u4E00\u6BB5\u5185\u7F6E\u7684\u77ED\u6587\u7A3F\u751F\u6210\u4E00\u6B21\u603B\u7ED3\uFF0C\u786E\u8BA4\u6574\u6761\u6D41\u7A0B\u80FD\u8DD1\u901A\u3002\u4F1A\u6D88\u8017\u6781\u5C11\u91CF\u6A21\u578B\u989D\u5EA6\u3002",
         "Summarises a short built-in text to confirm the whole chain works. Uses a tiny amount of model credit."
@@ -33395,7 +33706,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     );
   }
   /** ④ 扫码登录 B 站：登录 cookie 直接交给自己的后端，插件不保存。 */
-  createBilibiliLoginStep(section3, title) {
+  createBilibiliLoginStep(section3, title2) {
     const panel = section3.createDiv({ cls: "setup-qr" });
     const status = section3.createEl("p", { cls: "setting-item-description" });
     let polling = 0;
@@ -33405,7 +33716,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
       polling = 0;
     };
     this.stopLoginPolling = stop;
-    new import_obsidian34.Setting(section3).setName(title ?? tr("\u2463 \u54D4\u54E9\u54D4\u54E9\u767B\u5F55\uFF08\u53EF\u9009\uFF09", "\u2463 Bilibili login (optional)")).setDesc(
+    new import_obsidian35.Setting(section3).setName(title2 ?? tr("\u2463 \u54D4\u54E9\u54D4\u54E9\u767B\u5F55\uFF08\u53EF\u9009\uFF09", "\u2463 Bilibili login (optional)")).setDesc(
       tr(
         "\u7528\u54D4\u54E9\u54D4\u54E9\u624B\u673A\u5BA2\u6237\u7AEF\u626B\u7801\u767B\u5F55\u540E\uFF0C\u80FD\u62FF\u5230\u5B83\u7684\u5B57\u5E55\u548C AI \u5B57\u5E55\uFF0C\u4E0D\u7528\u518D\u8F6C\u5199\u3002\u767B\u5F55\u4FE1\u606F\u53EA\u4EA4\u7ED9\u4F60\u81EA\u5DF1\u7684\u540E\u7AEF\uFF0C\u63D2\u4EF6\u4E0D\u4FDD\u5B58\u3002",
         "Scan with the Bilibili phone app to log in; the backend can then use Bilibili subtitles and AI subtitles instead of transcribing. The login goes only to your own backend; the plugin does not keep it."
@@ -33609,7 +33920,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
       `\u6B63\u5728\u63A5\u6536 \xB7 \u7AEF\u53E3 ${plugin.settings.extensionBridgePort}`,
       `Receiving \xB7 port ${plugin.settings.extensionBridgePort}`
     ) : state === "port-in-use" ? tr("\u7AEF\u53E3\u88AB\u5360\u7528\uFF0C\u6362\u4E00\u4E2A\u7AEF\u53E3\u518D\u8BD5", "The port is in use; choose another one") : state === "unavailable" ? tr("\u8FD9\u53F0\u8BBE\u5907\u4E0D\u80FD\u63A5\u6536", "Not available on this device") : tr("\u5DF2\u5173\u95ED", "Off");
-    new import_obsidian34.Setting(containerEl).setName(tr("\u540E\u53F0\u63A5\u6536\uFF0C\u4E0D\u5207\u5230 Obsidian", "Receive in the background")).setDesc(stateText).addToggle(
+    new import_obsidian35.Setting(containerEl).setName(tr("\u540E\u53F0\u63A5\u6536\uFF0C\u4E0D\u5207\u5230 Obsidian", "Receive in the background")).setDesc(stateText).addToggle(
       (toggle) => toggle.setValue(plugin.settings.extensionBridgeEnabled === true).onChange(async (value) => {
         plugin.settings.extensionBridgeEnabled = value;
         await restart();
@@ -33620,7 +33931,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
       plugin.settings.extensionBridgePort,
       plugin.settings.extensionBridgeToken
     );
-    const codeSetting = new import_obsidian34.Setting(containerEl).setName(tr("\u914D\u5BF9\u7801", "Pairing code")).setDesc(
+    const codeSetting = new import_obsidian35.Setting(containerEl).setName(tr("\u914D\u5BF9\u7801", "Pairing code")).setDesc(
       tr(
         "\u7C98\u8D34\u5230\u6269\u5C55\u7684\u201C\u8BBE\u7F6E \u2192 Obsidian \u914D\u5BF9\u7801\u201D\u3002",
         "Paste it into the extension under Settings \u2192 Obsidian pairing code."
@@ -33631,7 +33942,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
     codeSetting.addButton(
       (button) => button.setButtonText(tr("\u590D\u5236", "Copy")).onClick(async () => {
         await navigator.clipboard.writeText(code);
-        new import_obsidian34.Notice(tr("\u5DF2\u590D\u5236\u914D\u5BF9\u7801", "Pairing code copied"));
+        new import_obsidian35.Notice(tr("\u5DF2\u590D\u5236\u914D\u5BF9\u7801", "Pairing code copied"));
       })
     ).addExtraButton(
       (button) => button.setIcon("refresh-cw").setTooltip(
@@ -33641,7 +33952,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
         await restart();
       })
     );
-    new import_obsidian34.Setting(containerEl).setName(tr("\u7AEF\u53E3", "Port")).addText((text2) => {
+    new import_obsidian35.Setting(containerEl).setName(tr("\u7AEF\u53E3", "Port")).addText((text2) => {
       text2.inputEl.type = "number";
       text2.setValue(String(plugin.settings.extensionBridgePort));
       text2.inputEl.addEventListener("change", async () => {
@@ -33662,7 +33973,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
       cls: "setting-item-description"
     });
     const resultBox = section3.createDiv({ cls: "setup-diagnostic-result" });
-    new import_obsidian34.Setting(section3).setName(tr("\u540E\u7AEF\u6587\u4EF6\u5939", "Backend folder")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u540E\u7AEF\u6587\u4EF6\u5939", "Backend folder")).setDesc(
       tr(
         "\u6709 compose.yaml \u7684\u90A3\u4E2A\u6587\u4EF6\u5939\u3002\u201C\u542F\u52A8\u540E\u7AEF\u201D\u627E\u4E0D\u5230\u73B0\u6210\u7684\u5BB9\u5668\u65F6\uFF0C\u5728\u8FD9\u91CC\u8FD0\u884C docker compose up\u3002",
         "The folder with compose.yaml. When Start backend finds no existing container, it runs docker compose up here."
@@ -33673,7 +33984,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u540E\u7AEF\u955C\u50CF", "Backend image")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u540E\u7AEF\u955C\u50CF", "Backend image")).setDesc(
       tr(
         "\u7559\u7A7A\u7528\u5B98\u65B9\u955C\u50CF\u3002\u4E0B\u8F7D\u4E0D\u52A8\u65F6\u53EF\u4EE5\u586B\u955C\u50CF\u7AD9\u4E0A\u7684\u540C\u4E00\u4E2A\u955C\u50CF\uFF0C\u4E0B\u6B21\u5B89\u88C5\u6216\u66F4\u65B0\u65F6\u751F\u6548\u3002",
         "Leave empty for the official image. When the download does not work, enter the same image on a mirror; it applies at the next install or update."
@@ -33684,7 +33995,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("Cookies \u76EE\u5F55", "Cookies folder")).addText(
+    new import_obsidian35.Setting(section3).setName(tr("Cookies \u76EE\u5F55", "Cookies folder")).addText(
       (text2) => text2.setPlaceholder("/path/to/video-summary-backend/cookies").setValue(this.plugin.settings.cookiesDirPath || "").onChange(async (value) => {
         this.plugin.settings.cookiesDirPath = value.trim();
         await this.plugin.saveSettings();
@@ -33693,12 +34004,12 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
       (button) => button.setButtonText(tr("\u6253\u5F00\u76EE\u5F55", "Open folder")).onClick(() => {
         const dir = (this.plugin.settings.cookiesDirPath || "").trim();
         if (!dir) {
-          new import_obsidian34.Notice(tr("\u8BF7\u5148\u586B\u5199 cookies \u76EE\u5F55\u8DEF\u5F84", "Fill in the cookies folder first"));
+          new import_obsidian35.Notice(tr("\u8BF7\u5148\u586B\u5199 cookies \u76EE\u5F55\u8DEF\u5F84", "Fill in the cookies folder first"));
           return;
         }
         try {
           if (!openPathInSystem(dir)) {
-            new import_obsidian34.Notice(
+            new import_obsidian35.Notice(
               tr(
                 "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u6253\u5F00\u7CFB\u7EDF\u76EE\u5F55\uFF08\u4EC5\u684C\u9762\u7AEF\u53EF\u7528\uFF09",
                 "Opening system folders is not available here (desktop only)"
@@ -33706,7 +34017,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
             );
           }
         } catch (error) {
-          new import_obsidian34.Notice(
+          new import_obsidian35.Notice(
             tr(
               `\u6253\u5F00\u76EE\u5F55\u5931\u8D25: ${error.message}`,
               `Could not open the folder: ${error.message}`
@@ -33826,7 +34137,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
   }
   createApiSection(containerEl) {
     const { section: section3 } = this.sectionCard(containerEl, "link", tr("\u5904\u7406\u670D\u52A1", "Backend"));
-    const webhookSetting = new import_obsidian34.Setting(section3).setName(
+    const webhookSetting = new import_obsidian35.Setting(section3).setName(
       tr("\u9ED8\u8BA4 webhook\uFF08n8n \u6216\u517C\u5BB9\u670D\u52A1\uFF09", "Default webhook (n8n or compatible)")
     );
     let webhookDropdown = null;
@@ -33863,7 +34174,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
           const res = await this.plugin.api.testConnection();
           const label = tr("\u517C\u5BB9 n8n \u7684 webhook", "n8n-compatible webhook");
           if (res.success) {
-            new import_obsidian34.Notice(
+            new import_obsidian35.Notice(
               tr(
                 `${label} \u8FDE\u63A5\u6210\u529F\uFF08${res.durationMs}ms\uFF09`,
                 `${label} connected (${res.durationMs} ms)`
@@ -33874,7 +34185,7 @@ var VideoSummarySettingTab = class extends import_obsidian34.PluginSettingTab {
             const hint = res.hint ? tr(`
 \u5EFA\u8BAE: ${res.hint}`, `
 Suggestion: ${res.hint}`) : "";
-            new import_obsidian34.Notice(
+            new import_obsidian35.Notice(
               tr(
                 `${label} \u8FDE\u63A5\u5931\u8D25: ${res.error || "\u672A\u77E5\u9519\u8BEF"}${hint}`,
                 `${label} connection failed: ${res.error || "unknown error"}${hint}`
@@ -33993,7 +34304,7 @@ Suggestion: ${res.hint}`) : "";
         });
         deleteBtn.onclick = async () => {
           if (this.plugin.settings.webhookProfiles.length <= 1) {
-            new import_obsidian34.Notice(tr("\u81F3\u5C11\u9700\u8981\u4FDD\u7559\u4E00\u4E2A webhook", "Keep at least one webhook"));
+            new import_obsidian35.Notice(tr("\u81F3\u5C11\u9700\u8981\u4FDD\u7559\u4E00\u4E2A webhook", "Keep at least one webhook"));
             return;
           }
           this.plugin.settings.webhookProfiles = this.plugin.settings.webhookProfiles.filter(
@@ -34034,7 +34345,7 @@ Suggestion: ${res.hint}`) : "";
       "sliders-horizontal",
       tr("\u9ED8\u8BA4\u5904\u7406\u65B9\u5F0F", "Default processing")
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u9ED8\u8BA4\u7406\u89E3\u6DF1\u5EA6", "Default depth")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u9ED8\u8BA4\u7406\u89E3\u6DF1\u5EA6", "Default depth")).setDesc(
       tr(
         "\u6781\u901F\u53EA\u8BFB\u5B57\u5E55\uFF1B\u8BC1\u636E\u6A21\u5F0F\u4FDD\u7559\u65F6\u95F4\u8F74\uFF0C\u7B14\u8BB0\u91CC\u7684\u8981\u70B9\u80FD\u8DF3\u56DE\u539F\u8BDD\u3002",
         "Quick reads subtitles only; evidence keeps the timeline so key points link back to the quote."
@@ -34047,7 +34358,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    const visualSetting = new import_obsidian34.Setting(section3).setName(tr("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)")).addDropdown(
+    const visualSetting = new import_obsidian35.Setting(section3).setName(tr("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)")).addDropdown(
       (dropdown) => dropdown.addOption("off", tr("\u5173", "Off")).addOption("lessons", tr("\u6559\u7A0B\u548C\u8BFE\u7A0B", "Tutorials and courses")).addOption("always", tr("\u6BCF\u4E2A\u89C6\u9891", "Every video")).setValue(this.plugin.settings.visualReader).onChange(async (value) => {
         this.plugin.settings.visualReader = value;
         await this.plugin.saveSettings();
@@ -34058,14 +34369,14 @@ Suggestion: ${res.hint}`) : "";
       film: tr("\u80F6\u7247\u683C\uFF0C\u70B9\u5F00\u518D\u770B", "Film frames; open on a click"),
       open: tr("\u76F4\u63A5\u5C55\u5F00", "Open")
     };
-    const screenBlocksSetting = new import_obsidian34.Setting(section3).setName(tr("\u7B14\u8BB0\u91CC\u7684\u753B\u9762", "Frames in the note")).addDropdown((dropdown) => {
+    const screenBlocksSetting = new import_obsidian35.Setting(section3).setName(tr("\u7B14\u8BB0\u91CC\u7684\u753B\u9762", "Frames in the note")).addDropdown((dropdown) => {
       for (const mode of SCREEN_BLOCK_MODES) dropdown.addOption(mode, screenLabels[mode]);
       dropdown.setValue(screenBlockMode(this.plugin.settings.screenBlocks)).onChange(async (value) => {
         this.plugin.settings.screenBlocks = screenBlockMode(value);
         this.plugin.applyScreenBlockStyle();
         await this.plugin.saveSettings();
         for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
-          if (leaf.view instanceof import_obsidian34.MarkdownView) leaf.view.previewMode.rerender(true);
+          if (leaf.view instanceof import_obsidian35.MarkdownView) leaf.view.previewMode.rerender(true);
         }
       });
     });
@@ -34086,7 +34397,7 @@ Suggestion: ${res.hint}`) : "";
       visualSetting.settingEl.show();
       screenBlocksSetting.settingEl.show();
     });
-    new import_obsidian34.Setting(section3).setName(tr("\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B", "Default content type")).addDropdown(
+    new import_obsidian35.Setting(section3).setName(tr("\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B", "Default content type")).addDropdown(
       (dropdown) => dropdown.addOption("auto", tr("\u81EA\u52A8\u8BC6\u522B", "Automatic")).addOption("course", tr("\u8BFE\u7A0B", "Course")).addOption("interview", tr("\u8BBF\u8C08", "Interview")).addOption("tutorial", tr("\u6559\u7A0B", "Tutorial")).addOption("news", tr("\u65B0\u95FB", "News")).addOption("meeting", tr("\u4F1A\u8BAE", "Meeting")).addOption("review", tr("\u8BC4\u6D4B", "Review")).addOption("general", tr("\u901A\u7528", "General")).setValue(this.plugin.settings.defaultContentType).onChange(async (value) => {
         const contentType = value;
         this.plugin.settings.defaultContentType = contentType;
@@ -34098,7 +34409,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u89C2\u770B\u4EF7\u503C\u5224\u65AD", "Worth watching?")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u89C2\u770B\u4EF7\u503C\u5224\u65AD", "Worth watching?")).setDesc(
       tr(
         "\u8F93\u51FA\u503C\u5F97\u89C2\u770B\u3001\u5EFA\u8BAE\u7565\u8BFB\u6216\u53EF\u4EE5\u8DF3\u8FC7\uFF0C\u5E76\u7ED9\u51FA\u9AD8\u4EF7\u503C\u7247\u6BB5\u3002",
         "Say whether a video is worth watching, worth skimming or skippable, with its best segments."
@@ -34110,7 +34421,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u751F\u6210\u5B66\u4E60\u7EC3\u4E60", "Generate learning exercises")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u751F\u6210\u5B66\u4E60\u7EC3\u4E60", "Generate learning exercises")).setDesc(
       tr(
         "\u968F\u7ED3\u679C\u751F\u6210\u95EA\u5361\u3001\u81EA\u6D4B\u9898\u548C\u8D39\u66FC\u89E3\u91CA\u9898\uFF1B\u9ED8\u8BA4\u5173\u95ED\u4EE5\u8282\u7701\u5904\u7406\u6210\u672C\u3002",
         "Add flashcards, quiz questions and Feynman prompts to the result; off by default to save cost."
@@ -34122,13 +34433,13 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u5904\u7406\u6A21\u578B", "Model")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u5904\u7406\u6A21\u578B", "Model")).setDesc(
       tr(
         `\u7531\u540E\u7AEF .env \u91CC\u7684 VS_CHAT_MODEL \u51B3\u5B9A\uFF0C\u6240\u6709\u603B\u7ED3\u6B65\u9AA4\u5171\u7528\u4E00\u4E2A\u6A21\u578B\u3002\u4E0A\u6B21\u68C0\u67E5\uFF1A${this.plugin.settings.aiModel || "\u8FD8\u6CA1\u68C0\u67E5"}\u3002\u6362\u6A21\u578B\uFF1A\u63D2\u4EF6\u88C5\u7684\u540E\u7AEF\u5728\u672C\u9875\u9876\u90E8\u7684\u201C\u6A21\u578B\u201D\u91CC\u6539\uFF1B\u5176\u4ED6\u540E\u7AEF\u6539 .env\uFF0C\u518D\u8FD0\u884C\u4E00\u6B21\u542F\u52A8\u811A\u672C\u3002`,
         `Set by VS_CHAT_MODEL in the backend's .env; every summary step uses this one model. Last check: ${!this.plugin.settings.aiModel ? "not checked yet" : this.plugin.settings.aiModel === BACKEND_DEFAULT_MODEL_LABEL ? "the backend default model" : this.plugin.settings.aiModel}. To change it: for a backend this plugin installed, use Model at the top of this page; otherwise edit .env and run the start script again.`
       )
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u8BF7\u6C42\u8D85\u65F6\u65F6\u95F4", "Request timeout")).addSlider(
+    new import_obsidian35.Setting(section3).setName(tr("\u8BF7\u6C42\u8D85\u65F6\u65F6\u95F4", "Request timeout")).addSlider(
       (slider) => slider.setLimits(1, 30, 1).setValue(this.plugin.settings.timeoutMinutes).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.timeoutMinutes = value;
         this.plugin.reinitializeApi();
@@ -34138,19 +34449,19 @@ Suggestion: ${res.hint}`) : "";
   }
   createOutputSection(containerEl) {
     const { section: section3 } = this.sectionCard(containerEl, "folder", tr("\u7B14\u8BB0", "Notes"));
-    new import_obsidian34.Setting(section3).setName(tr("\u9ED8\u8BA4\u8BED\u8A00", "Default language")).addDropdown(
+    new import_obsidian35.Setting(section3).setName(tr("\u9ED8\u8BA4\u8BED\u8A00", "Default language")).addDropdown(
       (dropdown) => dropdown.addOption("zh", "\u4E2D\u6587").addOption("en", tr("\u82F1\u6587", "English")).addOption("ja", tr("\u65E5\u6587", "Japanese")).setValue(this.plugin.settings.defaultLanguage).onChange(async (value) => {
         this.plugin.settings.defaultLanguage = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u81EA\u52A8\u4FDD\u5B58", "Save automatically")).addToggle(
+    new import_obsidian35.Setting(section3).setName(tr("\u81EA\u52A8\u4FDD\u5B58", "Save automatically")).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.autoSave).onChange(async (value) => {
         this.plugin.settings.autoSave = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u8F93\u51FA\u6587\u4EF6\u5939", "Output folder")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u8F93\u51FA\u6587\u4EF6\u5939", "Output folder")).setDesc(
       tr(
         "\u65B0\u5EFA\u89C6\u9891\u7B14\u8BB0\u5728\u5E93\u5185\u7684\u76F8\u5BF9\u8DEF\u5F84\uFF1B\u4E0D\u5141\u8BB8 .\u3001.. \u6216\u7EDD\u5BF9\u8DEF\u5F84\u3002",
         "Folder for new video notes, relative to the vault; ., .. and absolute paths are not allowed."
@@ -34163,7 +34474,7 @@ Suggestion: ${res.hint}`) : "";
           await this.plugin.saveSettings();
         } catch {
           text2.setValue(this.plugin.settings.outputFolder);
-          new import_obsidian34.Notice(
+          new import_obsidian35.Notice(
             tr(
               "\u8F93\u51FA\u6587\u4EF6\u5939\u5FC5\u987B\u662F\u5E93\u5185\u7684\u5B89\u5168\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u4E0D\u80FD\u5305\u542B . \u6216 ..\u3002",
               "The output folder must be a safe path inside the vault, without . or .."
@@ -34173,7 +34484,7 @@ Suggestion: ${res.hint}`) : "";
         }
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u89C6\u9891\u7B14\u8BB0\u7528\u9605\u8BFB\u89C6\u56FE\u6253\u5F00", "Open video notes in reading view")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u89C6\u9891\u7B14\u8BB0\u7528\u9605\u8BFB\u89C6\u56FE\u6253\u5F00", "Open video notes in reading view")).setDesc(
       tr(
         "\u5904\u7406\u597D\u7684\u89C6\u9891\u7B14\u8BB0\u6253\u5F00\u65F6\u76F4\u63A5\u663E\u793A\u6392\u597D\u7684\u6837\u5B50\uFF1B\u8981\u6539\u5B57\u65F6\u518D\u5207\u5230\u7F16\u8F91\u3002",
         "A finished video note opens as it reads; switch to editing when you want to change it."
@@ -34184,7 +34495,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u65F6\u95F4\u6233\u5728 Obsidian \u91CC\u64AD\u653E", "Play timestamps in Obsidian")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u65F6\u95F4\u6233\u5728 Obsidian \u91CC\u64AD\u653E", "Play timestamps in Obsidian")).setDesc(
       tr(
         "\u70B9\u89C6\u9891\u7B14\u8BB0\u91CC\u7684\u65F6\u95F4\uFF0C\u5728\u65C1\u8FB9\u7684\u966A\u8BFB\u64AD\u653E\u5668\u91CC\u8DF3\u5230\u90A3\u4E00\u79D2\uFF1B\u6309\u4F4F Cmd/Ctrl \u70B9\u4ECD\u7528\u6D4F\u89C8\u5668\u6253\u5F00\u3002",
         "Clicking a time in a video note plays that second in the read-along beside it; Cmd/Ctrl-click still opens the browser."
@@ -34195,7 +34506,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u6570\u5B57\u7528\u886C\u7EBF", "Serif numbers")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u6570\u5B57\u7528\u886C\u7EBF", "Serif numbers")).setDesc(
       tr(
         "\u4FA7\u680F\u7B14\u8BB0\u5E93\u7684\u603B\u6570\u7528 Didot \u659C\u4F53\uFF0C\u548C\u5176\u4ED6\u63D2\u4EF6\u7684\u7B7E\u540D\u6570\u5B57\u4E00\u81F4\u3002",
         "The library count in the side panel in Didot italic, like the other plugins."
@@ -34207,7 +34518,7 @@ Suggestion: ${res.hint}`) : "";
         this.plugin.app.workspace.getLeavesOfType("video-summary-view").forEach((leaf) => leaf.view.applySignature?.());
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u7B14\u8BB0\u6837\u5F0F\u7C7B", "Note CSS class")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u7B14\u8BB0\u6837\u5F0F\u7C7B", "Note CSS class")).setDesc(
       tr(
         "\u5199\u8FDB\u6BCF\u7BC7\u89C6\u9891\u7B14\u8BB0\u7684 cssclasses\uFF0C\u8BA9\u5E93\u91CC\u7684 CSS \u7247\u6BB5\u7ED9\u5B83\u6362\u6837\u5B50\uFF1B\u63D2\u4EF6\u672C\u8EAB\u4E0D\u5E26\u8FD9\u4E2A\u6837\u5F0F\u3002\u7559\u7A7A\u5C31\u4E0D\u52A0\u3002",
         "Added to each video note's cssclasses so a CSS snippet in your vault can style it; the plugin ships no style for it. Leave empty to add none."
@@ -34218,7 +34529,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u9ED8\u8BA4\u5C5E\u6027", "Default properties")).setDesc(
+    new import_obsidian35.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u9ED8\u8BA4\u5C5E\u6027", "Default properties")).setDesc(
       tr(
         "\u5904\u7406\u6210\u529F\u65F6\u8865\u8FDB\u7B14\u8BB0\uFF0C\u4E00\u884C\u4E00\u4E2A\u201C\u540D\u79F0: \u503C\u201D\u3002\u7B14\u8BB0\u91CC\u5DF2\u6709\u7684\u503C\u4E0D\u8986\u76D6\uFF1Btags \u548C aliases \u4F1A\u5408\u5E76\uFF0C\u591A\u4E2A\u503C\u7528\u9017\u53F7\u9694\u5F00\u3002\u503C\u91CC\u53EF\u4EE5\u7528 {{title}} {{tldr}} {{summary}}\u3002",
         'Added to a note when it is processed, one "name: value" per line. Values the note already has are kept; tags and aliases are merged, with several values separated by commas. Values can use {{title}} {{tldr}} {{summary}}.'
@@ -34231,7 +34542,7 @@ Suggestion: ${res.hint}`) : "";
       area.inputEl.rows = 3;
       area.inputEl.addClass("vs-properties-input");
     });
-    new import_obsidian34.Setting(section3).setName(tr("\u6587\u7AE0\u7684\u6807\u7B7E", "Article tags")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u6587\u7AE0\u7684\u6807\u7B7E", "Article tags")).setDesc(
       tr(
         "\u7C98\u8D34\u7684\u6587\u7AE0\u6216\u6587\u7A3F\uFF08\u6CA1\u6709\u89C6\u9891\u94FE\u63A5\uFF09\u7528\u8FD9\u91CC\u7684\u6807\u7B7E\uFF0C\u4EE3\u66FF\u9ED8\u8BA4\u5C5E\u6027\u91CC\u7684 tags\u3002\u591A\u4E2A\u7528\u9017\u53F7\u9694\u5F00\uFF0C\u7559\u7A7A\u5C31\u4E0D\u52A0\u3002",
         "Pasted articles and transcripts (no video link) get these tags instead of the tags in the default properties. Separate several with commas; leave empty for none."
@@ -34242,7 +34553,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    const styleSetting = new import_obsidian34.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u5199\u4F5C\u98CE\u683C", "Writing style")).setDesc(
+    const styleSetting = new import_obsidian35.Setting(section3).setClass("vs-setting-stacked").setName(tr("\u5199\u4F5C\u98CE\u683C", "Writing style")).setDesc(
       tr(
         "\u544A\u8BC9\u6A21\u578B\u4F60\u60F3\u8981\u7684\u7B14\u8BB0\u5199\u6CD5\uFF1A\u7528\u54EA\u4E9B callout\u3001\u8981\u4E0D\u8981\u9875\u8FB9\u6279\u6CE8\u3001\u5F15\u8BED\u600E\u4E48\u653E\u3002\u4F18\u5148\u4E8E\u9ED8\u8BA4\u5199\u6CD5\uFF0C\u8F7B\u91CF\u6863\u548C\u540E\u7AEF\u90FD\u7528\u3002\u7559\u7A7A\u5C31\u7528\u9ED8\u8BA4\u5199\u6CD5\u3002",
         "How you want notes written: which callouts, margin notes, how quotes look. It is followed over the default way, by the light tier and the backend alike. Leave empty for the default."
@@ -34318,7 +34629,7 @@ Suggestion: ${res.hint}`) : "";
         this.redraw();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("Ithaca \u624B\u8D26\u5916\u89C2", "Ithaca notebook look")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("Ithaca \u624B\u8D26\u5916\u89C2", "Ithaca notebook look")).setDesc(
       tr(
         "\u89C6\u9891\u7B14\u8BB0\u7528\u80F6\u7247\u9875\u7709\u3001\u76F8\u7247\u5899\u3001\u90AE\u6233\u3001\u4FBF\u5229\u8D34\u548C\u7EA2\u8272\u65F6\u95F4\u6233\uFF1B\u53EA\u6539\u89C6\u9891\u7B14\u8BB0\u3002\u914D Ithaca \u4E3B\u9898\u65F6\u5B57\u4F53\u548C\u7EB8\u8272\u6700\u5B8C\u6574\u3002",
         "Video notes get a film header, a photo wall, postmarks, pinned notes and red timestamps; other notes are untouched. With the Ithaca theme the fonts and paper are complete."
@@ -34330,7 +34641,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u53EA\u4FDD\u7559\u6307\u5411\u5DF2\u6709\u7B14\u8BB0\u7684\u53CC\u94FE", "Keep only links to existing notes")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u53EA\u4FDD\u7559\u6307\u5411\u5DF2\u6709\u7B14\u8BB0\u7684\u53CC\u94FE", "Keep only links to existing notes")).setDesc(
       tr(
         "\u7B14\u8BB0\u91CC\u7684 [[\u53CC\u94FE]] \u6307\u5411\u5E93\u91CC\u6CA1\u6709\u7684\u7B14\u8BB0\u65F6\uFF0C\u6539\u6210\u7EAF\u6587\u5B57\u3002",
         "A [[link]] in the note that points to a note your vault does not have becomes plain text."
@@ -34341,7 +34652,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u4E3B\u9898\u6807\u8BB0", "Theme marks")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u4E3B\u9898\u6807\u8BB0", "Theme marks")).setDesc(
       tr(
         "\u7ED9\u8BA4\u8BC6\u8FD9\u4E9B\u7C7B\u7684\u4E3B\u9898\u7528\uFF1A\u4E00\u53E5\u8BDD\u7ED3\u8BBA\u653E\u6210\u526F\u9898\uFF08ih-sub\uFF09\uFF0C\u5708\u51FA\u7B2C\u4E00\u4E2A ==\u91CD\u70B9==\uFF08ih-circ\uFF09\uFF0Cstatus \u4E3A \u2705 \u7684\u7B14\u8BB0\u76D6\u5370\u7AE0\uFF08ih-stamp-done\uFF09\u3002\u9875\u9762\u4E0A\u5DF2\u6709\u7684\u526F\u9898\u3001\u5708\u548C\u5370\u7AE0\u4FDD\u7559\u4E0D\u52A8\u3002\u63D2\u4EF6\u672C\u8EAB\u4E0D\u5E26\u8FD9\u4E9B\u6837\u5F0F\u3002",
         "For themes that style these classes: the one-line takeaway as a subtitle (ih-sub), a circle around the first ==highlight== (ih-circ), and a stamp on notes whose status is \u2705 (ih-stamp-done). A subtitle, circle or stamp already on the page is kept. The plugin ships no style for them."
@@ -34353,7 +34664,7 @@ Suggestion: ${res.hint}`) : "";
       })
     );
     const quoteState = editableState(this.plugin.settings, "readerQuoteTemplate");
-    const quoteSetting = new import_obsidian34.Setting(section3).setName(tr("\u6587\u7A3F\u5F15\u7528\u683C\u5F0F", "Transcript quote format")).setDesc(
+    const quoteSetting = new import_obsidian35.Setting(section3).setName(tr("\u6587\u7A3F\u5F15\u7528\u683C\u5F0F", "Transcript quote format")).setDesc(
       tr(
         "\u5728\u9605\u8BFB\u5668\u91CC\u53F3\u952E\u4E00\u6BB5\u6587\u7A3F\u201C\u590D\u5236\u5F15\u7528\u201D\u201C\u63D2\u5165\u5230\u7B14\u8BB0\u201D\u6216\u628A\u5B83\u62D6\u8FDB\u7B14\u8BB0\u65F6\u4F7F\u7528\u3002\u53EF\u7528 {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}\uFF0C\\n \u8868\u793A\u6362\u884C\u3002",
         "Used when you right-click a transcript line in Reader to copy a quote or insert it into a note, or drag it into a note. Available: {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}; \\n is a line break."
@@ -34421,13 +34732,13 @@ Suggestion: ${res.hint}`) : "";
       text: tr("\u4E00\u952E\u603B\u7ED3\u914D\u7F6E", "Quick summary settings"),
       cls: "vs-subsection-title"
     });
-    new import_obsidian34.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8BED\u8A00", "Summary language")).addDropdown(
+    new import_obsidian35.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8BED\u8A00", "Summary language")).addDropdown(
       (dropdown) => dropdown.addOption("zh", "\u4E2D\u6587").addOption("en", tr("\u82F1\u6587", "English")).addOption("ja", tr("\u65E5\u6587", "Japanese")).setValue(this.plugin.settings.quickSummaryOptions.language).onChange(async (value) => {
         this.plugin.settings.quickSummaryOptions.language = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8D85\u65F6\u65F6\u95F4", "Summary timeout")).addSlider(
+    new import_obsidian35.Setting(summarySubsection).setName(tr("\u603B\u7ED3\u8D85\u65F6\u65F6\u95F4", "Summary timeout")).addSlider(
       (slider) => slider.setLimits(1, 30, 1).setValue(this.plugin.settings.quickSummaryOptions.timeoutMinutes).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.quickSummaryOptions.timeoutMinutes = value;
         await this.plugin.saveSettings();
@@ -34438,13 +34749,13 @@ Suggestion: ${res.hint}`) : "";
       text: tr("\u4E00\u952E\u63D0\u53D6\u6587\u7A3F\u914D\u7F6E", "Quick transcript settings"),
       cls: "vs-subsection-title"
     });
-    new import_obsidian34.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8BED\u8A00", "Transcript language")).addDropdown(
+    new import_obsidian35.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8BED\u8A00", "Transcript language")).addDropdown(
       (dropdown) => dropdown.addOption("zh", "\u4E2D\u6587").addOption("en", tr("\u82F1\u6587", "English")).addOption("ja", tr("\u65E5\u6587", "Japanese")).setValue(this.plugin.settings.quickTranscriptOptions.language).onChange(async (value) => {
         this.plugin.settings.quickTranscriptOptions.language = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8D85\u65F6\u65F6\u95F4", "Transcript timeout")).addSlider(
+    new import_obsidian35.Setting(transcriptSubsection).setName(tr("\u6587\u7A3F\u8D85\u65F6\u65F6\u95F4", "Transcript timeout")).addSlider(
       (slider) => slider.setLimits(1, 30, 1).setValue(this.plugin.settings.quickTranscriptOptions.timeoutMinutes).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.quickTranscriptOptions.timeoutMinutes = value;
         await this.plugin.saveSettings();
@@ -34453,25 +34764,25 @@ Suggestion: ${res.hint}`) : "";
   }
   createFileProcessingSection(containerEl) {
     const { section: section3 } = this.sectionCard(containerEl, "files", tr("\u6587\u4EF6\u4E0E\u547D\u540D", "Files and names"));
-    new import_obsidian34.Setting(section3).setName(tr("\u5904\u7406\u540E\u81EA\u52A8\u91CD\u547D\u540D", "Rename after processing")).addToggle(
+    new import_obsidian35.Setting(section3).setName(tr("\u5904\u7406\u540E\u81EA\u52A8\u91CD\u547D\u540D", "Rename after processing")).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.autoRenameEnabled).onChange(async (value) => {
         this.plugin.settings.autoRenameEnabled = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u91CD\u547D\u540D\u51B2\u7A81\u7B56\u7565", "Name clash")).addDropdown(
+    new import_obsidian35.Setting(section3).setName(tr("\u91CD\u547D\u540D\u51B2\u7A81\u7B56\u7565", "Name clash")).addDropdown(
       (drop) => drop.addOption("append-number", tr("\u8FFD\u52A0\u7F16\u53F7", "Add a number")).addOption("append-date", tr("\u8FFD\u52A0\u65E5\u671F", "Add the date")).addOption("skip", tr("\u8DF3\u8FC7", "Skip")).setValue(this.plugin.settings.renameConflictStrategy).onChange(async (v) => {
         this.plugin.settings.renameConflictStrategy = v;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u6279\u91CF\u5904\u7406\u5E76\u53D1\u6570", "Batch parallelism")).addSlider(
+    new import_obsidian35.Setting(section3).setName(tr("\u6279\u91CF\u5904\u7406\u5E76\u53D1\u6570", "Batch parallelism")).addSlider(
       (slider) => slider.setLimits(1, 10, 1).setValue(this.plugin.settings.batchConcurrency).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.batchConcurrency = value;
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u6210\u529F\u72B6\u6001\u503C", "Success status")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u6210\u529F\u72B6\u6001\u503C", "Success status")).setDesc(
       tr(
         "\u5904\u7406\u6210\u529F\u540E\u5199\u8FDB status\u3002\u63D2\u4EF6\u81EA\u5DF1\u7684\u72B6\u6001\u53E6\u8BB0\u5728 video_summary_status\uFF0C\u6240\u4EE5\u8FD9\u91CC\u53EF\u4EE5\u586B\u4F60\u5E93\u91CC\u201C\u5F85\u6574\u7406\u201D\u7684\u6807\u8BB0\uFF0C\u4F8B\u5982 \u274C\u3002",
         `Written to status after a note is processed. The plugin keeps its own state in video_summary_status, so this can be your vault's "to review" mark, such as \u274C.`
@@ -34480,7 +34791,7 @@ Suggestion: ${res.hint}`) : "";
       (text2) => text2.setPlaceholder(tr("\u4F8B\u5982 success", "For example success")).setValue(this.plugin.settings.successStatusValue ?? "success").onChange(async (value) => {
         const normalized = normalizeSuccessStatusValue(value);
         if (normalized !== value.trim()) {
-          new import_obsidian34.Notice(
+          new import_obsidian35.Notice(
             tr(
               "\u6210\u529F\u72B6\u6001\u4E0D\u80FD\u7528\u5F85\u5904\u7406\u3001\u5904\u7406\u4E2D\u3001\u5931\u8D25\u6216\u6392\u9664\u7684\u6807\u8BB0\uFF0C\u5DF2\u6062\u590D\u4E3A success",
               "The success status cannot be a pending, processing, failed or excluded value; reset to success"
@@ -34507,7 +34818,7 @@ Suggestion: ${res.hint}`) : "";
     });
     const keys = this.plugin.settings.payloadKeys;
     const createKeySetting = (name, key) => {
-      new import_obsidian34.Setting(section3).setName(name).addText(
+      new import_obsidian35.Setting(section3).setName(name).addText(
         (text2) => text2.setPlaceholder(DEFAULT_SETTINGS.payloadKeys[key]).setValue(keys[key]).onChange(async (value) => {
           keys[key] = value.trim() || DEFAULT_SETTINGS.payloadKeys[key];
           this.plugin.api.setPayloadKeys(keys);
@@ -34529,14 +34840,14 @@ Suggestion: ${res.hint}`) : "";
       "wrench",
       tr("\u7F13\u5B58\u4E0E\u8C03\u8BD5", "Cache and debugging")
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u8C03\u8BD5\u6A21\u5F0F", "Debug mode")).addToggle(
+    new import_obsidian35.Setting(section3).setName(tr("\u8C03\u8BD5\u6A21\u5F0F", "Debug mode")).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.enableDebugMode).onChange(async (value) => {
         this.plugin.settings.enableDebugMode = value;
         this.plugin.api.setDebug(!!value);
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u5904\u7406\u524D\u540E\u7AEF\u81EA\u68C0", "Check the backend before processing")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u5904\u7406\u524D\u540E\u7AEF\u81EA\u68C0", "Check the backend before processing")).setDesc(
       tr(
         "\u540E\u7AEF\u4E0D\u53EF\u8FBE\u65F6\u5148\u63D0\u793A\uFF0C\u53E6\u4E00\u4E2A\u540E\u7AEF\u53EF\u7528\u65F6\u5EFA\u8BAE\u5207\u6362\u3002",
         "Warns when the backend is unreachable and suggests the other one if it works."
@@ -34547,7 +34858,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian34.Setting(section3).setName(tr("\u77ED\u94FE\u81EA\u52A8\u5C55\u5F00", "Expand short links")).setDesc(
+    new import_obsidian35.Setting(section3).setName(tr("\u77ED\u94FE\u81EA\u52A8\u5C55\u5F00", "Expand short links")).setDesc(
       tr(
         "\u628A b23.tv\u3001v.douyin.com\u3001xhslink.com \u7B49\u77ED\u94FE\u6362\u6210\u6700\u7EC8\u94FE\u63A5\u518D\u53D1\u9001\uFF0C\u51CF\u5C11\u4E0B\u8F7D\u5931\u8D25\u3002",
         "Sends the final link instead of b23.tv, v.douyin.com, xhslink.com and other short links, so fewer downloads fail."
@@ -34559,7 +34870,7 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    const historyLimitSetting = new import_obsidian34.Setting(section3).setName(tr("\u5904\u7406\u5386\u53F2\u4E0A\u9650", "History limit")).setDesc(
+    const historyLimitSetting = new import_obsidian35.Setting(section3).setName(tr("\u5904\u7406\u5386\u53F2\u4E0A\u9650", "History limit")).setDesc(
       tr(
         `${this.plugin.settings.historyLimit ?? 300} \u6761`,
         `${this.plugin.settings.historyLimit ?? 300} entries`
@@ -34573,14 +34884,14 @@ Suggestion: ${res.hint}`) : "";
     );
     const cacheSubsection = section3.createDiv({ cls: "vs-subsection" });
     cacheSubsection.createDiv({ text: tr("\u7F13\u5B58\u914D\u7F6E", "Cache"), cls: "vs-subsection-title" });
-    const cacheStatusSetting = new import_obsidian34.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u72B6\u6001", "Cache status")).addButton(
+    const cacheStatusSetting = new import_obsidian35.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u72B6\u6001", "Cache status")).addButton(
       (button) => button.setButtonText(tr("\u{1F4CA} \u67E5\u770B\u72B6\u6001", "\u{1F4CA} Show status")).setClass("cache-status-btn").onClick(async () => {
         try {
           const stats = this.plugin.api.getCacheStats();
           await this.showCachePreviewModal(stats);
         } catch (error) {
           console.error("\u83B7\u53D6\u7F13\u5B58\u7EDF\u8BA1\u5931\u8D25:", error);
-          new import_obsidian34.Notice(
+          new import_obsidian35.Notice(
             tr(
               `\u274C \u83B7\u53D6\u7F13\u5B58\u7EDF\u8BA1\u5931\u8D25: ${errorMessage(error)}`,
               `\u274C Could not read cache statistics: ${errorMessage(error)}`
@@ -34591,7 +34902,7 @@ Suggestion: ${res.hint}`) : "";
       })
     );
     cacheStatusSetting.controlEl.addClass("cache-setting-item");
-    const enableCacheSetting = new import_obsidian34.Setting(cacheSubsection).setName(tr("\u542F\u7528\u7F13\u5B58", "Use the cache")).setDesc(
+    const enableCacheSetting = new import_obsidian35.Setting(cacheSubsection).setName(tr("\u542F\u7528\u7F13\u5B58", "Use the cache")).setDesc(
       tr(
         "\u7F13\u5B58\u5DF2\u5904\u7406\u7684\u89C6\u9891\u7ED3\u679C\uFF0C\u907F\u514D\u91CD\u590D\u8C03\u7528API\uFF08\u8282\u7701\u8D39\u7528\uFF09",
         "Keep processed results to avoid calling the API again (saves money)"
@@ -34601,14 +34912,14 @@ Suggestion: ${res.hint}`) : "";
         this.plugin.settings.enableCache = value;
         this.plugin.api.setCacheEnabled(value);
         await this.plugin.saveSettings();
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           value ? tr("\u2705 \u7F13\u5B58\u5DF2\u542F\u7528", "\u2705 Cache on") : tr("\u274C \u7F13\u5B58\u5DF2\u7981\u7528", "\u274C Cache off"),
           2e3
         );
       })
     );
     enableCacheSetting.controlEl.addClass("cache-setting-item");
-    const expirySetting = new import_obsidian34.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u8FC7\u671F\u65F6\u95F4", "Cache expiry")).setDesc(
+    const expirySetting = new import_obsidian35.Setting(cacheSubsection).setName(tr("\u7F13\u5B58\u8FC7\u671F\u65F6\u95F4", "Cache expiry")).setDesc(
       tr(
         `${this.plugin.settings.cacheExpiryDays ?? 30} \u5929`,
         `${this.plugin.settings.cacheExpiryDays ?? 30} days`
@@ -34637,7 +34948,7 @@ Suggestion: ${res.hint}`) : "";
       try {
         this.plugin.api.cleanupCache();
         const stats = this.plugin.api.getCacheStats();
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             `\u{1F9F9} \u5DF2\u6E05\u7406\u8FC7\u671F\u7F13\u5B58\uFF0C\u5F53\u524D\u7F13\u5B58 ${stats.size} \u9879`,
             `\u{1F9F9} Removed expired entries; ${stats.size} left`
@@ -34646,7 +34957,7 @@ Suggestion: ${res.hint}`) : "";
         );
       } catch (error) {
         console.error("\u6E05\u7406\u8FC7\u671F\u7F13\u5B58\u5931\u8D25:", error);
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(
             `\u274C \u6E05\u7406\u8FC7\u671F\u7F13\u5B58\u5931\u8D25: ${errorMessage(error)}`,
             `\u274C Could not remove expired entries: ${errorMessage(error)}`
@@ -34675,10 +34986,10 @@ Suggestion: ${res.hint}`) : "";
       if (confirmed) {
         try {
           this.plugin.api.clearCache();
-          new import_obsidian34.Notice(tr("\u{1F5D1}\uFE0F \u5DF2\u6E05\u7A7A\u6240\u6709\u7F13\u5B58", "\u{1F5D1}\uFE0F Cache cleared"), 3e3);
+          new import_obsidian35.Notice(tr("\u{1F5D1}\uFE0F \u5DF2\u6E05\u7A7A\u6240\u6709\u7F13\u5B58", "\u{1F5D1}\uFE0F Cache cleared"), 3e3);
         } catch (error) {
           console.error("\u6E05\u7A7A\u7F13\u5B58\u5931\u8D25:", error);
-          new import_obsidian34.Notice(
+          new import_obsidian35.Notice(
             tr(
               `\u274C \u6E05\u7A7A\u7F13\u5B58\u5931\u8D25: ${errorMessage(error)}`,
               `\u274C Could not clear the cache: ${errorMessage(error)}`
@@ -34717,7 +35028,7 @@ Suggestion: ${res.hint}`) : "";
    * 显示缓存预览模态框
    */
   async showCachePreviewModal(stats) {
-    const modal = new import_obsidian35.Modal(this.app);
+    const modal = new import_obsidian36.Modal(this.app);
     modal.modalEl.addClass("ap", "ap-modal");
     modal.titleEl.setText(tr("\u{1F4CA} \u7F13\u5B58\u9884\u89C8", "\u{1F4CA} Cache preview"));
     const { contentEl } = modal;
@@ -34728,7 +35039,7 @@ Suggestion: ${res.hint}`) : "";
         await renderModalContent(contentEl, newStats);
       } catch (error) {
         console.error("\u274C \u5237\u65B0\u6A21\u6001\u6846\u5185\u5BB9\u5931\u8D25:", error);
-        new import_obsidian34.Notice(
+        new import_obsidian35.Notice(
           tr(`\u274C \u5237\u65B0\u5931\u8D25: ${errorMessage(error)}`, `\u274C Could not refresh: ${errorMessage(error)}`),
           5e3
         );
@@ -34736,9 +35047,9 @@ Suggestion: ${res.hint}`) : "";
     };
     const renderModalContent = async (container, currentStats) => {
       const statsSection = container.createDiv({ cls: "cache-preview-stats" });
-      const addStatCard = (title, value, valueClass = "") => {
+      const addStatCard = (title2, value, valueClass = "") => {
         const card = statsSection.createDiv({ cls: "stat-card" });
-        card.createDiv({ cls: "stat-title", text: title });
+        card.createDiv({ cls: "stat-title", text: title2 });
         card.createDiv({
           cls: `stat-value${valueClass ? ` ${valueClass}` : ""}`,
           text: value
@@ -34754,7 +35065,7 @@ Suggestion: ${res.hint}`) : "";
       addStatCard(tr("\u603B\u5927\u5C0F", "Total size"), this.formatBytes(currentStats.totalSize));
       if (currentStats.size > 0) {
         const previewSection = container.createDiv({ cls: "cache-preview-content" });
-        new import_obsidian34.Setting(previewSection).setName(tr("\u7F13\u5B58\u5185\u5BB9\u9884\u89C8", "Cache contents")).setHeading();
+        new import_obsidian35.Setting(previewSection).setName(tr("\u7F13\u5B58\u5185\u5BB9\u9884\u89C8", "Cache contents")).setHeading();
         await this.showCacheContentPreview(previewSection);
       } else {
         const emptySection = container.createDiv({ cls: "cache-empty-section" });
@@ -34840,12 +35151,12 @@ Suggestion: ${res.hint}`) : "";
           try {
             await this.plugin.api.removeCacheItem(item.url, item.mode, item.language);
             itemEl.remove();
-            new import_obsidian34.Notice(
+            new import_obsidian35.Notice(
               tr(`\u2705 \u5DF2\u5220\u9664\u7F13\u5B58\u9879: ${item.url}`, `\u2705 Removed cache entry: ${item.url}`),
               3e3
             );
           } catch (error) {
-            new import_obsidian34.Notice(
+            new import_obsidian35.Notice(
               tr(
                 `\u274C \u5220\u9664\u5931\u8D25: ${errorMessage(error)}`,
                 `\u274C Could not delete: ${errorMessage(error)}`
@@ -34902,13 +35213,13 @@ Suggestion: ${res.hint}`) : "";
   /**
    * 获取语言标签
    */
-  getLanguageLabel(language) {
+  getLanguageLabel(language2) {
     const languageLabels = {
       zh: "\u4E2D\u6587",
       en: tr("\u82F1\u6587", "English"),
       ja: tr("\u65E5\u6587", "Japanese")
     };
-    return languageLabels[language] || language;
+    return languageLabels[language2] || language2;
   }
   /**
    * 格式化时间

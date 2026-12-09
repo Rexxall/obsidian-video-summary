@@ -732,11 +732,18 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
   }
 
   const queued = await ctx.plugin.jobService.submit(drafts, ctx.submitOptions());
+  // Links that need a backend nobody set up stay in the box, next to the card that says why.
+  const away = ctx.plugin.jobs.turnedAway();
+  if (queued === 0 && away) {
+    ctx.state.tab = 'jobs';
+    ctx.renderPanels();
+    return;
+  }
   if (queued > 0) {
-    input.value = '';
+    input.value = away?.urls.join('\n') ?? '';
     fields.transcript.value = '';
     fields.localFile.value = '';
-    ctx.state.inputDraft = '';
+    ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = '';
     ctx.state.localFileDraft = '';
     input.dispatchEvent(new Event('input'));

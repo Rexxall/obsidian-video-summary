@@ -22,6 +22,12 @@ import { normalizeRemoteCoverUrl, platformLabel } from '../../core/NoteIndex';
 import { openSettings } from './ActionBar';
 import { readableLive } from '../liveText';
 import { captureShortcut, linkWantsPageCapture } from '../../core/LiteRunner';
+import {
+  modelWaitLabel,
+  noBackendHint,
+  renderModelWait,
+  renderNoBackendCard,
+} from './NoBackendCard';
 
 import { fire } from '../../utils/fire';
 import { errorMessage } from '../../utils/errors';
@@ -37,6 +43,9 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
   const finished = jobs.filter(
     (job) => job.state === 'success' || job.state === 'error' || job.state === 'cancelled',
   );
+
+  const away = ctx.plugin.jobs.turnedAway();
+  if (away) renderNoBackendCard(container, ctx, away);
 
   if (active.length + review.length > 0) {
     section(
@@ -149,23 +158,33 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
     }
   }
 
-  if (active.length === 0 && review.length === 0 && historyRows.length === 0) {
+  if (!away && active.length === 0 && review.length === 0 && historyRows.length === 0) {
     const demo = {
-      label: tr('看示例笔记', 'See an example note'),
+      label: tr('看示例笔记', 'See an example note', 'サンプルノートを見る'),
       run: () => void ctx.plugin.openDemoNote(),
     };
     if (!ctx.plugin.hasBackend()) {
       emptyState(
         container,
         'plug-zap',
-        tr('还没连上后端', 'No backend connected yet'),
+        tr('还没连上后端', 'No backend connected yet', 'バックエンド未接続'),
         undefined,
         {
-          label: tr('打开首次配置', 'Open first-run setup'),
+          label: tr('打开首次配置', 'Open first-run setup', '初回設定を開く'),
           run: () => ctx.plugin.openSettingsPage(),
         },
         demo,
       );
+      // The ways without a backend, between the title and the buttons.
+      const empty = container.lastElementChild;
+      const actions = empty?.querySelector('.vs-empty-actions');
+      if (
+        ctx.plugin.settings.liteTierEnabled !== false &&
+        empty instanceof HTMLElement &&
+        actions
+      ) {
+        empty.insertBefore(noBackendHint(empty), actions);
+      }
     } else {
       emptyState(
         container,
@@ -225,13 +244,14 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
   // n8n 是一次性请求拿不到中间态，这里就只说"处理中"，不编造阶段
   statusPill(side, job.state === 'queued' ? 'queued' : 'running', {
     label:
-      job.state === 'queued'
+      modelWaitLabel(job) ??
+      (job.state === 'queued'
         ? ctx.plugin.jobs.isHeld()
           ? tr('等待后端', 'Waiting for backend')
           : tr('排队中', 'Queued')
-        : job.stageLabel || tr('处理中', 'Processing'),
+        : job.stageLabel || tr('处理中', 'Processing')),
     title:
-      job.stageLabel || job.lite
+      job.stageLabel || job.lite || job.waitsForModel
         ? undefined
         : tr(
             '该后端不上报处理阶段，仅显示计时',
@@ -253,6 +273,8 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
     cls: `vs-progress-fill${job.progress === undefined ? ' is-indeterminate' : ''}`,
   });
   if (job.progress !== undefined) fill.style.width = `${Math.round(job.progress * 100)}%`;
+
+  if (job.state === 'queued' && job.waitsForModel) renderModelWait(card, ctx);
 
   // Held for a backend that is off, though the extension could send this one with captions.
   if (

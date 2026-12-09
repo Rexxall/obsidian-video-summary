@@ -8,6 +8,9 @@ All notable changes to this project are documented here.
 - **Settings are grouped by what you are deciding:** what notes say, where they go and how they open, the Ithaca theme, and Advanced. Nothing was removed; timeouts, parallelism, cache and the browser extension moved into Advanced.
 - **The writing style folds to one line** ("Ithaca notebook preset, edited") until you click **Edit**.
 - **Right-click a part of a video note to change its setting.** In Live Preview and source mode the editor menu offers, for example, **Change the quote format…** or **Change how this is written…**; in reading view a small menu does the same. Links and selected text keep their usual menus.
+- **A link with no backend set up no longer leaves a waiting job and an empty note.** The side panel shows a card instead: **Get the extension** (Chrome, Edge or Brave; the shortcut on the video page sends the captions), **Paste a transcript**, or **Set up backend**, with **Choose a model** first when none is ready. Once a backend has been set up, jobs wait for it as before.
+- **A pasted transcript with no summary model says that is all it needs,** with **Choose a model**, and starts by itself on the light tier once one is chosen.
+- **The empty side panel mentions the ways without a backend:** paste a transcript, or use the browser extension (linked).
 
 ## 2.17.0
 
