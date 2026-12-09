@@ -86,6 +86,12 @@ export function describeTurnedAway(
 
 /** Two turned-away sets as one card: notes turned away in a row (a batch, several clicks). */
 export function mergeTurnedAway(a: TurnedAway, b: TurnedAway): TurnedAway {
+  // The same note clicked again is still one item.
+  const seen =
+    b.urls.length + b.files.length > 0 &&
+    b.urls.every((url) => a.urls.includes(url)) &&
+    b.files.every((file) => a.files.includes(file));
+  if (seen) return a;
   const merged: TurnedAway = {
     count: a.count + b.count,
     local: a.local || b.local,
@@ -98,6 +104,11 @@ export function mergeTurnedAway(a: TurnedAway, b: TurnedAway): TurnedAway {
   if (a.infoOnly && b.infoOnly) merged.infoOnly = true;
   if (a.modelFree && b.modelFree) merged.modelFree = true;
   return merged;
+}
+
+/** The local file field is one line: names separated by commas, each once. */
+export function localFilesField(away: TurnedAway | null): string {
+  return [...new Set(away?.files ?? [])].join(', ');
 }
 
 export type NoBackendAction = 'model' | 'extension' | 'paste' | 'backend';
@@ -119,4 +130,9 @@ export function noBackendActions(away: TurnedAway, modelReady: boolean): NoBacke
   if (paths.length === 0) return ['backend'];
   if (!modelReady) return ['model', paths[0], 'backend'];
   return [...paths, 'backend'];
+}
+
+/** Whether the card for these offers Choose a model while no model is ready. */
+export function asksForModel(away: TurnedAway): boolean {
+  return noBackendActions(away, away.modelFree === true).includes('model');
 }

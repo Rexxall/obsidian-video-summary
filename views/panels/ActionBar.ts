@@ -12,6 +12,7 @@ import {
 } from '../ui';
 import { platformLabel } from '../../core/NoteIndex';
 import { expandParts, isAbsoluteLocalPath, parseInput } from '../../core/InputParser';
+import { localFilesField } from '../../core/NoBackendPaths';
 import { FolderSelectModal } from '../../modals/FolderSelectModal';
 import {
   ProcessingDepth,
@@ -744,7 +745,7 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
   if (queued > 0) {
     input.value = away?.urls.join('\n') ?? '';
     fields.transcript.value = '';
-    fields.localFile.value = away?.files.join('\n') ?? '';
+    fields.localFile.value = localFilesField(away);
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = '';
     ctx.state.localFileDraft = fields.localFile.value;
@@ -768,7 +769,7 @@ function sentText(sent: number, waiting: number): string {
     return tr(
       `已提交 ${sent} 个任务`,
       sent === 1 ? 'Sent 1 job' : `Sent ${sent} jobs`,
-      `${sent} 件送信しました`,
+      `${sent} 件を送信しました`,
     );
   }
   if (sent === 0) {
@@ -781,7 +782,7 @@ function sentText(sent: number, waiting: number): string {
   return tr(
     `已提交 ${sent} 个，${waiting} 个等总结模型`,
     `Sent ${sent}; ${waiting} ${waiting === 1 ? 'waits' : 'wait'} for a model`,
-    `${sent} 件送信、${waiting} 件はモデル待ち`,
+    `${sent} 件を送信、${waiting} 件はモデル待ちです`,
   );
 }
 

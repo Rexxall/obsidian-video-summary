@@ -18,10 +18,10 @@ import {
 import { Job, JobProgress, JobStore } from './JobStore';
 import { type LiteVideoMeta, linkWantsPageCapture, liteDecision, runLiteJob } from './LiteRunner';
 import {
+  asksForModel,
   backendNeverSetUp,
   describeTurnedAway,
   mergeTurnedAway,
-  noBackendActions,
   routeJob,
 } from './NoBackendPaths';
 import { kitChat } from './LiteChat';
@@ -128,7 +128,7 @@ export class JobService {
     const away = this.store.turnedAway();
     return (
       this.store.waitingForModel().length > 0 ||
-      (!!away && noBackendActions(away, false).includes('model') && !this.plugin.liteReady())
+      (!!away && asksForModel(away) && !this.plugin.liteReady())
     );
   }
 
@@ -404,7 +404,7 @@ export class JobService {
             ),
     });
     const button = box.createEl('button', {
-      text: tr('看办法', 'See options', '方法を見る'),
+      text: tr('查看办法', 'See options', '方法を見る'),
       attr: { type: 'button' },
     });
     button.addEventListener('click', (event) => {

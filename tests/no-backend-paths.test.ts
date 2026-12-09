@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import {
   CAPTURE_STORE_URL,
   backendNeverSetUp,
+  asksForModel,
   describeTurnedAway,
+  localFilesField,
   mergeTurnedAway,
   noBackendActions,
   routeJob,
@@ -157,4 +159,41 @@ void test('notes turned away one after another add up on one card', () => {
   assert.deepEqual(all.urls, ['https://vimeo.com/76979871', 'https://youtu.be/dQw4w9WgXcQ']);
   assert.deepEqual(all.files, ['a.mp4']);
   assert.equal(all.infoOnly, undefined);
+});
+
+void test('the same note turned away twice in a row counts once', () => {
+  const a = describeTurnedAway([{ url: 'https://vimeo.com/76979871' }], 'summary', {
+    fromNote: true,
+  });
+  const again = mergeTurnedAway(a, a);
+  assert.equal(again.count, 1);
+  assert.deepEqual(again.urls, ['https://vimeo.com/76979871']);
+  const file = describeTurnedAway([{ localFile: 'a.mp4' }], 'summary', { fromNote: true });
+  assert.equal(mergeTurnedAway(mergeTurnedAway(a, file), file).count, 2);
+});
+
+void test('turned-away files go back into the one-line field, comma separated, once each', () => {
+  const away = describeTurnedAway(
+    [
+      { url: 'https://vimeo.com/1', localFile: 'a.mp4' },
+      { url: 'https://vimeo.com/2', localFile: 'a.mp4' },
+      { localFile: 'b.mp4' },
+    ],
+    'summary',
+  );
+  assert.equal(localFilesField(away), 'a.mp4, b.mp4');
+  assert.equal(localFilesField(null), '');
+});
+
+void test('only a card that offers Choose a model waits for one', () => {
+  const link = describeTurnedAway([{ url: 'https://youtu.be/dQw4w9WgXcQ' }], 'summary');
+  assert.equal(asksForModel(link), true);
+  // Transcript-only needs no summary model, so its card never offers one.
+  const modelFree = describeTurnedAway(
+    [{ url: 'https://youtu.be/dQw4w9WgXcQ' }],
+    'transcript-only',
+  );
+  assert.equal(asksForModel(modelFree), false);
+  const other = describeTurnedAway([{ url: 'https://vimeo.com/1' }], 'summary', { fromNote: true });
+  assert.equal(asksForModel(other), false);
 });
