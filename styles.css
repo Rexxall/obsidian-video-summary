@@ -1749,8 +1749,13 @@ body {
   font-size: var(--font-ui-smaller);
   max-width: 100%;
 }
+/* The state word sets the line's min-content, so Start backend wraps before the word is cut;
+   only a panel narrower than the word alone ends it with an ellipsis. */
 .video-summary-view button.vs-backend-line .vs-backend-word {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .video-summary-view button.vs-backend-line .vs-backend-reason {
