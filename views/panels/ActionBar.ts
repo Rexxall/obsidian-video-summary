@@ -218,7 +218,9 @@ function renderBackendLine(root: HTMLElement, ctx: ViewContext) {
     attr: { type: 'button' },
   });
   const dot = status.createSpan({ cls: 'vs-backend-dot' });
-  const label = status.createSpan();
+  // The state word never truncates; only the reason after it does (see styles.css).
+  const label = status.createSpan({ cls: 'vs-backend-word' });
+  const because = status.createSpan({ cls: 'vs-backend-reason' });
   const start = line.createEl('button', {
     cls: 'vs-backend-start',
     text: tr('启动后端', 'Start backend', 'バックエンドを起動'),
@@ -247,13 +249,16 @@ function renderBackendLine(root: HTMLElement, ctx: ViewContext) {
         : snapshot.status === 'starting'
           ? snapshot.step || ''
           : '';
-    label.setText(reason ? `${word} · ${reason}` : word);
+    label.setText(word);
+    because.setText(reason ? `· ${reason}` : '');
+    because.toggle(!!reason);
+    const text = reason ? `${word} · ${reason}` : word;
     status.setAttr(
       'aria-label',
       tr(
-        `${label.getText()}，打开后端体检`,
-        `${label.getText()}; open the backend check-up`,
-        `${label.getText()}。バックエンドの診断を開く`,
+        `${text}，打开后端体检`,
+        `${text}; open the backend check-up`,
+        `${text}。バックエンドの診断を開く`,
       ),
     );
     start.toggle(

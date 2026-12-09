@@ -1725,11 +1725,19 @@ body {
   margin: 2px 0 10px;
   min-height: 24px;
 }
+/* The row wraps: when the state word and Start backend do not fit side by side (Japanese at
+   290 px), the button drops to its own row. The line's base width is its min-content, the dot
+   and the state word, so only that decides the wrap; the reason after it truncates. */
+.video-summary-view .vs-backend-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
 .video-summary-view button.vs-backend-line {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
+  width: min-content;
   min-width: 0;
   height: auto;
   margin: 0;
@@ -1741,10 +1749,21 @@ body {
   font-size: var(--font-ui-smaller);
   max-width: 100%;
 }
-.video-summary-view button.vs-backend-line > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.video-summary-view button.vs-backend-line .vs-backend-word {
+  flex: none;
   white-space: nowrap;
+}
+.video-summary-view button.vs-backend-line .vs-backend-reason {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: -2px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  text-align: left;
+  white-space: normal;
+  word-break: break-all;
 }
 .video-summary-view button.vs-backend-line:hover {
   color: var(--vs-ink);
@@ -2122,6 +2141,45 @@ body {
 .video-summary-view .vs-job-side button.vs-icon-btn {
   width: 20px;
   height: 20px;
+}
+/* Platform, tier and elapsed time each stay whole: they move to the next line together. */
+.video-summary-view .vs-job-sub > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A narrow panel: the status pill gets its own row under the title, so a long one (文字起こしを
+   読み込み中) never squeezes the title to nothing; the cancel button stays top right. */
+@container vs-view (max-width: 360px) {
+  .video-summary-view .vs-job-body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 10px;
+    row-gap: 6px;
+  }
+  .video-summary-view .vs-job-body > .vs-thumb {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .video-summary-view .vs-job-body > .vs-job-info {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .video-summary-view .vs-job-body > .vs-job-side {
+    display: contents;
+  }
+  .video-summary-view .vs-job-side > .vs-pill {
+    grid-column: 2 / span 2;
+    grid-row: 2;
+    justify-self: start;
+    max-width: 100%;
+  }
+  .video-summary-view .vs-job-side > button.vs-icon-btn {
+    grid-column: 3;
+    grid-row: 1;
+  }
 }
 .video-summary-view .vs-job-actions {
   display: flex;
