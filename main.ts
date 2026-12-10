@@ -3289,6 +3289,8 @@ export default class VideoSummaryPlugin extends Plugin {
       // The browser extension sends the captions it read from the YouTube page the person
       // is watching. Kept on the note, so the light tier can write it without a backend.
       const transcript = (params.transcript || '').trim();
+      // The video a no-backend card was waiting on has come in from its page.
+      if (transcript && rawUrl) this.jobService.sentFromPage(rawUrl);
       // Only into a note whose own link is this video: a note found by a copied capture property
       // but linking elsewhere, or not yet readable, keeps its transcript.
       const captured = canonicalSourceIdentity({ url: rawUrl });

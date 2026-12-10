@@ -7,6 +7,7 @@ import { youTubeVideoId } from './NoteStyle';
 import { detectPlatform } from './Platform';
 import { isArticleLink } from './ArticleReader';
 import { type LiteDecision, linkWantsPageCapture } from './LiteRunner';
+import { canonicalSourceIdentity } from './ArtifactStore';
 
 /** Video Summary Capture in the Chrome Web Store (Chrome, Edge, Brave and other Chromium browsers). */
 export const CAPTURE_STORE_URL =
@@ -109,6 +110,8 @@ export interface TurnedAway {
   unsupported?: boolean;
   /** Only ordinary web pages, not read because no summary model was ready to write them up. */
   page?: boolean;
+  /** Get the extension was chosen: the card now offers to open the video for the shortcut. */
+  extensionOpened?: boolean;
 }
 
 /** The backend takes links from the platforms it knows; any other site it turns down. */
@@ -168,6 +171,20 @@ export function mergeTurnedAway(a: TurnedAway, b: TurnedAway): TurnedAway {
   return merged;
 }
 
+/**
+ * The extension sent one of the card's videos: that one no longer waits on the card. The card
+ * goes once nothing is left on it. A capture for some other video leaves the card as it is.
+ */
+export function withoutCaptured(away: TurnedAway | null, url: string): TurnedAway | null {
+  if (!away) return away;
+  const captured = canonicalSourceIdentity({ url });
+  if (!captured) return away;
+  const urls = away.urls.filter((item) => canonicalSourceIdentity({ url: item }) !== captured);
+  if (urls.length === away.urls.length) return away;
+  if (urls.length === 0 && away.files.length === 0) return null;
+  return { ...away, urls, count: Math.max(1, away.count - (away.urls.length - urls.length)) };
+}
+
 /** The local file field is one line: names separated by commas, each once. */
 export function localFilesField(away: TurnedAway | null): string {
   return [...new Set(away?.files ?? [])].join(', ');
@@ -176,8 +193,10 @@ export function localFilesField(away: TurnedAway | null): string {
 export type NoBackendAction = 'model' | 'extension' | 'paste' | 'backend';
 
 /**
- * At most three, the most direct first. Both no-backend paths need a summary model, so without
- * one choosing it comes first and the paste path waits until the card is drawn again. A note run
+ * At most three, the most direct first. The extension leads wherever it can send the video: a
+ * capture without a summary model waits for one and then starts, so Choose a model follows it.
+ * A pasted transcript needs the model first, so there choosing it comes first and the paste path
+ * waits until the card is drawn again. A note run
  * again has no box to paste into, so only the extension is offered there. A site the backend
  * does not take is offered only the paste box.
  */
@@ -198,7 +217,11 @@ export function noBackendActions(away: TurnedAway, modelReady: boolean): NoBacke
       ? ['extension', 'paste']
       : ['paste'];
   if (paths.length === 0) return ['backend'];
-  if (!modelReady) return ['model', paths[0], 'backend'];
+  if (!modelReady) {
+    return paths[0] === 'extension'
+      ? ['extension', 'model', 'backend']
+      : ['model', paths[0], 'backend'];
+  }
   return [...paths, 'backend'];
 }
 
