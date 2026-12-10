@@ -98,9 +98,16 @@ export class BackendHealthModal extends Modal {
     if (reason) head.createSpan({ cls: 'vs-health-reason', text: reason });
 
     const serviceDown = diagnosis?.fault === 'unreachable' || diagnosis?.fault === 'timeout';
+    // Nothing was ever installed: Start backend would have nothing to start.
+    const neverSetUp = this.plugin.jobService.backendNeverSetUp();
     // The one next step. Where Start backend is that step, say what the button does instead.
-    const step =
-      snapshot.status !== 'offline'
+    const step = neverSetUp
+      ? tr(
+          '还没装后端。有字幕的 YouTube、B 站视频和粘贴的文稿不用后端，选好总结模型就能处理；别的视频和本地文件要先在设置里装后端。',
+          'No backend is installed. YouTube and Bilibili videos with captions and pasted transcripts need none: choose a summary model and they run. Other videos and local files need the backend, set up in Settings.',
+          'バックエンドはまだありません。字幕のある YouTube・Bilibili の動画と貼り付けた文字起こしは、要約モデルを選べばバックエンドなしで処理できます。ほかの動画や手元のファイルには、設定でバックエンドを用意してください。',
+        )
+      : snapshot.status !== 'offline'
         ? ''
         : backend.lastStartFailure ||
           (backend.canStart() && diagnosis?.fault === 'unreachable'
@@ -193,7 +200,17 @@ export class BackendHealthModal extends Modal {
       'click',
       fire(() => backend.monitor.check()),
     );
-    if (backend.canStart() && snapshot.status !== 'online') {
+    if (neverSetUp) {
+      const setUp = actions.createEl('button', {
+        cls: 'mod-cta',
+        text: tr('去设置', 'Open settings', '設定を開く'),
+        attr: { type: 'button' },
+      });
+      setUp.addEventListener('click', () => {
+        this.close();
+        this.plugin.openSettingsPage();
+      });
+    } else if (backend.canStart() && snapshot.status !== 'online') {
       const start = actions.createEl('button', {
         cls: 'mod-cta',
         text:
