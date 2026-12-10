@@ -7,6 +7,7 @@ import {
   backendNeverSetUp,
   asksForModel,
   describeTurnedAway,
+  installUnfinished,
   localFilesField,
   mergeTurnedAway,
   noBackendActions,
@@ -419,4 +420,22 @@ void test('a video the extension sent leaves the card; the card goes when nothin
   // Another video, or no card: nothing changes.
   assert.equal(withoutCaptured(two, 'https://www.youtube.com/watch?v=zzzzzzzzzzz'), two);
   assert.equal(withoutCaptured(null, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'), null);
+});
+
+void test('an install that never came up offers Install and start again', () => {
+  const base = {
+    installerFolder: '/u/video-summary-backend',
+    backendDirPath: '/u/video-summary-backend',
+    docker: 'running' as const,
+    hasContainer: false,
+    backendWorked: false,
+  };
+  assert.equal(installUnfinished(base), true);
+  // A backend that ran, one answering on the port, Docker off or a folder of the person's own keep the installed view.
+  assert.equal(installUnfinished({ ...base, backendWorked: true }), false);
+  assert.equal(installUnfinished({ ...base, hasContainer: true }), false);
+  assert.equal(installUnfinished({ ...base, docker: 'stopped' }), false);
+  assert.equal(installUnfinished({ ...base, docker: undefined }), false);
+  assert.equal(installUnfinished({ ...base, backendDirPath: '/elsewhere' }), false);
+  assert.equal(installUnfinished({ ...base, backendDirPath: '' }), false);
 });

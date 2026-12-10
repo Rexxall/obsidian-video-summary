@@ -8,6 +8,7 @@ import { renderAiSettings } from '../vendor/rex-ai-kit/settingsUI';
 import { dockerEngineApp, openDockerEngine } from '../utils/desktop';
 import { fire } from '../utils/fire';
 import { tr } from '../utils/i18n';
+import { backendEverWorked, installUnfinished } from '../core/NoBackendPaths';
 
 export interface BackendSettingsHost {
   app: App;
@@ -168,7 +169,17 @@ function drawBackend(root: HTMLElement, host: BackendSettingsHost, redraw: () =>
     drawProgress(root, host);
     return;
   }
-  if (!plugin.hasBackend() && installer.supported()) {
+  const facts = installer.facts();
+  const unfinished =
+    installer.supported() &&
+    installUnfinished({
+      installerFolder: installer.backendDir(),
+      backendDirPath: (plugin.settings.backendDirPath || '').trim(),
+      docker: facts?.docker,
+      hasContainer: !!facts?.container,
+      backendWorked: backendEverWorked(plugin.settings),
+    });
+  if ((!plugin.hasBackend() && installer.supported()) || unfinished) {
     drawFirstRun(root, host, redraw);
     return;
   }

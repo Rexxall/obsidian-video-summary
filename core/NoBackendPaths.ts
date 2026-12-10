@@ -49,6 +49,29 @@ export function backendEverWorked(saved: SavedSetupState): boolean {
   return history.some((entry) => entry?.result === 'success' && entry?.mode === 'info-only');
 }
 
+/**
+ * The installer wrote the backend folder and its connection, but the backend never came up: the
+ * Terminal step was cancelled, the download failed, or Obsidian restarted part way. Docker runs and
+ * no container answers on the port, so the settings page offers Install and start again instead
+ * of controls for a backend that does not exist. A backend that ever finished a job, Docker being
+ * off (nothing can be seen), or someone's own container on the port all keep the installed view.
+ */
+export function installUnfinished(state: {
+  installerFolder: string;
+  backendDirPath: string;
+  docker: 'missing' | 'stopped' | 'running' | undefined;
+  hasContainer: boolean;
+  backendWorked: boolean;
+}): boolean {
+  return (
+    !!state.installerFolder &&
+    state.backendDirPath === state.installerFolder &&
+    state.docker === 'running' &&
+    !state.hasContainer &&
+    !state.backendWorked
+  );
+}
+
 export function setupFactsOf(saved: SavedSetupState, hasBackend: boolean): BackendSetupFacts {
   return {
     liteEnabled: saved.liteTierEnabled !== false,
