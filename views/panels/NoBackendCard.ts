@@ -129,16 +129,16 @@ function rowText(action: NoBackendAction, away: TurnedAway): string {
       if (away.page) return '';
       if (away.fromNote) {
         return tr(
-          '扩展要先选总结模型。',
-          'The extension needs a summary model.',
-          '拡張機能には要約モデルが必要です。',
+          '扩展发来的视频会等总结模型，选好后自动开始。',
+          'What the extension sends waits for a summary model and starts once you choose one.',
+          '拡張機能から送った動画は要約モデルを待ち、選ぶと自動で始まります。',
         );
       }
       return away.capture
         ? tr(
-            '扩展和贴文稿都要先选总结模型。',
-            'The extension and a pasted transcript both need a summary model.',
-            '拡張機能も文字起こしの貼り付けも、要約モデルが必要です。',
+            '扩展发来的视频会等总结模型，选好后自动开始。',
+            'What the extension sends waits for a summary model and starts once you choose one.',
+            '拡張機能から送った動画は要約モデルを待ち、選ぶと自動で始まります。',
           )
         : tr(
             '贴文稿要先选总结模型。',

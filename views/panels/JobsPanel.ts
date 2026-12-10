@@ -673,15 +673,26 @@ const NO_TRANSCRIPT =
 
 /** 历史里保留原始文件名用于重跑；列表只隐藏时间戳和机器式前缀。 */
 function displayTaskTitle(raw: string): string {
-  const match = raw.match(/^(文稿(?:处理)?|本地文件|YouTube视频|B站视频)_(?:\d{8}_\d{6}_)?(.+)$/);
+  // The prefixes new jobs get in each interface language (see InputParser).
+  const match = raw.match(
+    /^(文稿(?:处理)?|Transcript|文字起こし|本地文件|Local file|ローカルファイル|YouTube视频|YouTube|B站视频|Bilibili)_(?:\d{8}_\d{6}_)?(.+)$/,
+  );
   if (!match) return raw;
 
+  const transcript = tr('文稿', 'Transcript', '文字起こし');
+  const local = tr('本地', 'Local', 'ローカル');
   const sourceLabel: Record<string, string> = {
-    文稿: tr('文稿', 'Transcript', '文字起こし'),
-    文稿处理: tr('文稿', 'Transcript', '文字起こし'),
-    本地文件: tr('本地', 'Local', 'ローカル'),
+    文稿: transcript,
+    文稿处理: transcript,
+    Transcript: transcript,
+    文字起こし: transcript,
+    本地文件: local,
+    'Local file': local,
+    ローカルファイル: local,
     YouTube视频: 'YouTube',
+    YouTube: 'YouTube',
     B站视频: tr('B站', 'Bilibili', 'Bilibili'),
+    Bilibili: tr('B站', 'Bilibili', 'Bilibili'),
   };
   const title = match[2]
     .replace(/_\d{13}$/, '')
