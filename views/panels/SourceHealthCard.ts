@@ -115,9 +115,9 @@ function nextStep(
     case 'speech-off':
       return {
         text: tr(
-          '贴一份文稿；或者在后端文件夹运行 ./vs-backend.sh keys 填上语音转写密钥，以后没字幕的视频也能转写。',
-          'Paste a transcript, or run ./vs-backend.sh keys in the backend folder and add a speech-to-text key so videos without subtitles get transcribed.',
-          '文字起こしを貼り付けるか、バックエンドのフォルダで ./vs-backend.sh keys を実行して音声認識のキーを追加すると、字幕のない動画も文字起こしできます。',
+          '贴一份文稿；或者在“设置 → Video Summary → 连接 → 模型”里添上语音转写密钥（硅基流动，余额不能为 0），以后没字幕的视频也能转写。用启动脚本装的后端，在它的文件夹运行 ./vs-backend.sh keys。',
+          'Paste a transcript, or add a speech-to-text key (SiliconFlow, with a balance above 0) in Settings → Video Summary → Connection → Model so videos without subtitles get transcribed. For a backend set up with the start script, run ./vs-backend.sh keys in its folder.',
+          '文字起こしを貼り付けるか、Settings → Video Summary → Connection → Model で音声認識のキー（SiliconFlow。残高が 0 だと使えません）を追加すると、字幕のない動画も文字起こしできます。起動スクリプトで入れたバックエンドは、そのフォルダで ./vs-backend.sh keys を実行します。',
         ),
         action: 'paste',
       };

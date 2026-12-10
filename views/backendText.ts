@@ -103,9 +103,9 @@ export function faultNextStep(
   switch (diagnosis?.fault) {
     case 'not-configured':
       return tr(
-        '到 设置 → 视频总结 → 后端 里安装并启动。',
-        'Go to Settings → Video Summary → Backend to install and start it.',
-        '設定 → Video Summary → Backend でインストールして起動してください。',
+        '到“设置 → Video Summary → 连接 → 后端”里安装并启动。',
+        'Go to Settings → Video Summary → Connection → Backend to install and start it.',
+        'Settings → Video Summary → Connection → Backend でインストールして起動してください。',
       );
     case 'unreachable':
       if (canStart)
