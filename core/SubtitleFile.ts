@@ -73,6 +73,16 @@ function realClock(value: string): boolean {
   return !(parts.length === 3 && parts[1] >= 60);
 }
 
+/** A "->" line opens a cue when its clock has milliseconds, or it follows a blank line or cue number. */
+function looksLikeCueStart(start: string, previous: string | undefined): boolean {
+  return (
+    /[,.]\d/.test(start) ||
+    previous === undefined ||
+    !previous.trim() ||
+    /^\s*\d+\s*$/.test(previous)
+  );
+}
+
 /**
  * Repairs the timing lines of a dropped .srt / .vtt before it becomes the transcript, so the
  * transcript parser (shared with pasted text, and left as it was) reads every cue:
@@ -98,6 +108,11 @@ export function repairSubtitleCues(text: string): string {
       ) {
         out.pop();
       }
+      continue;
+    }
+    if (arrow === '->' && !looksLikeCueStart(start, out[out.length - 1])) {
+      // "0:30 -> 1:00" alone on a line inside a cue is the cue's text, not a broken timing line.
+      out.push(line);
       continue;
     }
     out.push(arrow === '->' ? `${indent}${start} --> ${end}${rest}` : line);

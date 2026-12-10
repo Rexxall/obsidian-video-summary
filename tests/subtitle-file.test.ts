@@ -168,6 +168,17 @@ void test('a dropped .srt or .vtt gets "->" repaired and impossible clocks dropp
   // An arrow inside a sentence is text, not a timing line.
   const sentence = '00:00:01,000 --> 00:00:03,000\nThe timer goes 0:30 -> 1:00\n';
   assert.equal(repairSubtitleCues(sentence), sentence);
+  // A cue whose whole text line is "0:30 -> 1:00" keeps that line as text.
+  const lineOfText =
+    '1\n00:00:01,000 --> 00:00:03,000\nRest timer:\n0:30 -> 1:00\n\n2\n00:00:04,000 --> 00:00:06,000\nNext\n';
+  assert.equal(repairSubtitleCues(lineOfText), lineOfText);
+  assert.deepEqual(
+    parseTranscriptSegments(repairSubtitleCues(lineOfText)).map((s) => [s.start, s.text]),
+    [
+      [1, 'Rest timer: 0:30 -> 1:00'],
+      [4, 'Next'],
+    ],
+  );
   // An impossible time: its text joins the cue before instead of vanishing.
   const srt99 = [
     '1',

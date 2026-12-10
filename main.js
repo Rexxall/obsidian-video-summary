@@ -15407,6 +15407,9 @@ function realClock(value) {
   if (parts3[parts3.length - 1] >= 60) return false;
   return !(parts3.length === 3 && parts3[1] >= 60);
 }
+function looksLikeCueStart(start, previous) {
+  return /[,.]\d/.test(start) || previous === void 0 || !previous.trim() || /^\s*\d+\s*$/.test(previous);
+}
 function repairSubtitleCues(text2) {
   const out = [];
   for (const line of text2.split("\n")) {
@@ -15420,6 +15423,10 @@ function repairSubtitleCues(text2) {
       while (out.length && (!out[out.length - 1].trim() || /^\s*\d+\s*$/.test(out[out.length - 1]))) {
         out.pop();
       }
+      continue;
+    }
+    if (arrow === "->" && !looksLikeCueStart(start, out[out.length - 1])) {
+      out.push(line);
       continue;
     }
     out.push(arrow === "->" ? `${indent}${start} --> ${end}${rest}` : line);
