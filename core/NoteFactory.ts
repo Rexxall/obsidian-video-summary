@@ -68,6 +68,9 @@ export class NoteFactory {
     if (draft.input.localFile) {
       lines.push(`local_file: ${yamlEscape(draft.input.localFile)}`);
     }
+    // Only jobs that will answer it still carry a question here (JobService.submit drops the rest).
+    if (draft.input.question?.trim())
+      lines.push(`question: ${JSON.stringify(draft.input.question.trim())}`);
     lines.push('---');
 
     const content = `${lines.join('\n')}\n`;

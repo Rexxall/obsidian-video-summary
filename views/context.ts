@@ -19,6 +19,13 @@ export interface ViewState {
   /** The text that file gave, to tell edits inside it from a different text pasted over it. */
   transcriptFileText?: string;
   localFileDraft: string;
+  /** "What do you want to know from this video?": typed text, and whether its field is out. */
+  questionDraft?: string;
+  questionOpen?: boolean;
+  /** Under the question: how many items of the last submit went without it. */
+  questionNote?: string;
+  /** Focus the question field once it is drawn (after the icon opened it). */
+  questionFocus?: boolean;
   tab: PanelTab;
   detail: DetailRef | null;
   detailTab: DetailTab;

@@ -4540,6 +4540,44 @@ body {
 .video-summary-view .vs-add-bar button.vs-add-file {
   position: static;
 }
+/* 带着问题看：添加框里一行问题，和上面的文本框同底，用一条细线隔开 */
+.video-summary-view textarea.vs-question {
+  display: block;
+  /* Starts where the add box's own text starts (its 11px padding), so the two lines align. */
+  width: calc(100% - 11px - var(--ap-s3));
+  min-height: 0;
+  margin: 0 var(--ap-s3) var(--ap-s2) 11px;
+  padding: var(--ap-s2) 0;
+  overflow: hidden;
+  border: 0;
+  border-top: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  line-height: 1.45;
+  resize: none;
+}
+.video-summary-view textarea.vs-question:focus {
+  box-shadow: none;
+}
+.video-summary-view.ap textarea.vs-question {
+  font: var(--ap-body);
+}
+.video-summary-view .vs-question-note {
+  margin: calc(-1 * var(--ap-s1)) var(--ap-s3) var(--ap-s2) 11px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+}
+.video-summary-view .vs-add-bar button.vs-add-ask {
+  position: static;
+  margin-right: auto;
+}
+.video-summary-view .vs-add-bar button.vs-add-ask.is-active {
+  color: var(--interactive-accent);
+}
 .video-summary-view textarea.vs-input {
   padding-right: 11px;
 }

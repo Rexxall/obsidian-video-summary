@@ -22,6 +22,14 @@ import {
   subtitleTitle,
   subtitleTranscript,
 } from '../../core/SubtitleFile';
+import {
+  QUESTION_MAX,
+  cleanQuestion,
+  keepsQuestionDraft,
+  questionAskable,
+  unaskedText,
+  withQuestion,
+} from '../../core/LiteQuestion';
 import { revealNoBackendCard } from './NoBackendCard';
 import { FolderSelectModal } from '../../modals/FolderSelectModal';
 import {
@@ -34,7 +42,7 @@ import { VideoUtils } from '../../utils/VideoUtils';
 import { liveJobForNote, noteDisplayStatus } from '../noteStatus';
 
 import { fire } from '../../utils/fire';
-import { tr } from '../../utils/i18n';
+import { interfaceLanguage, tr } from '../../utils/i18n';
 import { BackendHealthModal } from '../BackendHealthModal';
 import { faultReason, statusClass, statusWord } from '../backendText';
 
@@ -78,7 +86,30 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
     state.inputDraft = input.value;
   });
   autoGrow(input);
+  // Only the light tier writing a summary answers the question; elsewhere it is not offered.
+  // The typed question stays in the view's state, so it is back when the mode is.
+  const askable = questionAskable(ctx.plugin.liteReady(), ctx.plugin.settings.defaultMode);
+  const questionOut = askable && (state.questionOpen || !!state.questionDraft?.trim());
+  const question = questionOut ? renderQuestionField(box, ctx) : null;
   const boxBar = box.createDiv({ cls: 'vs-add-bar' });
+  if (askable) {
+    const ask = iconButton(
+      boxBar,
+      'message-circle-question',
+      tr('带着一个问题看这个视频', 'Bring a question to this video', 'この動画に問いを持って臨む'),
+      () => {
+        state.questionOpen = !questionOut;
+        if (!state.questionOpen) state.questionDraft = '';
+        state.questionNote = '';
+        // Focused by this view's own field once drawn, not by the first one in the window.
+        state.questionFocus = state.questionOpen;
+        ctx.renderAll();
+      },
+      'vs-add-ask',
+    );
+    ask.setAttr('aria-pressed', questionOut ? 'true' : 'false');
+    ask.toggleClass('is-active', questionOut);
+  }
   iconButton(
     boxBar,
     'folder-open',
@@ -178,7 +209,7 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
       submitBtn.disabled = true;
       try {
         state.pasteFromCard = false;
-        await submit(ctx, input, advancedFields);
+        await submit(ctx, input, advancedFields, question);
       } finally {
         submitBtn.disabled = false;
       }
@@ -192,6 +223,86 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
       submitBtn.click();
     }
   });
+  // The question is one line: Enter starts, like the add box's ⌘/Ctrl+Enter, and never breaks it.
+  question?.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      submitBtn.click();
+    }
+  });
+}
+
+/**
+ * The question under the add box: one line that wraps as it grows, so the whole question (and its
+ * placeholder) stays readable at 290 px. Escape on an empty field puts it away.
+ */
+function renderQuestionField(box: HTMLElement, ctx: ViewContext): HTMLTextAreaElement {
+  const { state } = ctx;
+  const field = box.createEl('textarea', {
+    cls: 'vs-question',
+    attr: {
+      rows: '1',
+      maxlength: String(QUESTION_MAX),
+      enterkeyhint: 'go',
+      placeholder: tr(
+        '想从这个视频知道什么？',
+        'What do you want to know from this video?',
+        'この動画から何を知りたい？',
+      ),
+      'aria-label': tr('我的问题', 'My question', '私の問い'),
+    },
+  });
+  field.value = state.questionDraft || '';
+  showQuestionNote(field, state.questionNote || '');
+  const fit = () => {
+    field.setCssStyles({ height: 'auto' });
+    field.setCssStyles({ height: `${field.scrollHeight}px` });
+  };
+  field.addEventListener('input', () => {
+    state.questionDraft = field.value;
+    if (state.questionNote) {
+      state.questionNote = '';
+      showQuestionNote(field, '');
+    }
+    fit();
+  });
+  // Laid out only once it is in the view; measure then.
+  activeWindow.requestAnimationFrame(() => {
+    fit();
+    if (state.questionFocus) {
+      state.questionFocus = false;
+      field.focus();
+    }
+  });
+  field.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape' && !field.value) {
+      event.preventDefault();
+      state.questionOpen = false;
+      ctx.renderAll();
+    }
+  });
+  return field;
+}
+
+/** The line right under the question field saying which items went without it; '' removes it. */
+function showQuestionNote(field: HTMLTextAreaElement, text: string) {
+  const next = field.nextElementSibling;
+  const current = next?.hasClass('vs-question-note') ? (next as HTMLElement) : null;
+  if (!text) {
+    current?.remove();
+    return;
+  }
+  if (current) {
+    current.setText(text);
+    return;
+  }
+  const note = field.ownerDocument.createElement('div');
+  note.addClass('vs-question-note');
+  note.setAttr('role', 'status');
+  note.setText(text);
+  field.insertAdjacentElement('afterend', note);
 }
 
 /**
@@ -917,7 +1028,12 @@ function renderAdvanced(
   return { transcript, localFile, partsToggle, partsStart, partsEnd };
 }
 
-async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: AdvancedFields) {
+async function submit(
+  ctx: ViewContext,
+  input: HTMLTextAreaElement,
+  fields: AdvancedFields,
+  questionField: HTMLTextAreaElement | null = null,
+) {
   const raw = input.value.trim();
   const transcript = fields.transcript.value.trim();
   const localFiles = fields.localFile.value.trim();
@@ -1027,6 +1143,10 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
     return;
   }
 
+  const question = cleanQuestion(questionField?.value);
+  if (question) drafts = withQuestion(drafts, question);
+  ctx.state.questionNote = '';
+
   const waitingBefore = ctx.plugin.jobs.waitingForModel().length;
   const queued = await ctx.plugin.jobService.submit(drafts, ctx.submitOptions());
   // Links and files that need a backend nobody set up stay where they were typed, next to the
@@ -1050,6 +1170,16 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
     ctx.state.transcriptFile = undefined;
     ctx.state.transcriptFileText = undefined;
     ctx.state.localFileDraft = fields.localFile.value;
+    // Links put back in the input keep the question with them; so does a batch where no item
+    // could answer it. Items that went without it are counted under the field.
+    const unasked = question ? ctx.plugin.jobService.unaskedQuestions() : 0;
+    // A question the field did not send (it was hidden) is left as it was.
+    if (question && !keepsQuestionDraft(!!away, unasked, queued)) {
+      if (questionField) questionField.value = '';
+      ctx.state.questionDraft = '';
+    }
+    ctx.state.questionNote = unasked > 0 ? unaskedText(unasked, interfaceLanguage()) : '';
+    if (questionField) showQuestionNote(questionField, ctx.state.questionNote);
     input.dispatchEvent(new Event('input'));
     // 后端不在时已经有一条带“启动后端”的提示，不再叠一条“已提交”
     if (!ctx.plugin.jobs.isHeld()) {

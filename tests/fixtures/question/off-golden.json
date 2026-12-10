@@ -1,0 +1,262 @@
+{
+  "calls": [
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "You turn video transcripts into notes for Obsidian.\nWrite only what the transcript supports. When something is missing, say it is not in the video instead of filling the gap.\nReply with one JSON object and nothing else."
+        },
+        {
+          "role": "user",
+          "content": "// VIDEO_NOTE_PROMPT_V6\nWrite a note about this video in Simplified Chinese. Every heading, callout title and table header is in Simplified Chinese too.\n\nTitle: Pricing talk\nAuthor: A\nRequested content type: auto\n\nTranscript (each line: time, segment id in parentheses, words):\n---\n[00:00] (vs-365f29b3) We start with the question of pricing.\n[00:12] (vs-8fb7e7a0) Most buyers compare you with a spreadsheet, not a rival.\n[00:30] (vs-732bef1a) The exception is enterprise teams, who ask for a pilot.\n[00:48] (vs-55b5fa93) Check the churn numbers again next quarter.\n---\n\nNOTE SHAPE (the \"note\" field, Markdown for Obsidian). The reader rereads these notes in a personal knowledge base. They want to see the structure of the video at a glance and read little prose: diagrams, tables, lists and callouts carry the content; sentences are the glue.\n\nStep 1. Decide what the video mainly is; do not write this step down. A requested content type other than auto is a strong hint. argument: it argues a thesis. method: it teaches how to do something or gives strategies. breakdown: it analyses a work or a thing part by part. story: what happened to a person, company, event or idea over time. explainer: how something works or what it is. conversation: an interview or a discussion.\n\nStep 2. Write the note.\n- Top: \"> [!summary] 摘要\" with at most 2 sentences: what the video takes on and what it concludes. Never \"this video introduces\".\n- Then always one picture of the whole video as a Mermaid diagram in a ```mermaid block. argument: flowchart of how the claims lead to the conclusion. method: flowchart from the problem to its cause to the strategies. breakdown: mindmap of the parts. story: timeline of the stages. explainer: flowchart from the simplest idea up to the hardest. conversation: mindmap of topics with the person who spoke to each. 4 to 8 nodes. Use flowchart LR only for up to 5 nodes, otherwise flowchart TD. Every node label in double quotes, like A[\"身体影响大脑\"], at most 16 characters or 8 words, with no parentheses, colons or quotes inside; ids are plain ASCII.\n- Body: one ## section per part of that picture. Each heading names the actual content in the video's own terms, never a generic label like 要点、核心概念、主要内容、总结. Under each heading: first one line in bold with the point of this part; then the content in the most visual form that fits: 2 to 5 short bullets, a table when three or more things share the same attributes, numbered steps for a procedure, a checklist for things to do. At most 2 sentences of prose per section. 2 to 4 sections.\n- By kind: method puts its strategies in one table (strategy, when to use it, what to do, why it works); explainer adds a table of key terms (term, one-line meaning, example from the video); conversation adds a table of topics with what each person said; story gives each stage its date or order when the video says it.\n- End, only what the video gives: things to do as \"- [ ]\" items, and 1 to 3 quotes worth keeping, verbatim in the transcript's language with their time. Leave out what the video does not give; never write a section only to fill a slot.\n\nRULES\n- Leave out logistics and housekeeping: schedules, exam dates, credits, sponsors, greetings, calls to subscribe, jokes that carry no idea.\n- Say each idea once; the summary and the body do not repeat each other.\n- Bold the key terms; when the note is in another language than the video, give a term's original form in parentheses.\n- Write 3 to 6 central concepts as [[wiki links]] the first time they appear (links to notes the reader does not have are turned back into text).\n- Put the time like [12:34] after the bullet or line it supports, when the transcript has times.\n- Put a space between Chinese or Japanese text and Latin words or numbers. Formulas in $...$; code in fenced blocks with the language named.\n- Length: about 800 Chinese or Japanese characters (480 English words) of text; diagrams and tables are not counted. Use the room for substance, not padding.\n- Keep every concrete story, example, case or number the speaker uses to make a point, each with its time; these are what make the note worth rereading. Cut repetition and filler before cutting them.\n- The workflow does not receive video frames. Describe scenes, slides, code on screen or music only when the speaker describes them, and say that it is the speaker's description.\n- Write \"视频里没有提到\" only where a fact the reader would expect is not in the video.\n\nPICTURES you may place where they fit (at most one per section; the first is the cover). Write each as ![caption](url):\n- https://i.ytimg.com/vi/-VqmFI9vY7w/hqdefault.jpg (cover)\n- https://i.ytimg.com/vi/-VqmFI9vY7w/hq1.jpg (frame near [00:15])\n- https://i.ytimg.com/vi/-VqmFI9vY7w/hq2.jpg (frame near [00:30])\n- https://i.ytimg.com/vi/-VqmFI9vY7w/hq3.jpg (frame near [00:45])\n\nJSON FIELDS\n- video_title: a clear title, at most 15 Chinese/Japanese characters or 8 English words, no special symbols.\n- note_title: a readable title for the note in Simplified Chinese, at most 20 Chinese/Japanese characters or 10 English words, naming what the video teaches or argues rather than the channel or episode number. It may differ from video_title.\n- tldr: one sentence in Simplified Chinese with the main takeaway, written fresh: do not copy or cut a sentence from the transcript or the summary, and do not end with an ellipsis.\n- summary: one or two sentences for a list view.\n- note: the Markdown note above, as one JSON string (escape newlines as \\n and quotes as \\\").\n- content_type: course, interview, tutorial, news, meeting, review or general; it matches the shape of the note.\n- evidence_claims: up to 8 checkable statements: {\"id\":\"claim-1\",\"claim\":\"...\",\"evidence\":[{\"segment_id\":\"an id in parentheses from the transcript\",\"source\":\"speech\",\"quote\":\"the exact words\"}],\"start\":seconds or null,\"end\":seconds or null,\"confidence\":0 to 1,\"review_state\":\"supported, needs-review or inference\"}. Use only those ids; when the transcript has none, return []. A quote is copied from the transcript in its own language, never translated; the claim is in the language of the note.\n- attention: {\"action\":\"watch, skim or skip\",\"score\":0 to 1,\"confidence\":0 to 1,\"rationale\":\"one sentence\",\"information_density\":0 to 1,\"originality\":0 to 1,\"actionability\":0 to 1,\"promotional_ratio\":0 to 1,\"evidence_segment_ids\":[],\"limitations\":[]}.\n\nTimes: never invent 0:00 or start=0 when there is no time; use null.\nA statement inferred from the transcript but not said in it gets review_state inference or needs-review."
+        }
+      ],
+      "jsonMode": true
+    }
+  ],
+  "result": {
+    "transcript_source": "provided_transcript",
+    "video_author": "A",
+    "video_duration": "1:00",
+    "video_platform": "youtube",
+    "video_transcript": "[00:00] We start with the question of pricing.\n[00:12] Most buyers compare you with a spreadsheet, not a rival.\n[00:30] The exception is enterprise teams, who ask for a pilot.\n[00:48] Check the churn numbers again next quarter.",
+    "note": "> [!summary] 摘要\n> [00:12] 买家拿表格比较。",
+    "summary": "S",
+    "note_title": "定价",
+    "tldr": "买家拿表格比。",
+    "video_title": "Pricing talk",
+    "video_id": "",
+    "video_published_at": "",
+    "timing_quality": "exact",
+    "transcript_untimed": false,
+    "video_segments": [
+      {
+        "id": "vs-365f29b3",
+        "start": 0,
+        "end": 12,
+        "text": "We start with the question of pricing.",
+        "speaker": "",
+        "source": "speech",
+        "timing_quality": "exact",
+        "timestamp_url": "https://www.youtube.com/watch?v=-VqmFI9vY7w&t=0s",
+        "visual_text": ""
+      },
+      {
+        "id": "vs-8fb7e7a0",
+        "start": 12,
+        "end": 30,
+        "text": "Most buyers compare you with a spreadsheet, not a rival.",
+        "speaker": "",
+        "source": "speech",
+        "timing_quality": "exact",
+        "timestamp_url": "https://www.youtube.com/watch?v=-VqmFI9vY7w&t=12s",
+        "visual_text": ""
+      },
+      {
+        "id": "vs-732bef1a",
+        "start": 30,
+        "end": 48,
+        "text": "The exception is enterprise teams, who ask for a pilot.",
+        "speaker": "",
+        "source": "speech",
+        "timing_quality": "exact",
+        "timestamp_url": "https://www.youtube.com/watch?v=-VqmFI9vY7w&t=30s",
+        "visual_text": ""
+      },
+      {
+        "id": "vs-55b5fa93",
+        "start": 48,
+        "end": null,
+        "text": "Check the churn numbers again next quarter.",
+        "speaker": "",
+        "source": "speech",
+        "timing_quality": "exact",
+        "timestamp_url": "https://www.youtube.com/watch?v=-VqmFI9vY7w&t=48s",
+        "visual_text": ""
+      }
+    ],
+    "evidence_claims": [],
+    "visual_evidence": [],
+    "content_type": "general",
+    "content_routing": {
+      "type": "general",
+      "confidence": 0.627,
+      "source": "fallback",
+      "reasons": [
+        {
+          "signal": "backend",
+          "message": "后端 content_type=general 没有显式置信度，不能覆盖本地可见证据。"
+        },
+        {
+          "signal": "structure",
+          "message": "包含多个明确日期或事件时间线索。",
+          "weight": 0.1
+        },
+        {
+          "signal": "fallback",
+          "message": "最高候选 news 的综合分 0.1 低于阈值，关键词不单独决定类型。"
+        }
+      ],
+      "prompt_profile": {
+        "id": "video-content-general-v1",
+        "version": 1,
+        "content_type": "general",
+        "objective": "在类型证据不足时生成中性的结构化摘要，不假装已识别特定体裁。",
+        "sections": [
+          {
+            "key": "overview",
+            "heading": "内容概览",
+            "purpose": "概括主题、目的和范围。",
+            "required": true,
+            "evidence": "recommended"
+          },
+          {
+            "key": "key_points",
+            "heading": "关键内容",
+            "purpose": "按逻辑组织主要信息。",
+            "required": true,
+            "evidence": "required"
+          },
+          {
+            "key": "evidence_and_caveats",
+            "heading": "证据与限制",
+            "purpose": "标注可核对依据、推断和缺失信息。",
+            "required": true,
+            "evidence": "required"
+          },
+          {
+            "key": "takeaways",
+            "heading": "可用结论",
+            "purpose": "提炼后续可复用的结论或行动。",
+            "required": false,
+            "evidence": "recommended"
+          }
+        ],
+        "output_schema": {
+          "type": "object",
+          "required": ["content_type", "summary", "sections", "evidence_claims", "content_routing"],
+          "properties": {
+            "content_type": {
+              "type": "string",
+              "const": "general",
+              "description": "The resolved supported content type."
+            },
+            "summary": {
+              "type": "string",
+              "description": "A concise overview grounded in the supplied source."
+            },
+            "sections": {
+              "type": "object",
+              "required": ["overview", "key_points", "evidence_and_caveats"],
+              "properties": {
+                "overview": {
+                  "type": "string",
+                  "description": "概括主题、目的和范围。 Evidence policy: recommended."
+                },
+                "key_points": {
+                  "type": "string",
+                  "description": "按逻辑组织主要信息。 Evidence policy: required."
+                },
+                "evidence_and_caveats": {
+                  "type": "string",
+                  "description": "标注可核对依据、推断和缺失信息。 Evidence policy: required."
+                },
+                "takeaways": {
+                  "type": "string",
+                  "description": "提炼后续可复用的结论或行动。 Evidence policy: recommended."
+                }
+              }
+            },
+            "evidence_claims": {
+              "type": "array",
+              "description": "Factual claims with references to existing segment ids.",
+              "items": {
+                "type": "object",
+                "required": ["claim", "evidence_segment_ids"],
+                "properties": {
+                  "claim": {
+                    "type": "string"
+                  },
+                  "evidence_segment_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "confidence": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "content_routing": {
+              "type": "object",
+              "required": ["type", "confidence", "reasons", "prompt_profile"],
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "general"
+                },
+                "confidence": {
+                  "type": "number"
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "prompt_profile": {
+                  "type": "string",
+                  "const": "video-content-general-v1"
+                }
+              }
+            }
+          }
+        },
+        "guardrails": [
+          "只使用标题、作者、章节、转录和结构化证据中可见的信息。",
+          "关键词命中只是弱信号，不能单独当作内容类型或事实证明。",
+          "事实性结论应引用 evidence_segment_ids；没有证据时明确标注未知。",
+          "不得伪造说话者、时间点、操作步骤、决定、信源或评测数据。"
+        ]
+      },
+      "candidate_scores": {
+        "news": 0.1,
+        "course": 0,
+        "interview": 0,
+        "meeting": 0,
+        "review": 0,
+        "tutorial": 0
+      }
+    },
+    "artifact": {
+      "schema_version": 3,
+      "artifact_id": "",
+      "source_url": "https://www.youtube.com/watch?v=-VqmFI9vY7w",
+      "source_hash": "848bde35",
+      "transcript_hash": "",
+      "model": "m",
+      "prompt_profile": "video-content-general-v1",
+      "prompt_version": "video-note-prompt-v9",
+      "content_routing": {
+        "source": "fallback",
+        "confidence": 0.627,
+        "reasons": [
+          "后端 content_type=general 没有显式置信度，不能覆盖本地可见证据。",
+          "包含多个明确日期或事件时间线索。",
+          "最高候选 news 的综合分 0.1 低于阈值，关键词不单独决定类型。"
+        ],
+        "prompt_profile": "video-content-general-v1"
+      },
+      "generated_at": "<time>",
+      "transcript_source": ""
+    }
+  },
+  "frontmatter": {
+    "video_title": "Pricing talk",
+    "video_author": "A",
+    "video_duration": "1:00",
+    "summary": "S"
+  }
+}
