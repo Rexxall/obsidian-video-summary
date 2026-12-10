@@ -60,3 +60,12 @@ test('every target names a row that the page places in a group, in both language
     }
   }
 });
+
+test('the self-test option sits right under the learning toggle it depends on', () => {
+  for (const tr of [zh, en]) {
+    const write = settingPlacements(tr).write;
+    const learning = write.indexOf(tr('生成学习练习', 'Generate learning exercises'));
+    assert.ok(learning >= 0);
+    assert.equal(write[learning + 1], tr('同时出三道简答题', 'Also three short-answer questions'));
+  }
+});

@@ -266,10 +266,6 @@
 .ap-settings button {
   border-radius: var(--ap-r-pill);
 }
-/* A setting that only applies under the one above it sits indented beneath it */
-.ap-settings .setting-item.vs-setting-sub {
-  padding-left: var(--size-4-6);
-}
 /* Default properties: a multi-line field sits under its label and takes the full row */
 .ap-settings .setting-item.vs-setting-stacked {
   flex-wrap: wrap;
@@ -6846,4 +6842,11 @@ body.vs-notebook-style
   .vs-settings .setting-item.vs-setting-flash {
     transition: none;
   }
+}
+/* A setting that only applies under the one above it: its text and hairline start one step in */
+.ap.ap-settings .setting-item.vs-setting-sub:not(.setting-item-heading) {
+  padding-inline-start: calc(var(--ap-inset) + var(--size-4-6));
+}
+.ap.ap-settings .setting-item.vs-setting-sub:not(.setting-item-heading)::before {
+  left: calc(var(--ap-inset) + var(--size-4-6));
 }
