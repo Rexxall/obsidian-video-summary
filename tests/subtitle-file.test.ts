@@ -8,8 +8,13 @@ import {
   decodeSubtitleBytes,
   isSubtitleFileName,
   normalizeSubtitleText,
+  keepsSubtitleText,
+  mayCarrySubtitles,
+  repairSubtitleCues,
   splitSubtitleFiles,
   subtitleTitle,
+  subtitleTranscript,
+  titleFromSubtitleFile,
 } from '../core/SubtitleFile';
 import { parseTranscriptSegments } from '../core/KnowledgeModel';
 import { liteDecision, runLiteJob } from '../core/LiteRunner';
@@ -19,7 +24,8 @@ import { parseInput } from '../core/InputParser';
 // Self-written captions in English, Japanese and Chinese (tests/fixtures/subtitles).
 const fixture = (name: string) =>
   readFileSync(join(process.cwd(), 'tests/fixtures/subtitles', name));
-const segmentsOf = (name: string) => parseTranscriptSegments(decodeSubtitleBytes(fixture(name)));
+const segmentsOf = (name: string) =>
+  parseTranscriptSegments(subtitleTranscript(name, fixture(name)));
 
 void test('only .srt, .vtt and .txt count as subtitle files; audio and video do not', () => {
   for (const name of ['a.srt', 'B.SRT', 'c.vtt', 'notes.txt', ' spaced.srt ']) {
@@ -116,13 +122,13 @@ void test('a malformed SRT keeps every cue that has a real time', () => {
       [5, 8], // no cue number, dots instead of commas
       [9, 12], // "->" instead of "-->"
       [13, 16],
-      [17, 20], // no blank line before it
-      // 99:99:99 is not a time; the empty cue at 0:25 no longer swallows the one after it.
+      [17, 20], // no blank line before it; the 99:99:99 cue's text joins it
+      // the empty cue at 0:25 no longer swallows the one after it.
       [29, 32],
     ],
   );
   assert.equal(segments[0].text, 'Today we look at why bread dough rises.');
-  assert.equal(segments[4].text, 'Kneading makes that net stronger.');
+  assert.equal(segments[4].text, 'Kneading makes that net stronger. Impossible clock here.');
   assert.match(segments[5].text, /^When the dough springs back slowly/);
 });
 
@@ -149,16 +155,110 @@ void test('an empty cue does not swallow the cue after it', () => {
   );
 });
 
-void test('clock values: hours keep working, mm:ss past an hour still works, :60 and up does not', () => {
-  const cues = (a: string, b: string) => parseTranscriptSegments(`${a} --> ${b}\nline\n`);
-  assert.equal(cues('01:02:03,500', '01:02:05,000')[0]?.start, 3723.5);
-  assert.equal(cues('75:30.000', '75:32.000')[0]?.start, 4530);
-  // Not a time: the text is kept, without a start.
-  const timed = (a: string, b: string) => cues(a, b).filter((segment) => segment.start !== null);
-  assert.equal(timed('00:00:61,000', '00:01:02,000').length, 0);
-  assert.equal(timed('00:61:00,000', '00:62:00,000').length, 0);
-  // Timestamp-prefixed lines read the same way.
-  assert.equal(parseTranscriptSegments('[75:30] long video line')[0]?.start, 4530);
+void test('a dropped .srt or .vtt gets "->" repaired and impossible clocks dropped, whole lines only', () => {
+  assert.equal(
+    repairSubtitleCues('3\n00:00:09,000 -> 00:00:12,000\nbroken arrow\n'),
+    '3\n00:00:09,000 --> 00:00:12,000\nbroken arrow\n',
+  );
+  // VTT settings after the time stay.
+  assert.equal(
+    repairSubtitleCues('00:01.000 -> 00:02.000 align:start\nhi'),
+    '00:01.000 --> 00:02.000 align:start\nhi',
+  );
+  // An arrow inside a sentence is text, not a timing line.
+  const sentence = '00:00:01,000 --> 00:00:03,000\nThe timer goes 0:30 -> 1:00\n';
+  assert.equal(repairSubtitleCues(sentence), sentence);
+  // An impossible time: its text joins the cue before instead of vanishing.
+  const srt99 = [
+    '1',
+    '00:00:01,000 --> 00:00:02,000',
+    'first',
+    '',
+    '2',
+    '99:99:99,999 --> 00:00:24,000',
+    'weird',
+    '',
+    '3',
+    '00:00:05,000 --> 00:00:06,000',
+    'third',
+  ].join('\n');
+  assert.deepEqual(
+    parseTranscriptSegments(repairSubtitleCues(srt99)).map((s) => [s.start, s.text]),
+    [
+      [1, 'first weird'],
+      [5, 'third'],
+    ],
+  );
+  const timed = (text: string) =>
+    parseTranscriptSegments(subtitleTranscript('a.srt', new TextEncoder().encode(text))).filter(
+      (segment) => segment.start !== null,
+    );
+  assert.equal(timed('00:00:61,000 --> 00:01:02,000\nline\n').length, 0);
+  assert.equal(timed('00:61:00,000 --> 00:62:00,000\nline\n').length, 0);
+  // Long videos without an hour part keep working.
+  assert.equal(timed('75:30.000 --> 75:32.000\nline\n')[0]?.start, 4530);
+  assert.equal(timed('01:02:03,500 --> 01:02:05,000\nline\n')[0]?.start, 3723.5);
+});
+
+void test('a dropped .txt is read as written: no cue repair', () => {
+  const text = 'Plan\n0:30 -> 1:00\nrest\n';
+  const bytes = new TextEncoder().encode(text);
+  assert.equal(subtitleTranscript('plan.txt', bytes), text);
+  assert.deepEqual(
+    parseTranscriptSegments(subtitleTranscript('plan.txt', bytes)),
+    parseTranscriptSegments(text),
+  );
+  const workout = '[00:08] The timer goes 0:30 -> 1:00\n[00:12] Now squats';
+  assert.equal(subtitleTranscript('w.srt', new TextEncoder().encode(workout)), workout);
+});
+
+void test('the file name stays while the text is edited, and goes when another text replaces it', () => {
+  const loaded =
+    '1\n00:00:01,000 --> 00:00:02,000\nfirst\n\n2\n00:00:03,000 --> 00:00:04,000\nlast';
+  assert.ok(keepsSubtitleText(loaded, loaded));
+  assert.ok(keepsSubtitleText(loaded, loaded.replace('first', 'frist fixed')));
+  assert.ok(keepsSubtitleText(loaded, loaded + '\n'));
+  assert.ok(!keepsSubtitleText(loaded, ''));
+  assert.ok(!keepsSubtitleText(loaded, '   \n'));
+  assert.ok(
+    !keepsSubtitleText(loaded, 'A completely different pasted transcript.\nWith two lines.'),
+  );
+  assert.ok(!keepsSubtitleText('', 'anything'));
+});
+
+void test('the transcript field only answers drags that may carry subtitle files', () => {
+  assert.ok(mayCarrySubtitles([{ kind: 'file', type: '' }])); // .srt on macOS
+  assert.ok(mayCarrySubtitles([{ kind: 'file', type: 'text/vtt' }]));
+  assert.ok(mayCarrySubtitles([{ kind: 'file', type: 'text/plain' }]));
+  assert.ok(mayCarrySubtitles([{ kind: 'file', type: 'application/x-subrip' }]));
+  assert.ok(!mayCarrySubtitles([{ kind: 'file', type: 'video/mp4' }]));
+  assert.ok(!mayCarrySubtitles([{ kind: 'file', type: 'audio/mpeg' }]));
+  assert.ok(!mayCarrySubtitles([{ kind: 'string', type: 'text/plain' }])); // dragged text
+  assert.ok(!mayCarrySubtitles([]));
+});
+
+void test('only jobs from a dropped subtitle file take the file name as the title', () => {
+  assert.equal(
+    titleFromSubtitleFile({} as { video_title?: string }, {
+      title: 'bread-dough',
+      subtitleFile: 'bread-dough.srt',
+    }).video_title,
+    'bread-dough',
+  );
+  // The model's own title wins.
+  assert.equal(
+    titleFromSubtitleFile(
+      { video_title: 'Why dough rises' },
+      { title: 'bread-dough', subtitleFile: 'bread-dough.srt' },
+    ).video_title,
+    'Why dough rises',
+  );
+  // A pasted transcript (no subtitle file): untouched, so auto-rename works as before.
+  assert.equal(
+    titleFromSubtitleFile({} as { video_title?: string }, { title: 'Pasted transcript' })
+      .video_title,
+    undefined,
+  );
 });
 
 void test('a three-hour SRT keeps all cues and the last timestamp', () => {
@@ -181,7 +281,7 @@ void test('a three-hour SRT keeps all cues and the last timestamp', () => {
 });
 
 void test('a dropped subtitle file is a transcript job the light tier takes, with its times', async () => {
-  const transcript = decodeSubtitleBytes(fixture('bread-dough.srt')).trim();
+  const transcript = subtitleTranscript('bread-dough.srt', fixture('bread-dough.srt')).trim();
   const [draft] = parseInput('', { transcript });
   assert.equal(draft.source, 'transcript');
   assert.deepEqual(liteDecision(true, true, draft.input, 'summary'), { lite: true });

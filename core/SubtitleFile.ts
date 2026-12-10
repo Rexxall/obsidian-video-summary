@@ -61,3 +61,100 @@ export function normalizeSubtitleText(text: string): string {
   const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   return body.split(String.fromCharCode(0)).join('').replace(/\r\n?/g, '\n');
 }
+
+const CLOCK = String.raw`(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?`;
+/** A whole line that is a cue's timing, with "-->" or the broken "->"; VTT settings may follow. */
+const TIMING_LINE = new RegExp(String.raw`^(\s*)(${CLOCK})\s*(-->|->)\s*(${CLOCK})(\s.*)?$`);
+
+/** A clock a subtitle tool could have written: seconds below 60, and minutes too when hours lead. */
+function realClock(value: string): boolean {
+  const parts = value.replace(',', '.').split(':').map(Number);
+  if (parts[parts.length - 1] >= 60) return false;
+  return !(parts.length === 3 && parts[1] >= 60);
+}
+
+/**
+ * Repairs the timing lines of a dropped .srt / .vtt before it becomes the transcript, so the
+ * transcript parser (shared with pasted text, and left as it was) reads every cue:
+ * - a whole timing line with "->" gets "-->";
+ * - a cue whose time cannot be real (99:99:99) loses its timing line, and its text joins the cue
+ *   before it instead of being dropped.
+ * Only whole lines change, so "0:30 -> 1:00" inside a sentence stays as it is.
+ */
+export function repairSubtitleCues(text: string): string {
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    const match = line.match(TIMING_LINE);
+    if (!match) {
+      out.push(line);
+      continue;
+    }
+    const [, indent, start, arrow, end, rest = ''] = match;
+    if (!realClock(start) || !realClock(end)) {
+      // Drop the blank line and cue number in between, so the text continues the previous cue.
+      while (
+        out.length &&
+        (!out[out.length - 1].trim() || /^\s*\d+\s*$/.test(out[out.length - 1]))
+      ) {
+        out.pop();
+      }
+      continue;
+    }
+    out.push(arrow === '->' ? `${indent}${start} --> ${end}${rest}` : line);
+  }
+  return out.join('\n');
+}
+
+/** The transcript a dropped file gives: decoded, and for .srt / .vtt with its timing lines repaired. */
+export function subtitleTranscript(name: string, input: ArrayBuffer | Uint8Array): string {
+  const text = decodeSubtitleBytes(input);
+  return /\.(srt|vtt)$/i.test((name || '').trim()) ? repairSubtitleCues(text) : text;
+}
+
+function edgeLines(text: string): [string, string] {
+  const body = (text || '').trim();
+  const firstBreak = body.indexOf('\n');
+  const lastBreak = body.lastIndexOf('\n');
+  return [
+    (firstBreak < 0 ? body : body.slice(0, firstBreak)).trim(),
+    (lastBreak < 0 ? body : body.slice(lastBreak + 1)).trim(),
+  ];
+}
+
+/**
+ * Whether the transcript field still holds the dropped file's text: edits inside it keep the file's
+ * name; emptying the field, or pasting a different text over it, drops the name (and the title).
+ */
+export function keepsSubtitleText(loaded: string, current: string): boolean {
+  if (!(current || '').trim() || !(loaded || '').trim()) return false;
+  const [firstLoaded, lastLoaded] = edgeLines(loaded);
+  const [first, last] = edgeLines(current);
+  return first === firstLoaded || last === lastLoaded;
+}
+
+/**
+ * Whether a drag over the transcript field may carry subtitle files. While dragging, browsers give
+ * only MIME types: .srt and .txt come as '' or text/…, .vtt as text/vtt; audio, video and images are
+ * left alone, so dropping media there does what it did before.
+ */
+export function mayCarrySubtitles(items: readonly { kind: string; type: string }[]): boolean {
+  const files = items.filter((item) => item.kind === 'file');
+  return (
+    files.length > 0 &&
+    files.some((item) => !item.type || item.type.startsWith('text/') || /subrip/i.test(item.type))
+  );
+}
+
+/**
+ * A job from a dropped subtitle file keeps the file's name when the result brings no title of its
+ * own (transcript-only), instead of auto-rename falling back on the note body's first line.
+ */
+export function titleFromSubtitleFile<T extends { video_title?: string }>(
+  result: T,
+  job: { title: string; subtitleFile?: string },
+): T {
+  if (job.subtitleFile && !result.video_title?.trim() && job.title.trim()) {
+    result.video_title = job.title;
+  }
+  return result;
+}

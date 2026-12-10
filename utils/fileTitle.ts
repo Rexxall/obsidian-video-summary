@@ -27,14 +27,18 @@ export function fileTitle(title: string): string {
 }
 
 /**
- * The first line of a note body that reads as text, for naming a note that has no title: the
- * plugin's own markers (<!-- … -->) and callout lines (> …) are skipped, so a transcript-only
- * note is not renamed after "<!-- video-summary-transcript:start -->". Null when nothing is left.
+ * The title auto-rename falls back on when the result has no video_title: the first # / ## / ###
+ * heading, else the body's first non-empty line (cut to 80 characters), else null.
  */
-export function firstProseLine(body: string): string | null {
-  const line = body
+export function bodyTitle(body: string): string | null {
+  const bodyOnly = body.replace(/^---\n[\s\S]*?\n---\n/, '');
+  for (const heading of [/^#\s+(.+)$/m, /^##\s+(.+)$/m, /^###\s+(.+)$/m]) {
+    const match = bodyOnly.match(heading);
+    if (match) return match[1].trim();
+  }
+  const first = bodyOnly
     .split(/\r?\n/)
-    .map((text) => text.trim())
-    .find((text) => text.length > 0 && !text.startsWith('<!--') && !text.startsWith('>'));
-  return line ? line.slice(0, 80) : null;
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  return first ? first.slice(0, 80) : null;
 }

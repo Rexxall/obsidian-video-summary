@@ -16,6 +16,8 @@ export interface ViewState {
   transcriptDraft: string;
   /** Name of the subtitle file (.srt / .vtt / .txt) whose text is in the transcript field. */
   transcriptFile?: string;
+  /** The text that file gave, to tell edits inside it from a different text pasted over it. */
+  transcriptFileText?: string;
   localFileDraft: string;
   tab: PanelTab;
   detail: DetailRef | null;

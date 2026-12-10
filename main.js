@@ -2104,9 +2104,14 @@ function fileTitle(title2) {
     (match, offset, text2) => cjkBefore(text2, offset) ? "\uFF1F" : ""
   ).replace(/\s*[/\\|]\s*/g, " - ").replace(/["<>*]/g, "").replace(/\s{2,}/g, " ").replace(/^[\s.-]+|[\s.]+$/g, "").trim();
 }
-function firstProseLine(body) {
-  const line = body.split(/\r?\n/).map((text2) => text2.trim()).find((text2) => text2.length > 0 && !text2.startsWith("<!--") && !text2.startsWith(">"));
-  return line ? line.slice(0, 80) : null;
+function bodyTitle(body) {
+  const bodyOnly = body.replace(/^---\n[\s\S]*?\n---\n/, "");
+  for (const heading of [/^#\s+(.+)$/m, /^##\s+(.+)$/m, /^###\s+(.+)$/m]) {
+    const match = bodyOnly.match(heading);
+    if (match) return match[1].trim();
+  }
+  const first = bodyOnly.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0);
+  return first ? first.slice(0, 80) : null;
 }
 
 // utils/SafeExternalUrl.ts
@@ -3567,7 +3572,7 @@ function normalizeAttentionRanges(raw) {
 }
 function parseTimingLine(line) {
   const match = line.match(
-    /((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)\s*--?>\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)/
+    /((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)\s*-->\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)/
   );
   if (!match) return null;
   const start = parseClock(match[1]);
@@ -3580,7 +3585,6 @@ function parseClock(value) {
   if (parts3.some((part) => !Number.isFinite(part)) || parts3.length < 2 || parts3.length > 3) {
     return null;
   }
-  if (parts3[parts3.length - 1] >= 60 || parts3.length === 3 && parts3[1] >= 60) return null;
   if (parts3.length === 2) return parts3[0] * 60 + parts3[1];
   return parts3[0] * 3600 + parts3[1] * 60 + parts3[2];
 }
@@ -15396,6 +15400,61 @@ function normalizeSubtitleText(text2) {
   const body = text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2;
   return body.split(String.fromCharCode(0)).join("").replace(/\r\n?/g, "\n");
 }
+var CLOCK = String.raw`(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?`;
+var TIMING_LINE = new RegExp(String.raw`^(\s*)(${CLOCK})\s*(-->|->)\s*(${CLOCK})(\s.*)?$`);
+function realClock(value) {
+  const parts3 = value.replace(",", ".").split(":").map(Number);
+  if (parts3[parts3.length - 1] >= 60) return false;
+  return !(parts3.length === 3 && parts3[1] >= 60);
+}
+function repairSubtitleCues(text2) {
+  const out = [];
+  for (const line of text2.split("\n")) {
+    const match = line.match(TIMING_LINE);
+    if (!match) {
+      out.push(line);
+      continue;
+    }
+    const [, indent, start, arrow, end, rest = ""] = match;
+    if (!realClock(start) || !realClock(end)) {
+      while (out.length && (!out[out.length - 1].trim() || /^\s*\d+\s*$/.test(out[out.length - 1]))) {
+        out.pop();
+      }
+      continue;
+    }
+    out.push(arrow === "->" ? `${indent}${start} --> ${end}${rest}` : line);
+  }
+  return out.join("\n");
+}
+function subtitleTranscript(name, input) {
+  const text2 = decodeSubtitleBytes(input);
+  return /\.(srt|vtt)$/i.test((name || "").trim()) ? repairSubtitleCues(text2) : text2;
+}
+function edgeLines(text2) {
+  const body = (text2 || "").trim();
+  const firstBreak = body.indexOf("\n");
+  const lastBreak = body.lastIndexOf("\n");
+  return [
+    (firstBreak < 0 ? body : body.slice(0, firstBreak)).trim(),
+    (lastBreak < 0 ? body : body.slice(lastBreak + 1)).trim()
+  ];
+}
+function keepsSubtitleText(loaded, current) {
+  if (!(current || "").trim() || !(loaded || "").trim()) return false;
+  const [firstLoaded, lastLoaded] = edgeLines(loaded);
+  const [first, last] = edgeLines(current);
+  return first === firstLoaded || last === lastLoaded;
+}
+function mayCarrySubtitles(items) {
+  const files = items.filter((item) => item.kind === "file");
+  return files.length > 0 && files.some((item) => !item.type || item.type.startsWith("text/") || /subrip/i.test(item.type));
+}
+function titleFromSubtitleFile(result, job) {
+  if (job.subtitleFile && !result.video_title?.trim() && job.title.trim()) {
+    result.video_title = job.title;
+  }
+  return result;
+}
 
 // views/panels/NoBackendCard.ts
 var import_obsidian13 = require("obsidian");
@@ -17599,9 +17658,9 @@ function renderActionBar(container, ctx) {
       rows: "2",
       // Two lines, broken where a phrase ends: the box shows two rows even at 290 px.
       placeholder: tr(
-        "\u7C98\u8D34\u94FE\u63A5\uFF08\u4E00\u884C\u4E00\u4E2A\uFF09\u6216\u6587\u7A3F\n\u97F3\u89C6\u9891\u548C\u5B57\u5E55\u53EF\u76F4\u63A5\u62D6\u8FDB\u6765",
-        "Paste links or a transcript,\nor drop media or subtitles",
-        "\u30EA\u30F3\u30AF\u304B\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\n\u97F3\u58F0\u30FB\u52D5\u753B\u30FB\u5B57\u5E55\u3092\u30C9\u30ED\u30C3\u30D7"
+        "\u7C98\u8D34\u94FE\u63A5\uFF08\u4E00\u884C\u4E00\u4E2A\uFF09\u6216\u6587\u7A3F\n\u97F3\u89C6\u9891\u53EF\u76F4\u63A5\u62D6\u8FDB\u6765",
+        "Paste links or a transcript,\nor drop audio or video",
+        "\u30EA\u30F3\u30AF\u304B\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\n\u97F3\u58F0\u30FB\u52D5\u753B\u306F\u30C9\u30ED\u30C3\u30D7\u3067\u8FFD\u52A0"
       ),
       "aria-label": tr("\u6DFB\u52A0\u89C6\u9891", "Add video", "\u52D5\u753B\u3092\u8FFD\u52A0")
     }
@@ -17615,11 +17674,7 @@ function renderActionBar(container, ctx) {
   iconButton(
     boxBar,
     "folder-open",
-    tr(
-      "\u9009\u62E9\u672C\u673A\u97F3\u89C6\u9891\u6216\u5B57\u5E55",
-      "Choose a local media or subtitle file",
-      "\u3053\u306E PC \u306E\u97F3\u58F0\u30FB\u52D5\u753B\u30FB\u5B57\u5E55\u3092\u9078\u3076"
-    ),
+    tr("\u9009\u62E9\u672C\u673A\u97F3\u89C6\u9891", "Choose a local audio or video file", "\u3053\u306E PC \u306E\u97F3\u58F0\u30FB\u52D5\u753B\u3092\u9078\u3076"),
     () => pickLocalFiles(ctx, input),
     "vs-add-file"
   );
@@ -17715,20 +17770,34 @@ function bindFileDrop(box, ctx, input) {
     if (vaultSubtitles.length) {
       event.preventDefault();
       event.stopPropagation();
-      void loadSubtitleFile(
-        ctx,
-        vaultSubtitles.map((file) => ({
-          name: file.name,
-          size: file.stat.size,
-          read: () => ctx.plugin.app.vault.readBinary(file)
-        })),
-        box.closest(".video-summary-view")
-      );
+      loadVaultSubtitles(ctx, vaultSubtitles, box);
       return;
     }
     const files = Array.from(event.dataTransfer?.files || []).filter((file) => !!file.name);
     if (files.length === 0) return;
     event.preventDefault();
+    takeFiles(ctx, input, files);
+  });
+}
+function bindSubtitleDrop(field, ctx, input) {
+  const carriesSubtitles = (event) => draggedVaultSubtitles(ctx).length > 0 || mayCarrySubtitles(Array.from(event.dataTransfer?.items || []));
+  field.addEventListener("dragover", (event) => {
+    if (!carriesSubtitles(event)) return;
+    event.preventDefault();
+    field.addClass("is-drop");
+  });
+  field.addEventListener("dragleave", () => field.removeClass("is-drop"));
+  field.addEventListener("drop", (event) => {
+    field.removeClass("is-drop");
+    const vaultSubtitles = draggedVaultSubtitles(ctx);
+    const files = Array.from(event.dataTransfer?.files || []).filter((file) => !!file.name);
+    if (!vaultSubtitles.length && !files.some((file) => isSubtitleFileName(file.name))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (vaultSubtitles.length) {
+      loadVaultSubtitles(ctx, vaultSubtitles, field);
+      return;
+    }
     takeFiles(ctx, input, files);
   });
 }
@@ -17761,6 +17830,17 @@ function draggedVaultSubtitles(ctx) {
     (file) => file instanceof import_obsidian16.TFile && isSubtitleFileName(file.name)
   );
 }
+function loadVaultSubtitles(ctx, files, from) {
+  void loadSubtitleFile(
+    ctx,
+    files.map((file) => ({
+      name: file.name,
+      size: file.stat.size,
+      read: () => ctx.plugin.app.vault.readBinary(file)
+    })),
+    from.closest(".video-summary-view")
+  );
+}
 async function loadSubtitleFile(ctx, sources, view) {
   const [source] = sources;
   if (!source) return;
@@ -17776,7 +17856,7 @@ async function loadSubtitleFile(ctx, sources, view) {
   }
   let text2 = "";
   try {
-    text2 = decodeSubtitleBytes(await source.read()).trim();
+    text2 = subtitleTranscript(source.name, await source.read()).trim();
   } catch (error) {
     console.warn("[Video Summary] \u8BFB\u53D6\u5B57\u5E55\u6587\u4EF6\u5931\u8D25", source.name, error);
   }
@@ -17792,6 +17872,7 @@ async function loadSubtitleFile(ctx, sources, view) {
   }
   ctx.state.transcriptDraft = text2;
   ctx.state.transcriptFile = source.name;
+  ctx.state.transcriptFileText = text2;
   ctx.state.advancedOpen = true;
   ctx.state.pasteFromCard = true;
   ctx.renderAll();
@@ -18207,11 +18288,12 @@ function renderAdvanced(container, ctx, mainInput) {
     }
   });
   transcript.value = ctx.state.transcriptDraft;
-  bindFileDrop(transcript, ctx, mainInput);
+  bindSubtitleDrop(transcript, ctx, mainInput);
   transcript.addEventListener("input", () => {
     ctx.state.transcriptDraft = transcript.value;
-    if (!transcript.value.trim() && ctx.state.transcriptFile) {
+    if (ctx.state.transcriptFile && !keepsSubtitleText(ctx.state.transcriptFileText || "", transcript.value)) {
       ctx.state.transcriptFile = void 0;
+      ctx.state.transcriptFileText = void 0;
       fileTag?.remove();
       transcriptLabel.removeClass("has-file");
     }
@@ -18367,8 +18449,9 @@ async function submit(ctx, input, fields) {
     return;
   }
   const subtitleFile = ctx.state.transcriptFile;
-  if (subtitleFile && transcript && drafts.length === 1 && drafts[0].source === "transcript") {
+  if (subtitleFile && keepsSubtitleText(ctx.state.transcriptFileText || "", transcript) && drafts.length === 1 && drafts[0].source === "transcript") {
     drafts[0].title = subtitleTitle(subtitleFile);
+    drafts[0].subtitleFile = subtitleFile;
   }
   if (drafts.length > 50) {
     new import_obsidian16.Notice(tr("\u4E00\u6B21\u6700\u591A\u63D0\u4EA4 50 \u6761", "At most 50 at a time", "\u4E00\u5EA6\u306B\u9001\u308C\u308B\u306E\u306F 50 \u4EF6\u307E\u3067\u3067\u3059"));
@@ -18392,6 +18475,7 @@ async function submit(ctx, input, fields) {
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = "";
     ctx.state.transcriptFile = void 0;
+    ctx.state.transcriptFileText = void 0;
     ctx.state.localFileDraft = fields.localFile.value;
     input.dispatchEvent(new Event("input"));
     if (!ctx.plugin.jobs.isHeld()) {
@@ -20050,13 +20134,6 @@ function createPlayer(container, ctx, job, sourceUrl, startAt) {
   const bilibiliId = extractBilibiliId(sourceUrl);
   if (bilibiliId)
     return createBilibiliPlayer(container, bilibiliId, startAt, bilibiliPage(sourceUrl));
-  if (!safeExternalHttpUrl(sourceUrl)) {
-    container.remove();
-    return { seek() {
-    }, onTimeChange: () => () => {
-    }, destroy() {
-    } };
-  }
   const fallback = container.createDiv({ cls: "vs-reader-player-fallback" });
   const icon = fallback.createDiv({ cls: "vs-reader-player-icon" });
   (0, import_obsidian19.setIcon)(icon, "external-link");
@@ -22678,20 +22755,7 @@ ${fieldLine}`;
    * 从正文中提取标题
    */
   extractBodyTitle(body) {
-    const bodyOnly = body.replace(/^---\n[\s\S]*?\n---\n/, "");
-    const titleMatch = bodyOnly.match(/^#\s+(.+)$/m);
-    if (titleMatch) {
-      return titleMatch[1].trim();
-    }
-    const h2Match = bodyOnly.match(/^##\s+(.+)$/m);
-    if (h2Match) {
-      return h2Match[1].trim();
-    }
-    const h3Match = bodyOnly.match(/^###\s+(.+)$/m);
-    if (h3Match) {
-      return h3Match[1].trim();
-    }
-    return firstProseLine(bodyOnly);
+    return bodyTitle(body);
   }
   /**
    * 根据video_title或正文标题重命名文件
@@ -22702,9 +22766,9 @@ ${fieldLine}`;
       if (videoTitle && videoTitle.trim()) {
         titleToUse = videoTitle.trim();
       } else {
-        const bodyTitle = this.extractBodyTitle(body);
-        if (bodyTitle && bodyTitle.trim()) {
-          titleToUse = bodyTitle.trim();
+        const bodyTitle2 = this.extractBodyTitle(body);
+        if (bodyTitle2 && bodyTitle2.trim()) {
+          titleToUse = bodyTitle2.trim();
         } else {
           return;
         }
@@ -23021,6 +23085,7 @@ var JobStore = class {
       awaitingWrite: spec.awaitingWrite === true,
       lite: spec.lite === true,
       ...spec.waitsForModel ? { waitsForModel: true } : {},
+      ...spec.subtitleFile ? { subtitleFile: spec.subtitleFile } : {},
       state: "queued",
       createdAt: Date.now(),
       logs: []
@@ -24674,7 +24739,7 @@ var GENERATED_END = "<!-- video-summary-generated:end -->";
 var TRANSCRIPT_START2 = "<!-- video-summary-transcript:start -->";
 var OLD_START = "<!-- video-summary-visual:start -->";
 var OLD_END = "<!-- video-summary-visual:end -->";
-var CLOCK = /(?<![\d:])(?:(\d):)?(\d{1,2}):(\d{2})(?![\d:])/g;
+var CLOCK2 = /(?<![\d:])(?:(\d):)?(\d{1,2}):(\d{2})(?![\d:])/g;
 function screenNotesFor(moments) {
   return moments.map((moment) => ({
     time: formatTimestamp(moment.seconds),
@@ -24687,7 +24752,7 @@ var fileName = (path) => path.split("/").pop() || path;
 var linkTarget = (path) => encodeURI(path).replace(/\(/g, "%28").replace(/\)/g, "%29");
 function timesIn(text2) {
   const times = [];
-  for (const match of text2.matchAll(CLOCK)) {
+  for (const match of text2.matchAll(CLOCK2)) {
     const seconds = parseClock2(match[0]);
     if (seconds !== null) times.push(seconds);
   }
@@ -25430,7 +25495,8 @@ var JobService = class {
         platform: draft.platform,
         awaitingWrite: options.previewBeforeWrite,
         lite: liteFlags[runnableDrafts.indexOf(draft)],
-        waitsForModel: waitsForModel[runnableDrafts.indexOf(draft)]
+        waitsForModel: waitsForModel[runnableDrafts.indexOf(draft)],
+        subtitleFile: draft.subtitleFile
       });
       queued += 1;
     }
@@ -25637,6 +25703,7 @@ var JobService = class {
       return false;
     }
     try {
+      titleFromSubtitleFile(job.result, job);
       await this.persistArtifact(job, job.result);
       await this.applyResult(file, job.result, job.mode, job);
       await this.updateCourseProgressForFile(
@@ -25943,6 +26010,7 @@ ${buildInsertionContent(result)}`
         }
       );
       this.assertNotCancelled(job);
+      titleFromSubtitleFile(result, job);
       if (job.awaitingWrite) {
         if (file) {
           await this.updateCourseProgressForFile(file, "processing", 90, job.input.artifactId);
@@ -33953,9 +34021,9 @@ Suggestion: ${result.hint}`) : "";
       if (videoTitle && videoTitle.trim()) {
         titleToUse = videoTitle.trim();
       } else {
-        const bodyTitle = this.extractBodyTitle(body);
-        if (bodyTitle && bodyTitle.trim()) {
-          titleToUse = bodyTitle.trim();
+        const bodyTitle2 = this.extractBodyTitle(body);
+        if (bodyTitle2 && bodyTitle2.trim()) {
+          titleToUse = bodyTitle2.trim();
         } else {
           return;
         }

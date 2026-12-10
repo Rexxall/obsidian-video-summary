@@ -695,7 +695,7 @@ function normalizeAttentionRanges(raw: unknown): AttentionRange[] | undefined {
 
 function parseTimingLine(line: string): { start: number; end: number } | null {
   const match = line.match(
-    /((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)\s*--?>\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)/,
+    /((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)\s*-->\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)/,
   );
   if (!match) return null;
   const start = parseClock(match[1]);
@@ -709,9 +709,6 @@ function parseClock(value: string): number | null {
   if (parts.some((part) => !Number.isFinite(part)) || parts.length < 2 || parts.length > 3) {
     return null;
   }
-  // A clock past :59 (99:99:99 in a broken file) is not a time; minutes may run past 59 only
-  // when there is no hour part (75:30 in a long video).
-  if (parts[parts.length - 1] >= 60 || (parts.length === 3 && parts[1] >= 60)) return null;
   if (parts.length === 2) return parts[0] * 60 + parts[1];
   return parts[0] * 3600 + parts[1] * 60 + parts[2];
 }

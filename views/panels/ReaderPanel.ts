@@ -323,12 +323,6 @@ function createPlayer(
   if (bilibiliId)
     return createBilibiliPlayer(container, bilibiliId, startAt, bilibiliPage(sourceUrl));
 
-  // A transcript with no link and no media (pasted, or a dropped subtitle file) has nothing to
-  // play: no player card, and the timestamps only move the highlight.
-  if (!safeExternalHttpUrl(sourceUrl)) {
-    container.remove();
-    return { seek() {}, onTimeChange: () => () => {}, destroy() {} };
-  }
   const fallback = container.createDiv({ cls: 'vs-reader-player-fallback' });
   const icon = fallback.createDiv({ cls: 'vs-reader-player-icon' });
   setIcon(icon, 'external-link');

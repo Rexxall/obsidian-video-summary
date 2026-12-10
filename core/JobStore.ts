@@ -46,6 +46,8 @@ export interface Job {
   liveText?: string;
   /** A transcript with no backend set up: it waits for a summary model, then runs on the light tier. */
   waitsForModel?: boolean;
+  /** Name of the subtitle file (.srt / .vtt / .txt) the transcript was read from. */
+  subtitleFile?: string;
 }
 
 export interface JobSpec {
@@ -61,6 +63,7 @@ export interface JobSpec {
   awaitingWrite?: boolean;
   lite?: boolean;
   waitsForModel?: boolean;
+  subtitleFile?: string;
 }
 
 export interface JobProgress {
@@ -214,6 +217,7 @@ export class JobStore {
       awaitingWrite: spec.awaitingWrite === true,
       lite: spec.lite === true,
       ...(spec.waitsForModel ? { waitsForModel: true } : {}),
+      ...(spec.subtitleFile ? { subtitleFile: spec.subtitleFile } : {}),
       state: 'queued',
       createdAt: Date.now(),
       logs: [],

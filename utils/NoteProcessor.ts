@@ -1,4 +1,4 @@
-import { fileTitle, firstProseLine } from './fileTitle';
+import { bodyTitle, fileTitle } from './fileTitle';
 import { TFile, Vault, parseYaml, stringifyYaml } from 'obsidian';
 import { ProcessingResult, NoteMetadata, VideoInput, ProcessingMode } from '../types';
 import { SUPPORTED_PLATFORMS } from '../constants';
@@ -509,29 +509,7 @@ export class NoteProcessor {
    * 从正文中提取标题
    */
   private extractBodyTitle(body: string): string | null {
-    // 移除frontmatter部分
-    const bodyOnly = body.replace(/^---\n[\s\S]*?\n---\n/, '');
-
-    // 查找第一个标题（# 开头）
-    const titleMatch = bodyOnly.match(/^#\s+(.+)$/m);
-    if (titleMatch) {
-      return titleMatch[1].trim();
-    }
-
-    // 查找第一个二级标题（## 开头）
-    const h2Match = bodyOnly.match(/^##\s+(.+)$/m);
-    if (h2Match) {
-      return h2Match[1].trim();
-    }
-
-    // 查找第一个三级标题（### 开头）
-    const h3Match = bodyOnly.match(/^###\s+(.+)$/m);
-    if (h3Match) {
-      return h3Match[1].trim();
-    }
-
-    // 兜底：取正文第一行文字作为标题（跳过插件自己的注释标记和 callout 行）；没有就返回 null
-    return firstProseLine(bodyOnly);
+    return bodyTitle(body);
   }
 
   /**

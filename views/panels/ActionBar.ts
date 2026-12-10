@@ -15,10 +15,12 @@ import { expandParts, isAbsoluteLocalPath, parseInput } from '../../core/InputPa
 import { localFilesField } from '../../core/NoBackendPaths';
 import {
   MAX_SUBTITLE_BYTES,
-  decodeSubtitleBytes,
   isSubtitleFileName,
+  keepsSubtitleText,
+  mayCarrySubtitles,
   splitSubtitleFiles,
   subtitleTitle,
+  subtitleTranscript,
 } from '../../core/SubtitleFile';
 import { revealNoBackendCard } from './NoBackendCard';
 import { FolderSelectModal } from '../../modals/FolderSelectModal';
@@ -64,9 +66,9 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
       rows: '2',
       // Two lines, broken where a phrase ends: the box shows two rows even at 290 px.
       placeholder: tr(
-        '粘贴链接（一行一个）或文稿\n音视频和字幕可直接拖进来',
-        'Paste links or a transcript,\nor drop media or subtitles',
-        'リンクか文字起こしを貼り付け\n音声・動画・字幕をドロップ',
+        '粘贴链接（一行一个）或文稿\n音视频可直接拖进来',
+        'Paste links or a transcript,\nor drop audio or video',
+        'リンクか文字起こしを貼り付け\n音声・動画はドロップで追加',
       ),
       'aria-label': tr('添加视频', 'Add video', '動画を追加'),
     },
@@ -80,11 +82,7 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
   iconButton(
     boxBar,
     'folder-open',
-    tr(
-      '选择本机音视频或字幕',
-      'Choose a local media or subtitle file',
-      'この PC の音声・動画・字幕を選ぶ',
-    ),
+    tr('选择本机音视频', 'Choose a local audio or video file', 'この PC の音声・動画を選ぶ'),
     () => pickLocalFiles(ctx, input),
     'vs-add-file',
   );
@@ -200,20 +198,41 @@ function bindFileDrop(box: HTMLElement, ctx: ViewContext, input: HTMLTextAreaEle
     if (vaultSubtitles.length) {
       event.preventDefault();
       event.stopPropagation();
-      void loadSubtitleFile(
-        ctx,
-        vaultSubtitles.map((file) => ({
-          name: file.name,
-          size: file.stat.size,
-          read: () => ctx.plugin.app.vault.readBinary(file),
-        })),
-        box.closest('.video-summary-view'),
-      );
+      loadVaultSubtitles(ctx, vaultSubtitles, box);
       return;
     }
     const files = Array.from(event.dataTransfer?.files || []).filter((file) => !!file.name);
     if (files.length === 0) return;
     event.preventDefault();
+    takeFiles(ctx, input, files);
+  });
+}
+
+/**
+ * The transcript field takes dropped subtitle files only (Finder or the vault's file list). Other
+ * drags (media, text) are not touched, so the field behaves as it did before for them.
+ */
+function bindSubtitleDrop(field: HTMLElement, ctx: ViewContext, input: HTMLTextAreaElement) {
+  const carriesSubtitles = (event: DragEvent) =>
+    draggedVaultSubtitles(ctx).length > 0 ||
+    mayCarrySubtitles(Array.from(event.dataTransfer?.items || []));
+  field.addEventListener('dragover', (event) => {
+    if (!carriesSubtitles(event)) return;
+    event.preventDefault();
+    field.addClass('is-drop');
+  });
+  field.addEventListener('dragleave', () => field.removeClass('is-drop'));
+  field.addEventListener('drop', (event) => {
+    field.removeClass('is-drop');
+    const vaultSubtitles = draggedVaultSubtitles(ctx);
+    const files = Array.from(event.dataTransfer?.files || []).filter((file) => !!file.name);
+    if (!vaultSubtitles.length && !files.some((file) => isSubtitleFileName(file.name))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (vaultSubtitles.length) {
+      loadVaultSubtitles(ctx, vaultSubtitles, field);
+      return;
+    }
     takeFiles(ctx, input, files);
   });
 }
@@ -252,6 +271,18 @@ function draggedVaultSubtitles(ctx: ViewContext): TFile[] {
   );
 }
 
+function loadVaultSubtitles(ctx: ViewContext, files: TFile[], from: HTMLElement) {
+  void loadSubtitleFile(
+    ctx,
+    files.map((file) => ({
+      name: file.name,
+      size: file.stat.size,
+      read: () => ctx.plugin.app.vault.readBinary(file),
+    })),
+    from.closest('.video-summary-view'),
+  );
+}
+
 interface SubtitleSource {
   name: string;
   size: number;
@@ -274,7 +305,7 @@ async function loadSubtitleFile(ctx: ViewContext, sources: SubtitleSource[], vie
   }
   let text = '';
   try {
-    text = decodeSubtitleBytes(await source.read()).trim();
+    text = subtitleTranscript(source.name, await source.read()).trim();
   } catch (error) {
     console.warn('[Video Summary] 读取字幕文件失败', source.name, error);
   }
@@ -290,6 +321,7 @@ async function loadSubtitleFile(ctx: ViewContext, sources: SubtitleSource[], vie
   }
   ctx.state.transcriptDraft = text;
   ctx.state.transcriptFile = source.name;
+  ctx.state.transcriptFileText = text;
   ctx.state.advancedOpen = true;
   // The transcript field sits low in the options, away from the Start at the top: put a Start
   // under it (as Paste a transcript on the no-backend card does) and bring it into view.
@@ -776,11 +808,16 @@ function renderAdvanced(
   });
   transcript.value = ctx.state.transcriptDraft;
   // Once the options are open, a second subtitle file is dropped where the first one went.
-  bindFileDrop(transcript, ctx, mainInput);
+  bindSubtitleDrop(transcript, ctx, mainInput);
   transcript.addEventListener('input', () => {
     ctx.state.transcriptDraft = transcript.value;
-    if (!transcript.value.trim() && ctx.state.transcriptFile) {
+    // Emptied, or another text pasted over it: the file's name no longer belongs to this text.
+    if (
+      ctx.state.transcriptFile &&
+      !keepsSubtitleText(ctx.state.transcriptFileText || '', transcript.value)
+    ) {
       ctx.state.transcriptFile = undefined;
+      ctx.state.transcriptFileText = undefined;
       fileTag?.remove();
       transcriptLabel.removeClass('has-file');
     }
@@ -955,8 +992,14 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
 
   // A dropped subtitle file names its note, instead of the first cue number of the SRT.
   const subtitleFile = ctx.state.transcriptFile;
-  if (subtitleFile && transcript && drafts.length === 1 && drafts[0].source === 'transcript') {
+  if (
+    subtitleFile &&
+    keepsSubtitleText(ctx.state.transcriptFileText || '', transcript) &&
+    drafts.length === 1 &&
+    drafts[0].source === 'transcript'
+  ) {
     drafts[0].title = subtitleTitle(subtitleFile);
+    drafts[0].subtitleFile = subtitleFile;
   }
 
   if (drafts.length > 50) {
@@ -985,6 +1028,7 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = '';
     ctx.state.transcriptFile = undefined;
+    ctx.state.transcriptFileText = undefined;
     ctx.state.localFileDraft = fields.localFile.value;
     input.dispatchEvent(new Event('input'));
     // 后端不在时已经有一条带“启动后端”的提示，不再叠一条“已提交”
