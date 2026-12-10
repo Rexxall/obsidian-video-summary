@@ -3437,7 +3437,8 @@ body {
   line-height: 1.6;
 }
 .vs-learning-review-mine {
-  padding: 0 11px;
+  /* 13px = the answer's 2px bar + 11px padding, so both texts start on one line */
+  padding: 0 11px 0 13px;
   color: var(--vs-ink-2);
   line-height: 1.6;
   white-space: pre-wrap;
