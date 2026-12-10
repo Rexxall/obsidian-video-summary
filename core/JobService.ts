@@ -1135,6 +1135,7 @@ export class JobService {
           model: slot.model,
           noteStyle: editableText(settings, 'noteStyle'),
           images,
+          selfTestQuestions: settings.learningSelfTestQuestions === true,
         },
         job.input,
         job.mode,

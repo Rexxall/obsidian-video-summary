@@ -121,6 +121,20 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
   const learnBox = learn.createEl('input', { attr: { type: 'checkbox' } });
   learnBox.checked = ctx.plugin.settings.generateLearningArtifacts;
   learn.createSpan({ text: tr('学习卡', 'Learning cards', '学習カード') });
+  // Only shown with learning cards on; off by default, so their notes stay as they were.
+  if (ctx.plugin.settings.generateLearningArtifacts) {
+    const quiz = controls.createEl('label', { cls: 'vs-check' });
+    const quizBox = quiz.createEl('input', { attr: { type: 'checkbox' } });
+    quizBox.checked = ctx.plugin.settings.learningSelfTestQuestions;
+    quiz.createSpan({ text: tr('简答题', 'Short answers', '記述問題') });
+    quizBox.addEventListener(
+      'change',
+      fire(async () => {
+        ctx.plugin.settings.learningSelfTestQuestions = quizBox.checked;
+        await ctx.plugin.saveSettings();
+      }),
+    );
+  }
   learnBox.addEventListener(
     'change',
     fire(async () => {

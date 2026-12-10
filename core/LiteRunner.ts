@@ -81,6 +81,8 @@ export interface LiteDeps {
   noteStyle?: string;
   /** Pictures already saved for this video (Bilibili); otherwise the ones its link offers. */
   images?: NoteImage[];
+  /** With learning on, also ask for three short-answer questions (a setting, off by default). */
+  selfTestQuestions?: boolean;
 }
 
 /** Video details the note already has: title, uploader, duration as yt-dlp writes it, cover. */
@@ -126,6 +128,9 @@ function str(value: unknown): string | undefined {
 
 /** How many short-answer questions the light tier keeps per note. */
 export const LITE_QUESTIONS = 3;
+
+/** Added to the prompt version of a note made with self-test questions, so it can be told apart. */
+export const SELF_TEST_PROMPT_SUFFIX = '+quiz-1';
 
 /**
  * Keeps the model's questions that cite a line of this transcript, and with a timed transcript
@@ -183,6 +188,7 @@ export async function runLiteJob(
     }),
   );
   const timing = segments.some((segment) => segment.start !== null) ? 'exact' : 'none';
+  const selfTest = input.generateLearning === true && deps.selfTestQuestions === true;
   if (segments.length === 0)
     throw new Error(tr('文稿是空的', 'The transcript is empty', '文字起こしが空です'));
   base.video_transcript = transcriptText(segments);
@@ -207,7 +213,7 @@ export async function runLiteJob(
         content_type: input.contentType || 'auto',
         attention_assessment: input.attentionAssessment !== false,
         generate_learning: input.generateLearning === true,
-        ...(input.generateLearning === true ? { quiz_questions: true } : {}),
+        ...(selfTest ? { quiz_questions: true } : {}),
         ...(deps.noteStyle?.trim()
           ? {
               note_style: fillNoteStyle(deps.noteStyle, {
@@ -229,7 +235,7 @@ export async function runLiteJob(
       video_segments: payload.video_segments,
       timing_quality: timing,
     });
-    if (input.generateLearning === true && json.learning !== undefined) {
+    if (selfTest && json.learning !== undefined) {
       payload.learning = keepGroundedQuestions(json.learning, segments);
     }
     base.note = str(json.note);
@@ -245,7 +251,7 @@ export async function runLiteJob(
     sourceUrl,
     model: deps.model,
     processingDepth: input.processingDepth,
-    promptVersion: promptVersionFor(deps.noteStyle),
+    promptVersion: promptVersionFor(deps.noteStyle) + (selfTest ? SELF_TEST_PROMPT_SUFFIX : ''),
     requestedContentType: input.contentType,
     autoRoute: input.autoRoute,
   });

@@ -122,7 +122,8 @@ export function buildNotePrompt(input) {
     : transcript;
 
   const lines = [
-    '// ' + MARKER,
+    // Notes with self-test questions carry their own marker; every other prompt keeps V6 as it was.
+    '// ' + (quizQuestions ? MARKER + '+quiz-1' : MARKER),
     'Write a note about this video in ' +
       lang.name +
       '. Every heading, callout title and table header is in ' +

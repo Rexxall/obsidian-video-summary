@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { buildNotePrompt } from '../tools/note-prompt.mjs';
 import type { Chat, ChatMessage } from '../core/LiteTier';
 import { keepGroundedQuestions, runLiteJob } from '../core/LiteRunner';
+import { buildRichFrontmatterFields, renderLearningMarkdown } from '../core/KnowledgeMarkdown';
+import { DEFAULT_SETTINGS, withDefaultSettings } from '../constants';
 import { answersMatch, questionGrading } from '../views/learningGrading';
 
 const NOTE = {
@@ -35,7 +37,7 @@ function idsIn(prompt: string): string[] {
   return Array.from(prompt.matchAll(/\((vs-[0-9a-f]{8})\)/g), (match) => match[1]);
 }
 
-void test('with learning on, the light tier asks for three questions tied to timed lines', async () => {
+void test('with learning and self-test on, the light tier asks for three questions tied to timed lines', async () => {
   let prompt = '';
   const chat = chatOf((messages) => {
     prompt = messages[1].content;
@@ -62,7 +64,7 @@ void test('with learning on, the light tier asks for three questions tied to tim
     });
   });
   const result = await runLiteJob(
-    { chat, model: 'lab-local' },
+    { chat, model: 'lab-local', selfTestQuestions: true },
     {
       url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       transcript: TRANSCRIPT,
@@ -109,7 +111,7 @@ void test('a transcript without times keeps questions that cite real lines, with
     });
   });
   const result = await runLiteJob(
-    { chat, model: 'lab-local' },
+    { chat, model: 'lab-local', selfTestQuestions: true },
     {
       transcript: 'Sleep helps you keep what you learned. The brain replays the day.',
       generateLearning: true,
@@ -212,4 +214,85 @@ void test('grounded questions: unknown ids dropped, untimed lines dropped from a
   );
   assert.equal(keepGroundedQuestions(undefined, segments), undefined);
   assert.deepEqual(keepGroundedQuestions({ flashcards: [] }, segments), { flashcards: [] });
+});
+
+// What first-hour 4196371 sent and wrote for a light-tier job with learning on, the same model
+// reply each time (it returns questions even though the prompt asks for none). Self-test off must
+// keep all of it byte for byte: prompt, learning payload, the note's Practice section, the count.
+async function lightLearningRun(selfTestQuestions?: boolean) {
+  let prompt = '';
+  const chat = chatOf((messages) => {
+    prompt = messages[1].content;
+    const ids = idsIn(prompt);
+    return JSON.stringify({
+      ...NOTE,
+      learning: {
+        flashcards: [{ front: 'f', back: 'b', evidence_segment_ids: [ids[0]] }],
+        questions: [
+          { prompt: 'Why?', answer: 'Because.', evidence_segment_ids: [ids[1]] },
+          { prompt: 'Untied?', answer: 'Yes.', evidence_segment_ids: [] },
+          { prompt: 'Bogus?', answer: 'No.', evidence_segment_ids: ['vs-deadbeef'] },
+        ],
+        feynman_prompts: [],
+      },
+    });
+  });
+  const result = await runLiteJob(
+    {
+      chat,
+      model: 'lab-local',
+      ...(selfTestQuestions === undefined ? {} : { selfTestQuestions }),
+    },
+    {
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      transcript: TRANSCRIPT,
+      generateLearning: true,
+    },
+    'summary',
+    'en',
+    () => undefined,
+  );
+  return { prompt, result };
+}
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
+void test('light tier, learning on, self-test off: prompt and note are what first-hour wrote', async () => {
+  for (const flag of [undefined, false]) {
+    const { prompt, result } = await lightLearningRun(flag);
+    assert.equal(
+      sha256(prompt),
+      '94fd4aaf20f7edb083e8bda139fd03abc24f7aa93f1f98f1b67966d9331063ac',
+      'prompt',
+    );
+    assert.match(prompt, /"questions":\[\]/);
+    assert.match(prompt, /^\/\/ VIDEO_NOTE_PROMPT_V6$/m);
+    assert.equal(
+      sha256(JSON.stringify(result.learning)),
+      '244720bed08eb107dc2f6ccff4a01c977ddd5ba2f5557f0f637873bdb3393f0f',
+      'learning payload',
+    );
+    assert.equal(
+      sha256(renderLearningMarkdown(result)),
+      'ec76a7ac0fa5250c4ec5d262f54a5dae63ff4ce647f99dbd28db8672297b132f',
+      'Practice section',
+    );
+    assert.equal(buildRichFrontmatterFields(result).video_learning_items, 4);
+    assert.match(JSON.stringify(result), /"prompt_version":"video-note-prompt-v9"/);
+  }
+});
+
+void test('self-test on carries its own prompt marker and prompt version', async () => {
+  const { prompt, result } = await lightLearningRun(true);
+  assert.match(prompt, /^\/\/ VIDEO_NOTE_PROMPT_V6\+quiz-1$/m);
+  assert.match(JSON.stringify(result), /"prompt_version":"video-note-prompt-v9\+quiz-1"/);
+  assert.doesNotMatch(JSON.stringify(result), /"prompt_version":"video-note-prompt-v9"/);
+});
+
+void test('self-test questions are off by default, also for someone who already has learning on', () => {
+  assert.equal(DEFAULT_SETTINGS.learningSelfTestQuestions, false);
+  assert.equal(
+    withDefaultSettings({ generateLearningArtifacts: true }).learningSelfTestQuestions,
+    false,
+  );
 });

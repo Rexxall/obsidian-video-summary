@@ -128,6 +128,7 @@ export const DEFAULT_SETTINGS: VideoSummarySettings = {
   autoRouteContent: true,
   attentionAssessmentEnabled: true,
   generateLearningArtifacts: false,
+  learningSelfTestQuestions: false,
   readerQuoteTemplate: '', // only an edited format is stored; '' is the default
   aiModel: BACKEND_DEFAULT_MODEL_LABEL,
   timeoutMinutes: 30,

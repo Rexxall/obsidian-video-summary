@@ -319,6 +319,8 @@ export interface VideoSummarySettings {
   autoRouteContent: boolean;
   attentionAssessmentEnabled: boolean;
   generateLearningArtifacts: boolean;
+  /** With learning on, the light tier also writes three short-answer self-test questions. */
+  learningSelfTestQuestions: boolean;
   /** 阅读器里复制或插入文稿段落时用的 Markdown 模板；只存改过的，空 = 默认（用 editableText() 读） */
   readerQuoteTemplate: string;
   /** The backend's model name from the last setup check; recorded with each result. */

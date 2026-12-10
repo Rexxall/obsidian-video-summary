@@ -4906,9 +4906,28 @@ class VideoSummarySettingTab extends PluginSettingTab {
         toggle.setValue(this.plugin.settings.generateLearningArtifacts).onChange(async (value) => {
           this.plugin.settings.generateLearningArtifacts = value;
           this.plugin.api.setAnalysisDefaults({ generateLearning: value });
+          selfTest.settingEl.toggle(value);
           await this.plugin.saveSettings();
         }),
       );
+
+    // Only under learning on; off by default, so a note keeps the cards it had before.
+    const selfTest = new Setting(section)
+      .setName(tr('同时出三道简答题', 'Also three short-answer questions'))
+      .setDesc(
+        tr(
+          '轻量档：每道题指向回答它的那一句，复习时先看答案再自己判对错。',
+          'Light tier: each points to the line that answers it; in review you see the answer, then mark yourself.',
+        ),
+      )
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.learningSelfTestQuestions).onChange(async (value) => {
+          this.plugin.settings.learningSelfTestQuestions = value;
+          await this.plugin.saveSettings();
+        }),
+      );
+    selfTest.settingEl.addClass('vs-setting-sub');
+    selfTest.settingEl.toggle(this.plugin.settings.generateLearningArtifacts);
 
     new Setting(section)
       .setName(tr('处理模型', 'Model'))
