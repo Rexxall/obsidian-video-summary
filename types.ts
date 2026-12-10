@@ -525,6 +525,8 @@ export interface VideoInput {
   persistedSegments?: VideoSegment[];
   persistedEvidenceClaims?: EvidenceClaim[];
   persistedVisualEvidence?: VisualEvidence[];
+  /** What the person wants to know from this video; the light tier opens the note with its answer. */
+  question?: string;
   /** What was read off the screen before the note is written: time, title, text, frame path. */
   screenNotes?: { time: string; title: string; text: string; image?: string }[];
   persistedRun?: {
@@ -537,6 +539,8 @@ export interface VideoInput {
 
 export interface ProcessingResult {
   summary?: string;
+  /** The question the person brought to the video (see core/LiteQuestion.ts). */
+  question?: string;
   /** 按笔记语言起的可读标题（可以和视频原标题不同） */
   note_title?: string;
   /** 一句话结论 */

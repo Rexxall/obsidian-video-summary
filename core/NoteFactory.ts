@@ -68,6 +68,9 @@ export class NoteFactory {
     if (draft.input.localFile) {
       lines.push(`local_file: ${yamlEscape(draft.input.localFile)}`);
     }
+    // Kept from the start, so the question is not lost if the job fails or goes to the backend.
+    if (draft.input.question?.trim())
+      lines.push(`question: ${JSON.stringify(draft.input.question.trim())}`);
     lines.push('---');
 
     const content = `${lines.join('\n')}\n`;

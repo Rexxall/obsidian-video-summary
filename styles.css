@@ -4500,6 +4500,30 @@ body {
 .video-summary-view .vs-add-bar button.vs-add-file {
   position: static;
 }
+/* 带着问题看：添加框里一行问题，和上面的文本框同底，用一条细线隔开 */
+.video-summary-view input.vs-question {
+  display: block;
+  width: calc(100% - 2 * var(--ap-s3));
+  margin: 0 var(--ap-s3) var(--ap-s2);
+  padding: var(--ap-s2) 0;
+  border: 0;
+  border-top: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+.video-summary-view input.vs-question:focus {
+  box-shadow: none;
+}
+.video-summary-view .vs-add-bar button.vs-add-ask {
+  position: static;
+  margin-right: auto;
+}
+.video-summary-view .vs-add-bar button.vs-add-ask.is-active {
+  color: var(--interactive-accent);
+}
 .video-summary-view textarea.vs-input {
   padding-right: 11px;
 }

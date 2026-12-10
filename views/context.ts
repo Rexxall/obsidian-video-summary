@@ -15,6 +15,9 @@ export interface ViewState {
   inputDraft: string;
   transcriptDraft: string;
   localFileDraft: string;
+  /** "What do you want to know from this video?": typed text, and whether its field is out. */
+  questionDraft?: string;
+  questionOpen?: boolean;
   tab: PanelTab;
   detail: DetailRef | null;
   detailTab: DetailTab;

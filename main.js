@@ -4487,10 +4487,10 @@ function wrapWrittenFrames(el) {
     const embed = embeds[0];
     if (!FRAME.test(embed.getAttribute("src") ?? "")) continue;
     const rest = Array.from(p.childNodes).filter((node) => node !== embed);
-    const plain2 = rest.every(
+    const plain3 = rest.every(
       (node) => node.nodeType === Node.TEXT_NODE && !node.textContent?.trim() || node instanceof HTMLElement && node.tagName === "A" || node instanceof HTMLElement && node.tagName === "BR"
     );
-    if (!plain2) continue;
+    if (!plain3) continue;
     const callout = createDiv({ cls: ["callout", "is-bare"], attr: { "data-callout": "screen" } });
     const inner = callout.createDiv({ cls: "callout-title" }).createDiv({ cls: "callout-title-inner" });
     inner.appendText(tr("\u5C4F\u5E55", "Screen"));
@@ -5933,6 +5933,7 @@ function buildRichFrontmatterFields(result) {
     safeRemoteImageUrl(result.video_cover) || safeInlineRasterDataUrl(result.video_cover)
   );
   assignNonEmptyString(fields, "summary", result.summary);
+  assignNonEmptyString(fields, "question", result.question);
   const learningItems = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
   if (learningItems > 0) fields.video_learning_items = learningItems;
   return fields;
@@ -5952,8 +5953,8 @@ function yamlKey(key) {
 function yamlScalar(value) {
   if (value === null) return "null";
   if (typeof value !== "string") return String(value);
-  const plain2 = value.length > 0 && value === value.trim() && !YAML_AMBIGUOUS.test(value) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(value) && !/[\n\r\t]|: | #|:$/.test(value);
-  return plain2 ? value : JSON.stringify(value);
+  const plain3 = value.length > 0 && value === value.trim() && !YAML_AMBIGUOUS.test(value) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(value) && !/[\n\r\t]|: | #|:$/.test(value);
+  return plain3 ? value : JSON.stringify(value);
 }
 function renderGeneratedMarkdown(result) {
   return sanitizeGeneratedMarkdownActiveResources(result.note || result.summary || "").trim();
@@ -6251,6 +6252,8 @@ var NoteFactory = class {
     if (draft.input.localFile) {
       lines.push(`local_file: ${yamlEscape(draft.input.localFile)}`);
     }
+    if (draft.input.question?.trim())
+      lines.push(`question: ${JSON.stringify(draft.input.question.trim())}`);
     lines.push("---");
     const content = `${lines.join("\n")}
 `;
@@ -15123,6 +15126,233 @@ async function generateNote(options) {
   }
 }
 
+// core/LiteQuestion.ts
+var MOMENT_ROLES = ["answer", "counterpoint", "verify"];
+var QUESTION_MAX = 200;
+function cleanQuestion(value) {
+  if (typeof value !== "string") return "";
+  const line = value.replace(/\s+/g, " ").trim();
+  return line.length > QUESTION_MAX ? line.slice(0, QUESTION_MAX).trimEnd() : line;
+}
+function withQuestion(drafts, question) {
+  const clean2 = cleanQuestion(question);
+  if (!clean2) return drafts;
+  return drafts.map((draft) => ({ ...draft, input: { ...draft.input, question: clean2 } }));
+}
+function stampOf(segment) {
+  return segment.start === null ? "" : `[${clock2(segment.start)}] `;
+}
+function terms(text2) {
+  const out = /* @__PURE__ */ new Set();
+  const lower = text2.toLowerCase();
+  for (const word of lower.match(/[\p{L}\p{N}]{3,}/gu) || []) {
+    if (!/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) out.add(word);
+  }
+  const cjk = lower.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu) || [];
+  for (const run of cjk) {
+    for (let i = 0; i + 1 < run.length; i += 1) out.add(run.slice(i, i + 2));
+  }
+  return out;
+}
+function passagesForQuestion(segments, question, budget = SINGLE_PASS_CHARS) {
+  const size = (segment) => segment.text.length + 20;
+  if (segments.reduce((sum, segment) => sum + size(segment), 0) <= budget) return segments;
+  const wanted = terms(question);
+  const scored = segments.map((segment, index) => {
+    let score = 0;
+    for (const term of terms(segment.text)) if (wanted.has(term)) score += 1;
+    return { index, score };
+  }).filter((entry) => entry.score > 0).sort((a, b) => b.score - a.score || a.index - b.index);
+  const keep = /* @__PURE__ */ new Set();
+  let used = 0;
+  const take = (index) => {
+    if (index < 0 || index >= segments.length || keep.has(index)) return true;
+    if (used + size(segments[index]) > budget) return false;
+    keep.add(index);
+    used += size(segments[index]);
+    return true;
+  };
+  for (const { index } of scored) {
+    if (!take(index)) break;
+    take(index - 1);
+    take(index + 1);
+  }
+  for (let i = 0; keep.size === 0 && i < segments.length; i += 1) if (!take(i)) break;
+  return [...keep].sort((a, b) => a - b).map((index) => segments[index]);
+}
+function questionMessages(question, segments, language2) {
+  const languageName2 = language2 === "en" ? "English" : language2 === "ja" ? "Japanese" : "Simplified Chinese";
+  const lines = segments.map((s) => `${stampOf(s)}(${s.id}) ${s.text}`).join("\n");
+  return [
+    {
+      role: "system",
+      content: "You answer one question about a video from its transcript only. You never add facts the transcript does not contain."
+    },
+    {
+      role: "user",
+      content: [
+        `Question: ${question}`,
+        "",
+        "Transcript (each line: time, segment id in parentheses, words):",
+        "---",
+        lines,
+        "---",
+        "",
+        "Reply with one JSON object:",
+        '{"answer":"...","moments":[{"role":"answer","id":"...","quote":"..."},{"role":"counterpoint","id":"...","quote":"..."},{"role":"verify","id":"...","quote":"..."}],"unanswered":"..."}',
+        `- answer: one sentence in ${languageName2} that answers the question as the video does. If the video does not answer it, write "".`,
+        "- moments: exactly three, in this order. answer: the passage that best answers the question. counterpoint: an exception, a limit or a contrary point the video makes. verify: a claim worth checking again later.",
+        "- id: the segment id of that passage, exactly as given. quote: 3 to 12 words copied character for character from that line, in the language of the transcript.",
+        '- When the video has no passage for a role, give "id":"" and "quote":"" for it. Do not pick a passage that does not fit.',
+        `- unanswered: one sentence in ${languageName2} on what the video leaves open about the question, or "" if nothing.`
+      ].join("\n")
+    }
+  ];
+}
+function plain(text2) {
+  return text2.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+function findCue(quote, id, segments) {
+  const needle = plain(quote);
+  if (needle.length < 4) return void 0;
+  const named = segments.findIndex((segment) => segment.id === id);
+  const window2 = (from, to) => {
+    const part = segments.slice(Math.max(0, from), Math.min(segments.length, to + 1));
+    return plain(part.map((segment) => segment.text).join(""));
+  };
+  if (named >= 0) {
+    if (plain(segments[named].text).includes(needle)) return segments[named];
+    for (const [from, to] of [
+      [named, named + 1],
+      [named - 1, named]
+    ]) {
+      if (from < 0 || to >= segments.length) continue;
+      if (window2(from, to).includes(needle)) {
+        return plain(segments[from].text).includes(needle.slice(0, 4)) ? segments[from] : segments[to];
+      }
+    }
+  }
+  return segments.find((segment) => plain(segment.text).includes(needle));
+}
+function strOf(value) {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+}
+function readQuestionReply(question, reply, segments) {
+  const given = Array.isArray(reply.moments) ? reply.moments : [];
+  const byRole = /* @__PURE__ */ new Map();
+  given.forEach((item, index) => {
+    if (!item || typeof item !== "object") return;
+    const record = item;
+    const role = strOf(record.role) || MOMENT_ROLES[index];
+    if (role && !byRole.has(role)) byRole.set(role, record);
+  });
+  const used = /* @__PURE__ */ new Set();
+  const moments = MOMENT_ROLES.map((role) => {
+    const record = byRole.get(role) || {};
+    const quote = strOf(record.quote);
+    const segment = quote ? findCue(quote, strOf(record.id), segments) : void 0;
+    if (segment && used.has(segment.id)) return { role, quote };
+    if (segment) used.add(segment.id);
+    return segment ? { role, segment, quote } : { role, quote };
+  });
+  return {
+    question,
+    answer: strOf(reply.answer),
+    moments,
+    unanswered: strOf(reply.unanswered)
+  };
+}
+function parseJsonObject(text2) {
+  const trimmed = text2.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const first = trimmed.indexOf("{");
+  const last = trimmed.lastIndexOf("}");
+  if (first < 0 || last <= first) throw new Error("no JSON in the reply");
+  const value = JSON.parse(trimmed.slice(first, last + 1));
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("the reply is not a JSON object");
+  }
+  return value;
+}
+async function answerQuestion(chat, question, segments, language2, signal) {
+  const passages = passagesForQuestion(segments, question);
+  const messages = questionMessages(question, passages, language2);
+  const empty = {
+    question,
+    answer: "",
+    moments: MOMENT_ROLES.map((role) => ({ role, quote: "" })),
+    unanswered: ""
+  };
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const reply = await chat(messages, true, () => void 0, signal);
+      return readQuestionReply(question, parseJsonObject(reply), segments);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      console.warn("[Video Summary] question block", error);
+    }
+  }
+  return { ...empty, failed: true };
+}
+var LABELS2 = {
+  zh: {
+    colon: "\uFF1A",
+    title: "\u6211\u7684\u95EE\u9898",
+    answer: "\u7B54",
+    none: "\u89C6\u9891\u6CA1\u6709\u56DE\u7B54\u8FD9\u4E2A\u95EE\u9898\u3002",
+    roles: { answer: "\u7B54\u6848", counterpoint: "\u4F8B\u5916", verify: "\u5F85\u6838" },
+    missing: "\u6CA1\u627E\u5230\u4F9D\u636E",
+    open: "\u89C6\u9891\u6CA1\u56DE\u7B54",
+    failed: "\u8FD9\u6B21\u6CA1\u80FD\u751F\u6210\u56DE\u7B54\uFF0C\u53EF\u4EE5\u91CD\u65B0\u5904\u7406\u8FD9\u7BC7\u7B14\u8BB0\u518D\u8BD5\u3002"
+  },
+  en: {
+    colon: ": ",
+    title: "My question",
+    answer: "Answer",
+    none: "The video does not answer this.",
+    roles: { answer: "Answer", counterpoint: "Exception", verify: "To check" },
+    missing: "no supporting passage found",
+    open: "Left open",
+    failed: "No answer this time; reprocess the note to try again."
+  },
+  ja: {
+    colon: "\uFF1A",
+    title: "\u79C1\u306E\u554F\u3044",
+    answer: "\u7B54\u3048",
+    none: "\u3053\u306E\u52D5\u753B\u306F\u3053\u306E\u554F\u3044\u306B\u7B54\u3048\u3066\u3044\u307E\u305B\u3093\u3002",
+    roles: { answer: "\u7B54\u3048", counterpoint: "\u4F8B\u5916", verify: "\u8981\u78BA\u8A8D" },
+    missing: "\u6839\u62E0\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
+    open: "\u52D5\u753B\u304C\u7B54\u3048\u3066\u3044\u306A\u3044\u3053\u3068",
+    failed: "\u4ECA\u56DE\u306F\u56DE\u7B54\u3092\u4F5C\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30CE\u30FC\u30C8\u3092\u518D\u51E6\u7406\u3059\u308B\u3068\u3082\u3046\u4E00\u5EA6\u8A66\u305B\u307E\u3059\u3002"
+  }
+};
+function inline(text2) {
+  return text2.replace(/[\r\n]+/g, " ").replace(/^[>#]+\s*/, "");
+}
+function renderQuestionBlock(result, language2) {
+  const label = LABELS2[language2 === "en" || language2 === "ja" ? language2 : "zh"];
+  const lines = [`> [!question] ${label.title}${label.colon}${inline(result.question)}`];
+  if (result.failed) {
+    lines.push(`> ${label.failed}`);
+    return lines.join("\n");
+  }
+  lines.push(
+    `> **${label.answer}${label.colon.trim()}** ${inline(result.answer) || label.none}`,
+    ">"
+  );
+  for (const moment of result.moments) {
+    const role = label.roles[moment.role];
+    if (!moment.segment) {
+      lines.push(`> - ${role} \xB7 *${label.missing}*`);
+      continue;
+    }
+    const time = moment.segment.start === null ? "" : `[${clock2(moment.segment.start)}] `;
+    lines.push(`> - ${time}${role} \xB7 \u201C${inline(moment.quote)}\u201D`);
+  }
+  if (result.unanswered)
+    lines.push(">", `> **${label.open}${label.colon.trim()}** ${inline(result.unanswered)}`);
+  return lines.join("\n");
+}
+
 // core/LiteRunner.ts
 function liteDecision(enabled, hasModel, input, mode) {
   if (!enabled) return { lite: false, why: "off" };
@@ -15226,7 +15456,14 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
     base.tldr = str(json.tldr);
     base.video_title = sourceUrl && meta.title || str(json.video_title);
   }
-  return normalizeRichProcessingResult(base, payload, {
+  const question = mode === "summary" ? cleanQuestion(input.question) : "";
+  let questionBlock = "";
+  if (question) {
+    report({ stageLabel: tr("\u56DE\u7B54\u4F60\u7684\u95EE\u9898", "Answering your question", "\u3042\u306A\u305F\u306E\u554F\u3044\u306B\u56DE\u7B54\u4E2D") });
+    const answer = await answerQuestion(deps.chat, question, segments, language2, signal);
+    questionBlock = renderQuestionBlock(answer, language2);
+  }
+  const result = normalizeRichProcessingResult(base, payload, {
     sourceUrl,
     model: deps.model,
     processingDepth: input.processingDepth,
@@ -15234,6 +15471,14 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
     requestedContentType: input.contentType,
     autoRoute: input.autoRoute
   });
+  if (!question) return result;
+  return {
+    ...result,
+    question,
+    note: result.note ? `${questionBlock}
+
+${result.note}` : questionBlock
+  };
 }
 function stageText(stage) {
   const part = /^长视频，先压缩第 (\d+)\/(\d+) 段$/.exec(stage);
@@ -17570,7 +17815,28 @@ function renderActionBar(container, ctx) {
     state.inputDraft = input.value;
   });
   autoGrow(input);
+  const askable = ctx.plugin.liteReady();
+  const questionOut = askable && (state.questionOpen || !!state.questionDraft?.trim());
+  const question = questionOut ? renderQuestionField(box, ctx) : null;
   const boxBar = box.createDiv({ cls: "vs-add-bar" });
+  if (askable) {
+    const ask = iconButton(
+      boxBar,
+      "message-circle-question",
+      tr("\u5E26\u7740\u4E00\u4E2A\u95EE\u9898\u770B\u8FD9\u4E2A\u89C6\u9891", "Bring a question to this video", "\u3053\u306E\u52D5\u753B\u306B\u554F\u3044\u3092\u6301\u3063\u3066\u81E8\u3080"),
+      () => {
+        state.questionOpen = !questionOut;
+        if (!state.questionOpen) state.questionDraft = "";
+        ctx.renderAll();
+        if (state.questionOpen) {
+          activeDocument.querySelector(".video-summary-view .vs-question")?.focus();
+        }
+      },
+      "vs-add-ask"
+    );
+    ask.setAttr("aria-pressed", questionOut ? "true" : "false");
+    ask.toggleClass("is-active", questionOut);
+  }
   iconButton(
     boxBar,
     "folder-open",
@@ -17643,7 +17909,7 @@ function renderActionBar(container, ctx) {
       submitBtn.disabled = true;
       try {
         state.pasteFromCard = false;
-        await submit(ctx, input, advancedFields);
+        await submit(ctx, input, advancedFields, question);
       } finally {
         submitBtn.disabled = false;
       }
@@ -17656,6 +17922,36 @@ function renderActionBar(container, ctx) {
       submitBtn.click();
     }
   });
+}
+function renderQuestionField(box, ctx) {
+  const { state } = ctx;
+  const field = box.createEl("input", {
+    cls: "vs-question",
+    attr: {
+      type: "text",
+      maxlength: String(QUESTION_MAX),
+      enterkeyhint: "go",
+      placeholder: tr(
+        "\u60F3\u4ECE\u8FD9\u4E2A\u89C6\u9891\u77E5\u9053\u4EC0\u4E48\uFF1F",
+        "What do you want to know from this video?",
+        "\u3053\u306E\u52D5\u753B\u304B\u3089\u4F55\u3092\u77E5\u308A\u305F\u3044\uFF1F"
+      ),
+      "aria-label": tr("\u6211\u7684\u95EE\u9898", "My question", "\u79C1\u306E\u554F\u3044")
+    }
+  });
+  field.value = state.questionDraft || "";
+  field.addEventListener("input", () => {
+    state.questionDraft = field.value;
+  });
+  field.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape" && !field.value) {
+      event.preventDefault();
+      state.questionOpen = false;
+      ctx.renderAll();
+    }
+  });
+  return field;
 }
 function bindFileDrop(box, ctx, input) {
   box.addEventListener("dragover", (event) => {
@@ -18140,7 +18436,7 @@ function renderAdvanced(container, ctx, mainInput) {
   });
   return { transcript, localFile, partsToggle, partsStart, partsEnd };
 }
-async function submit(ctx, input, fields) {
+async function submit(ctx, input, fields, questionField = null) {
   const raw = input.value.trim();
   const transcript = fields.transcript.value.trim();
   const localFiles = fields.localFile.value.trim();
@@ -18224,6 +18520,8 @@ async function submit(ctx, input, fields) {
     new import_obsidian16.Notice(tr("\u4E00\u6B21\u6700\u591A\u63D0\u4EA4 50 \u6761", "At most 50 at a time", "\u4E00\u5EA6\u306B\u9001\u308C\u308B\u306E\u306F 50 \u4EF6\u307E\u3067\u3067\u3059"));
     return;
   }
+  const question = cleanQuestion(questionField?.value);
+  if (question) drafts = withQuestion(drafts, question);
   const waitingBefore = ctx.plugin.jobs.waitingForModel().length;
   const queued = await ctx.plugin.jobService.submit(drafts, ctx.submitOptions());
   const away = ctx.plugin.jobs.turnedAway();
@@ -18240,6 +18538,8 @@ async function submit(ctx, input, fields) {
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = "";
     ctx.state.localFileDraft = fields.localFile.value;
+    if (questionField) questionField.value = "";
+    ctx.state.questionDraft = "";
     input.dispatchEvent(new Event("input"));
     if (!ctx.plugin.jobs.isHeld()) {
       const waiting = Math.min(
@@ -23426,10 +23726,10 @@ function calculateVaultRelevance(input) {
   for (const id of context.relevant_segment_ids || []) {
     if (validIds.has(id)) matchedIds.add(id);
   }
-  const terms = (context.query_terms || []).map(normalizeSearchText).filter(Boolean);
+  const terms2 = (context.query_terms || []).map(normalizeSearchText).filter(Boolean);
   for (const segment of input.segments) {
     const searchable = normalizeSearchText(segment.text);
-    if (terms.some((term) => searchable.includes(term))) matchedIds.add(segment.id);
+    if (terms2.some((term) => searchable.includes(term))) matchedIds.add(segment.id);
   }
   const totalWeight = input.segments.reduce((sum, segment) => sum + segmentWeight(segment), 0);
   if (totalWeight <= 0) return { score: 0, segmentIds: matchedIds };
@@ -26314,15 +26614,15 @@ ${buildInsertionContent(result)}`
     const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
     if (!(file instanceof import_obsidian26.TFile)) return void 0;
     const frontmatter = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
-    const terms = uniqueStrings4(
+    const terms2 = uniqueStrings4(
       [
         ...toStrings(frontmatter?.video_interest_terms),
         ...toStrings(frontmatter?.research_topics),
         ...toStrings(frontmatter?.tags)
       ].filter((value) => !/^video-summary(?:\/|$)/i.test(value))
     ).slice(0, 100);
-    return terms.length ? {
-      query_terms: terms,
+    return terms2.length ? {
+      query_terms: terms2,
       label: `\u7B14\u8BB0 ${file.path} \u7684\u663E\u5F0F tags / research_topics`
     } : void 0;
   }
@@ -27981,7 +28281,7 @@ function drawModelRows(root, host, options) {
 
 // views/NotePreview.ts
 var SAMPLE_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
-var plain = (md) => md.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, "$1").replace(/^>\s?/gm, "");
+var plain2 = (md) => md.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, "$1").replace(/^>\s?/gm, "");
 function parts2(settings) {
   const props = (settings.defaultNoteProperties ?? "").split("\n").map((l) => l.trim()).filter((l) => /^[^:#][^:]*:/.test(l)).slice(0, 3);
   return [
@@ -28076,7 +28376,7 @@ function parts2(settings) {
           title: "Me at the zoo",
           notePath: "Me at the zoo.md"
         });
-        el.createDiv({ cls: "vs-preview-quote", text: plain(quote) });
+        el.createDiv({ cls: "vs-preview-quote", text: plain2(quote) });
       }
     }
   ];
@@ -31814,8 +32114,8 @@ function resolveHistoryPath(record, lookup) {
   if (record.path && lookup.exists(record.path)) return record.path;
   const name = (record.file || "").normalize("NFC").trim();
   if (!name || GENERIC_NAME.test(name)) return record.url ? lookup.byUrl(record.url) : void 0;
-  const plain2 = baseName(name);
-  return lookup.byName(name) ?? lookup.byTitle(name) ?? (plain2 !== name ? lookup.byName(plain2) ?? lookup.byTitle(plain2) : void 0) ?? (record.url ? lookup.byUrl(record.url) : void 0);
+  const plain3 = baseName(name);
+  return lookup.byName(name) ?? lookup.byTitle(name) ?? (plain3 !== name ? lookup.byName(plain3) ?? lookup.byTitle(plain3) : void 0) ?? (record.url ? lookup.byUrl(record.url) : void 0);
 }
 function followRename(history, oldPath, newPath, newName) {
   const oldName = oldPath.replace(/^.*\//, "").replace(/\.md$/, "");

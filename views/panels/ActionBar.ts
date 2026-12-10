@@ -13,6 +13,7 @@ import {
 import { platformLabel } from '../../core/NoteIndex';
 import { expandParts, isAbsoluteLocalPath, parseInput } from '../../core/InputParser';
 import { localFilesField } from '../../core/NoBackendPaths';
+import { QUESTION_MAX, cleanQuestion, withQuestion } from '../../core/LiteQuestion';
 import { revealNoBackendCard } from './NoBackendCard';
 import { FolderSelectModal } from '../../modals/FolderSelectModal';
 import {
@@ -69,7 +70,31 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
     state.inputDraft = input.value;
   });
   autoGrow(input);
+  // The question only reaches the light tier, so its field is offered only while that is ready.
+  const askable = ctx.plugin.liteReady();
+  const questionOut = askable && (state.questionOpen || !!state.questionDraft?.trim());
+  const question = questionOut ? renderQuestionField(box, ctx) : null;
   const boxBar = box.createDiv({ cls: 'vs-add-bar' });
+  if (askable) {
+    const ask = iconButton(
+      boxBar,
+      'message-circle-question',
+      tr('带着一个问题看这个视频', 'Bring a question to this video', 'この動画に問いを持って臨む'),
+      () => {
+        state.questionOpen = !questionOut;
+        if (!state.questionOpen) state.questionDraft = '';
+        ctx.renderAll();
+        if (state.questionOpen) {
+          activeDocument
+            .querySelector<HTMLInputElement>('.video-summary-view .vs-question')
+            ?.focus();
+        }
+      },
+      'vs-add-ask',
+    );
+    ask.setAttr('aria-pressed', questionOut ? 'true' : 'false');
+    ask.toggleClass('is-active', questionOut);
+  }
   iconButton(
     boxBar,
     'folder-open',
@@ -155,7 +180,7 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
       submitBtn.disabled = true;
       try {
         state.pasteFromCard = false;
-        await submit(ctx, input, advancedFields);
+        await submit(ctx, input, advancedFields, question);
       } finally {
         submitBtn.disabled = false;
       }
@@ -169,6 +194,38 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
       submitBtn.click();
     }
   });
+}
+
+/** One line under the add box: what the person wants to know. Escape on an empty line puts it away. */
+function renderQuestionField(box: HTMLElement, ctx: ViewContext): HTMLInputElement {
+  const { state } = ctx;
+  const field = box.createEl('input', {
+    cls: 'vs-question',
+    attr: {
+      type: 'text',
+      maxlength: String(QUESTION_MAX),
+      enterkeyhint: 'go',
+      placeholder: tr(
+        '想从这个视频知道什么？',
+        'What do you want to know from this video?',
+        'この動画から何を知りたい？',
+      ),
+      'aria-label': tr('我的问题', 'My question', '私の問い'),
+    },
+  });
+  field.value = state.questionDraft || '';
+  field.addEventListener('input', () => {
+    state.questionDraft = field.value;
+  });
+  field.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape' && !field.value) {
+      event.preventDefault();
+      state.questionOpen = false;
+      ctx.renderAll();
+    }
+  });
+  return field;
 }
 
 /** 拖进来的本机文件只取文件名：后端（docker/n8n）只认 uploads 目录里的文件名 */
@@ -727,7 +784,12 @@ function renderAdvanced(
   return { transcript, localFile, partsToggle, partsStart, partsEnd };
 }
 
-async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: AdvancedFields) {
+async function submit(
+  ctx: ViewContext,
+  input: HTMLTextAreaElement,
+  fields: AdvancedFields,
+  questionField: HTMLInputElement | null = null,
+) {
   const raw = input.value.trim();
   const transcript = fields.transcript.value.trim();
   const localFiles = fields.localFile.value.trim();
@@ -825,6 +887,9 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
     return;
   }
 
+  const question = cleanQuestion(questionField?.value);
+  if (question) drafts = withQuestion(drafts, question);
+
   const waitingBefore = ctx.plugin.jobs.waitingForModel().length;
   const queued = await ctx.plugin.jobService.submit(drafts, ctx.submitOptions());
   // Links and files that need a backend nobody set up stay where they were typed, next to the
@@ -843,6 +908,8 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = '';
     ctx.state.localFileDraft = fields.localFile.value;
+    if (questionField) questionField.value = '';
+    ctx.state.questionDraft = '';
     input.dispatchEvent(new Event('input'));
     // 后端不在时已经有一条带“启动后端”的提示，不再叠一条“已提交”
     if (!ctx.plugin.jobs.isHeld()) {

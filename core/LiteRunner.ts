@@ -23,6 +23,7 @@ import { detectPlatform } from './Platform';
 import { type Chat, type LiteSegment, generateNote, transcriptText } from './LiteTier';
 import { normalizeRichProcessingResult, parseTranscriptSegments } from './KnowledgeModel';
 import { tr } from '../utils/i18n';
+import { answerQuestion, cleanQuestion, renderQuestionBlock } from './LiteQuestion';
 
 export type LiteDecision =
   | { lite: true }
@@ -205,7 +206,16 @@ export async function runLiteJob(
     base.video_title = (sourceUrl && meta.title) || str(json.video_title);
   }
 
-  return normalizeRichProcessingResult(base, payload, {
+  // Asked after the note, in a call of its own: the note's prompt is the same with or without it.
+  const question = mode === 'summary' ? cleanQuestion(input.question) : '';
+  let questionBlock = '';
+  if (question) {
+    report({ stageLabel: tr('回答你的问题', 'Answering your question', 'あなたの問いに回答中') });
+    const answer = await answerQuestion(deps.chat, question, segments, language, signal);
+    questionBlock = renderQuestionBlock(answer, language);
+  }
+
+  const result = normalizeRichProcessingResult(base, payload, {
     sourceUrl,
     model: deps.model,
     processingDepth: input.processingDepth,
@@ -213,6 +223,12 @@ export async function runLiteJob(
     requestedContentType: input.contentType,
     autoRoute: input.autoRoute,
   });
+  if (!question) return result;
+  return {
+    ...result,
+    question,
+    note: result.note ? `${questionBlock}\n\n${result.note}` : questionBlock,
+  };
 }
 
 /** The light tier's stage texts in the interface language. */
