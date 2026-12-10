@@ -110,7 +110,7 @@ Run these from the command palette (names follow Obsidian's language):
 
 - **Quick summary of the current note**, **Summarise the whole note as a transcript**, **Quick transcript**
 - **Process the current note again**, **Process all pending videos**, **Batch process videos**, **Test the current video backend**
-- **Collect the video links in this note into the side panel**
+- **Collect the video links in this note into the side panel**, **Open the example note**
 - **Update video info (body unchanged)**, **Update video info and rename**
 - **Read the screen into the current note**
 - **Search video memory across media**, **Build a multi-video claim lab**, **Review this video's learning cards**, **Review all due video learning cards**

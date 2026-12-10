@@ -590,6 +590,15 @@ export default class VideoSummaryPlugin extends Plugin {
       },
     });
 
+    // The example note, reachable after the empty side panel that offers it is gone
+    this.addCommand({
+      id: 'open-example-note',
+      name: tr('打开示例笔记', 'Open the example note', 'サンプルノートを開く'),
+      callback: () => {
+        void this.openDemoNote();
+      },
+    });
+
     // 批量处理命令
     this.addCommand({
       id: 'batch',
