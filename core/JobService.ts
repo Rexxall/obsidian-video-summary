@@ -27,6 +27,7 @@ import {
   setupFactsOf,
 } from './NoBackendPaths';
 import { kitChat } from './LiteChat';
+import { answersQuestion, dropUnansweredQuestions } from './LiteQuestion';
 import { PendingResults, WriteFailedError } from './PendingResults';
 import { aiLang } from './AiKit';
 import { editableText } from './EditablePrompts';
@@ -177,12 +178,26 @@ export class JobService {
     return backendNeverSetUp(setupFactsOf(this.plugin.settings, this.plugin.hasBackend()));
   }
 
+  /** Of the last submit's queued items, how many carried a question that they will not answer. */
+  private unasked = 0;
+
+  /** How many items of the last submit went without the question the person typed. */
+  unaskedQuestions(): number {
+    return this.unasked;
+  }
+
   /** 提交一批草稿：JSON 直接落笔记，其余建占位笔记后入队 */
   async submit(drafts: JobDraft[], options: SubmitOptions): Promise<number> {
+    this.unasked = 0;
     if (drafts.length === 0) return 0;
 
     const jsonDrafts = drafts.filter((draft) => draft.source === 'json');
     const runnableDrafts = drafts.filter((draft) => draft.source !== 'json');
+    // A result pasted as JSON is written as it is: nothing answers a question for it.
+    this.unasked += dropUnansweredQuestions(
+      jsonDrafts,
+      jsonDrafts.map(() => false),
+    );
 
     let jsonCreated = 0;
     for (const draft of jsonDrafts) {
@@ -222,6 +237,11 @@ export class JobService {
       if (runnableDrafts.length === 0) return jsonCreated;
     }
     const liteFlags = decisions.map((decision) => decision.lite);
+    // Only jobs that run the answer step keep the question; the rest never record it.
+    this.unasked += dropUnansweredQuestions(
+      runnableDrafts,
+      decisions.map((decision, i) => answersQuestion(decision, options.mode, waitsForModel[i])),
+    );
 
     // 轻量档任务不经过后端；只有要后端的任务才去问后端在不在
     if (liteFlags.some((lite, i) => !lite && !waitsForModel[i])) {

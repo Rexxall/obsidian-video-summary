@@ -220,7 +220,7 @@ void test('a transcript without times gives quotes without times', () => {
 void test('a reply that never parses still leaves the note and says the question was not met', async () => {
   const { calls, result } = await run('Q', () => 'sorry, no JSON');
   assert.equal(calls.length, 3, 'the note, then the question asked twice');
-  assert.ok((result.note || '').startsWith('> [!question] 我的问题：Q\n> 这次没能生成回答'));
+  assert.ok((result.note || '').startsWith('> [!question] 我的问题：Q\n> 这次没能回答这个问题'));
   assert.ok((result.note || '').endsWith(NOTE.note));
 });
 

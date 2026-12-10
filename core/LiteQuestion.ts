@@ -10,6 +10,8 @@
  * Pure apart from the chat call, which comes in as a parameter.
  */
 import type { JobDraft } from './InputParser';
+import type { LiteDecision } from './LiteRunner';
+import type { ProcessingMode } from '../types';
 import {
   type Chat,
   type ChatMessage,
@@ -56,6 +58,67 @@ export function withQuestion(drafts: JobDraft[], question: string): JobDraft[] {
   const clean = cleanQuestion(question);
   if (!clean) return drafts;
   return drafts.map((draft) => ({ ...draft, input: { ...draft.input, question: clean } }));
+}
+
+/**
+ * Whether the side panel offers a question at all: only where a pasted transcript would run the
+ * answer step, i.e. the light tier is ready and the mode writes a summary.
+ */
+export function questionAskable(liteReady: boolean, mode: ProcessingMode): boolean {
+  return liteReady && mode === 'summary';
+}
+
+/**
+ * Whether a job routed this way runs the answer step. Only the light tier writing a summary does;
+ * the backend, other modes and jobs still waiting for a model would leave the question unanswered.
+ */
+export function answersQuestion(
+  decision: LiteDecision,
+  mode: ProcessingMode,
+  waitsForModel = false,
+): boolean {
+  return decision.lite && mode === 'summary' && !waitsForModel;
+}
+
+/**
+ * Takes the question off every draft that will not answer it, so no note records a question it
+ * never answers. Returns how many drafts lost it.
+ */
+export function dropUnansweredQuestions(drafts: JobDraft[], answered: boolean[]): number {
+  let dropped = 0;
+  drafts.forEach((draft, index) => {
+    if (answered[index] || draft.input.question === undefined) return;
+    const input = { ...draft.input };
+    delete input.question;
+    draft.input = input;
+    dropped += 1;
+  });
+  return dropped;
+}
+
+/**
+ * Whether the typed question stays in its field after a submit: when links come back to the input
+ * (they are sent again later, and the question should go with them), or when no queued item took it.
+ */
+export function keepsQuestionDraft(
+  linksPutBack: boolean,
+  unasked: number,
+  queued: number,
+): boolean {
+  return linksPutBack || unasked >= queued;
+}
+
+/** The line under the question field when some items went without it. */
+export function unaskedText(count: number, language: string): string {
+  if (language === 'en') {
+    return count === 1
+      ? 'One item went without the question: only items with a transcript get an answer.'
+      : `${count} items went without the question: only items with a transcript get an answer.`;
+  }
+  if (language === 'ja') {
+    return `${count} 件は問いを付けずに送りました。問いに答えるのは文字起こしのあるものだけです。`;
+  }
+  return `有 ${count} 条没带上问题：只有带文稿的才会回答。`;
 }
 
 function stampOf(segment: LiteSegment): string {
@@ -291,7 +354,7 @@ const LABELS = {
     roles: { answer: '答案', counterpoint: '例外', verify: '待核' },
     missing: '没找到依据',
     open: '视频没回答',
-    failed: '这次没能生成回答，可以重新处理这篇笔记再试。',
+    failed: '这次没能回答这个问题，笔记的其余部分照常写好了。',
   },
   en: {
     colon: ': ',
@@ -301,7 +364,7 @@ const LABELS = {
     roles: { answer: 'Answer', counterpoint: 'Exception', verify: 'To check' },
     missing: 'no supporting passage found',
     open: 'Left open',
-    failed: 'No answer this time; reprocess the note to try again.',
+    failed: 'The question could not be answered this time; the rest of the note is complete.',
   },
   ja: {
     colon: '：',
@@ -311,7 +374,7 @@ const LABELS = {
     roles: { answer: '答え', counterpoint: '例外', verify: '要確認' },
     missing: '根拠が見つかりません',
     open: '動画が答えていないこと',
-    failed: '今回は回答を作れませんでした。ノートを再処理するともう一度試せます。',
+    failed: '今回はこの問いに答えられませんでした。ノートのほかの部分はそのまま書けています。',
   },
 } as const;
 

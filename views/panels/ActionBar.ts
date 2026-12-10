@@ -13,7 +13,14 @@ import {
 import { platformLabel } from '../../core/NoteIndex';
 import { expandParts, isAbsoluteLocalPath, parseInput } from '../../core/InputParser';
 import { localFilesField } from '../../core/NoBackendPaths';
-import { QUESTION_MAX, cleanQuestion, withQuestion } from '../../core/LiteQuestion';
+import {
+  QUESTION_MAX,
+  cleanQuestion,
+  keepsQuestionDraft,
+  questionAskable,
+  unaskedText,
+  withQuestion,
+} from '../../core/LiteQuestion';
 import { revealNoBackendCard } from './NoBackendCard';
 import { FolderSelectModal } from '../../modals/FolderSelectModal';
 import {
@@ -26,7 +33,7 @@ import { VideoUtils } from '../../utils/VideoUtils';
 import { liveJobForNote, noteDisplayStatus } from '../noteStatus';
 
 import { fire } from '../../utils/fire';
-import { tr } from '../../utils/i18n';
+import { interfaceLanguage, tr } from '../../utils/i18n';
 import { BackendHealthModal } from '../BackendHealthModal';
 import { faultReason, statusClass, statusWord } from '../backendText';
 
@@ -70,8 +77,9 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
     state.inputDraft = input.value;
   });
   autoGrow(input);
-  // The question only reaches the light tier, so its field is offered only while that is ready.
-  const askable = ctx.plugin.liteReady();
+  // Only the light tier writing a summary answers the question; elsewhere it is not offered.
+  // The typed question stays in the view's state, so it is back when the mode is.
+  const askable = questionAskable(ctx.plugin.liteReady(), ctx.plugin.settings.defaultMode);
   const questionOut = askable && (state.questionOpen || !!state.questionDraft?.trim());
   const question = questionOut ? renderQuestionField(box, ctx) : null;
   const boxBar = box.createDiv({ cls: 'vs-add-bar' });
@@ -83,12 +91,10 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
       () => {
         state.questionOpen = !questionOut;
         if (!state.questionOpen) state.questionDraft = '';
+        state.questionNote = '';
+        // Focused by this view's own field once drawn, not by the first one in the window.
+        state.questionFocus = state.questionOpen;
         ctx.renderAll();
-        if (state.questionOpen) {
-          activeDocument
-            .querySelector<HTMLTextAreaElement>('.video-summary-view .vs-question')
-            ?.focus();
-        }
       },
       'vs-add-ask',
     );
@@ -225,16 +231,27 @@ function renderQuestionField(box: HTMLElement, ctx: ViewContext): HTMLTextAreaEl
     },
   });
   field.value = state.questionDraft || '';
+  showQuestionNote(field, state.questionNote || '');
   const fit = () => {
     field.setCssStyles({ height: 'auto' });
     field.setCssStyles({ height: `${field.scrollHeight}px` });
   };
   field.addEventListener('input', () => {
     state.questionDraft = field.value;
+    if (state.questionNote) {
+      state.questionNote = '';
+      showQuestionNote(field, '');
+    }
     fit();
   });
   // Laid out only once it is in the view; measure then.
-  activeWindow.requestAnimationFrame(fit);
+  activeWindow.requestAnimationFrame(() => {
+    fit();
+    if (state.questionFocus) {
+      state.questionFocus = false;
+      field.focus();
+    }
+  });
   field.addEventListener('keydown', (event) => {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape' && !field.value) {
@@ -244,6 +261,25 @@ function renderQuestionField(box: HTMLElement, ctx: ViewContext): HTMLTextAreaEl
     }
   });
   return field;
+}
+
+/** The line right under the question field saying which items went without it; '' removes it. */
+function showQuestionNote(field: HTMLTextAreaElement, text: string) {
+  const next = field.nextElementSibling;
+  const current = next?.hasClass('vs-question-note') ? (next as HTMLElement) : null;
+  if (!text) {
+    current?.remove();
+    return;
+  }
+  if (current) {
+    current.setText(text);
+    return;
+  }
+  const note = field.ownerDocument.createElement('div');
+  note.addClass('vs-question-note');
+  note.setAttr('role', 'status');
+  note.setText(text);
+  field.insertAdjacentElement('afterend', note);
 }
 
 /** 拖进来的本机文件只取文件名：后端（docker/n8n）只认 uploads 目录里的文件名 */
@@ -907,6 +943,7 @@ async function submit(
 
   const question = cleanQuestion(questionField?.value);
   if (question) drafts = withQuestion(drafts, question);
+  ctx.state.questionNote = '';
 
   const waitingBefore = ctx.plugin.jobs.waitingForModel().length;
   const queued = await ctx.plugin.jobService.submit(drafts, ctx.submitOptions());
@@ -926,8 +963,16 @@ async function submit(
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = '';
     ctx.state.localFileDraft = fields.localFile.value;
-    if (questionField) questionField.value = '';
-    ctx.state.questionDraft = '';
+    // Links put back in the input keep the question with them; so does a batch where no item
+    // could answer it. Items that went without it are counted under the field.
+    const unasked = question ? ctx.plugin.jobService.unaskedQuestions() : 0;
+    // A question the field did not send (it was hidden) is left as it was.
+    if (question && !keepsQuestionDraft(!!away, unasked, queued)) {
+      if (questionField) questionField.value = '';
+      ctx.state.questionDraft = '';
+    }
+    ctx.state.questionNote = unasked > 0 ? unaskedText(unasked, interfaceLanguage()) : '';
+    if (questionField) showQuestionNote(questionField, ctx.state.questionNote);
     input.dispatchEvent(new Event('input'));
     // 后端不在时已经有一条带“启动后端”的提示，不再叠一条“已提交”
     if (!ctx.plugin.jobs.isHeld()) {

@@ -15139,6 +15139,35 @@ function withQuestion(drafts, question) {
   if (!clean2) return drafts;
   return drafts.map((draft) => ({ ...draft, input: { ...draft.input, question: clean2 } }));
 }
+function questionAskable(liteReady, mode) {
+  return liteReady && mode === "summary";
+}
+function answersQuestion(decision2, mode, waitsForModel = false) {
+  return decision2.lite && mode === "summary" && !waitsForModel;
+}
+function dropUnansweredQuestions(drafts, answered) {
+  let dropped = 0;
+  drafts.forEach((draft, index) => {
+    if (answered[index] || draft.input.question === void 0) return;
+    const input = { ...draft.input };
+    delete input.question;
+    draft.input = input;
+    dropped += 1;
+  });
+  return dropped;
+}
+function keepsQuestionDraft(linksPutBack, unasked, queued) {
+  return linksPutBack || unasked >= queued;
+}
+function unaskedText(count2, language2) {
+  if (language2 === "en") {
+    return count2 === 1 ? "One item went without the question: only items with a transcript get an answer." : `${count2} items went without the question: only items with a transcript get an answer.`;
+  }
+  if (language2 === "ja") {
+    return `${count2} \u4EF6\u306F\u554F\u3044\u3092\u4ED8\u3051\u305A\u306B\u9001\u308A\u307E\u3057\u305F\u3002\u554F\u3044\u306B\u7B54\u3048\u308B\u306E\u306F\u6587\u5B57\u8D77\u3053\u3057\u306E\u3042\u308B\u3082\u306E\u3060\u3051\u3067\u3059\u3002`;
+  }
+  return `\u6709 ${count2} \u6761\u6CA1\u5E26\u4E0A\u95EE\u9898\uFF1A\u53EA\u6709\u5E26\u6587\u7A3F\u7684\u624D\u4F1A\u56DE\u7B54\u3002`;
+}
 function stampOf(segment) {
   return segment.start === null ? "" : `[${clock2(segment.start)}] `;
 }
@@ -15302,7 +15331,7 @@ var LABELS2 = {
     roles: { answer: "\u7B54\u6848", counterpoint: "\u4F8B\u5916", verify: "\u5F85\u6838" },
     missing: "\u6CA1\u627E\u5230\u4F9D\u636E",
     open: "\u89C6\u9891\u6CA1\u56DE\u7B54",
-    failed: "\u8FD9\u6B21\u6CA1\u80FD\u751F\u6210\u56DE\u7B54\uFF0C\u53EF\u4EE5\u91CD\u65B0\u5904\u7406\u8FD9\u7BC7\u7B14\u8BB0\u518D\u8BD5\u3002"
+    failed: "\u8FD9\u6B21\u6CA1\u80FD\u56DE\u7B54\u8FD9\u4E2A\u95EE\u9898\uFF0C\u7B14\u8BB0\u7684\u5176\u4F59\u90E8\u5206\u7167\u5E38\u5199\u597D\u4E86\u3002"
   },
   en: {
     colon: ": ",
@@ -15312,7 +15341,7 @@ var LABELS2 = {
     roles: { answer: "Answer", counterpoint: "Exception", verify: "To check" },
     missing: "no supporting passage found",
     open: "Left open",
-    failed: "No answer this time; reprocess the note to try again."
+    failed: "The question could not be answered this time; the rest of the note is complete."
   },
   ja: {
     colon: "\uFF1A",
@@ -15322,7 +15351,7 @@ var LABELS2 = {
     roles: { answer: "\u7B54\u3048", counterpoint: "\u4F8B\u5916", verify: "\u8981\u78BA\u8A8D" },
     missing: "\u6839\u62E0\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
     open: "\u52D5\u753B\u304C\u7B54\u3048\u3066\u3044\u306A\u3044\u3053\u3068",
-    failed: "\u4ECA\u56DE\u306F\u56DE\u7B54\u3092\u4F5C\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30CE\u30FC\u30C8\u3092\u518D\u51E6\u7406\u3059\u308B\u3068\u3082\u3046\u4E00\u5EA6\u8A66\u305B\u307E\u3059\u3002"
+    failed: "\u4ECA\u56DE\u306F\u3053\u306E\u554F\u3044\u306B\u7B54\u3048\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30CE\u30FC\u30C8\u306E\u307B\u304B\u306E\u90E8\u5206\u306F\u305D\u306E\u307E\u307E\u66F8\u3051\u3066\u3044\u307E\u3059\u3002"
   }
 };
 function inline(text2) {
@@ -17815,7 +17844,7 @@ function renderActionBar(container, ctx) {
     state.inputDraft = input.value;
   });
   autoGrow(input);
-  const askable = ctx.plugin.liteReady();
+  const askable = questionAskable(ctx.plugin.liteReady(), ctx.plugin.settings.defaultMode);
   const questionOut = askable && (state.questionOpen || !!state.questionDraft?.trim());
   const question = questionOut ? renderQuestionField(box, ctx) : null;
   const boxBar = box.createDiv({ cls: "vs-add-bar" });
@@ -17827,10 +17856,9 @@ function renderActionBar(container, ctx) {
       () => {
         state.questionOpen = !questionOut;
         if (!state.questionOpen) state.questionDraft = "";
+        state.questionNote = "";
+        state.questionFocus = state.questionOpen;
         ctx.renderAll();
-        if (state.questionOpen) {
-          activeDocument.querySelector(".video-summary-view .vs-question")?.focus();
-        }
       },
       "vs-add-ask"
     );
@@ -17947,15 +17975,26 @@ function renderQuestionField(box, ctx) {
     }
   });
   field.value = state.questionDraft || "";
+  showQuestionNote(field, state.questionNote || "");
   const fit = () => {
     field.setCssStyles({ height: "auto" });
     field.setCssStyles({ height: `${field.scrollHeight}px` });
   };
   field.addEventListener("input", () => {
     state.questionDraft = field.value;
+    if (state.questionNote) {
+      state.questionNote = "";
+      showQuestionNote(field, "");
+    }
     fit();
   });
-  activeWindow.requestAnimationFrame(fit);
+  activeWindow.requestAnimationFrame(() => {
+    fit();
+    if (state.questionFocus) {
+      state.questionFocus = false;
+      field.focus();
+    }
+  });
   field.addEventListener("keydown", (event) => {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape" && !field.value) {
@@ -17965,6 +18004,23 @@ function renderQuestionField(box, ctx) {
     }
   });
   return field;
+}
+function showQuestionNote(field, text2) {
+  const next = field.nextElementSibling;
+  const current = next?.hasClass("vs-question-note") ? next : null;
+  if (!text2) {
+    current?.remove();
+    return;
+  }
+  if (current) {
+    current.setText(text2);
+    return;
+  }
+  const note = field.ownerDocument.createElement("div");
+  note.addClass("vs-question-note");
+  note.setAttr("role", "status");
+  note.setText(text2);
+  field.insertAdjacentElement("afterend", note);
 }
 function bindFileDrop(box, ctx, input) {
   box.addEventListener("dragover", (event) => {
@@ -18535,6 +18591,7 @@ async function submit(ctx, input, fields, questionField = null) {
   }
   const question = cleanQuestion(questionField?.value);
   if (question) drafts = withQuestion(drafts, question);
+  ctx.state.questionNote = "";
   const waitingBefore = ctx.plugin.jobs.waitingForModel().length;
   const queued = await ctx.plugin.jobService.submit(drafts, ctx.submitOptions());
   const away = ctx.plugin.jobs.turnedAway();
@@ -18551,8 +18608,13 @@ async function submit(ctx, input, fields, questionField = null) {
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = "";
     ctx.state.localFileDraft = fields.localFile.value;
-    if (questionField) questionField.value = "";
-    ctx.state.questionDraft = "";
+    const unasked = question ? ctx.plugin.jobService.unaskedQuestions() : 0;
+    if (question && !keepsQuestionDraft(!!away, unasked, queued)) {
+      if (questionField) questionField.value = "";
+      ctx.state.questionDraft = "";
+    }
+    ctx.state.questionNote = unasked > 0 ? unaskedText(unasked, interfaceLanguage()) : "";
+    if (questionField) showQuestionNote(questionField, ctx.state.questionNote);
     input.dispatchEvent(new Event("input"));
     if (!ctx.plugin.jobs.isHeld()) {
       const waiting = Math.min(
@@ -25454,6 +25516,8 @@ var JobService = class {
     /** Looks every two seconds whether a summary model is ready, while a job or the card waits for one. */
     this.modelTimer = null;
     this.releasingToBackend = false;
+    /** Of the last submit's queued items, how many carried a question that they will not answer. */
+    this.unasked = 0;
     /** Re-run copies made this session that have no record yet, and the record each came from. */
     this.copyOrigins = /* @__PURE__ */ new Map();
     this.awayNotice = null;
@@ -25515,11 +25579,20 @@ var JobService = class {
   backendNeverSetUp() {
     return backendNeverSetUp(setupFactsOf(this.plugin.settings, this.plugin.hasBackend()));
   }
+  /** How many items of the last submit went without the question the person typed. */
+  unaskedQuestions() {
+    return this.unasked;
+  }
   /** 提交一批草稿：JSON 直接落笔记，其余建占位笔记后入队 */
   async submit(drafts, options) {
+    this.unasked = 0;
     if (drafts.length === 0) return 0;
     const jsonDrafts = drafts.filter((draft) => draft.source === "json");
     const runnableDrafts = drafts.filter((draft) => draft.source !== "json");
+    this.unasked += dropUnansweredQuestions(
+      jsonDrafts,
+      jsonDrafts.map(() => false)
+    );
     let jsonCreated = 0;
     for (const draft of jsonDrafts) {
       if (await this.createNoteFromJson(draft.rawJson || "", options.language)) {
@@ -25554,6 +25627,10 @@ var JobService = class {
       if (runnableDrafts.length === 0) return jsonCreated;
     }
     const liteFlags = decisions.map((decision2) => decision2.lite);
+    this.unasked += dropUnansweredQuestions(
+      runnableDrafts,
+      decisions.map((decision2, i) => answersQuestion(decision2, options.mode, waitsForModel[i]))
+    );
     if (liteFlags.some((lite, i) => !lite && !waitsForModel[i])) {
       await this.waitForBackendOrExplain(
         runnableDrafts.filter((_, i) => !liteFlags[i]).map((draft) => withAnalysisOptions(draft.input, options)),

@@ -4525,6 +4525,12 @@ body {
 .video-summary-view.ap textarea.vs-question {
   font: var(--ap-body);
 }
+.video-summary-view .vs-question-note {
+  margin: calc(-1 * var(--ap-s1)) var(--ap-s3) var(--ap-s2) 11px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+}
 .video-summary-view .vs-add-bar button.vs-add-ask {
   position: static;
   margin-right: auto;
