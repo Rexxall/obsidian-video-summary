@@ -1992,6 +1992,11 @@ body {
   color: var(--vs-mute);
   font-size: var(--font-ui-smaller);
 }
+.video-summary-view .vs-transcript-input.is-drop {
+  border-style: dashed;
+  border-color: var(--vs-accent);
+  background: var(--vs-accent-soft);
+}
 .video-summary-view .vs-field-label.has-file {
   display: flex;
   min-width: 0;

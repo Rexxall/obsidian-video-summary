@@ -775,6 +775,8 @@ function renderAdvanced(
     },
   });
   transcript.value = ctx.state.transcriptDraft;
+  // Once the options are open, a second subtitle file is dropped where the first one went.
+  bindFileDrop(transcript, ctx, mainInput);
   transcript.addEventListener('input', () => {
     ctx.state.transcriptDraft = transcript.value;
     if (!transcript.value.trim() && ctx.state.transcriptFile) {

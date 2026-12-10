@@ -18207,6 +18207,7 @@ function renderAdvanced(container, ctx, mainInput) {
     }
   });
   transcript.value = ctx.state.transcriptDraft;
+  bindFileDrop(transcript, ctx, mainInput);
   transcript.addEventListener("input", () => {
     ctx.state.transcriptDraft = transcript.value;
     if (!transcript.value.trim() && ctx.state.transcriptFile) {
