@@ -20533,6 +20533,24 @@ var PROVIDERS = [
     ]
   },
   {
+    id: "antigravity",
+    name: "Gemini (Antigravity on this computer)",
+    names: { zh: "Gemini\uFF08\u672C\u673A Antigravity\uFF09", ja: "Gemini\uFF08\u3053\u306E\u30D1\u30BD\u30B3\u30F3\u306E Antigravity\uFF09" },
+    group: "local",
+    protocol: "cli",
+    baseUrl: "",
+    secretName: "",
+    needsKey: false,
+    modelsPath: null,
+    localAgent: "agy",
+    hint: "Runs the Antigravity CLI (agy) you installed and signed in to on this computer, one request at a time. agy saves each conversation in ~/.gemini/antigravity-cli; plugins can delete each one when it ends.",
+    picks: [
+      { id: "gemini-4-neon-low", scene: "cheap", note: "about 30 s" },
+      { id: "gemini-4-neon-medium", scene: "balanced" },
+      { id: "gemini-4-neon-xhigh", scene: "strong", note: "several minutes" }
+    ]
+  },
+  {
     id: "custom",
     name: "Other (OpenAI compatible)",
     names: { zh: "\u5176\u4ED6\uFF08OpenAI \u517C\u5BB9\uFF09", ja: "\u305D\u306E\u4ED6\uFF08OpenAI \u4E92\u63DB\uFF09" },
@@ -20624,6 +20642,7 @@ var isoSeconds = (v) => {
 };
 
 // vendor/rex-ai-kit/cli.ts
+var AGY_FOLDER = "{tmp}/rex-ai-kit-agy";
 var DEFAULT_AGENT_SYSTEM = "Do what the user asks and reply with the answer only. Do not use tools.";
 function cliSpec(provider, o, exe) {
   const turns = o.messages.map((m) => {
@@ -20639,12 +20658,21 @@ function cliSpec(provider, o, exe) {
     args2.push("--system-prompt", o.system || DEFAULT_AGENT_SYSTEM);
     return { command: exe, args: args2, stdin: turns.join("\n\n") + json };
   }
+  if (provider.localAgent === "agy") {
+    const args2 = ["--input-format", "stream-json", "--output-format", "stream-json", "--print=", "--mode", "plan", "--settings", JSON.stringify({ allowNonWorkspaceAccess: false })];
+    if (o.model) args2.push("--model", o.model);
+    const content = `${o.system || DEFAULT_AGENT_SYSTEM}
+
+${turns.join("\n\n")}${json}`;
+    return { command: exe, args: args2, stdin: JSON.stringify({ event: "user", message: { role: "user", content } }) + "\n", cwd: AGY_FOLDER };
+  }
   const file = "rex-ai-kit-codex-instructions.md";
   const args = ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-c", `model_instructions_file={tmp}/${file}`];
   if (o.model) args.push("-m", o.model);
   args.push("-");
   return { command: exe, args, stdin: turns.join("\n\n") + json, files: [{ name: file, content: o.system || DEFAULT_AGENT_SYSTEM }] };
 }
+var CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function applyCliLine(provider, ev, acc) {
   const type = at(ev, "type");
   if (provider.localAgent === "claude") {
@@ -20663,6 +20691,29 @@ function applyCliLine(provider, ev, acc) {
     }
     return "";
   }
+  if (provider.localAgent === "agy") {
+    const event = at(ev, "event");
+    const id = str2(at(ev, "conversation_id")) ?? str2(at(ev, "result", "conversation_id"));
+    if (id !== void 0 && acc.conversationId !== null) {
+      if (!CONVERSATION_ID.test(id) || acc.conversationId !== void 0 && acc.conversationId !== id) acc.conversationId = null;
+      else acc.conversationId = id;
+    }
+    if (event === "step_update" && at(ev, "step_update", "step_type") === "agent_response") {
+      const delta = str2(at(ev, "step_update", "text_delta")) ?? "";
+      if (delta) acc.streamed = true;
+      return delta;
+    }
+    if (event === "result") {
+      const u = (k) => num(at(ev, "result", "usage", k));
+      acc.usage = { inputTokens: u("input_tokens"), outputTokens: u("output_tokens"), cachedTokens: u("cache_read_tokens") };
+      const ok = at(ev, "result", "status") === "SUCCESS";
+      acc.stop = ok ? "stop" : "error";
+      if (!ok) acc.error = str2(at(ev, "result", "error")) ?? "failed";
+      const response = str2(at(ev, "result", "response"));
+      if (ok && !acc.streamed && response) return response;
+    }
+    return "";
+  }
   if (type === "item.completed" && at(ev, "item", "type") === "agent_message") return (acc.text ? "\n\n" : "") + (str2(at(ev, "item", "text")) ?? "");
   if (type === "turn.completed") {
     acc.usage = { inputTokens: num(at(ev, "usage", "input_tokens")), outputTokens: num(at(ev, "usage", "output_tokens")), cachedTokens: num(at(ev, "usage", "cached_input_tokens")) };
@@ -20671,6 +20722,18 @@ function applyCliLine(provider, ev, acc) {
   if (type === "turn.failed" || type === "error") acc.error = str2(at(ev, "error", "message")) ?? str2(at(ev, "message")) ?? "failed";
   return "";
 }
+async function cleanupConversation(provider, runner, exe, id) {
+  if (!id) {
+    console.warn(`[rex-ai-kit] ${provider.name}: no clear conversation id in the output; nothing deleted.`);
+    return;
+  }
+  if (!runner.deleteConversation) return;
+  try {
+    await runner.deleteConversation(exe, id);
+  } catch (e) {
+    console.warn(`[rex-ai-kit] ${provider.name}: could not delete conversation ${id}:`, e instanceof Error ? e.message : e);
+  }
+}
 var busy = false;
 async function completeCli(provider, o, runner, exeOverride) {
   if (!runner) throw new AiError(`${provider.name} only works in Obsidian on a computer.`, "bad-response", void 0, "desktop-only", provider.name);
@@ -20678,9 +20741,11 @@ async function completeCli(provider, o, runner, exeOverride) {
   if (!exe) throw new AiError(`${provider.name}: not found on this computer. Install it and sign in once in a terminal, or set its path under Advanced.`, "no-key", void 0, void 0, provider.name);
   if (busy) throw new AiError(`${provider.name}: another request is still running. Local agents run one request at a time.`, "rate", void 0, "busy", provider.name);
   busy = true;
-  const acc = { text: "", usage: {}, stop: void 0, error: void 0, streamed: false };
+  const acc = { text: "", usage: {}, streamed: false };
+  let ran = false;
   try {
     const spec = cliSpec(provider, o, exe);
+    ran = true;
     const { code, stderr } = await runner.run(
       spec,
       (line) => {
@@ -20704,8 +20769,13 @@ async function completeCli(provider, o, runner, exeOverride) {
       const msg = stderr.trim().split("\n").slice(-3).join(" ").slice(0, 300);
       throw new AiError(`${provider.name}: exited with code ${code}${msg ? ` (${msg})` : ""}`, /log ?in|auth|sign/i.test(msg) ? "auth" : "server", void 0, msg || void 0, provider.name);
     }
+    if (provider.localAgent === "agy" && !acc.text.trim()) {
+      const msg = stderr.trim().split("\n").slice(-2).join(" ").slice(0, 300);
+      throw new AiError(`${provider.name}: no answer${msg ? ` (${msg})` : ""}`, "bad-response", void 0, msg || void 0, provider.name);
+    }
     return { text: acc.text, usage: acc.usage, stop: acc.stop ?? "stop" };
   } finally {
+    if (ran && o.cleanupConversation && provider.localAgent === "agy") await cleanupConversation(provider, runner, exe, acc.conversationId);
     busy = false;
   }
 }
@@ -20746,12 +20816,29 @@ function nodeCliRunner(timeoutMs = 5 * 60 * 1e3) {
       }
       return Promise.resolve(null);
     },
+    deleteConversation(exe, id) {
+      if (!CONVERSATION_ID.test(id)) return Promise.reject(new Error(`not a conversation id: ${id}`));
+      return new Promise((resolve, reject) => {
+        cp.execFile(exe, ["conversations", "clean", "-y", id], { env, encoding: "utf8", timeout: 3e4, windowsHide: true }, (err, stdout, stderr) => {
+          if (err) return reject(new Error((stderr || err.message).trim().slice(0, 300)));
+          if (!/Deleted 1 conversation/.test(stdout)) return reject(new Error(`unexpected reply: ${stdout.trim().slice(0, 300)}`));
+          try {
+            fs.rmSync(path.join(home, ".gemini", "antigravity-cli", "brain", id), { recursive: true, force: true });
+          } catch (e) {
+            return reject(e instanceof Error ? e : new Error(String(e)));
+          }
+          resolve();
+        });
+      });
+    },
     run(spec, onLine, signal) {
       const tmp = os.tmpdir();
       for (const f of spec.files ?? []) fs.writeFileSync(path.join(tmp, f.name), f.content);
       const args = spec.args.map((a) => a.split("{tmp}").join(tmp));
+      const cwd = spec.cwd ? spec.cwd.split("{tmp}").join(tmp) : tmp;
+      if (cwd !== tmp) fs.mkdirSync(cwd, { recursive: true });
       return new Promise((resolve, reject) => {
-        const child = cp.spawn(spec.command, args, { cwd: tmp, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+        const child = cp.spawn(spec.command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
         let buf = "";
         let stderr = "";
         const kill = () => child.kill("SIGTERM");
@@ -20797,7 +20884,7 @@ var parse = (text2) => {
 function requestUrlTransport(requestUrl6) {
   return async (req) => {
     if (req.signal?.aborted) throw new AiError("Cancelled", "aborted");
-    const run = requestUrl6({ url: req.url, method: req.method, headers: req.headers, body: req.body, throw: false });
+    const run = requestUrl6({ url: req.url, method: req.method, headers: req.headers, ...req.body !== void 0 ? { body: req.body } : {}, throw: false });
     const res = await (req.signal ? raceAbort(run, req.signal) : run);
     return { status: res.status, text: res.text, json: parse(res.text) };
   };
@@ -20888,6 +20975,10 @@ var DEFAULT_MAX_TOKENS = 4096;
 var ANTHROPIC_VERSION = "2023-06-01";
 var parts = (c) => typeof c === "string" ? [{ type: "text", text: c }] : c;
 var textOf = (c) => parts(c).filter((p) => p.type === "text").map((p) => p.text).join("\n");
+function fixedTemperature(model) {
+  const name = model.trim().toLowerCase().replace(/^(openai|anthropic)\//, "");
+  return /^(o\d|gpt-([5-9]|\d{2,})|claude-[a-z]+-([5-9]|\d{2,}))/.test(name);
+}
 function authHeaders(provider, key) {
   if (!key) return {};
   switch (provider.protocol) {
@@ -20917,7 +21008,7 @@ function buildRequest(provider, key, o, stream) {
       };
       const system = [o.system, o.json ? "Reply with a single JSON object and nothing else." : ""].filter(Boolean).join("\n\n");
       if (system) body.system = system.length >= 4e3 ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : system;
-      if (o.temperature !== void 0) body.temperature = o.temperature;
+      if (o.temperature !== void 0 && !fixedTemperature(o.model)) body.temperature = o.temperature;
       if (stream) body.stream = true;
       return { url: `${base}/messages`, method: "POST", headers, body: JSON.stringify(body), signal: o.signal };
     }
@@ -20965,7 +21056,7 @@ function buildRequest(provider, key, o, stream) {
       }
       const body = { model: o.model, messages };
       body[provider.id === "openai" ? "max_completion_tokens" : "max_tokens"] = maxTokens;
-      if (o.temperature !== void 0) body.temperature = o.temperature;
+      if (o.temperature !== void 0 && !fixedTemperature(o.model)) body.temperature = o.temperature;
       if (o.json) body.response_format = { type: "json_object" };
       if (stream) {
         body.stream = true;
@@ -21351,7 +21442,6 @@ var en = {
   keyDesc: "Pick a key from Settings \u2192 Keychain. Every plugin uses the same key for this provider.",
   groups: { official: "Official APIs", more: "More providers", local: "On this computer", custom: "Custom" },
   modelError: (msg) => `Could not load the list: ${msg}`,
-  keyNone: "No key needed for a model on this computer.",
   check: "Check",
   checking: "Checking\u2026",
   ok: "Key works",
@@ -21362,7 +21452,6 @@ var en = {
   usage: "See usage",
   getKey: "Get a key",
   model: "Model",
-  modelDesc: "Recommended first. The full list comes from the provider.",
   recommended: "Recommended",
   all: "All",
   allCount: (n, ago2) => `All \xB7 ${n} \xB7 ${ago2}`,
@@ -21397,7 +21486,6 @@ var zh = {
   keyDesc: "\u4ECE\u201C\u8BBE\u7F6E \u2192 \u94A5\u5319\u4E32\u201D\u9009\u4E00\u628A\u5BC6\u94A5\uFF0C\u5404\u63D2\u4EF6\u5171\u7528\u3002",
   groups: { official: "\u5B98\u65B9 API", more: "\u66F4\u591A\u670D\u52A1\u5546", local: "\u672C\u673A", custom: "\u81EA\u5B9A\u4E49" },
   modelError: (msg) => `\u5217\u8868\u6CA1\u53D6\u5230\uFF1A${msg}`,
-  keyNone: "\u672C\u673A\u6A21\u578B\u4E0D\u9700\u8981\u5BC6\u94A5\u3002",
   check: "\u68C0\u67E5",
   checking: "\u68C0\u67E5\u4E2D\u2026",
   ok: "\u5BC6\u94A5\u53EF\u7528",
@@ -21408,7 +21496,6 @@ var zh = {
   usage: "\u53BB\u540E\u53F0\u770B\u7528\u91CF",
   getKey: "\u83B7\u53D6\u5BC6\u94A5",
   model: "\u6A21\u578B",
-  modelDesc: "\u63A8\u8350\u7684\u5728\u6700\u524D\uFF0C\u5B8C\u6574\u5217\u8868\u6765\u81EA\u670D\u52A1\u5546\u3002",
   recommended: "\u63A8\u8350",
   all: "\u5168\u90E8",
   allCount: (n, ago2) => `\u5168\u90E8 \xB7 ${n} \u4E2A \xB7 ${ago2}`,
@@ -21442,7 +21529,6 @@ var ja = {
   keyDesc: "\u300C\u8A2D\u5B9A \u2192 \u30AD\u30FC\u30C1\u30A7\u30FC\u30F3\u300D\u304B\u3089\u30AD\u30FC\u3092\u9078\u3073\u307E\u3059\u3002\u30D7\u30E9\u30B0\u30A4\u30F3\u9593\u3067\u5171\u6709\u3055\u308C\u307E\u3059\u3002",
   groups: { official: "\u516C\u5F0F API", more: "\u305D\u306E\u4ED6\u306E\u30D7\u30ED\u30D0\u30A4\u30C0\u30FC", local: "\u3053\u306E\u30D1\u30BD\u30B3\u30F3", custom: "\u30AB\u30B9\u30BF\u30E0" },
   modelError: (msg) => `\u4E00\u89A7\u3092\u53D6\u5F97\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${msg}`,
-  keyNone: "\u3053\u306E\u30D1\u30BD\u30B3\u30F3\u4E0A\u306E\u30E2\u30C7\u30EB\u306B\u306F\u30AD\u30FC\u306F\u4E0D\u8981\u3067\u3059\u3002",
   check: "\u78BA\u8A8D",
   checking: "\u78BA\u8A8D\u4E2D\u2026",
   ok: "\u30AD\u30FC\u306F\u6709\u52B9\u3067\u3059",
@@ -21453,7 +21539,6 @@ var ja = {
   usage: "\u5229\u7528\u72B6\u6CC1\u3092\u898B\u308B",
   getKey: "\u30AD\u30FC\u3092\u53D6\u5F97",
   model: "\u30E2\u30C7\u30EB",
-  modelDesc: "\u304A\u3059\u3059\u3081\u304C\u5148\u982D\u306B\u4E26\u3073\u307E\u3059\u3002\u4E00\u89A7\u306F\u30D7\u30ED\u30D0\u30A4\u30C0\u30FC\u304B\u3089\u53D6\u5F97\u3057\u307E\u3059\u3002",
   recommended: "\u304A\u3059\u3059\u3081",
   all: "\u3059\u3079\u3066",
   allCount: (n, ago2) => `\u3059\u3079\u3066 \xB7 ${n} \u4EF6 \xB7 ${ago2}`,
@@ -25869,6 +25954,7 @@ function renderAiSettings(containerEl, o) {
   let status = { kind: "idle" };
   let balanceText = null;
   let modelError = null;
+  let manualMode = false;
   const save2 = async () => {
     await o.onChange({ ...slot });
   };
@@ -25886,6 +25972,7 @@ function renderAiSettings(containerEl, o) {
         aborter = new AbortController();
         const np = resolveProvider({ provider: id });
         slot = { provider: id, model: defaultModel(np, scene, o.client.cache.get(np)), grantExpiry: void 0 };
+        manualMode = false;
         status = { kind: "idle" };
         balanceText = null;
         modelError = null;
@@ -25943,16 +26030,13 @@ function renderAiSettings(containerEl, o) {
         keyRow.settingEl.addClass("rak-warn");
         line.createSpan({ cls: "rak-expiry", text: s.expiresSoon(warn) });
       }
-    } else if (!p.localAgent) {
-      new import_obsidian29.Setting(root).setName(s.key).setDesc(s.keyNone);
     }
-    const modelRow = new import_obsidian29.Setting(root).setName(s.model).setDesc(p.modelsPath ? s.modelDesc : "");
+    const modelRow = new import_obsidian29.Setting(root).setName(s.model);
     if (modelError) modelRow.descEl.createDiv({ cls: "rak-keyline" }).createSpan({ cls: "rak-status is-invalid", text: s.modelError(modelError) });
     const cached = o.client.cache.get(p);
     const rows = pickerRows(p, cached, scene);
-    let manualInput = null;
     const known = rows.some((r) => r.id === slot.model);
-    const showManual = !!slot.model && !known;
+    const showManual = manualMode || !!slot.model && !known;
     modelRow.addDropdown((d) => {
       const sel = d.selectEl;
       const picks = rows.filter((r) => r.pick);
@@ -25967,21 +26051,28 @@ function renderAiSettings(containerEl, o) {
         for (const r of rest) g.createEl("option", { value: r.id, text: r.id });
       }
       sel.createEl("option", { value: MANUAL, text: s.manual });
-      d.setValue(showManual ? MANUAL : slot.model || picks[0]?.id || rest[0]?.id || MANUAL);
+      const shown = showManual ? MANUAL : slot.model || picks[0]?.id || rest[0]?.id || MANUAL;
+      d.setValue(shown);
+      if (!slot.model && shown !== MANUAL) {
+        slot.model = shown;
+        void save2();
+      }
       d.onChange(async (v) => {
         if (v === MANUAL) {
-          manualInput?.inputEl.focus();
+          manualMode = true;
           draw();
-          manualInput?.inputEl.focus();
+          root.querySelector("input.rak-manual")?.focus();
           return;
         }
+        const wasManual = manualMode;
+        manualMode = false;
         slot.model = v;
         await save2();
+        if (wasManual) draw();
       });
     });
     if (showManual || rows.length === 0) {
       modelRow.addText((t) => {
-        manualInput = t;
         t.setPlaceholder(s.manualPh).setValue(slot.model ?? "");
         t.inputEl.addClass("rak-manual");
         t.onChange(async (v) => {

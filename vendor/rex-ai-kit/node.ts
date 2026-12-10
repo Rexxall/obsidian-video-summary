@@ -1,8 +1,8 @@
-// Generated from rex-ai-kit 0.1.0. Do not edit here.
+// Generated from rex-ai-kit 0.5.0. Do not edit here.
 import { AiError, type StreamTransport } from './types';
 
 interface NodeResponse {
-	statusCode?: number;
+	statusCode?: number | undefined;
 	setEncoding(encoding: string): void;
 	on(event: 'data', listener: (chunk: string) => void): void;
 	on(event: 'end', listener: () => void): void;

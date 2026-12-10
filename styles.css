@@ -6330,14 +6330,26 @@ body.vs-notebook-style
 .rak-ai .rak-keyline:empty {
   display: none;
 }
+/* Status words mix the system colour with the text colour, so they pass 4.5:1 as small text:
+   mostly text colour on light themes (measured 4.8–5.0:1), mostly colour on dark ones (5.7–9:1). */
+.rak-ai {
+  --rak-ok: color-mix(in srgb, var(--color-green) 35%, var(--text-normal));
+  --rak-bad: color-mix(in srgb, var(--color-red) 60%, var(--text-normal));
+  --rak-warn: color-mix(in srgb, var(--color-orange) 40%, var(--text-normal));
+}
+.theme-dark .rak-ai {
+  --rak-ok: color-mix(in srgb, var(--color-green) 75%, var(--text-normal));
+  --rak-bad: color-mix(in srgb, var(--color-red) 75%, var(--text-normal));
+  --rak-warn: color-mix(in srgb, var(--color-orange) 75%, var(--text-normal));
+}
 .rak-ai .rak-status.is-ok {
-  color: var(--color-green);
+  color: var(--rak-ok);
 }
 .rak-ai .rak-status.is-invalid {
-  color: var(--color-red);
+  color: var(--rak-bad);
 }
 .rak-ai .rak-status.is-missing {
-  color: var(--color-orange);
+  color: var(--rak-warn);
 }
 .rak-ai .rak-balance {
   color: var(--text-normal);
@@ -6356,10 +6368,10 @@ body.vs-notebook-style
   text-wrap-style: pretty;
 }
 .rak-ai .rak-expiry {
-  color: var(--color-orange);
+  color: var(--rak-warn);
 }
 .rak-ai .rak-warn .setting-item-name {
-  color: var(--color-orange);
+  color: var(--rak-warn);
 }
 
 .rak-ai .rak-manual {

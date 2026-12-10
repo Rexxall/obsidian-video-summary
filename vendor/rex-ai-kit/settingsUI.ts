@@ -1,5 +1,5 @@
-// Generated from rex-ai-kit 0.1.0. Do not edit here.
-import { type App, DropdownComponent, SecretComponent, Setting, TextComponent } from 'obsidian';
+// Generated from rex-ai-kit 0.5.0. Do not edit here.
+import { type App, DropdownComponent, SecretComponent, Setting } from 'obsidian';
 import { PROVIDERS, getProvider, providerName, resolveProvider } from './catalog';
 import type { AiClient } from './client';
 import { STRINGS, ago, type Lang, type Strings } from './i18n';
@@ -11,19 +11,19 @@ export interface AiSettingsOptions {
 	app: App;
 	client: AiClient;
 	/** The plugin's saved slot. The UI edits a copy and hands it back through onChange. */
-	slot: AiSlot & { grantExpiry?: string };
-	onChange: (slot: AiSlot & { grantExpiry?: string }) => void | Promise<void>;
+	slot: AiSlot & { grantExpiry?: string | undefined };
+	onChange: (slot: AiSlot & { grantExpiry?: string | undefined }) => void | Promise<void>;
 	/** Which recommendation goes first and becomes the default when switching provider. */
-	scene?: Scene;
-	lang?: Lang;
+	scene?: Scene | undefined;
+	lang?: Lang | undefined;
 	/** Hide providers this plugin cannot use, e.g. ones without image input. */
 	filter?: (p: Provider) => boolean;
 	/** Show a heading row above the group. Default true. */
-	heading?: boolean;
+	heading?: boolean | undefined;
 	/** Mark the content as private, so the Gemini free-tier note shows. */
-	privateContent?: boolean;
+	privateContent?: boolean | undefined;
 	/** Offer Claude Code and Codex on this computer. Off by default; desktop only. */
-	allowLocalAgents?: boolean;
+	allowLocalAgents?: boolean | undefined;
 }
 
 const MANUAL = '__manual__';
@@ -39,9 +39,11 @@ export function renderAiSettings(containerEl: HTMLElement, o: AiSettingsOptions)
 	const root = containerEl.createDiv({ cls: 'rak-ai' });
 	let slot = { ...o.slot };
 	let aborter = new AbortController();
-	let status: { kind: KeyStatus | 'idle' | 'busy'; detail?: string } = { kind: 'idle' };
+	let status: { kind: KeyStatus | 'idle' | 'busy'; detail?: string | undefined } = { kind: 'idle' };
 	let balanceText: string | null = null;
 	let modelError: string | null = null;
+	// Chosen "Type a model name…": stays open even when the current model is in the list.
+	let manualMode = false;
 
 	const save = async () => {
 		await o.onChange({ ...slot });
@@ -63,6 +65,7 @@ export function renderAiSettings(containerEl: HTMLElement, o: AiSettingsOptions)
 				aborter = new AbortController();
 				const np = resolveProvider({ provider: id });
 				slot = { provider: id, model: defaultModel(np, scene, o.client.cache.get(np)), grantExpiry: undefined };
+				manualMode = false;
 				status = { kind: 'idle' };
 				balanceText = null;
 				modelError = null;
@@ -125,18 +128,17 @@ export function renderAiSettings(containerEl: HTMLElement, o: AiSettingsOptions)
 				keyRow.settingEl.addClass('rak-warn');
 				line.createSpan({ cls: 'rak-expiry', text: s.expiresSoon(warn) });
 			}
-		} else if (!p.localAgent) {
-			new Setting(root).setName(s.key).setDesc(s.keyNone);
 		}
+		// A service that needs no key gets no key row.
 
 		// Model
-		const modelRow = new Setting(root).setName(s.model).setDesc(p.modelsPath ? s.modelDesc : '');
+		// The dropdown groups recommended models above the full list, so the row needs no description.
+		const modelRow = new Setting(root).setName(s.model);
 		if (modelError) modelRow.descEl.createDiv({ cls: 'rak-keyline' }).createSpan({ cls: 'rak-status is-invalid', text: s.modelError(modelError) });
 		const cached = o.client.cache.get(p);
 		const rows = pickerRows(p, cached, scene);
-		let manualInput: TextComponent | null = null;
 		const known = rows.some((r) => r.id === slot.model);
-		const showManual = !!slot.model && !known;
+		const showManual = manualMode || (!!slot.model && !known);
 		modelRow.addDropdown((d) => {
 			const sel = d.selectEl;
 			const picks = rows.filter((r) => r.pick);
@@ -151,21 +153,31 @@ export function renderAiSettings(containerEl: HTMLElement, o: AiSettingsOptions)
 				for (const r of rest) g.createEl('option', { value: r.id, text: r.id });
 			}
 			sel.createEl('option', { value: MANUAL, text: s.manual });
-			d.setValue(showManual ? MANUAL : slot.model || picks[0]?.id || rest[0]?.id || MANUAL);
+			const shown = showManual ? MANUAL : slot.model || picks[0]?.id || rest[0]?.id || MANUAL;
+			d.setValue(shown);
+			// No model saved yet but the list shows one: save what is shown, so Test and requests use it.
+			if (!slot.model && shown !== MANUAL) {
+				slot.model = shown;
+				void save();
+			}
 			d.onChange(async (v) => {
 				if (v === MANUAL) {
-					manualInput?.inputEl.focus();
+					manualMode = true;
 					draw();
-					manualInput?.inputEl.focus();
+					// draw() made a new text box; focus that one.
+					root.querySelector<HTMLInputElement>('input.rak-manual')?.focus();
 					return;
 				}
+				const wasManual = manualMode;
+				manualMode = false;
 				slot.model = v;
 				await save();
+				// Leaving manual entry: the old text box must go, or typing in it would change the model again.
+				if (wasManual) draw();
 			});
 		});
 		if (showManual || rows.length === 0) {
 			modelRow.addText((t) => {
-				manualInput = t;
 				t.setPlaceholder(s.manualPh).setValue(slot.model ?? '');
 				t.inputEl.addClass('rak-manual');
 				t.onChange(async (v) => {
