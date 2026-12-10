@@ -5,31 +5,34 @@ import { test } from 'node:test';
 import { parseInput } from '../core/InputParser';
 import { looksLikePlayerTranscript, tidyPlayerTranscript } from '../core/PlayerTranscript';
 
-// Copied from YouTube's transcript panel (Chinese interface), shortened: two public TED talks.
+// Written in the layout of YouTube's transcript panel copied from a Chinese interface: panel
+// headings, chapter lines, then a time, the time read aloud, and the caption.
 const fixture = (name: string) =>
   readFileSync(`tests/fixtures/youtube-transcript-panel/${name}`, 'utf8');
 
 void test('a transcript panel copy becomes one timed line per caption', () => {
-  const tidy = tidyPlayerTranscript(fixture('zh-ui-tedx-english.txt'));
+  const tidy = tidyPlayerTranscript(fixture('zh-ui-english-captions.txt'));
   const lines = tidy.split('\n');
-  assert.equal(lines[0], '## Designing the circle');
+  assert.equal(lines[0], '## Planning a small garden');
   assert.ok(
     lines.includes(
-      '[0:14] This is a kindergarten we designed in 2007. We made this kindergarten to be a circle.',
+      '[0:14] This is the corner of the yard we started with last spring. It gets sun only in the morning.',
     ),
   );
-  assert.ok(lines.includes('## Safety and structure'));
+  assert.ok(lines.includes('## Soil and watering'));
   // "2分钟" with no seconds is still the spoken time, not a caption.
-  assert.ok(lines.includes('[2:00] It looks so nice from underneath. Monkeys in the zoo.'));
+  assert.ok(
+    lines.includes('[2:00] By midsummer the beds looked like this. Not bad for one corner.'),
+  );
   assert.ok(!tidy.includes('秒钟'));
   assert.ok(!/^(?:在此视频中|章节|转写文稿|搜索转写内容)$/m.test(tidy));
   assert.ok(!/^\d{1,2}:\d{2}$/m.test(tidy));
 });
 
 void test('Chinese captions keep their times and chapters', () => {
-  const tidy = tidyPlayerTranscript(fixture('zh-ui-ted.txt'));
-  assert.match(tidy, /^\[1:02\] 所以我好好地計畫了一下/m);
-  assert.match(tidy, /^## The procrastinator's brain$/m);
+  const tidy = tidyPlayerTranscript(fixture('zh-ui-chinese-captions.txt'));
+  assert.match(tidy, /^\[1:02\] 所以我把每一步都记了下来/m);
+  assert.match(tidy, /^## The slow dough$/m);
   assert.equal((tidy.match(/^\[\d/gm) || []).length, 9);
 });
 
@@ -75,11 +78,9 @@ void test('ordinary text and transcripts with a few times are left alone', () =>
 });
 
 void test('a pasted panel copy becomes a transcript job titled by its first words', () => {
-  const drafts = parseInput(fixture('zh-ui-tedx-english.txt'));
+  const drafts = parseInput(fixture('zh-ui-english-captions.txt'));
   assert.equal(drafts.length, 1);
   assert.equal(drafts[0].source, 'transcript');
-  assert.ok(
-    drafts[0].input.transcript?.startsWith('## Designing the circle\n\n[0:00] Transcriber'),
-  );
-  assert.match(drafts[0].title, /_Designing_th$/);
+  assert.ok(drafts[0].input.transcript?.startsWith('## Planning a small garden\n\n[0:00] [Music]'));
+  assert.match(drafts[0].title, /_Planning_a_s$/);
 });
