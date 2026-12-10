@@ -9024,6 +9024,20 @@ async function writeLatestCourseIndex(vault, manifest, createIfMissing) {
   }
 }
 
+// core/PlaylistStatus.ts
+function playlistItemStatus(isNew, canCreatePendingNote, videoId) {
+  const state = isNew ? tr("\u65B0\u589E \xB7 \u5C06\u8FDB\u5165\u5F85\u5904\u7406", "New \xB7 will be pending", "\u65B0\u898F \xB7 \u672A\u51E6\u7406\u306B\u8FFD\u52A0") : canCreatePendingNote ? tr(
+    "\u5DF2\u5728\u8BFE\u7A0B\u4E2D \xB7 \u53EF\u8865\u5EFA\u5F85\u5904\u7406\u7B14\u8BB0",
+    "Already in the course \xB7 can add a pending note",
+    "\u30B3\u30FC\u30B9\u767B\u9332\u6E08\u307F \xB7 \u672A\u51E6\u7406\u30CE\u30FC\u30C8\u3092\u8FFD\u52A0\u3067\u304D\u307E\u3059"
+  ) : tr(
+    "\u5DF2\u5BFC\u5165 \xB7 \u4E0D\u91CD\u590D\u521B\u5EFA",
+    "Already imported \xB7 not created again",
+    "\u53D6\u308A\u8FBC\u307F\u6E08\u307F \xB7 \u91CD\u8907\u306A\u3057"
+  );
+  return `${state} \xB7 ${videoId}`;
+}
+
 // BatchProcessingModal.ts
 var BatchProcessingModal = class extends import_obsidian9.Modal {
   constructor(app, plugin) {
@@ -9505,18 +9519,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
           });
         }
         infoEl.createDiv({
-          text: tr(
-            `${isNew ? tr("\u65B0\u589E \xB7 \u5C06\u8FDB\u5165\u5F85\u5904\u7406", "New \xB7 will be added as pending", "\u65B0\u898F \xB7 \u672A\u51E6\u7406\u306B\u8FFD\u52A0") : canCreatePendingNote ? tr(
-              "\u5DF2\u5728\u8BFE\u7A0B\u4E2D \xB7 \u53EF\u8865\u5EFA\u5F85\u5904\u7406\u7B14\u8BB0",
-              "Already in the course \xB7 a pending note can be added",
-              "\u30B3\u30FC\u30B9\u767B\u9332\u6E08\u307F \xB7 \u672A\u51E6\u7406\u30CE\u30FC\u30C8\u3092\u8FFD\u52A0\u3067\u304D\u307E\u3059"
-            ) : tr(
-              "\u5DF2\u5BFC\u5165 \xB7 \u4E0D\u91CD\u590D\u521B\u5EFA",
-              "Already imported \xB7 not added again",
-              "\u53D6\u308A\u8FBC\u307F\u6E08\u307F \xB7 \u91CD\u8907\u306A\u3057"
-            )} \xB7 ${item.videoId}`,
-            `${isNew ? "New \xB7 will be pending" : canCreatePendingNote ? "Already in the course \xB7 can add a pending note" : "Already imported \xB7 not created again"} \xB7 ${item.videoId}`
-          ),
+          text: playlistItemStatus(isNew, canCreatePendingNote, item.videoId),
           cls: "playlist-item-bvid"
         });
       }
