@@ -19,6 +19,9 @@ import { safeExternalHttpUrl } from '../utils/SafeExternalUrl';
 import { fire } from '../utils/fire';
 import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
+import { answersMatch, questionGrading } from './learningGrading';
+
+export { answersMatch } from './learningGrading';
 export type LearningReviewMode = 'due' | 'mistakes' | 'all';
 
 export interface LearningReviewModalOptions {
@@ -247,33 +250,26 @@ export class LearningReviewModal extends Modal {
   }
 
   private renderQuestion(container: HTMLElement, item: LearningArtifactItem): void {
-    if (item.choices?.length) {
-      const choices = container.createDiv({ cls: 'vs-learning-review-choices' });
-      item.choices.forEach((choice) => {
-        const label = choices.createEl('label', { cls: 'vs-learning-review-choice' });
-        const input = label.createEl('input', {
-          attr: {
-            type: 'radio',
-            name: `learning-${item.item_id}`,
-            value: choice,
-          },
-        });
-        input.checked = this.selectedAnswer === choice;
-        input.addEventListener('change', () => {
-          this.selectedAnswer = choice;
-        });
-        label.createSpan({ text: choice });
-      });
-    } else {
-      const input = container.createEl('textarea', {
-        cls: 'vs-learning-review-textarea',
-        attr: { placeholder: tr('写下你的答案…', 'Write your answer…'), rows: '4' },
-      });
-      input.value = this.selectedAnswer;
-      input.addEventListener('input', () => {
-        this.selectedAnswer = input.value;
-      });
+    if (questionGrading(item) === 'self') {
+      this.renderShortAnswer(container, item);
+      return;
     }
+    const choices = container.createDiv({ cls: 'vs-learning-review-choices' });
+    (item.choices || []).forEach((choice) => {
+      const label = choices.createEl('label', { cls: 'vs-learning-review-choice' });
+      const input = label.createEl('input', {
+        attr: {
+          type: 'radio',
+          name: `learning-${item.item_id}`,
+          value: choice,
+        },
+      });
+      input.checked = this.selectedAnswer === choice;
+      input.addEventListener('change', () => {
+        this.selectedAnswer = choice;
+      });
+      label.createSpan({ text: choice });
+    });
     this.renderConfidence(container);
     const submit = container.createEl('button', {
       text: tr('提交答案', 'Submit answer'),
@@ -288,6 +284,52 @@ export class LearningReviewModal extends Modal {
       }
       void this.record(item, answer, answersMatch(answer, item.answer));
     });
+  }
+
+  /**
+   * A short answer is not compared as text: the reader writes (or just thinks of) an answer,
+   * sees the model answer, and says whether they had it.
+   */
+  private renderShortAnswer(container: HTMLElement, item: LearningArtifactItem): void {
+    if (!this.revealed) {
+      const input = container.createEl('textarea', {
+        cls: 'vs-learning-review-textarea',
+        attr: { placeholder: tr('写下你的答案…', 'Write your answer…'), rows: '4' },
+      });
+      input.value = this.selectedAnswer;
+      input.addEventListener('input', () => {
+        this.selectedAnswer = input.value;
+      });
+      const reveal = container.createEl('button', {
+        text: tr('显示答案', 'Show answer'),
+        cls: 'mod-cta',
+        attr: { type: 'button' },
+      });
+      reveal.addEventListener('click', () => {
+        this.revealed = true;
+        this.render();
+      });
+      return;
+    }
+
+    const written = this.selectedAnswer.trim();
+    if (written) {
+      container.createDiv({ text: written, cls: 'vs-learning-review-mine' });
+    }
+    container.createDiv({ text: item.answer, cls: 'vs-learning-review-answer' });
+    this.renderConfidence(container);
+    const actions = container.createDiv({ cls: 'vs-learning-review-actions' });
+    const missed = actions.createEl('button', {
+      text: tr('没答出来', 'I missed it'),
+      attr: { type: 'button' },
+    });
+    const got = actions.createEl('button', {
+      text: tr('答出来了', 'I got it'),
+      cls: 'mod-cta',
+      attr: { type: 'button' },
+    });
+    missed.addEventListener('click', () => void this.record(item, written, false));
+    got.addEventListener('click', () => void this.record(item, written, true));
   }
 
   private renderConfidence(container: HTMLElement): void {
@@ -498,19 +540,6 @@ export function selectReviewItems(
       const rightDue = rightProgress?.due_at || '';
       return leftDue.localeCompare(rightDue) || left.item_id.localeCompare(right.item_id);
     });
-}
-
-export function answersMatch(actual: string, expected: string): boolean {
-  return normalizeAnswer(actual) === normalizeAnswer(expected);
-}
-
-function normalizeAnswer(value: string): string {
-  return String(value || '')
-    .normalize('NFKC')
-    .trim()
-    .replace(/^[A-HＡ-Ｈ][.、:：)\]]\s*/i, '')
-    .replace(/\s+/g, ' ')
-    .toLocaleLowerCase();
 }
 
 function progressMessage(progress: LearningProgressItem, state: LearningReviewState): string {

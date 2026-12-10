@@ -47,6 +47,8 @@ export function buildNotePrompt(input) {
   const contentType = metadata.content_type || 'auto';
   const assessAttention = metadata.attention_assessment !== false;
   const makeLearning = metadata.generate_learning === true;
+  // Short-answer questions: only the light tier asks for them (it checks the cited lines after).
+  const quizQuestions = makeLearning && metadata.quiz_questions === true;
   // The reader's own way of writing notes (a setting); it is followed over the defaults.
   const style = String(metadata.note_style || '')
     .trim()
@@ -120,7 +122,8 @@ export function buildNotePrompt(input) {
     : transcript;
 
   const lines = [
-    '// ' + MARKER,
+    // Notes with self-test questions carry their own marker; every other prompt keeps V6 as it was.
+    '// ' + (quizQuestions ? MARKER + '+quiz-1' : MARKER),
     'Write a note about this video in ' +
       lang.name +
       '. Every heading, callout title and table header is in ' +
@@ -232,7 +235,12 @@ export function buildNotePrompt(input) {
       '- attention: {"action":"watch, skim or skip","score":0 to 1,"confidence":0 to 1,"rationale":"one sentence","information_density":0 to 1,"originality":0 to 1,"actionability":0 to 1,"promotional_ratio":0 to 1,"evidence_segment_ids":[],"limitations":[]}.',
     );
   }
-  if (makeLearning) {
+  if (quizQuestions) {
+    lines.push(
+      '- learning: {"flashcards":[{"front":"...","back":"...","evidence_segment_ids":[]}],"questions":[{"prompt":"...","answer":"...","evidence_segment_ids":["one id"]}],"feynman_prompts":[]}, 3 to 8 cards and exactly 3 questions, ids only from the transcript. Each question asks why, how, or for an example the video gives, never a definition copied from a heading; it is answered in one or two sentences, without choices. Its evidence_segment_ids holds the id of the line whose words answer it' +
+        (timed ? ', a line that has a time.' : '.'),
+    );
+  } else if (makeLearning) {
     lines.push(
       '- learning: {"flashcards":[{"front":"...","back":"...","evidence_segment_ids":[]}],"questions":[],"feynman_prompts":[]}, 3 to 8 cards, ids only from the transcript.',
     );

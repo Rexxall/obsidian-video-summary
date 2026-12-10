@@ -59,6 +59,8 @@ export const SETTINGS_SEARCH_TERMS: string[] = [
   'Worth watching?',
   '生成学习练习',
   'Generate learning exercises',
+  '同时出三道简答题',
+  'Also three short-answer questions',
   '处理模型',
   'Model',
   '请求超时时间',

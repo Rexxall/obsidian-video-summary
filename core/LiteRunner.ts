@@ -81,6 +81,8 @@ export interface LiteDeps {
   noteStyle?: string;
   /** Pictures already saved for this video (Bilibili); otherwise the ones its link offers. */
   images?: NoteImage[];
+  /** With learning on, also ask for three short-answer questions (a setting, off by default). */
+  selfTestQuestions?: boolean;
 }
 
 /** Video details the note already has: title, uploader, duration as yt-dlp writes it, cover. */
@@ -124,6 +126,41 @@ function str(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
+/** How many short-answer questions the light tier keeps per note. */
+export const LITE_QUESTIONS = 3;
+
+/** Added to the prompt version of a note made with self-test questions, so it can be told apart. */
+export const SELF_TEST_PROMPT_SUFFIX = '+quiz-1';
+
+/**
+ * Keeps the model's questions that cite a line of this transcript, and with a timed transcript
+ * only lines that have a time, so every question can jump back to its moment. Ids the transcript
+ * never had are dropped; a question left with none is dropped; at most LITE_QUESTIONS stay.
+ */
+export function keepGroundedQuestions(learning: unknown, segments: LiteSegment[]): unknown {
+  if (!learning || typeof learning !== 'object' || Array.isArray(learning)) return learning;
+  const raw = (learning as Record<string, unknown>).questions;
+  if (!Array.isArray(raw)) return learning;
+  const timed = segments.some((segment) => segment.start !== null);
+  const usable = new Set(
+    segments.filter((segment) => !timed || segment.start !== null).map((segment) => segment.id),
+  );
+  const questions = raw
+    .map((question: unknown) => {
+      if (!question || typeof question !== 'object') return null;
+      const record = question as Record<string, unknown>;
+      const ids = Array.isArray(record.evidence_segment_ids)
+        ? record.evidence_segment_ids.filter(
+            (id): id is string => typeof id === 'string' && usable.has(id),
+          )
+        : [];
+      return ids.length ? { ...record, evidence_segment_ids: ids } : null;
+    })
+    .filter(Boolean)
+    .slice(0, LITE_QUESTIONS);
+  return { ...(learning as Record<string, unknown>), questions };
+}
+
 /** Runs one job in the light tier. */
 export async function runLiteJob(
   deps: LiteDeps,
@@ -151,6 +188,7 @@ export async function runLiteJob(
     }),
   );
   const timing = segments.some((segment) => segment.start !== null) ? 'exact' : 'none';
+  const selfTest = input.generateLearning === true && deps.selfTestQuestions === true;
   if (segments.length === 0)
     throw new Error(tr('文稿是空的', 'The transcript is empty', '文字起こしが空です'));
   base.video_transcript = transcriptText(segments);
@@ -175,6 +213,7 @@ export async function runLiteJob(
         content_type: input.contentType || 'auto',
         attention_assessment: input.attentionAssessment !== false,
         generate_learning: input.generateLearning === true,
+        ...(selfTest ? { quiz_questions: true } : {}),
         ...(deps.noteStyle?.trim()
           ? {
               note_style: fillNoteStyle(deps.noteStyle, {
@@ -196,6 +235,9 @@ export async function runLiteJob(
       video_segments: payload.video_segments,
       timing_quality: timing,
     });
+    if (selfTest && json.learning !== undefined) {
+      payload.learning = keepGroundedQuestions(json.learning, segments);
+    }
     base.note = str(json.note);
     base.summary = str(json.summary);
     base.note_title = str(json.note_title);
@@ -209,7 +251,7 @@ export async function runLiteJob(
     sourceUrl,
     model: deps.model,
     processingDepth: input.processingDepth,
-    promptVersion: promptVersionFor(deps.noteStyle),
+    promptVersion: promptVersionFor(deps.noteStyle) + (selfTest ? SELF_TEST_PROMPT_SUFFIX : ''),
     requestedContentType: input.contentType,
     autoRoute: input.autoRoute,
   });

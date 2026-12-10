@@ -21,6 +21,7 @@ export function settingPlacements(tr: Tr): Record<Exclude<SettingGroup, 'advance
       tr('读画面（本机 agy）', 'Read the screen (agy on this computer)'),
       tr('观看价值判断', 'Worth watching?'),
       tr('生成学习练习', 'Generate learning exercises'),
+      tr('同时出三道简答题', 'Also three short-answer questions'),
       tr('默认属性', 'Default properties'),
       tr('文章的标签', 'Article tags'),
       tr('文稿引用格式', 'Transcript quote format'),
