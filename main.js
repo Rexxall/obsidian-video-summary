@@ -28175,6 +28175,7 @@ function settingPlacements(tr2) {
       tr2("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)"),
       tr2("\u89C2\u770B\u4EF7\u503C\u5224\u65AD", "Worth watching?"),
       tr2("\u751F\u6210\u5B66\u4E60\u7EC3\u4E60", "Generate learning exercises"),
+      tr2("\u540C\u65F6\u51FA\u4E09\u9053\u7B80\u7B54\u9898", "Also three short-answer questions"),
       tr2("\u9ED8\u8BA4\u5C5E\u6027", "Default properties"),
       tr2("\u6587\u7AE0\u7684\u6807\u7B7E", "Article tags"),
       tr2("\u6587\u7A3F\u5F15\u7528\u683C\u5F0F", "Transcript quote format")
