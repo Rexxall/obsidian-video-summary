@@ -17,7 +17,7 @@ import {
   statusPill,
   textButton,
 } from '../ui';
-import { normalizeRemoteCoverUrl, platformLabel } from '../../core/NoteIndex';
+import { jobSourceLabel, normalizeRemoteCoverUrl, platformLabel } from '../../core/NoteIndex';
 import {
   renderEvidenceMarkdown,
   sanitizeGeneratedMarkdownActiveResources,
@@ -159,7 +159,7 @@ function renderJobDetail(
   const meta = body.createDiv({ cls: 'vs-meta-line' });
   const platformPill = meta.createSpan({ cls: 'vs-meta-pill' });
   platformPill.createSpan({
-    text: platformLabel(job.platform || entry?.platform),
+    text: jobSourceLabel({ platform: job.platform || entry?.platform, input: job.input }),
     cls: `vs-platform ${platformClass(job.platform || entry?.platform)}`,
   });
   if (job.result?.video_author) platformPill.createSpan({ text: ` · ${job.result.video_author}` });

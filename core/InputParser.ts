@@ -1,6 +1,8 @@
 import { VideoInput } from '../types';
 import { VideoUtils } from '../utils/VideoUtils';
+import { tr } from '../utils/i18n';
 import { detectPlatform } from './Platform';
+import { tidyPlayerTranscript } from './PlayerTranscript';
 
 export type DraftSource = 'url' | 'local-file' | 'transcript' | 'json';
 
@@ -86,7 +88,7 @@ export function parseInput(raw: string, options: ParseOptions = {}): JobDraft[] 
     ];
   }
 
-  const body = transcript || text;
+  const body = tidyPlayerTranscript(transcript || text);
   if (body) {
     return [
       {
@@ -139,23 +141,23 @@ export function titleForUrl(url: string): string {
   const videoId = extractVideoId(url) || 'video';
   switch (detectPlatform(url)) {
     case 'bilibili':
-      return `B站视频_${videoId}`;
+      return `${tr('B站视频_', 'Bilibili_')}${videoId}`;
     case 'youtube':
-      return `YouTube视频_${videoId}`;
+      return `${tr('YouTube视频_', 'YouTube_')}${videoId}`;
     case 'douyin':
-      return `抖音视频_${videoId}`;
+      return `${tr('抖音视频_', 'Douyin_')}${videoId}`;
     case 'tiktok':
-      return `TikTok视频_${videoId}`;
+      return `${tr('TikTok视频_', 'TikTok_')}${videoId}`;
     case 'xiaohongshu':
-      return `小红书_${videoId}`;
+      return `${tr('小红书_', 'Xiaohongshu_')}${videoId}`;
     case 'x': {
       const status = url.match(/\/status\/(\d+)/);
       return `X_${status ? status[1] : videoId}`;
     }
     case 'wechat':
-      return `公众号_${url.split('/s/')[1]?.slice(0, 22) || videoId}`;
+      return `${tr('公众号_', 'WeChat_')}${url.split('/s/')[1]?.slice(0, 22) || videoId}`;
     default:
-      return `视频_${videoId}`;
+      return `${tr('视频_', 'Video_', '動画_')}${videoId}`;
   }
 }
 
@@ -167,8 +169,11 @@ export function isAbsoluteLocalPath(value: string): boolean {
 
 function titleForLocalFile(path: string): string {
   const fileName = path.split('/').pop() || path.split('\\').pop() || 'local_file';
-  return `本地文件_${fileName}`;
+  return `${tr('本地文件_', 'Local file_', 'ローカルファイル_')}${fileName}`;
 }
+
+/** A time at the start of a line, alone or before the words: "0:00", "[00:12]", "1:02:03 ". */
+const TIME_ONLY = /^\[?\(?\d{1,2}(?::\d{2}){1,2}\)?\]?\s*/;
 
 function titleForTranscript(text: string): string {
   const now = new Date();
@@ -186,15 +191,18 @@ function titleForTranscript(text: string): string {
     text
       .split('\n')
       .map((line) => proseOf(line.replace(/^#+\s*/, '')))
+      // A transcript copied from a player starts with times ("0:00", "[00:12]"); skip them.
+      .map((line) => line.replace(TIME_ONLY, '').trim())
       .find((line) => line.length > 0) || '';
   const snippet = firstLine.substring(0, 12).replace(/[<>:"/\\|?*\s]/g, '_');
-  return snippet ? `文稿_${stamp}_${snippet}` : `文稿处理_${stamp}`;
+  if (snippet) return `${tr('文稿', 'Transcript', '文字起こし')}_${stamp}_${snippet}`;
+  return `${tr('文稿处理', 'Transcript', '文字起こし')}_${stamp}`;
 }
 
 function buildInput(parts: { url?: string; transcript?: string; localFile?: string }): VideoInput {
   const input: VideoInput = {};
   if (parts.url) input.url = parts.url;
-  if (parts.transcript) input.transcript = parts.transcript;
+  if (parts.transcript) input.transcript = tidyPlayerTranscript(parts.transcript);
   if (parts.localFile) input.localFile = parts.localFile;
   return input;
 }

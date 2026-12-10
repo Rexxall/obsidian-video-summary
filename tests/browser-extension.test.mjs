@@ -825,3 +825,30 @@ test('the shortcut with a pairing code and Obsidian closed says to open Obsidian
   assert.ok(!local.pending_send);
   assert.notEqual(local.target_tab, 'settings');
 });
+
+test('a send that waited for the vault name keeps the captions it read', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(JSON.parse(init.body));
+    return { ok: true, status: 202, text: async () => '{"ok":true}' };
+  };
+  const item = {
+    url: 'https://www.youtube.com/watch?v=abcdefghijk',
+    title: 'A talk',
+    transcript: '[0:00] hello and welcome',
+  };
+  const { send, local } = loadBackground({
+    sync: { vaultName: 'V', sendInBackground: true },
+    local: {
+      obsidianBridge: `vsb1.27183.${'c'.repeat(48)}`,
+      pending_send: { operation: 'process-via-plugin', items: [item], at: Date.now() },
+    },
+    fetchImpl,
+  });
+  const sent = await send({ type: 'SEND_PENDING' });
+  assert.equal(sent.results[0].status, 'success');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].process, '1');
+  assert.equal(calls[0].transcript, item.transcript);
+  assert.ok(!local.pending_send);
+});

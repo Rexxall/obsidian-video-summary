@@ -25,6 +25,7 @@ import {
   noBackendActions,
   routeJob,
   setupFactsOf,
+  withoutCaptured,
 } from './NoBackendPaths';
 import { kitChat } from './LiteChat';
 import { PendingResults, WriteFailedError } from './PendingResults';
@@ -170,6 +171,11 @@ export class JobService {
     } finally {
       this.releasingToBackend = false;
     }
+  }
+
+  /** The extension sent this video with its captions: it no longer waits on the card. */
+  sentFromPage(url: string) {
+    this.store.setTurnedAway(withoutCaptured(this.store.turnedAway(), url));
   }
 
   /** No backend was ever set up here (see NoBackendPaths). */

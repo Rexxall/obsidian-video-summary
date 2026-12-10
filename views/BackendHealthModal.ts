@@ -35,7 +35,7 @@ export class BackendHealthModal extends Modal {
   onOpen() {
     BackendHealthModal.opened.add(this);
     this.modalEl.addClass('vs-health-modal');
-    this.setTitle(tr('处理后端', 'Processing backend'));
+    this.setTitle(tr('处理后端', 'Processing backend', '処理バックエンド'));
     this.off = this.plugin.backend.monitor.subscribe((snapshot) => {
       // Docker is asked again whenever a check or a start finishes.
       if (snapshot.status === 'online' || snapshot.status === 'offline') this.loadDocker();
@@ -107,6 +107,7 @@ export class BackendHealthModal extends Modal {
             ? tr(
                 '“启动后端”会打开 Docker 并启动已装好的后端容器，不下载也不更新任何东西。',
                 'Start backend opens Docker and starts the backend container that is already installed. It downloads and updates nothing.',
+                '「バックエンドを起動」は Docker を開き、インストール済みのバックエンドのコンテナを起動します。ダウンロードや更新はしません。',
               )
             : faultNextStep(diagnosis, endpoint, backend.canStart()));
     if (step) el.createDiv({ cls: 'vs-health-step', text: step });
@@ -123,39 +124,40 @@ export class BackendHealthModal extends Modal {
     if (backend.canStart()) {
       const docker = this.docker;
       row(
-        tr('Docker 引擎', 'Docker engine'),
+        tr('Docker 引擎', 'Docker engine', 'Docker エンジン'),
         !docker
           ? '…'
           : docker.engine === 'running'
-            ? tr(`运行中${engineName()}`, `Running${engineName()}`)
+            ? tr(`运行中${engineName()}`, `Running${engineName()}`, `実行中${engineName()}`)
             : docker.engine === 'stopped'
-              ? tr('没在运行', 'Not running')
-              : tr('没有安装', 'Not installed'),
+              ? tr('没在运行', 'Not running', '停止中')
+              : tr('没有安装', 'Not installed', '未インストール'),
         !docker ? 'none' : docker.engine === 'running' ? 'ok' : 'bad',
       );
       row(
-        tr('容器', 'Container'),
+        tr('容器', 'Container', 'コンテナ'),
         !docker
           ? '…'
           : docker.engine !== 'running'
             ? dash
             : docker.container
-              ? `${docker.container.name} · ${docker.container.running ? tr('运行中', 'running') : tr('已停止', 'stopped')}`
+              ? `${docker.container.name} · ${docker.container.running ? tr('运行中', 'running', '実行中') : tr('已停止', 'stopped', '停止')}`
               : tr(
                   `没有占用 ${endpointPort(endpoint)} 端口的容器`,
                   `None on port ${endpointPort(endpoint)}`,
+                  `ポート ${endpointPort(endpoint)} のコンテナはありません`,
                 ),
         !docker || docker.engine !== 'running' ? 'none' : docker.container?.running ? 'ok' : 'bad',
       );
     }
 
     row(
-      tr('服务', 'Service'),
+      tr('服务', 'Service', 'サービス'),
       !checked || !diagnosis || diagnosis.fault === 'not-configured'
         ? dash
         : serviceDown
-          ? tr('没有应答', 'No answer')
-          : tr('有应答', 'Answering'),
+          ? tr('没有应答', 'No answer', '応答なし')
+          : tr('有应答', 'Answering', '応答あり'),
       !checked || !diagnosis || diagnosis.fault === 'not-configured'
         ? 'none'
         : serviceDown
@@ -164,25 +166,26 @@ export class BackendHealthModal extends Modal {
     );
     const workflowValue = (): [string, 'ok' | 'bad' | 'none'] => {
       if (!checked || !diagnosis || serviceDown) return [dash, 'none'];
-      if (diagnosis.ok) return [tr('已激活，能回复', 'Active and answering'), 'ok'];
+      if (diagnosis.ok)
+        return [tr('已激活，能回复', 'Active and answering', '有効・応答あり'), 'ok'];
       if (diagnosis.fault === 'not-configured' || diagnosis.fault === 'http') return [dash, 'none'];
       return [faultReason(diagnosis, endpoint), 'bad'];
     };
-    row(tr('工作流', 'Workflow'), ...workflowValue());
-    row(tr('地址', 'Address'), endpoint ? endpoint.replace(/[?#].*$/, '') : dash);
+    row(tr('工作流', 'Workflow', 'ワークフロー'), ...workflowValue());
+    row(tr('地址', 'Address', 'アドレス'), endpoint ? endpoint.replace(/[?#].*$/, '') : dash);
 
     const actions = el.createDiv({ cls: 'vs-health-actions' });
     const busy = snapshot.status === 'starting' || snapshot.status === 'checking';
     const origin = safeExternalHttpUrl(endpointOrigin(endpoint));
     if (origin && !serviceDown && checked) {
       const open = actions.createEl('button', {
-        text: tr('打开 n8n', 'Open n8n'),
+        text: tr('打开 n8n', 'Open n8n', 'n8n を開く'),
         attr: { type: 'button' },
       });
       open.addEventListener('click', () => window.open(origin, '_blank', 'noopener,noreferrer'));
     }
     const recheck = actions.createEl('button', {
-      text: tr('重新检查', 'Check again'),
+      text: tr('重新检查', 'Check again', '再確認'),
       attr: { type: 'button' },
     });
     recheck.disabled = busy;
@@ -195,13 +198,14 @@ export class BackendHealthModal extends Modal {
         cls: 'mod-cta',
         text:
           snapshot.status === 'starting'
-            ? tr('启动中…', 'Starting…')
-            : tr('启动后端', 'Start backend'),
+            ? tr('启动中…', 'Starting…', '起動中…')
+            : tr('启动后端', 'Start backend', 'バックエンドを起動'),
         attr: {
           type: 'button',
           'aria-label': tr(
             '打开 Docker 并启动后端容器',
             'Open Docker and start the backend container',
+            'Docker を開いてバックエンドのコンテナを起動します',
           ),
         },
       });

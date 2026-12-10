@@ -1,7 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parseInput } from '../core/InputParser';
+import { parseInput, titleForUrl } from '../core/InputParser';
+import { setInterfaceLanguage } from '../utils/i18n';
 
 // The shape of an article copied from a blog: headings with anchor links, long
 // paragraphs with inline markdown links. Pasting one used to create a job per link.
@@ -130,4 +131,31 @@ void test('a separate manual transcript still applies to every link job', () => 
   });
   assert.equal(drafts.length, 1);
   assert.equal(drafts[0].input.transcript, '手动文稿');
+});
+
+void test('a transcript copied from a player is titled by its words, not its first time', () => {
+  const pasted = ['0:00', 'Welcome back to the channel', '0:04', 'today we look at sleep'].join(
+    '\n',
+  );
+  assert.match(parseInput(pasted)[0].title, /^文稿_\d{8}_\d{6}_Welcome_back$/);
+  const bracketed = '[00:12] 今天讲睡眠和记忆\n[00:20] 第二句';
+  assert.match(parseInput(bracketed)[0].title, /_今天讲睡眠和记忆$/);
+});
+
+void test('new note titles follow the interface language; Chinese stays as before', () => {
+  const url = 'https://www.youtube.com/watch?v=abc123XYZ00';
+  try {
+    assert.equal(titleForUrl(url), 'YouTube视频_abc123XYZ00');
+    setInterfaceLanguage('en');
+    assert.equal(titleForUrl(url), 'YouTube_abc123XYZ00');
+    assert.match(
+      parseInput('0:00\nWelcome back')[0].title,
+      /^Transcript_\d{8}_\d{6}_Welcome_back$/,
+    );
+    setInterfaceLanguage('ja');
+    assert.ok(titleForUrl('https://example.com/watch/v1').startsWith('動画_'));
+    assert.match(parseInput('0:00\nこんにちは')[0].title, /^文字起こし_\d{8}_\d{6}_こんにちは$/);
+  } finally {
+    setInterfaceLanguage('zh');
+  }
 });

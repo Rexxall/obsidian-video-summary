@@ -1,0 +1,86 @@
+import * as assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import { parseInput } from '../core/InputParser';
+import { looksLikePlayerTranscript, tidyPlayerTranscript } from '../core/PlayerTranscript';
+
+// Written in the layout of YouTube's transcript panel copied from a Chinese interface: panel
+// headings, chapter lines, then a time, the time read aloud, and the caption.
+const fixture = (name: string) =>
+  readFileSync(`tests/fixtures/youtube-transcript-panel/${name}`, 'utf8');
+
+void test('a transcript panel copy becomes one timed line per caption', () => {
+  const tidy = tidyPlayerTranscript(fixture('zh-ui-english-captions.txt'));
+  const lines = tidy.split('\n');
+  assert.equal(lines[0], '## Planning a small garden');
+  assert.ok(
+    lines.includes(
+      '[0:14] This is the corner of the yard we started with last spring. It gets sun only in the morning.',
+    ),
+  );
+  assert.ok(lines.includes('## Soil and watering'));
+  // "2分钟" with no seconds is still the spoken time, not a caption.
+  assert.ok(
+    lines.includes('[2:00] By midsummer the beds looked like this. Not bad for one corner.'),
+  );
+  assert.ok(!tidy.includes('秒钟'));
+  assert.ok(!/^(?:在此视频中|章节|转写文稿|搜索转写内容)$/m.test(tidy));
+  assert.ok(!/^\d{1,2}:\d{2}$/m.test(tidy));
+});
+
+void test('Chinese captions keep their times and chapters', () => {
+  const tidy = tidyPlayerTranscript(fixture('zh-ui-chinese-captions.txt'));
+  assert.match(tidy, /^\[1:02\] 所以我把每一步都记了下来/m);
+  assert.match(tidy, /^## The slow dough$/m);
+  assert.equal((tidy.match(/^\[\d/gm) || []).length, 9);
+});
+
+void test('English and Japanese interfaces read the time aloud differently', () => {
+  const en = [
+    'Transcript',
+    '0:00',
+    '0 seconds',
+    'Hello there',
+    '1:04',
+    '1 minute, 4 seconds',
+    'Second line',
+    '1:02:03',
+    '1 hour, 2 minutes, 3 seconds',
+    'Third line',
+  ].join('\n');
+  assert.equal(
+    tidyPlayerTranscript(en),
+    '[0:00] Hello there\n[1:04] Second line\n[1:02:03] Third line',
+  );
+  const ja = [
+    '文字起こし',
+    '0:00',
+    '0 秒',
+    'こんにちは',
+    '1:04',
+    '1 分 4 秒',
+    '次の行',
+    '2:00',
+    '2 分',
+    '三行目',
+  ].join('\n');
+  assert.equal(tidyPlayerTranscript(ja), '[0:00] こんにちは\n[1:04] 次の行\n[2:00] 三行目');
+});
+
+void test('ordinary text and transcripts with a few times are left alone', () => {
+  const prose =
+    'We met at 10:30.\nThen we walked.\nAt 11:45 it rained.\nWe went home.\nThe end.\nReally.';
+  assert.equal(looksLikePlayerTranscript(prose), false);
+  assert.equal(tidyPlayerTranscript(prose), prose);
+  const timed = '[00:01] one\n[00:05] two\n[00:09] three';
+  assert.equal(tidyPlayerTranscript(timed), timed);
+});
+
+void test('a pasted panel copy becomes a transcript job titled by its first words', () => {
+  const drafts = parseInput(fixture('zh-ui-english-captions.txt'));
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].source, 'transcript');
+  assert.ok(drafts[0].input.transcript?.startsWith('## Planning a small garden\n\n[0:00] [Music]'));
+  assert.match(drafts[0].title, /_Planning_a_s$/);
+});

@@ -94,7 +94,8 @@ export class NoteFactory {
     const folder = this.resolveFolder(options.outputFolder);
     await this.ensureFolder(folder);
     const baseTitle =
-      entry.result.video_title || (entry.input.url ? titleForUrl(entry.input.url) : 'Webhook结果');
+      entry.result.video_title ||
+      (entry.input.url ? titleForUrl(entry.input.url) : tr('Webhook结果', 'Webhook result'));
     const fileName = `${sanitizeFileName(baseTitle)}_${entry.timestamp}`;
     const filePath = await this.uniquePath(folder, fileName);
 

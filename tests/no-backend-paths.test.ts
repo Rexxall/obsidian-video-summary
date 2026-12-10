@@ -14,6 +14,7 @@ import {
   revealOffset,
   routeJob,
   setupFactsOf,
+  withoutCaptured,
 } from '../core/NoBackendPaths';
 import { setInterfaceLanguage, tr } from '../utils/i18n';
 
@@ -121,10 +122,10 @@ void test('turned-away inputs say what kind they are and whether the extension c
   assert.equal(yt.modelFree, undefined);
 });
 
-void test('the card offers at most three actions, a model first when none is ready', () => {
+void test('the card offers at most three actions, the extension first wherever it can send the video', () => {
   const yt = describeTurnedAway([{ url: 'https://youtu.be/dQw4w9WgXcQ' }], 'summary');
   assert.deepEqual(noBackendActions(yt, true), ['extension', 'paste', 'backend']);
-  assert.deepEqual(noBackendActions(yt, false), ['model', 'extension', 'backend']);
+  assert.deepEqual(noBackendActions(yt, false), ['extension', 'model', 'backend']);
 
   const other = describeTurnedAway(
     [{ url: 'https://www.tiktok.com/@someone/video/7300000000000000000' }],
@@ -190,7 +191,7 @@ void test('a note run from the library or the extension is not offered the paste
   });
   assert.equal(yt.fromNote, true);
   assert.deepEqual(noBackendActions(yt, true), ['extension', 'backend']);
-  assert.deepEqual(noBackendActions(yt, false), ['model', 'extension', 'backend']);
+  assert.deepEqual(noBackendActions(yt, false), ['extension', 'model', 'backend']);
 
   const other = describeTurnedAway(
     [{ url: 'https://www.tiktok.com/@someone/video/7300000000000000000' }],
@@ -400,4 +401,22 @@ void test('a well-known video site the backend does not take is unsupported, not
   });
   assert.equal(article.page, true);
   assert.equal(article.unsupported, undefined);
+});
+
+void test('a video the extension sent leaves the card; the card goes when nothing is left', () => {
+  const two = describeTurnedAway(
+    [
+      { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+      { url: 'https://youtu.be/aaaaaaaaaaa' },
+    ],
+    'summary',
+  );
+  // The extension sends the page's own address, with its own query: still the same video.
+  const left = withoutCaptured(two, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s');
+  assert.deepEqual(left?.urls, ['https://youtu.be/aaaaaaaaaaa']);
+  assert.equal(left?.count, 1);
+  assert.equal(withoutCaptured(left, 'https://www.youtube.com/watch?v=aaaaaaaaaaa'), null);
+  // Another video, or no card: nothing changes.
+  assert.equal(withoutCaptured(two, 'https://www.youtube.com/watch?v=zzzzzzzzzzz'), two);
+  assert.equal(withoutCaptured(null, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'), null);
 });

@@ -92,8 +92,9 @@ export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, aw
     const row = card.createDiv({ cls: 'vs-nobackend-row' });
     const text = rowText(action, away);
     if (text) appendPhrased(row.createDiv({ cls: 'vs-nobackend-text' }), text);
+    const reopen = action === 'extension' && away.extensionOpened && away.urls.length === 1;
     const button = row.createEl('button', {
-      text: buttonLabel(action),
+      text: reopen ? tr('打开视频', 'Open the video', '動画を開く') : buttonLabel(action),
       cls: index === 0 ? 'mod-cta' : '',
       attr: { type: 'button' },
     });
@@ -105,8 +106,16 @@ export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, aw
         // Otherwise the card stays: once a model is ready it offers the paths that needed one.
         return;
       }
+      if (action === 'extension') {
+        // The card stays: once the extension is in, the same video is one click away, and
+        // the card goes by itself when the extension sends it (see withoutCaptured).
+        if (reopen) window.open(away.urls[0], '_blank', 'noopener,noreferrer');
+        else openStorePage();
+        if (!away.extensionOpened)
+          ctx.plugin.jobs.setTurnedAway({ ...away, extensionOpened: true });
+        return;
+      }
       done();
-      if (action === 'extension') openStorePage();
       if (action === 'backend') openBackendSetting(ctx);
       if (action === 'paste') pasteTranscript(container, ctx, away);
     });
@@ -120,16 +129,16 @@ function rowText(action: NoBackendAction, away: TurnedAway): string {
       if (away.page) return '';
       if (away.fromNote) {
         return tr(
-          '扩展要先选总结模型。',
-          'The extension needs a summary model.',
-          '拡張機能には要約モデルが必要です。',
+          '扩展发来的视频会等总结模型，选好后自动开始。',
+          'What the extension sends waits for a summary model and starts once you choose one.',
+          '拡張機能から送った動画は要約モデルを待ち、選ぶと自動で始まります。',
         );
       }
       return away.capture
         ? tr(
-            '扩展和贴文稿都要先选总结模型。',
-            'The extension and a pasted transcript both need a summary model.',
-            '拡張機能も文字起こしの貼り付けも、要約モデルが必要です。',
+            '扩展发来的视频会等总结模型，选好后自动开始。',
+            'What the extension sends waits for a summary model and starts once you choose one.',
+            '拡張機能から送った動画は要約モデルを待ち、選ぶと自動で始まります。',
           )
         : tr(
             '贴文稿要先选总结模型。',
@@ -138,6 +147,13 @@ function rowText(action: NoBackendAction, away: TurnedAway): string {
           );
     case 'extension': {
       const keys = captureShortcut(Platform.isMacOS);
+      if (away.extensionOpened) {
+        return tr(
+          `装好后，在视频页按 ${keys}，这条会接着处理。`,
+          `Once it is installed, press ${keys} on the video page and this one carries on.`,
+          `入れたら動画ページで ${keys} を押すと、ここから続きます。`,
+        );
+      }
       return tr(
         `Chrome、Edge、Brave 可用：在视频页按 ${keys}，连字幕一起发来。`,
         `For Chrome, Edge or Brave: press ${keys} on the video page to send it with its captions.`,

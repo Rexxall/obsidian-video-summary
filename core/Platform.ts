@@ -1,3 +1,5 @@
+import { tr } from '../utils/i18n';
+
 /** Which platform a link belongs to. Kept free of Obsidian imports so it can be tested in Node. */
 const HOSTS: Array<[string, string[]]> = [
   ['bilibili', ['bilibili.com', 'b23.tv']],
@@ -87,4 +89,48 @@ export function isOtherVideoSite(url: string): boolean {
   const sub = host.slice(0, -entry.length).split('.').filter(Boolean);
   if (sub.some((label) => ARTICLE_SUBDOMAINS.has(label))) return false;
   return !ARTICLE_PATHS.test(link.pathname);
+}
+
+export function platformLabel(platform?: string): string {
+  switch (platform) {
+    case 'bilibili':
+      return tr('B站', 'Bilibili');
+    case 'youtube':
+      return 'YouTube';
+    case 'douyin':
+      return tr('抖音', 'Douyin');
+    case 'tiktok':
+      return 'TikTok';
+    case 'xiaohongshu':
+      return tr('小红书', 'Xiaohongshu');
+    case 'x':
+      return 'X';
+    case 'wechat':
+      return tr('公众号', 'WeChat');
+    default:
+      return tr('链接', 'Link');
+  }
+}
+
+/**
+ * What a job came from, for its row and detail: the platform when it has one, otherwise what
+ * was pasted. A pasted transcript has no platform and used to read "Link".
+ */
+export function jobSourceLabel(job: {
+  platform?: string;
+  input?: {
+    url?: string;
+    sourceUrl?: string;
+    transcript?: string;
+    localFile?: string;
+    localFiles?: string[];
+  };
+}): string {
+  const input = job.input;
+  if (!job.platform && input && !input.url && !input.sourceUrl) {
+    if (input.localFile || input.localFiles?.length)
+      return tr('本地文件', 'Local file', 'ローカルファイル');
+    if (input.transcript) return tr('文稿', 'Transcript', '文字起こし');
+  }
+  return platformLabel(job.platform);
 }

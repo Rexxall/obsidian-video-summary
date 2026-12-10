@@ -30,6 +30,7 @@ import { syncCourseIndexAtomic } from './core/CourseIndexWriter';
 import { fire } from './utils/fire';
 import { errorMessage } from './utils/errors';
 import { tr } from './utils/i18n';
+import { playlistItemStatus } from './core/PlaylistStatus';
 export class BatchProcessingModal extends Modal {
   private plugin: VideoSummaryPlugin;
   private noteProcessor: NoteProcessor;
@@ -76,6 +77,8 @@ export class BatchProcessingModal extends Modal {
     this.noteProcessor = plugin.createNoteProcessor();
     this.noteFactory = new NoteFactory(app);
     this.courseStore = plugin.courseStore;
+    // The output language the person chose in settings (a new install takes the interface language).
+    this.language = plugin.settings.defaultLanguage || 'zh';
   }
 
   onOpen() {
@@ -137,7 +140,7 @@ export class BatchProcessingModal extends Modal {
     configChip(
       chipRow,
       tr('输出语言', 'Output language'),
-      LANGUAGE_OPTIONS.find((item) => item.value === this.language)?.label || '中文',
+      LANGUAGE_OPTIONS.find((item) => item.value === this.language)?.label || this.language,
       LANGUAGE_OPTIONS.map((item) => ({
         title: item.label,
         onClick: () => {
@@ -173,8 +176,8 @@ export class BatchProcessingModal extends Modal {
     // 状态、文件夹、时间合成一个筛选胶囊，菜单里分三组
     const statusLabels: Record<string, string> = {
       all: tr('全部状态', 'All statuses'),
-      pending: '待处理',
-      error: '处理失败',
+      pending: tr('待处理', 'Pending', '未処理'),
+      error: tr('处理失败', 'Failed', '失敗'),
       processed: tr('已处理', 'Processed'),
     };
     const dateLabels: Record<string, string> = {
@@ -579,22 +582,7 @@ export class BatchProcessingModal extends Modal {
           });
         }
         infoEl.createDiv({
-          text: tr(
-            `${
-              isNew
-                ? '新增 · 将进入待处理'
-                : canCreatePendingNote
-                  ? '已在课程中 · 可补建待处理笔记'
-                  : '已导入 · 不重复创建'
-            } · ${item.videoId}`,
-            `${
-              isNew
-                ? 'New · will be pending'
-                : canCreatePendingNote
-                  ? 'Already in the course · can add a pending note'
-                  : 'Already imported · not created again'
-            } · ${item.videoId}`,
-          ),
+          text: playlistItemStatus(isNew, canCreatePendingNote, item.videoId),
           cls: 'playlist-item-bvid',
         });
       }
@@ -905,7 +893,10 @@ export class BatchProcessingModal extends Modal {
           try {
             await this.noteProcessor.setProcessingError(
               file,
-              new Error(result.error || '批量处理失败'),
+              new Error(
+                result.error ||
+                  tr('批量处理失败', 'Batch processing failed', '一括処理に失敗しました'),
+              ),
             );
             await this.plugin.jobService.updateCourseProgressForFile(file, 'error', 0);
             this.progress.failed++;
