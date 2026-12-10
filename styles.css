@@ -2270,12 +2270,12 @@ body {
   padding: 8px 12px;
   position: relative;
 }
-/* Separators start under the text, as in an iOS list */
+/* Separators sit inside the text column and never reach the card's edges */
 .video-summary-view .vs-nobackend-row + .vs-nobackend-row::before {
   content: '';
   position: absolute;
   top: 0;
-  right: 0;
+  right: 12px;
   left: 12px;
   border-top: 1px solid var(--vs-line);
 }
