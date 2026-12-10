@@ -5602,6 +5602,81 @@ function isOtherVideoSite(url) {
   if (sub.some((label) => ARTICLE_SUBDOMAINS.has(label))) return false;
   return !ARTICLE_PATHS.test(link.pathname);
 }
+function platformLabel(platform) {
+  switch (platform) {
+    case "bilibili":
+      return tr("B\u7AD9", "Bilibili");
+    case "youtube":
+      return "YouTube";
+    case "douyin":
+      return tr("\u6296\u97F3", "Douyin");
+    case "tiktok":
+      return "TikTok";
+    case "xiaohongshu":
+      return tr("\u5C0F\u7EA2\u4E66", "Xiaohongshu");
+    case "x":
+      return "X";
+    case "wechat":
+      return tr("\u516C\u4F17\u53F7", "WeChat");
+    default:
+      return tr("\u94FE\u63A5", "Link");
+  }
+}
+function jobSourceLabel(job) {
+  const input = job.input;
+  if (!job.platform && input && !input.url && !input.sourceUrl) {
+    if (input.localFile || input.localFiles?.length)
+      return tr("\u672C\u5730\u6587\u4EF6", "Local file", "\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB");
+    if (input.transcript) return tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057");
+  }
+  return platformLabel(job.platform);
+}
+
+// core/PlayerTranscript.ts
+var TIME2 = /^\d{1,2}(?::\d{2}){1,2}$/;
+var INLINE_TIME2 = /^(\d{1,2}(?::\d{2}){1,2})\s+(\S.*)$/;
+var SPOKEN_DURATION = /^(?:\d+\s*(?:秒钟|秒鐘|秒|分钟|分鐘|分|小时|小時|時間|seconds?|minutes?|hours?)[\s,，、]*)+$/i;
+var PANEL_HEADING = /^(?:在此视频中|在此影片中|章节|章節|转写文稿|轉錄稿|文字记录|搜索转写内容|搜尋轉錄稿|In this video|Chapters|Transcript|Search transcript|この動画の内容|チャプター|文字起こし|文字起こしを検索)$/i;
+var CHAPTER = /^(?:第\s*\d+\s*章|Chapter\s+\d+|チャプター\s*\d+)\s*[:：]\s*(.+)$/i;
+function looksLikePlayerTranscript(text2) {
+  const lines = text2.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.length < 6) return false;
+  const times = lines.filter((line) => TIME2.test(line)).length;
+  return times >= 3 && times / lines.length >= 0.25;
+}
+function tidyPlayerTranscript(text2) {
+  if (!looksLikePlayerTranscript(text2)) return text2;
+  const out = [];
+  let time = "";
+  let started = false;
+  for (const raw of text2.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (TIME2.test(line)) {
+      time = line;
+      started = true;
+      continue;
+    }
+    if (time && SPOKEN_DURATION.test(line)) continue;
+    const chapter = line.match(CHAPTER);
+    if (chapter) {
+      if (out.length > 0) out.push("");
+      out.push(`## ${chapter[1].trim()}`, "");
+      time = "";
+      continue;
+    }
+    if (!started && PANEL_HEADING.test(line)) continue;
+    const inline = line.match(INLINE_TIME2);
+    if (inline) {
+      out.push(`[${inline[1]}] ${inline[2]}`);
+      time = "";
+      continue;
+    }
+    out.push(time ? `[${time}] ${line}` : line);
+    time = "";
+  }
+  return out.join("\n").trim();
+}
 
 // core/InputParser.ts
 var MEDIA_EXTENSIONS = /\.(mp4|mkv|mov|avi|flv|webm|mp3|m4a|wav|aac|flac|ogg)$/i;
@@ -5658,7 +5733,7 @@ ${transcript}` : text2,
       }
     ];
   }
-  const body = transcript || text2;
+  const body = tidyPlayerTranscript(transcript || text2);
   if (body) {
     return [
       {
@@ -5701,23 +5776,23 @@ function titleForUrl(url) {
   const videoId = extractVideoId(url) || "video";
   switch (detectPlatform2(url)) {
     case "bilibili":
-      return `B\u7AD9\u89C6\u9891_${videoId}`;
+      return `${tr("B\u7AD9\u89C6\u9891_", "Bilibili_")}${videoId}`;
     case "youtube":
-      return `YouTube\u89C6\u9891_${videoId}`;
+      return `${tr("YouTube\u89C6\u9891_", "YouTube_")}${videoId}`;
     case "douyin":
-      return `\u6296\u97F3\u89C6\u9891_${videoId}`;
+      return `${tr("\u6296\u97F3\u89C6\u9891_", "Douyin_")}${videoId}`;
     case "tiktok":
-      return `TikTok\u89C6\u9891_${videoId}`;
+      return `${tr("TikTok\u89C6\u9891_", "TikTok_")}${videoId}`;
     case "xiaohongshu":
-      return `\u5C0F\u7EA2\u4E66_${videoId}`;
+      return `${tr("\u5C0F\u7EA2\u4E66_", "Xiaohongshu_")}${videoId}`;
     case "x": {
       const status = url.match(/\/status\/(\d+)/);
       return `X_${status ? status[1] : videoId}`;
     }
     case "wechat":
-      return `\u516C\u4F17\u53F7_${url.split("/s/")[1]?.slice(0, 22) || videoId}`;
+      return `${tr("\u516C\u4F17\u53F7_", "WeChat_")}${url.split("/s/")[1]?.slice(0, 22) || videoId}`;
     default:
-      return `\u89C6\u9891_${videoId}`;
+      return `${tr("\u89C6\u9891_", "Video_", "\u52D5\u753B_")}${videoId}`;
   }
 }
 function isAbsoluteLocalPath(value) {
@@ -5727,8 +5802,9 @@ function isAbsoluteLocalPath(value) {
 }
 function titleForLocalFile(path) {
   const fileName2 = path.split("/").pop() || path.split("\\").pop() || "local_file";
-  return `\u672C\u5730\u6587\u4EF6_${fileName2}`;
+  return `${tr("\u672C\u5730\u6587\u4EF6_", "Local file_", "\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB_")}${fileName2}`;
 }
+var TIME_ONLY = /^\[?\(?\d{1,2}(?::\d{2}){1,2}\)?\]?\s*/;
 function titleForTranscript(text2) {
   const now = /* @__PURE__ */ new Date();
   const stamp2 = [
@@ -5740,14 +5816,15 @@ function titleForTranscript(text2) {
     String(now.getMinutes()).padStart(2, "0"),
     String(now.getSeconds()).padStart(2, "0")
   ].join("");
-  const firstLine = text2.split("\n").map((line) => proseOf(line.replace(/^#+\s*/, ""))).find((line) => line.length > 0) || "";
+  const firstLine = text2.split("\n").map((line) => proseOf(line.replace(/^#+\s*/, ""))).map((line) => line.replace(TIME_ONLY, "").trim()).find((line) => line.length > 0) || "";
   const snippet = firstLine.substring(0, 12).replace(/[<>:"/\\|?*\s]/g, "_");
-  return snippet ? `\u6587\u7A3F_${stamp2}_${snippet}` : `\u6587\u7A3F\u5904\u7406_${stamp2}`;
+  if (snippet) return `${tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057")}_${stamp2}_${snippet}`;
+  return `${tr("\u6587\u7A3F\u5904\u7406", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057")}_${stamp2}`;
 }
 function buildInput(parts3) {
   const input = {};
   if (parts3.url) input.url = parts3.url;
-  if (parts3.transcript) input.transcript = parts3.transcript;
+  if (parts3.transcript) input.transcript = tidyPlayerTranscript(parts3.transcript);
   if (parts3.localFile) input.localFile = parts3.localFile;
   return input;
 }
@@ -6265,7 +6342,7 @@ var NoteFactory = class {
   async createNoteFromResult(entry, options) {
     const folder = this.resolveFolder(options.outputFolder);
     await this.ensureFolder(folder);
-    const baseTitle = entry.result.video_title || (entry.input.url ? titleForUrl(entry.input.url) : "Webhook\u7ED3\u679C");
+    const baseTitle = entry.result.video_title || (entry.input.url ? titleForUrl(entry.input.url) : tr("Webhook\u7ED3\u679C", "Webhook result"));
     const fileName2 = `${sanitizeFileName(baseTitle)}_${entry.timestamp}`;
     const filePath = await this.uniquePath(folder, fileName2);
     const fm = {
@@ -8333,26 +8410,6 @@ function withTimeout(promise, timeoutMs) {
     );
   });
 }
-function platformLabel(platform) {
-  switch (platform) {
-    case "bilibili":
-      return tr("B\u7AD9", "Bilibili");
-    case "youtube":
-      return "YouTube";
-    case "douyin":
-      return tr("\u6296\u97F3", "Douyin");
-    case "tiktok":
-      return "TikTok";
-    case "xiaohongshu":
-      return tr("\u5C0F\u7EA2\u4E66", "Xiaohongshu");
-    case "x":
-      return "X";
-    case "wechat":
-      return tr("\u516C\u4F17\u53F7", "WeChat");
-    default:
-      return tr("\u94FE\u63A5", "Link");
-  }
-}
 function sameEntry(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
@@ -9008,6 +9065,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     this.noteProcessor = plugin.createNoteProcessor();
     this.noteFactory = new NoteFactory(app);
     this.courseStore = plugin.courseStore;
+    this.language = plugin.settings.defaultLanguage || "zh";
   }
   onOpen() {
     this.modalEl.addClass("ap", "ap-modal", "vs-has-own-close");
@@ -9061,7 +9119,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     configChip(
       chipRow,
       tr("\u8F93\u51FA\u8BED\u8A00", "Output language"),
-      LANGUAGE_OPTIONS.find((item) => item.value === this.language)?.label || "\u4E2D\u6587",
+      LANGUAGE_OPTIONS.find((item) => item.value === this.language)?.label || this.language,
       LANGUAGE_OPTIONS.map((item) => ({
         title: item.label,
         onClick: () => {
@@ -9092,8 +9150,8 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     );
     const statusLabels = {
       all: tr("\u5168\u90E8\u72B6\u6001", "All statuses"),
-      pending: "\u5F85\u5904\u7406",
-      error: "\u5904\u7406\u5931\u8D25",
+      pending: tr("\u5F85\u5904\u7406", "Pending", "\u672A\u51E6\u7406"),
+      error: tr("\u5904\u7406\u5931\u8D25", "Failed", "\u5931\u6557"),
       processed: tr("\u5DF2\u5904\u7406", "Processed")
     };
     const dateLabels = {
@@ -9448,7 +9506,15 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
         }
         infoEl.createDiv({
           text: tr(
-            `${isNew ? "\u65B0\u589E \xB7 \u5C06\u8FDB\u5165\u5F85\u5904\u7406" : canCreatePendingNote ? "\u5DF2\u5728\u8BFE\u7A0B\u4E2D \xB7 \u53EF\u8865\u5EFA\u5F85\u5904\u7406\u7B14\u8BB0" : "\u5DF2\u5BFC\u5165 \xB7 \u4E0D\u91CD\u590D\u521B\u5EFA"} \xB7 ${item.videoId}`,
+            `${isNew ? tr("\u65B0\u589E \xB7 \u5C06\u8FDB\u5165\u5F85\u5904\u7406", "New \xB7 will be added as pending", "\u65B0\u898F \xB7 \u672A\u51E6\u7406\u306B\u8FFD\u52A0") : canCreatePendingNote ? tr(
+              "\u5DF2\u5728\u8BFE\u7A0B\u4E2D \xB7 \u53EF\u8865\u5EFA\u5F85\u5904\u7406\u7B14\u8BB0",
+              "Already in the course \xB7 a pending note can be added",
+              "\u30B3\u30FC\u30B9\u767B\u9332\u6E08\u307F \xB7 \u672A\u51E6\u7406\u30CE\u30FC\u30C8\u3092\u8FFD\u52A0\u3067\u304D\u307E\u3059"
+            ) : tr(
+              "\u5DF2\u5BFC\u5165 \xB7 \u4E0D\u91CD\u590D\u521B\u5EFA",
+              "Already imported \xB7 not added again",
+              "\u53D6\u308A\u8FBC\u307F\u6E08\u307F \xB7 \u91CD\u8907\u306A\u3057"
+            )} \xB7 ${item.videoId}`,
             `${isNew ? "New \xB7 will be pending" : canCreatePendingNote ? "Already in the course \xB7 can add a pending note" : "Already imported \xB7 not created again"} \xB7 ${item.videoId}`
           ),
           cls: "playlist-item-bvid"
@@ -9697,7 +9763,9 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
           try {
             await this.noteProcessor.setProcessingError(
               file,
-              new Error(result.error || "\u6279\u91CF\u5904\u7406\u5931\u8D25")
+              new Error(
+                result.error || tr("\u6279\u91CF\u5904\u7406\u5931\u8D25", "Batch processing failed", "\u4E00\u62EC\u51E6\u7406\u306B\u5931\u6557\u3057\u307E\u3057\u305F")
+              )
             );
             await this.plugin.jobService.updateCourseProgressForFile(file, "error", 0);
             this.progress.failed++;
@@ -15322,6 +15390,15 @@ function mergeTurnedAway(a, b) {
   if (a.page && b.page) merged.page = true;
   return merged;
 }
+function withoutCaptured(away, url) {
+  if (!away) return away;
+  const captured = canonicalSourceIdentity({ url });
+  if (!captured) return away;
+  const urls = away.urls.filter((item) => canonicalSourceIdentity({ url: item }) !== captured);
+  if (urls.length === away.urls.length) return away;
+  if (urls.length === 0 && away.files.length === 0) return null;
+  return { ...away, urls, count: Math.max(1, away.count - (away.urls.length - urls.length)) };
+}
 function localFilesField(away) {
   return [...new Set(away?.files ?? [])].join(", ");
 }
@@ -15334,7 +15411,9 @@ function noBackendActions(away, modelReady) {
   if (away.infoOnly) return ["backend"];
   const paths = away.fromNote ? away.capture ? ["extension"] : [] : away.capture ? ["extension", "paste"] : ["paste"];
   if (paths.length === 0) return ["backend"];
-  if (!modelReady) return ["model", paths[0], "backend"];
+  if (!modelReady) {
+    return paths[0] === "extension" ? ["extension", "model", "backend"] : ["model", paths[0], "backend"];
+  }
   return [...paths, "backend"];
 }
 function asksForModel(away) {
@@ -16884,8 +16963,9 @@ function renderNoBackendCard(container, ctx, away) {
     const row = card.createDiv({ cls: "vs-nobackend-row" });
     const text2 = rowText(action, away);
     if (text2) appendPhrased(row.createDiv({ cls: "vs-nobackend-text" }), text2);
+    const reopen = action === "extension" && away.extensionOpened && away.urls.length === 1;
     const button = row.createEl("button", {
-      text: buttonLabel(action),
+      text: reopen ? tr("\u6253\u5F00\u89C6\u9891", "Open the video", "\u52D5\u753B\u3092\u958B\u304F") : buttonLabel(action),
       cls: index === 0 ? "mod-cta" : "",
       attr: { type: "button" }
     });
@@ -16895,8 +16975,14 @@ function renderNoBackendCard(container, ctx, away) {
         if (away.page) done();
         return;
       }
+      if (action === "extension") {
+        if (reopen) window.open(away.urls[0], "_blank", "noopener,noreferrer");
+        else openStorePage();
+        if (!away.extensionOpened)
+          ctx.plugin.jobs.setTurnedAway({ ...away, extensionOpened: true });
+        return;
+      }
       done();
-      if (action === "extension") openStorePage();
       if (action === "backend") openBackendSetting(ctx);
       if (action === "paste") pasteTranscript(container, ctx, away);
     });
@@ -16908,15 +16994,15 @@ function rowText(action, away) {
       if (away.page) return "";
       if (away.fromNote) {
         return tr(
-          "\u6269\u5C55\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B\u3002",
-          "The extension needs a summary model.",
-          "\u62E1\u5F35\u6A5F\u80FD\u306B\u306F\u8981\u7D04\u30E2\u30C7\u30EB\u304C\u5FC5\u8981\u3067\u3059\u3002"
+          "\u6269\u5C55\u53D1\u6765\u7684\u89C6\u9891\u4F1A\u7B49\u603B\u7ED3\u6A21\u578B\uFF0C\u9009\u597D\u540E\u81EA\u52A8\u5F00\u59CB\u3002",
+          "What the extension sends waits for a summary model and starts once you choose one.",
+          "\u62E1\u5F35\u6A5F\u80FD\u304B\u3089\u9001\u3063\u305F\u52D5\u753B\u306F\u8981\u7D04\u30E2\u30C7\u30EB\u3092\u5F85\u3061\u3001\u9078\u3076\u3068\u81EA\u52D5\u3067\u59CB\u307E\u308A\u307E\u3059\u3002"
         );
       }
       return away.capture ? tr(
-        "\u6269\u5C55\u548C\u8D34\u6587\u7A3F\u90FD\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B\u3002",
-        "The extension and a pasted transcript both need a summary model.",
-        "\u62E1\u5F35\u6A5F\u80FD\u3082\u6587\u5B57\u8D77\u3053\u3057\u306E\u8CBC\u308A\u4ED8\u3051\u3082\u3001\u8981\u7D04\u30E2\u30C7\u30EB\u304C\u5FC5\u8981\u3067\u3059\u3002"
+        "\u6269\u5C55\u53D1\u6765\u7684\u89C6\u9891\u4F1A\u7B49\u603B\u7ED3\u6A21\u578B\uFF0C\u9009\u597D\u540E\u81EA\u52A8\u5F00\u59CB\u3002",
+        "What the extension sends waits for a summary model and starts once you choose one.",
+        "\u62E1\u5F35\u6A5F\u80FD\u304B\u3089\u9001\u3063\u305F\u52D5\u753B\u306F\u8981\u7D04\u30E2\u30C7\u30EB\u3092\u5F85\u3061\u3001\u9078\u3076\u3068\u81EA\u52D5\u3067\u59CB\u307E\u308A\u307E\u3059\u3002"
       ) : tr(
         "\u8D34\u6587\u7A3F\u8981\u5148\u9009\u603B\u7ED3\u6A21\u578B\u3002",
         "A pasted transcript needs a summary model.",
@@ -16924,6 +17010,13 @@ function rowText(action, away) {
       );
     case "extension": {
       const keys = captureShortcut(import_obsidian13.Platform.isMacOS);
+      if (away.extensionOpened) {
+        return tr(
+          `\u88C5\u597D\u540E\uFF0C\u5728\u89C6\u9891\u9875\u6309 ${keys}\uFF0C\u8FD9\u6761\u4F1A\u63A5\u7740\u5904\u7406\u3002`,
+          `Once it is installed, press ${keys} on the video page and this one carries on.`,
+          `\u5165\u308C\u305F\u3089\u52D5\u753B\u30DA\u30FC\u30B8\u3067 ${keys} \u3092\u62BC\u3059\u3068\u3001\u3053\u3053\u304B\u3089\u7D9A\u304D\u307E\u3059\u3002`
+        );
+      }
       return tr(
         `Chrome\u3001Edge\u3001Brave \u53EF\u7528\uFF1A\u5728\u89C6\u9891\u9875\u6309 ${keys}\uFF0C\u8FDE\u5B57\u5E55\u4E00\u8D77\u53D1\u6765\u3002`,
         `For Chrome, Edge or Brave: press ${keys} on the video page to send it with its captions.`,
@@ -17400,7 +17493,7 @@ var _BackendHealthModal = class _BackendHealthModal extends import_obsidian15.Mo
   onOpen() {
     _BackendHealthModal.opened.add(this);
     this.modalEl.addClass("vs-health-modal");
-    this.setTitle(tr("\u5904\u7406\u540E\u7AEF", "Processing backend"));
+    this.setTitle(tr("\u5904\u7406\u540E\u7AEF", "Processing backend", "\u51E6\u7406\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9"));
     this.off = this.plugin.backend.monitor.subscribe((snapshot) => {
       if (snapshot.status === "online" || snapshot.status === "offline") this.loadDocker();
       this.render();
@@ -17454,7 +17547,8 @@ var _BackendHealthModal = class _BackendHealthModal extends import_obsidian15.Mo
     const serviceDown = diagnosis?.fault === "unreachable" || diagnosis?.fault === "timeout";
     const step2 = snapshot.status !== "offline" ? "" : backend.lastStartFailure || (backend.canStart() && diagnosis?.fault === "unreachable" ? tr(
       "\u201C\u542F\u52A8\u540E\u7AEF\u201D\u4F1A\u6253\u5F00 Docker \u5E76\u542F\u52A8\u5DF2\u88C5\u597D\u7684\u540E\u7AEF\u5BB9\u5668\uFF0C\u4E0D\u4E0B\u8F7D\u4E5F\u4E0D\u66F4\u65B0\u4EFB\u4F55\u4E1C\u897F\u3002",
-      "Start backend opens Docker and starts the backend container that is already installed. It downloads and updates nothing."
+      "Start backend opens Docker and starts the backend container that is already installed. It downloads and updates nothing.",
+      "\u300C\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5\u300D\u306F Docker \u3092\u958B\u304D\u3001\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB\u6E08\u307F\u306E\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30B3\u30F3\u30C6\u30CA\u3092\u8D77\u52D5\u3057\u307E\u3059\u3002\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9\u3084\u66F4\u65B0\u306F\u3057\u307E\u305B\u3093\u3002"
     ) : faultNextStep(diagnosis, endpoint, backend.canStart()));
     if (step2) el.createDiv({ cls: "vs-health-step", text: step2 });
     const list2 = el.createDiv({ cls: "vs-health-list" });
@@ -17468,44 +17562,46 @@ var _BackendHealthModal = class _BackendHealthModal extends import_obsidian15.Mo
     if (backend.canStart()) {
       const docker = this.docker;
       row(
-        tr("Docker \u5F15\u64CE", "Docker engine"),
-        !docker ? "\u2026" : docker.engine === "running" ? tr(`\u8FD0\u884C\u4E2D${engineName()}`, `Running${engineName()}`) : docker.engine === "stopped" ? tr("\u6CA1\u5728\u8FD0\u884C", "Not running") : tr("\u6CA1\u6709\u5B89\u88C5", "Not installed"),
+        tr("Docker \u5F15\u64CE", "Docker engine", "Docker \u30A8\u30F3\u30B8\u30F3"),
+        !docker ? "\u2026" : docker.engine === "running" ? tr(`\u8FD0\u884C\u4E2D${engineName()}`, `Running${engineName()}`, `\u5B9F\u884C\u4E2D${engineName()}`) : docker.engine === "stopped" ? tr("\u6CA1\u5728\u8FD0\u884C", "Not running", "\u505C\u6B62\u4E2D") : tr("\u6CA1\u6709\u5B89\u88C5", "Not installed", "\u672A\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB"),
         !docker ? "none" : docker.engine === "running" ? "ok" : "bad"
       );
       row(
-        tr("\u5BB9\u5668", "Container"),
-        !docker ? "\u2026" : docker.engine !== "running" ? dash : docker.container ? `${docker.container.name} \xB7 ${docker.container.running ? tr("\u8FD0\u884C\u4E2D", "running") : tr("\u5DF2\u505C\u6B62", "stopped")}` : tr(
+        tr("\u5BB9\u5668", "Container", "\u30B3\u30F3\u30C6\u30CA"),
+        !docker ? "\u2026" : docker.engine !== "running" ? dash : docker.container ? `${docker.container.name} \xB7 ${docker.container.running ? tr("\u8FD0\u884C\u4E2D", "running", "\u5B9F\u884C\u4E2D") : tr("\u5DF2\u505C\u6B62", "stopped", "\u505C\u6B62")}` : tr(
           `\u6CA1\u6709\u5360\u7528 ${endpointPort(endpoint)} \u7AEF\u53E3\u7684\u5BB9\u5668`,
-          `None on port ${endpointPort(endpoint)}`
+          `None on port ${endpointPort(endpoint)}`,
+          `\u30DD\u30FC\u30C8 ${endpointPort(endpoint)} \u306E\u30B3\u30F3\u30C6\u30CA\u306F\u3042\u308A\u307E\u305B\u3093`
         ),
         !docker || docker.engine !== "running" ? "none" : docker.container?.running ? "ok" : "bad"
       );
     }
     row(
-      tr("\u670D\u52A1", "Service"),
-      !checked || !diagnosis || diagnosis.fault === "not-configured" ? dash : serviceDown ? tr("\u6CA1\u6709\u5E94\u7B54", "No answer") : tr("\u6709\u5E94\u7B54", "Answering"),
+      tr("\u670D\u52A1", "Service", "\u30B5\u30FC\u30D3\u30B9"),
+      !checked || !diagnosis || diagnosis.fault === "not-configured" ? dash : serviceDown ? tr("\u6CA1\u6709\u5E94\u7B54", "No answer", "\u5FDC\u7B54\u306A\u3057") : tr("\u6709\u5E94\u7B54", "Answering", "\u5FDC\u7B54\u3042\u308A"),
       !checked || !diagnosis || diagnosis.fault === "not-configured" ? "none" : serviceDown ? "bad" : "ok"
     );
     const workflowValue = () => {
       if (!checked || !diagnosis || serviceDown) return [dash, "none"];
-      if (diagnosis.ok) return [tr("\u5DF2\u6FC0\u6D3B\uFF0C\u80FD\u56DE\u590D", "Active and answering"), "ok"];
+      if (diagnosis.ok)
+        return [tr("\u5DF2\u6FC0\u6D3B\uFF0C\u80FD\u56DE\u590D", "Active and answering", "\u6709\u52B9\u30FB\u5FDC\u7B54\u3042\u308A"), "ok"];
       if (diagnosis.fault === "not-configured" || diagnosis.fault === "http") return [dash, "none"];
       return [faultReason(diagnosis, endpoint), "bad"];
     };
-    row(tr("\u5DE5\u4F5C\u6D41", "Workflow"), ...workflowValue());
-    row(tr("\u5730\u5740", "Address"), endpoint ? endpoint.replace(/[?#].*$/, "") : dash);
+    row(tr("\u5DE5\u4F5C\u6D41", "Workflow", "\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC"), ...workflowValue());
+    row(tr("\u5730\u5740", "Address", "\u30A2\u30C9\u30EC\u30B9"), endpoint ? endpoint.replace(/[?#].*$/, "") : dash);
     const actions = el.createDiv({ cls: "vs-health-actions" });
     const busy2 = snapshot.status === "starting" || snapshot.status === "checking";
     const origin = safeExternalHttpUrl(endpointOrigin(endpoint));
     if (origin && !serviceDown && checked) {
       const open = actions.createEl("button", {
-        text: tr("\u6253\u5F00 n8n", "Open n8n"),
+        text: tr("\u6253\u5F00 n8n", "Open n8n", "n8n \u3092\u958B\u304F"),
         attr: { type: "button" }
       });
       open.addEventListener("click", () => window.open(origin, "_blank", "noopener,noreferrer"));
     }
     const recheck = actions.createEl("button", {
-      text: tr("\u91CD\u65B0\u68C0\u67E5", "Check again"),
+      text: tr("\u91CD\u65B0\u68C0\u67E5", "Check again", "\u518D\u78BA\u8A8D"),
       attr: { type: "button" }
     });
     recheck.disabled = busy2;
@@ -17516,12 +17612,13 @@ var _BackendHealthModal = class _BackendHealthModal extends import_obsidian15.Mo
     if (backend.canStart() && snapshot.status !== "online") {
       const start = actions.createEl("button", {
         cls: "mod-cta",
-        text: snapshot.status === "starting" ? tr("\u542F\u52A8\u4E2D\u2026", "Starting\u2026") : tr("\u542F\u52A8\u540E\u7AEF", "Start backend"),
+        text: snapshot.status === "starting" ? tr("\u542F\u52A8\u4E2D\u2026", "Starting\u2026", "\u8D77\u52D5\u4E2D\u2026") : tr("\u542F\u52A8\u540E\u7AEF", "Start backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5"),
         attr: {
           type: "button",
           "aria-label": tr(
             "\u6253\u5F00 Docker \u5E76\u542F\u52A8\u540E\u7AEF\u5BB9\u5668",
-            "Open Docker and start the backend container"
+            "Open Docker and start the backend container",
+            "Docker \u3092\u958B\u3044\u3066\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30B3\u30F3\u30C6\u30CA\u3092\u8D77\u52D5\u3057\u307E\u3059"
           )
         }
       });
@@ -17719,7 +17816,11 @@ function renderBackendLine(root, ctx) {
       `\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\uFF1A${statusWord(snapshot, ctx.plugin.liteReady())}`
     );
     const reason = snapshot.status === "offline" && snapshot.diagnosis?.fault !== "not-configured" ? faultReason(snapshot.diagnosis, endpoint) : snapshot.status === "starting" ? snapshot.step || "" : "";
-    label.setText(word);
+    label.empty();
+    const parts3 = word.split(" \xB7 ");
+    parts3.forEach(
+      (part, i) => label.createSpan({ cls: "vs-backend-part", text: i < parts3.length - 1 ? `${part} \xB7` : part })
+    );
     because.setText(reason ? `\xB7 ${reason}` : "");
     because.toggle(!!reason);
     const text2 = reason ? `${word} \xB7 ${reason}` : word;
@@ -18541,7 +18642,7 @@ function renderActiveJob(container, ctx, job) {
     attr: { title: job.title }
   });
   const sub = info.createDiv({ cls: "vs-job-sub" });
-  platformText(sub, job.platform, platformLabel(job.platform));
+  platformText(sub, job.platform, jobSourceLabel(job));
   if (job.lite) {
     sub.createSpan({
       text: tr("\u8F7B\u91CF\u6863", "Light tier", "\u30E9\u30A4\u30C8\u30C6\u30A3\u30A2"),
@@ -18903,14 +19004,24 @@ function renderNextStep(container, ctx, row) {
 }
 var NO_TRANSCRIPT2 = /无字幕|没有字幕|未找到字幕|字幕不可用|no subtitles?|no captions?|subtitles? not (?:found|available)|transcript (?:not available|unavailable)|没有文稿/;
 function displayTaskTitle(raw) {
-  const match = raw.match(/^(文稿(?:处理)?|本地文件|YouTube视频|B站视频)_(?:\d{8}_\d{6}_)?(.+)$/);
+  const match = raw.match(
+    /^(文稿(?:处理)?|Transcript|文字起こし|本地文件|Local file|ローカルファイル|YouTube视频|YouTube|B站视频|Bilibili)_(?:\d{8}_\d{6}_)?(.+)$/
+  );
   if (!match) return raw;
+  const transcript = tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057");
+  const local = tr("\u672C\u5730", "Local", "\u30ED\u30FC\u30AB\u30EB");
   const sourceLabel2 = {
-    \u6587\u7A3F: tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057"),
-    \u6587\u7A3F\u5904\u7406: tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057"),
-    \u672C\u5730\u6587\u4EF6: tr("\u672C\u5730", "Local", "\u30ED\u30FC\u30AB\u30EB"),
+    \u6587\u7A3F: transcript,
+    \u6587\u7A3F\u5904\u7406: transcript,
+    Transcript: transcript,
+    \u6587\u5B57\u8D77\u3053\u3057: transcript,
+    \u672C\u5730\u6587\u4EF6: local,
+    "Local file": local,
+    \u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB: local,
     YouTube\u89C6\u9891: "YouTube",
-    B\u7AD9\u89C6\u9891: tr("B\u7AD9", "Bilibili", "Bilibili")
+    YouTube: "YouTube",
+    B\u7AD9\u89C6\u9891: tr("B\u7AD9", "Bilibili", "Bilibili"),
+    Bilibili: tr("B\u7AD9", "Bilibili", "Bilibili")
   };
   const title2 = match[2].replace(/_\d{13}$/, "").replace(/_/g, " ").trim();
   return title2 ? `${sourceLabel2[match[1]]} \xB7 ${title2}` : raw;
@@ -20637,7 +20748,7 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
   const meta = body.createDiv({ cls: "vs-meta-line" });
   const platformPill = meta.createSpan({ cls: "vs-meta-pill" });
   platformPill.createSpan({
-    text: platformLabel(job.platform || entry?.platform),
+    text: jobSourceLabel({ platform: job.platform || entry?.platform, input: job.input }),
     cls: `vs-platform ${platformClass(job.platform || entry?.platform)}`
   });
   if (job.result?.video_author) platformPill.createSpan({ text: ` \xB7 ${job.result.video_author}` });
@@ -25197,6 +25308,10 @@ var JobService = class {
     } finally {
       this.releasingToBackend = false;
     }
+  }
+  /** The extension sent this video with its captions: it no longer waits on the card. */
+  sentFromPage(url) {
+    this.store.setTurnedAway(withoutCaptured(this.store.turnedAway(), url));
   }
   /** No backend was ever set up here (see NoBackendPaths). */
   backendNeverSetUp() {
@@ -34394,6 +34509,7 @@ Suggestion: ${result.hint}`) : "";
         throw new Error(`\u6355\u83B7\u4ED3\u50A8\u8FD4\u56DE\u7684\u7B14\u8BB0\u4E0D\u5B58\u5728\uFF1A${result.entry.path}`);
       }
       const transcript = (params.transcript || "").trim();
+      if (transcript && rawUrl) this.jobService.sentFromPage(rawUrl);
       const captured = canonicalSourceIdentity({ url: rawUrl });
       if (transcript && rawUrl && captured && await this.readNoteSourceIdentity(file) === captured) {
         const details = pageVideoDetails(params);
