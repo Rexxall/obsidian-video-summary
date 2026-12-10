@@ -64,9 +64,9 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
       rows: '2',
       // Two lines, broken where a phrase ends: the box shows two rows even at 290 px.
       placeholder: tr(
-        '粘贴链接（一行一个）或文稿\n音视频可直接拖进来',
-        'Paste links or a transcript,\nor drop audio or video',
-        'リンクか文字起こしを貼り付け\n音声・動画はドロップで追加',
+        '粘贴链接（一行一个）或文稿\n音视频和字幕可直接拖进来',
+        'Paste links or a transcript,\nor drop media or subtitles',
+        'リンクか文字起こしを貼り付け\n音声・動画・字幕をドロップ',
       ),
       'aria-label': tr('添加视频', 'Add video', '動画を追加'),
     },
@@ -80,7 +80,11 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
   iconButton(
     boxBar,
     'folder-open',
-    tr('选择本机音视频', 'Choose a local audio or video file', 'この PC の音声・動画を選ぶ'),
+    tr(
+      '选择本机音视频或字幕',
+      'Choose a local media or subtitle file',
+      'この PC の音声・動画・字幕を選ぶ',
+    ),
     () => pickLocalFiles(ctx, input),
     'vs-add-file',
   );
@@ -203,6 +207,7 @@ function bindFileDrop(box: HTMLElement, ctx: ViewContext, input: HTMLTextAreaEle
           size: file.stat.size,
           read: () => ctx.plugin.app.vault.readBinary(file),
         })),
+        box.closest('.video-summary-view'),
       );
       return;
     }
@@ -231,6 +236,7 @@ function takeFiles(ctx: ViewContext, input: HTMLTextAreaElement, files: File[]) 
         size: file.size,
         read: () => file.arrayBuffer(),
       })),
+      input.closest('.video-summary-view'),
     );
   }
 }
@@ -253,7 +259,7 @@ interface SubtitleSource {
 }
 
 /** Reads one subtitle file into the transcript field; the field's label shows the file's name. */
-async function loadSubtitleFile(ctx: ViewContext, sources: SubtitleSource[]) {
+async function loadSubtitleFile(ctx: ViewContext, sources: SubtitleSource[], view: Element | null) {
   const [source] = sources;
   if (!source) return;
   if (source.size > MAX_SUBTITLE_BYTES) {
@@ -285,7 +291,11 @@ async function loadSubtitleFile(ctx: ViewContext, sources: SubtitleSource[]) {
   ctx.state.transcriptDraft = text;
   ctx.state.transcriptFile = source.name;
   ctx.state.advancedOpen = true;
+  // The transcript field sits low in the options, away from the Start at the top: put a Start
+  // under it (as Paste a transcript on the no-backend card does) and bring it into view.
+  ctx.state.pasteFromCard = true;
   ctx.renderAll();
+  view?.querySelector('.vs-transcript-start')?.scrollIntoView({ block: 'center' });
   if (sources.length > 1) {
     new Notice(
       tr(
@@ -966,6 +976,9 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
   if (queued > 0) {
     input.value = away?.urls.join('\n') ?? '';
     fields.transcript.value = '';
+    // Clears the dropped file's name from the label; the extra Start under the field has done its job.
+    fields.transcript.dispatchEvent(new Event('input'));
+    fields.transcript.parentElement?.querySelector('.vs-transcript-start')?.remove();
     fields.localFile.value = localFilesField(away);
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = '';

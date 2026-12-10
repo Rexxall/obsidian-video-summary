@@ -17599,9 +17599,9 @@ function renderActionBar(container, ctx) {
       rows: "2",
       // Two lines, broken where a phrase ends: the box shows two rows even at 290 px.
       placeholder: tr(
-        "\u7C98\u8D34\u94FE\u63A5\uFF08\u4E00\u884C\u4E00\u4E2A\uFF09\u6216\u6587\u7A3F\n\u97F3\u89C6\u9891\u53EF\u76F4\u63A5\u62D6\u8FDB\u6765",
-        "Paste links or a transcript,\nor drop audio or video",
-        "\u30EA\u30F3\u30AF\u304B\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\n\u97F3\u58F0\u30FB\u52D5\u753B\u306F\u30C9\u30ED\u30C3\u30D7\u3067\u8FFD\u52A0"
+        "\u7C98\u8D34\u94FE\u63A5\uFF08\u4E00\u884C\u4E00\u4E2A\uFF09\u6216\u6587\u7A3F\n\u97F3\u89C6\u9891\u548C\u5B57\u5E55\u53EF\u76F4\u63A5\u62D6\u8FDB\u6765",
+        "Paste links or a transcript,\nor drop media or subtitles",
+        "\u30EA\u30F3\u30AF\u304B\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\n\u97F3\u58F0\u30FB\u52D5\u753B\u30FB\u5B57\u5E55\u3092\u30C9\u30ED\u30C3\u30D7"
       ),
       "aria-label": tr("\u6DFB\u52A0\u89C6\u9891", "Add video", "\u52D5\u753B\u3092\u8FFD\u52A0")
     }
@@ -17615,7 +17615,11 @@ function renderActionBar(container, ctx) {
   iconButton(
     boxBar,
     "folder-open",
-    tr("\u9009\u62E9\u672C\u673A\u97F3\u89C6\u9891", "Choose a local audio or video file", "\u3053\u306E PC \u306E\u97F3\u58F0\u30FB\u52D5\u753B\u3092\u9078\u3076"),
+    tr(
+      "\u9009\u62E9\u672C\u673A\u97F3\u89C6\u9891\u6216\u5B57\u5E55",
+      "Choose a local media or subtitle file",
+      "\u3053\u306E PC \u306E\u97F3\u58F0\u30FB\u52D5\u753B\u30FB\u5B57\u5E55\u3092\u9078\u3076"
+    ),
     () => pickLocalFiles(ctx, input),
     "vs-add-file"
   );
@@ -17717,7 +17721,8 @@ function bindFileDrop(box, ctx, input) {
           name: file.name,
           size: file.stat.size,
           read: () => ctx.plugin.app.vault.readBinary(file)
-        }))
+        })),
+        box.closest(".video-summary-view")
       );
       return;
     }
@@ -17743,7 +17748,8 @@ function takeFiles(ctx, input, files) {
         name: file.name,
         size: file.size,
         read: () => file.arrayBuffer()
-      }))
+      })),
+      input.closest(".video-summary-view")
     );
   }
 }
@@ -17755,7 +17761,7 @@ function draggedVaultSubtitles(ctx) {
     (file) => file instanceof import_obsidian16.TFile && isSubtitleFileName(file.name)
   );
 }
-async function loadSubtitleFile(ctx, sources) {
+async function loadSubtitleFile(ctx, sources, view) {
   const [source] = sources;
   if (!source) return;
   if (source.size > MAX_SUBTITLE_BYTES) {
@@ -17787,7 +17793,9 @@ async function loadSubtitleFile(ctx, sources) {
   ctx.state.transcriptDraft = text2;
   ctx.state.transcriptFile = source.name;
   ctx.state.advancedOpen = true;
+  ctx.state.pasteFromCard = true;
   ctx.renderAll();
+  view?.querySelector(".vs-transcript-start")?.scrollIntoView({ block: "center" });
   if (sources.length > 1) {
     new import_obsidian16.Notice(
       tr(
@@ -18377,6 +18385,8 @@ async function submit(ctx, input, fields) {
   if (queued > 0) {
     input.value = away?.urls.join("\n") ?? "";
     fields.transcript.value = "";
+    fields.transcript.dispatchEvent(new Event("input"));
+    fields.transcript.parentElement?.querySelector(".vs-transcript-start")?.remove();
     fields.localFile.value = localFilesField(away);
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = "";
@@ -20039,6 +20049,13 @@ function createPlayer(container, ctx, job, sourceUrl, startAt) {
   const bilibiliId = extractBilibiliId(sourceUrl);
   if (bilibiliId)
     return createBilibiliPlayer(container, bilibiliId, startAt, bilibiliPage(sourceUrl));
+  if (!safeExternalHttpUrl(sourceUrl)) {
+    container.remove();
+    return { seek() {
+    }, onTimeChange: () => () => {
+    }, destroy() {
+    } };
+  }
   const fallback = container.createDiv({ cls: "vs-reader-player-fallback" });
   const icon = fallback.createDiv({ cls: "vs-reader-player-icon" });
   (0, import_obsidian19.setIcon)(icon, "external-link");
