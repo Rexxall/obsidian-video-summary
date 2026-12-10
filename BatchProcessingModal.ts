@@ -30,6 +30,7 @@ import { syncCourseIndexAtomic } from './core/CourseIndexWriter';
 import { fire } from './utils/fire';
 import { errorMessage } from './utils/errors';
 import { tr } from './utils/i18n';
+import { playlistItemStatus } from './core/PlaylistStatus';
 export class BatchProcessingModal extends Modal {
   private plugin: VideoSummaryPlugin;
   private noteProcessor: NoteProcessor;
@@ -581,30 +582,7 @@ export class BatchProcessingModal extends Modal {
           });
         }
         infoEl.createDiv({
-          text: tr(
-            `${
-              isNew
-                ? tr('新增 · 将进入待处理', 'New · will be added as pending', '新規 · 未処理に追加')
-                : canCreatePendingNote
-                  ? tr(
-                      '已在课程中 · 可补建待处理笔记',
-                      'Already in the course · a pending note can be added',
-                      'コース登録済み · 未処理ノートを追加できます',
-                    )
-                  : tr(
-                      '已导入 · 不重复创建',
-                      'Already imported · not added again',
-                      '取り込み済み · 重複なし',
-                    )
-            } · ${item.videoId}`,
-            `${
-              isNew
-                ? 'New · will be pending'
-                : canCreatePendingNote
-                  ? 'Already in the course · can add a pending note'
-                  : 'Already imported · not created again'
-            } · ${item.videoId}`,
-          ),
+          text: playlistItemStatus(isNew, canCreatePendingNote, item.videoId),
           cls: 'playlist-item-bvid',
         });
       }
