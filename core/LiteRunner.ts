@@ -124,6 +124,38 @@ function str(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
+/** How many short-answer questions the light tier keeps per note. */
+export const LITE_QUESTIONS = 3;
+
+/**
+ * Keeps the model's questions that cite a line of this transcript, and with a timed transcript
+ * only lines that have a time, so every question can jump back to its moment. Ids the transcript
+ * never had are dropped; a question left with none is dropped; at most LITE_QUESTIONS stay.
+ */
+export function keepGroundedQuestions(learning: unknown, segments: LiteSegment[]): unknown {
+  if (!learning || typeof learning !== 'object' || Array.isArray(learning)) return learning;
+  const raw = (learning as Record<string, unknown>).questions;
+  if (!Array.isArray(raw)) return learning;
+  const timed = segments.some((segment) => segment.start !== null);
+  const usable = new Set(
+    segments.filter((segment) => !timed || segment.start !== null).map((segment) => segment.id),
+  );
+  const questions = raw
+    .map((question: unknown) => {
+      if (!question || typeof question !== 'object') return null;
+      const record = question as Record<string, unknown>;
+      const ids = Array.isArray(record.evidence_segment_ids)
+        ? record.evidence_segment_ids.filter(
+            (id): id is string => typeof id === 'string' && usable.has(id),
+          )
+        : [];
+      return ids.length ? { ...record, evidence_segment_ids: ids } : null;
+    })
+    .filter(Boolean)
+    .slice(0, LITE_QUESTIONS);
+  return { ...(learning as Record<string, unknown>), questions };
+}
+
 /** Runs one job in the light tier. */
 export async function runLiteJob(
   deps: LiteDeps,
@@ -175,6 +207,7 @@ export async function runLiteJob(
         content_type: input.contentType || 'auto',
         attention_assessment: input.attentionAssessment !== false,
         generate_learning: input.generateLearning === true,
+        ...(input.generateLearning === true ? { quiz_questions: true } : {}),
         ...(deps.noteStyle?.trim()
           ? {
               note_style: fillNoteStyle(deps.noteStyle, {
@@ -196,6 +229,9 @@ export async function runLiteJob(
       video_segments: payload.video_segments,
       timing_quality: timing,
     });
+    if (input.generateLearning === true && json.learning !== undefined) {
+      payload.learning = keepGroundedQuestions(json.learning, segments);
+    }
     base.note = str(json.note);
     base.summary = str(json.summary);
     base.note_title = str(json.note_title);

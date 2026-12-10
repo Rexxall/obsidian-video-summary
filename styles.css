@@ -3436,6 +3436,13 @@ body {
   background: var(--vs-bg);
   line-height: 1.6;
 }
+.vs-learning-review-mine {
+  padding: 0 11px;
+  color: var(--vs-ink-2);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .vs-learning-review-choices {
   display: grid;
   gap: 6px;
