@@ -50,6 +50,9 @@
   "toastFailed": {
     "message": "没发出去，打开扩展看原因"
   },
+  "toastNeedsVault": {
+    "message": "在扩展里填上库名，这个视频就发出去"
+  },
   "toastSentCaptions": {
     "message": "已连同字幕发送"
   },
@@ -71,8 +74,14 @@
   "errNotLoggedIn": {
     "message": "这个浏览器还没有登录 $1。先打开 $1 登录，再同步。"
   },
+  "errOpenObsidian": {
+    "message": "Obsidian 没有应答。请打开它，并在 Video Summary 设置里查看“后台接收，不切到 Obsidian”，再试一次。"
+  },
   "errVaultRequired": {
     "message": "请在设置里填写库名。"
+  },
+  "pendingVault": {
+    "message": "填上库名，点保存，视频随即发出。"
   },
   "errAppendRequired": {
     "message": "请在设置里填写库名和链接清单文件。"

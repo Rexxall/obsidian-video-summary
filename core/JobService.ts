@@ -15,8 +15,17 @@ import {
   VideoInput,
   VideoKnowledgeArtifact,
 } from '../types';
-import { Job, JobProgress, JobStore } from './JobStore';
+import { Job, JobProgress, JobStore, transcriptRetryInput } from './JobStore';
 import { type LiteVideoMeta, linkWantsPageCapture, liteDecision, runLiteJob } from './LiteRunner';
+import {
+  asksForModel,
+  backendNeverSetUp,
+  describeTurnedAway,
+  mergeTurnedAway,
+  noBackendActions,
+  routeJob,
+  setupFactsOf,
+} from './NoBackendPaths';
 import { kitChat } from './LiteChat';
 import { PendingResults, WriteFailedError } from './PendingResults';
 import { aiLang } from './AiKit';
@@ -61,6 +70,8 @@ export interface SubmitOptions {
   autoRoute: boolean;
   attentionAssessment: boolean;
   generateLearning: boolean;
+  /** Sent by the browser extension, whose page is already saved as a note in the inbox. */
+  fromCapture?: boolean;
 }
 
 type ArtifactJobContext = Pick<Job, 'title' | 'input' | 'notePath' | 'platform' | 'noteCtime'>;
@@ -98,6 +109,72 @@ export class JobService {
     this.noteFactory = new NoteFactory(plugin.app);
     this.store.setRunner((job, report) => this.runJob(job, report));
     this.store.setConcurrency(plugin.settings.batchConcurrency || 2);
+    // Only after something waits for a model: nothing runs at startup.
+    plugin.register(this.store.subscribe(() => this.watchModel()));
+    plugin.register(() => this.stopModelWatch());
+  }
+
+  /** Looks every two seconds whether a summary model is ready, while a job or the card waits for one. */
+  private modelTimer: number | null = null;
+
+  private watchModel() {
+    if (this.modelTimer !== null || !this.waitsForModel()) return;
+    this.modelTimer = window.setInterval(() => this.modelMaybeReady(), 2000);
+  }
+
+  private stopModelWatch() {
+    if (this.modelTimer === null) return;
+    window.clearInterval(this.modelTimer);
+    this.modelTimer = null;
+  }
+
+  private waitsForModel(): boolean {
+    const away = this.store.turnedAway();
+    return (
+      this.store.waitingForModel().length > 0 ||
+      (!!away && asksForModel(away) && !this.plugin.liteReady())
+    );
+  }
+
+  private modelMaybeReady() {
+    // A key can be added in Obsidian's keychain without a settings save: show it.
+    this.plugin.noteLiteReady();
+    if (!this.waitsForModel()) {
+      // Either nothing waits any more, or the card that asked for a model can now offer the paths.
+      this.stopModelWatch();
+      const away = this.store.turnedAway();
+      if (away) this.store.setTurnedAway({ ...away });
+      return;
+    }
+    if (this.plugin.liteReady()) {
+      this.stopModelWatch();
+      this.store.releaseModelWaits((job) => this.liteFor(job.input, job.mode).lite);
+      return;
+    }
+    // A backend was set up meanwhile, or the light tier turned off: the backend takes them, as before.
+    if (this.store.waitingForModel().length > 0 && !this.backendNeverSetUp()) {
+      void this.releaseToBackend();
+    }
+  }
+
+  private releasingToBackend = false;
+
+  private async releaseToBackend() {
+    if (this.releasingToBackend) return;
+    this.releasingToBackend = true;
+    this.stopModelWatch();
+    try {
+      // Holds the queue while the backend is off; the jobs start once it answers.
+      await this.plugin.backend.readyOrHold(false);
+      this.store.releaseModelWaits(() => false, true);
+    } finally {
+      this.releasingToBackend = false;
+    }
+  }
+
+  /** No backend was ever set up here (see NoBackendPaths). */
+  backendNeverSetUp(): boolean {
+    return backendNeverSetUp(setupFactsOf(this.plugin.settings, this.plugin.hasBackend()));
   }
 
   /** 提交一批草稿：JSON 直接落笔记，其余建占位笔记后入队 */
@@ -114,14 +191,40 @@ export class JobService {
       }
     }
 
+    this.store.setTurnedAway(null);
     if (runnableDrafts.length === 0) return jsonCreated;
     await this.readArticles(runnableDrafts, options.mode);
 
-    const liteFlags = runnableDrafts.map(
-      (draft) => this.liteFor(withAnalysisOptions(draft.input, options), options.mode).lite,
+    let decisions = runnableDrafts.map((draft) =>
+      this.liteFor(withAnalysisOptions(draft.input, options), options.mode),
     );
+    // No backend was ever set up: what needs one is not queued and gets no note. The side panel
+    // shows the ways without a backend instead. A transcript that only lacks a model waits for it.
+    const waitsForModel = decisions.map(() => false);
+    if (this.backendNeverSetUp()) {
+      const away = runnableDrafts.filter((_, i) => routeJob(decisions[i], true) === 'away');
+      if (away.length > 0) {
+        this.store.setTurnedAway(
+          describeTurnedAway(
+            away.map((draft) => draft.input),
+            options.mode,
+            // readArticles reads a page only with a model ready.
+            { pagesUnread: !this.plugin.liteReady() },
+          ),
+        );
+      }
+      const kept = runnableDrafts.filter((draft) => !away.includes(draft));
+      decisions = kept.map((draft) => decisions[runnableDrafts.indexOf(draft)]);
+      runnableDrafts.splice(0, runnableDrafts.length, ...kept);
+      decisions.forEach((decision, i) => {
+        if (routeJob(decision, true) === 'model') waitsForModel[i] = true;
+      });
+      if (runnableDrafts.length === 0) return jsonCreated;
+    }
+    const liteFlags = decisions.map((decision) => decision.lite);
+
     // 轻量档任务不经过后端；只有要后端的任务才去问后端在不在
-    if (liteFlags.some((lite) => !lite)) {
+    if (liteFlags.some((lite, i) => !lite && !waitsForModel[i])) {
       await this.waitForBackendOrExplain(
         runnableDrafts
           .filter((_, i) => !liteFlags[i])
@@ -137,7 +240,13 @@ export class JobService {
         successStatusValue: this.plugin.settings.successStatusValue ?? 'success',
       });
       if (!file) {
-        new Notice(tr(`创建笔记失败: ${draft.title}`, `Could not create the note: ${draft.title}`));
+        new Notice(
+          tr(
+            `创建笔记失败: ${draft.title}`,
+            `Could not create the note: ${draft.title}`,
+            `ノートを作成できませんでした：${draft.title}`,
+          ),
+        );
         continue;
       }
       this.store.enqueue({
@@ -151,6 +260,7 @@ export class JobService {
         platform: draft.platform,
         awaitingWrite: options.previewBeforeWrite,
         lite: liteFlags[runnableDrafts.indexOf(draft)],
+        waitsForModel: waitsForModel[runnableDrafts.indexOf(draft)],
       });
       queued += 1;
     }
@@ -179,6 +289,10 @@ export class JobService {
     const content = await this.plugin.app.vault.read(file);
     const done = this.plugin.settings.successStatusValue ?? 'success';
     if (!VideoUtils.isFinishedNote(content, done)) return this.submitFile(file, options);
+    // No copy for a run that has nowhere to go.
+    if (this.turnedAwayWithoutBackend(this.noteProcessor.buildVideoInput(content), options)) {
+      return null;
+    }
     // The copy is a new note: it gets its own record, starting from the original's highlights.
     const copiedFrom = this.recordIdOf(file);
     const copy = await this.noteFactory.copyForRerun(file);
@@ -194,6 +308,7 @@ export class JobService {
       tr(
         `新结果写进「${copy.basename}」，原笔记保留`,
         `The new result goes to “${copy.basename}”; the original note stays`,
+        `新しい結果は「${copy.basename}」に書き込みます。元のノートはそのまま残ります`,
       ),
     );
     return job;
@@ -210,18 +325,32 @@ export class JobService {
   ): Promise<Job | null> {
     if (!input.url && !input.transcript && !input.localFile && !input.localFiles?.length) {
       new Notice(
-        tr('笔记里没有链接、文稿或本地文件', 'The note has no link, transcript or local file'),
+        tr(
+          '笔记里没有链接、文稿或本地文件',
+          'The note has no link, transcript or local file',
+          'ノートにリンク、文字起こし、ローカルファイルのどれもありません',
+        ),
       );
       return null;
     }
-    const lite = this.liteFor(withAnalysisOptions(input, options), options.mode).lite;
-    if (!lite)
+    const decision = this.liteFor(withAnalysisOptions(input, options), options.mode);
+    // With no backend ever set up, a transcript only lacks a model and waits for one; anything
+    // else would wait forever, so the note stays as it is and the card says what to do.
+    const route = routeJob(decision, this.backendNeverSetUp());
+    if (route === 'away') {
+      this.showTurnedAway(input, options.mode, options.fromCapture);
+      return null;
+    }
+    const lite = route === 'lite';
+    const waitsForModel = route === 'model';
+    if (route === 'backend')
       await this.waitForBackendOrExplain([withAnalysisOptions(input, options)], options.mode);
 
     await this.updateCourseProgressForFile(file, 'queued', 0, input.artifactId);
     try {
       return this.store.enqueue({
         lite,
+        waitsForModel,
         title: file.basename,
         input: withAnalysisOptions(input, options),
         mode: options.mode,
@@ -236,6 +365,120 @@ export class JobService {
       await this.updateCourseProgressForFile(file, 'pending', 0, input.artifactId);
       throw error;
     }
+  }
+
+  /** Whether running this note now would need a backend nobody set up. Changes nothing. */
+  async needsMissingBackend(file: TFile, mode: ProcessingMode): Promise<boolean> {
+    if (!this.backendNeverSetUp()) return false;
+    const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(file));
+    return routeJob(this.liteFor(input, mode), true) === 'away';
+  }
+
+  /** Whether this input, run from a note, needs a backend nobody set up; if so, says so. */
+  private turnedAwayWithoutBackend(input: VideoInput, options: SubmitOptions): boolean {
+    if (!input.url && !input.transcript && !input.localFile && !input.localFiles?.length) {
+      return false;
+    }
+    const decision = this.liteFor(withAnalysisOptions(input, options), options.mode);
+    if (routeJob(decision, this.backendNeverSetUp()) !== 'away') return false;
+    this.showTurnedAway(input, options.mode);
+    return true;
+  }
+
+  private awayNotice: Notice | null = null;
+  private awayNoticeAt = 0;
+
+  /**
+   * A note run from the library, a re-run or the extension that needs a backend nobody set up:
+   * the side panel's card, and a short notice (the panel may be closed) with a button to it.
+   * Notes turned away in a row (a batch) add up on one card and one notice.
+   */
+  private showTurnedAway(input: VideoInput, mode: ProcessingMode, fromCapture = false) {
+    const fresh = describeTurnedAway([input], mode, { fromNote: true });
+    const current = this.store.turnedAway();
+    const inRow = Date.now() - this.awayNoticeAt < AWAY_NOTICE_MS && !!current?.fromNote;
+    const away = inRow && current ? mergeTurnedAway(current, fresh) : fresh;
+    this.store.setTurnedAway(away);
+    this.awayNoticeAt = Date.now();
+    this.awayNotice?.hide();
+    const fragment = createFragment();
+    const box = fragment.createDiv({ cls: 'vs-backend-notice' });
+    box.createDiv({
+      cls: 'vs-backend-notice-title',
+      text: fromCapture
+        ? away.unsupported
+          ? tr(
+              '已存进收件箱，没有开始：不支持这个网站',
+              'Saved to the inbox; not started: this site is not supported',
+              '受信箱に保存しました。このサイトには対応していないため、開始していません',
+            )
+          : tr(
+              '已存进收件箱，没有开始：这篇要后端',
+              'Saved to the inbox; not started: this needs the backend',
+              '受信箱に保存しました。バックエンドが必要なため、開始していません',
+            )
+        : away.unsupported
+          ? away.count > 1
+            ? tr(
+                `${away.count} 篇没有开始：网站不支持`,
+                `${away.count} notes not started: their sites are not supported`,
+                `${away.count} 件は開始していません：対応していないサイトです`,
+              )
+            : tr(
+                '没有开始：不支持这个网站',
+                'Not started: this site is not supported',
+                '開始していません：このサイトには対応していません',
+              )
+          : away.count > 1
+            ? tr(
+                `${away.count} 篇没有开始：要后端`,
+                `${away.count} notes not started: they need the backend`,
+                `${away.count} 件は開始していません：バックエンドが必要です`,
+              )
+            : tr(
+                '没有开始：这篇要后端',
+                'Not started: this needs the backend',
+                '開始していません：バックエンドが必要です',
+              ),
+    });
+    // A site nobody can process: there are no options to see.
+    if (noBackendActions(away, true).length > 0) {
+      const button = box.createEl('button', {
+        text: tr('查看办法', 'See options', '方法を見る'),
+        attr: { type: 'button' },
+      });
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.awayNotice?.hide();
+        void this.plugin.showJobsPanel();
+      });
+    }
+    this.awayNotice = new Notice(fragment, AWAY_NOTICE_MS);
+  }
+
+  /**
+   * A pasted transcript for a failed job: it goes where a new transcript would. One that still
+   * needs a backend nobody set up (info-only, a stored reprocess) is not queued: the card says so.
+   * false when it was not queued.
+   */
+  retryWithTranscript(job: Job, transcript: string): boolean {
+    if (!transcript.trim()) return false;
+    if (this.backendNeverSetUp()) {
+      const input = transcriptRetryInput(job.input, transcript);
+      if (routeJob(this.liteFor(input, job.mode), true) === 'away') {
+        this.showTurnedAway(input, job.mode);
+        return false;
+      }
+    }
+    this.store.retryWithTranscript(job.id, transcript, (retried) => {
+      // With a backend set up, the job goes where it went before.
+      if (!this.backendNeverSetUp()) return undefined;
+      const route = routeJob(this.liteFor(retried.input, retried.mode), true);
+      if (route === 'lite') return { lite: true };
+      if (route === 'model') return { lite: false, waitsForModel: true };
+      return undefined;
+    });
+    return true;
   }
 
   async cancel(job: Job) {
@@ -255,7 +498,9 @@ export class JobService {
     if (!job.result) return false;
     const file = this.fileFor(job);
     if (!file) {
-      new Notice(tr('目标笔记已不存在', 'The target note no longer exists'));
+      new Notice(
+        tr('目标笔记已不存在', 'The target note no longer exists', '対象のノートがもうありません'),
+      );
       return false;
     }
     try {
@@ -282,7 +527,13 @@ export class JobService {
       });
       return true;
     } catch (error) {
-      new Notice(tr(`写入失败: ${messageOf(error)}`, `Could not write: ${messageOf(error)}`));
+      new Notice(
+        tr(
+          `写入失败: ${messageOf(error)}`,
+          `Could not write: ${messageOf(error)}`,
+          `書き込めませんでした：${messageOf(error)}`,
+        ),
+      );
       return false;
     }
   }
@@ -317,7 +568,7 @@ export class JobService {
   async applyToActiveNote(result: ProcessingResult, mode: ProcessingMode) {
     const activeFile = this.plugin.app.workspace.getActiveFile();
     if (!activeFile) {
-      new Notice(tr('请先打开一个笔记', 'Open a note first'));
+      new Notice(tr('请先打开一个笔记', 'Open a note first', '先にノートを開いてください'));
       return;
     }
     try {
@@ -340,9 +591,17 @@ export class JobService {
       const saved = await this.persistArtifact(context, result);
       await this.applyResult(activeFile, result, mode, context);
       await this.updateCourseProgressForFile(activeFile, 'complete', 100, saved.artifact_id);
-      new Notice(tr('已应用到当前笔记', 'Applied to the current note'));
+      new Notice(
+        tr('已应用到当前笔记', 'Applied to the current note', '現在のノートに適用しました'),
+      );
     } catch (error) {
-      new Notice(tr(`应用失败: ${messageOf(error)}`, `Could not apply: ${messageOf(error)}`));
+      new Notice(
+        tr(
+          `应用失败: ${messageOf(error)}`,
+          `Could not apply: ${messageOf(error)}`,
+          `適用できませんでした：${messageOf(error)}`,
+        ),
+      );
     }
   }
 
@@ -350,7 +609,7 @@ export class JobService {
   async insertIntoActiveNote(result: ProcessingResult) {
     const activeFile = this.plugin.app.workspace.getActiveFile();
     if (!activeFile) {
-      new Notice(tr('请先打开一个笔记', 'Open a note first'));
+      new Notice(tr('请先打开一个笔记', 'Open a note first', '先にノートを開いてください'));
       return;
     }
     // Read and write in one step, so an edit made meanwhile is not overwritten.
@@ -358,7 +617,9 @@ export class JobService {
       activeFile,
       (content) => `${content.trim()}\n\n${buildInsertionContent(result)}`,
     );
-    new Notice(tr('已插入当前笔记', 'Inserted into the current note'));
+    new Notice(
+      tr('已插入当前笔记', 'Inserted into the current note', '現在のノートに挿入しました'),
+    );
   }
 
   /** 用结果新建一篇笔记 */
@@ -377,7 +638,14 @@ export class JobService {
         successStatusValue: this.plugin.settings.successStatusValue ?? 'success',
       },
     );
-    if (file) new Notice(tr(`已创建笔记: ${file.basename}`, `Created note: ${file.basename}`));
+    if (file)
+      new Notice(
+        tr(
+          `已创建笔记: ${file.basename}`,
+          `Created note: ${file.basename}`,
+          `ノートを作成しました：${file.basename}`,
+        ),
+      );
   }
 
   async createNoteFromJson(jsonText: string, language: SupportedLanguage): Promise<TFile | null> {
@@ -390,7 +658,11 @@ export class JobService {
       input = extractVideoInputFromPayload(parsed);
     } catch (error) {
       new Notice(
-        tr(`JSON 解析失败: ${messageOf(error)}`, `Could not parse the JSON: ${messageOf(error)}`),
+        tr(
+          `JSON 解析失败: ${messageOf(error)}`,
+          `Could not parse the JSON: ${messageOf(error)}`,
+          `JSON を解析できませんでした：${messageOf(error)}`,
+        ),
       );
       return null;
     }
@@ -443,6 +715,7 @@ export class JobService {
             tr(
               `${existingFile ? '已更新' : '已根据 JSON 创建'}笔记: ${file.basename}`,
               `${existingFile ? 'Updated' : 'Created from JSON'}: ${file.basename}`,
+              `${existingFile ? '更新しました' : 'JSON から作成しました'}：${file.basename}`,
             ),
           );
           return file;
@@ -456,6 +729,7 @@ export class JobService {
             tr(
               `JSON 笔记写入失败，已保留为错误状态: ${messageOf(error)}`,
               `Could not write the JSON note; kept as an error: ${messageOf(error)}`,
+              `JSON のノートを書き込めませんでした。エラーとして残しています：${messageOf(error)}`,
             ),
             8000,
           );
@@ -468,6 +742,7 @@ export class JobService {
         tr(
           `JSON 工件或笔记创建失败: ${messageOf(error)}`,
           `Could not create the JSON artifact or note: ${messageOf(error)}`,
+          `JSON のアーティファクトまたはノートを作成できませんでした：${messageOf(error)}`,
         ),
         8000,
       );
@@ -520,9 +795,15 @@ export class JobService {
       wantsVisualBefore(this.plugin.settings.visualReader, requestedType);
     if (file && sourceUrl && screenFirst) {
       try {
-        report({ stageLabel: tr('读画面', 'Reading the screen'), progress: 5 });
+        report({ stageLabel: tr('读画面', 'Reading the screen', '画面を読み取り中'), progress: 5 });
         screens = await this.plugin.visualReader.collectQueued(file, sourceUrl, (step) =>
-          report({ stageLabel: tr(`读画面 · ${step}`, `Reading the screen · ${step}`) }),
+          report({
+            stageLabel: tr(
+              `读画面 · ${step}`,
+              `Reading the screen · ${step}`,
+              `画面を読み取り中 · ${step}`,
+            ),
+          }),
         );
         this.assertNotCancelled(job);
         if (screens.length) {
@@ -536,6 +817,7 @@ export class JobService {
           tr(
             `读画面没成功，这篇先只用文稿写：${messageOf(error)}`,
             `Could not read the screen; this note is written from the speech only: ${messageOf(error)}`,
+            `画面を読み取れませんでした。このノートは音声だけから書いています：${messageOf(error)}`,
           ),
           10000,
         );
@@ -607,11 +889,16 @@ export class JobService {
             ? tr(
                 '结果回来前，这篇笔记被移走或换成了另一个文件',
                 'The note was moved or replaced by another file before the result came back',
+                '結果が返る前に、ノートが移動されたか別のファイルに置き換えられました',
               )
             : messageOf(error);
         await this.pending.save(job, result, message).catch(() => undefined);
         throw new WriteFailedError(
-          tr(`笔记没写进去：${message}`, `The note could not be written: ${message}`),
+          tr(
+            `笔记没写进去：${message}`,
+            `The note could not be written: ${message}`,
+            `ノートを書き込めませんでした：${message}`,
+          ),
           result,
         );
       }
@@ -688,7 +975,10 @@ export class JobService {
         !draft.input.localFiles?.length,
     );
     if (pages.length === 0) return;
-    const notice = new Notice(tr('正在读取网页正文…', 'Reading the page…'), 0);
+    const notice = new Notice(
+      tr('正在读取网页正文…', 'Reading the page…', 'ページを読み込み中…'),
+      0,
+    );
     try {
       await Promise.all(
         pages.map(async (draft) => {
@@ -740,6 +1030,7 @@ export class JobService {
       tr(
         '这条要完整档：只有链接或本地文件时，由后端下载并转写。装好后端后它会自动开始。\n不装后端：在 YouTube 或 B 站的视频页用浏览器扩展发送，或贴文稿。',
         'This one needs the full tier: with only a link or a local file, the backend downloads and transcribes it. It starts by itself once a backend is installed.\nWithout a backend: send from the YouTube or Bilibili page with the browser extension, or paste a transcript.',
+        'これにはフルティアが必要です。リンクやローカルファイルだけのときは、バックエンドがダウンロードして文字起こしします。バックエンドをインストールすると自動で始まります。\nバックエンドなしなら、YouTube か Bilibili のページからブラウザ拡張機能で送るか、文字起こしを貼り付けてください。',
       ),
       12_000,
     );
@@ -817,7 +1108,13 @@ export class JobService {
       let images: NoteImage[] = [];
       const source = job.input.url || job.input.sourceUrl;
       if (job.mode === 'summary' && bilibiliRef(source) && job.notePath) {
-        throttled({ stageLabel: tr('保存封面和截帧', 'Saving the cover and frames') });
+        throttled({
+          stageLabel: tr(
+            '保存封面和截帧',
+            'Saving the cover and frames',
+            'カバーとフレームを保存中',
+          ),
+        });
         try {
           const meta = await this.videoMetaFor(job);
           images = await bilibiliNoteImages(
@@ -1288,6 +1585,9 @@ export class JobService {
   }
 }
 
+/** How long the notice for notes turned away stays, and how close in time they share it. */
+const AWAY_NOTICE_MS = 8000;
+
 function basenameOf(path: string): string {
   const name = path.split('/').pop() || path;
   return name.replace(/\.md$/i, '');
@@ -1309,6 +1609,7 @@ function backendLostText(): string {
   return tr(
     '处理到一半后端停了，任务已中止。启动后端后点“重试”。',
     'The backend stopped in the middle of this job. Start the backend, then choose Retry.',
+    'このジョブの途中でバックエンドが止まりました。バックエンドを起動してから「再試行」を押してください。',
   );
 }
 

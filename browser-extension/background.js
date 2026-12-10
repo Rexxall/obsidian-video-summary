@@ -36,6 +36,18 @@ function localSet(value) {
 // Tokens stay on this device; everything else syncs with the browser profile.
 const LOCAL_ONLY_SETTINGS = ['obsidianRestToken', 'n8nToken', 'obsidianBridge'];
 
+// Set on this computer when the extension is installed fresh, never on an update. Local, not
+// synced: a synced flag would change the defaults of a profile that already has the extension.
+const FRESH_INSTALL_KEY = 'freshInstall';
+
+/** The defaults: an update keeps the original ones, a fresh install gets FRESH_INSTALL_DEFAULTS. */
+async function getDefaults() {
+  const local = await localGet([FRESH_INSTALL_KEY]);
+  return local[FRESH_INSTALL_KEY] === true
+    ? { ...U.DEFAULT_SETTINGS, ...U.FRESH_INSTALL_DEFAULTS }
+    : U.DEFAULT_SETTINGS;
+}
+
 async function getSettings() {
   const stored = await syncGet(Object.keys(U.DEFAULT_SETTINGS));
   const local = await localGet(LOCAL_ONLY_SETTINGS);
@@ -53,11 +65,11 @@ async function getSettings() {
     stored.quickAction = 'send-to-n8n';
     await chrome.storage.sync.set({ quickAction: 'send-to-n8n' });
   }
-  return { ...U.DEFAULT_SETTINGS, ...stored, ...local };
+  return { ...(await getDefaults()), ...stored, ...local };
 }
 
 async function setSettings(settings) {
-  const next = { ...U.DEFAULT_SETTINGS, ...settings };
+  const next = { ...(await getDefaults()), ...settings };
   const synced = { ...next };
   for (const key of LOCAL_ONLY_SETTINGS) delete synced[key];
   await syncSet(synced);
@@ -107,6 +119,64 @@ async function removeFromQueue(url) {
 async function clearQueue() {
   await setQueue([]);
   return [];
+}
+
+// A send that stopped only because the vault name was missing; it goes when the name is saved.
+const PENDING_KEY = 'pending_send';
+const PENDING_TTL_MS = 30 * 60 * 1000;
+
+async function savePending(operation, items) {
+  await localSet({ [PENDING_KEY]: { operation, items, at: Date.now() } });
+}
+
+/** The waiting send, or null; one older than half an hour is dropped. */
+async function getPending() {
+  const pending = (await localGet([PENDING_KEY]))[PENDING_KEY];
+  if (!pending) return null;
+  const fresh =
+    Array.isArray(pending.items) &&
+    pending.items.length > 0 &&
+    Date.now() - Number(pending.at || 0) < PENDING_TTL_MS;
+  if (fresh) return pending;
+  await chrome.storage.local.remove(PENDING_KEY);
+  return null;
+}
+
+async function sendPending() {
+  const pending = await getPending();
+  if (!pending) return [];
+  await chrome.storage.local.remove(PENDING_KEY);
+  return transferMany(pending.items, pending.operation);
+}
+
+/** A video that went out another way (the pairing code, a retry) no longer waits. */
+async function forgetPending(url) {
+  const pending = (await localGet([PENDING_KEY]))[PENDING_KEY];
+  if (!pending || !Array.isArray(pending.items)) return;
+  const target = U.cleanVideoUrl(url || '', { keepTimestamp: false });
+  const items = pending.items.filter(
+    (item) => U.cleanVideoUrl(item?.url || '', { keepTimestamp: false }) !== target,
+  );
+  if (items.length === pending.items.length) return;
+  if (items.length) await localSet({ [PENDING_KEY]: { ...pending, items } });
+  else await chrome.storage.local.remove(PENDING_KEY);
+}
+
+function vaultRequired(obsidianClosed = false) {
+  // Paired with the plugin, which did not answer: Obsidian is closed, or its receiver is off or
+  // its port taken; not a missing vault name.
+  if (obsidianClosed) {
+    return new Error(
+      t(
+        'errOpenObsidian',
+        [],
+        "Obsidian did not answer. Open it and check Receive in the background in Video Summary's settings, then try again.",
+      ),
+    );
+  }
+  const error = new Error(t('errVaultRequired', [], 'Enter your vault name in Settings.'));
+  error.needsVault = true;
+  return error;
 }
 
 async function getHistory() {
@@ -827,12 +897,13 @@ async function putObsidianRestNote(settings, item) {
 
 /**
  * Hand a video to the Obsidian plugin over 127.0.0.1, so Obsidian is not brought forward.
- * false when nothing answers (Obsidian closed, or an older plugin): then the link is used.
+ * 'sent'; 'closed' when nothing answers; 'skipped' without a pairing code or with an older
+ * plugin. Unless sent, the link is used.
  */
 async function sendToPluginInBackground(settings, item, { process }) {
-  if (settings.sendInBackground !== true) return false;
+  if (settings.sendInBackground !== true) return 'skipped';
   const bridge = U.parseBridgeCode(settings.obsidianBridge);
-  if (!bridge) return false;
+  if (!bridge) return 'skipped';
   // Without this the request fails like a closed Obsidian, and the obsidian:// link that
   // follows opens whichever vault has that name, not the one paired here.
   const allowed = chrome.permissions?.contains
@@ -859,7 +930,7 @@ async function sendToPluginInBackground(settings, item, { process }) {
       }),
     });
   } catch {
-    return false;
+    return 'closed';
   }
   if (response.status === 401) {
     throw new Error(
@@ -870,33 +941,33 @@ async function sendToPluginInBackground(settings, item, { process }) {
       ),
     );
   }
-  if (response.status === 404) return false;
+  if (response.status === 404) return 'skipped';
   if (!response.ok) throw new Error(`Obsidian HTTP ${response.status}`);
-  return true;
+  return 'sent';
 }
 
 async function transferOne(rawItem, operation, settings) {
   const item = normalizeCaptureItem(rawItem);
   const actionForPayload = operation === 'append-link' ? 'append-link' : 'process';
 
+  let bridge = 'skipped';
   if (operation === 'create-pending-note' || operation === 'process-via-plugin') {
     const process = operation === 'process-via-plugin';
-    if (await sendToPluginInBackground(settings, item, { process })) {
+    bridge = await sendToPluginInBackground(settings, item, { process });
+    if (bridge === 'sent') {
       await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
       return { operation, status: 'success', title: item.title, background: true };
     }
   }
   if (operation === 'create-pending-note') {
-    if (!settings.vaultName)
-      throw new Error(t('errVaultRequired', [], 'Enter your vault name in Settings.'));
+    if (!settings.vaultName) throw vaultRequired(bridge === 'closed');
     const uri = U.buildObsidianNewUri(settings.vaultName, settings.folder, item, settings);
     await openObsidianUri(uri);
     await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
     return { operation, status: 'success', title: item.title };
   }
   if (operation === 'process-via-plugin') {
-    if (!settings.vaultName)
-      throw new Error(t('errVaultRequired', [], 'Enter your vault name in Settings.'));
+    if (!settings.vaultName) throw vaultRequired(bridge === 'closed');
     const uri = U.buildObsidianProcessUri(settings.vaultName, item, settings);
     await openObsidianUri(uri);
     await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
@@ -979,6 +1050,7 @@ async function syncCookies(platform) {
 async function transferMany(items, operation) {
   const settings = await getSettings();
   const results = [];
+  const waiting = [];
   for (const original of items) {
     let item = original;
     try {
@@ -997,7 +1069,9 @@ async function transferMany(items, operation) {
           }
         }
       }
-      results.push(await transferOne(item, operation, settings));
+      const result = await transferOne(item, operation, settings);
+      if (result.status === 'success') await forgetPending(item?.url);
+      results.push(result);
     } catch (error) {
       const normalized = normalizeCaptureItem(item);
       await addHistory({
@@ -1007,14 +1081,17 @@ async function transferMany(items, operation) {
         status: 'error',
         error: error.message,
       });
+      if (error.needsVault) waiting.push(item);
       results.push({
         operation,
         status: 'error',
         title: normalized.title,
         error: error.message,
+        ...(error.needsVault ? { needsVault: true } : {}),
       });
     }
   }
+  if (waiting.length) await savePending(operation, waiting);
   return results;
 }
 
@@ -1313,7 +1390,22 @@ async function runQuickAction(tab, info, access = Promise.resolve(false)) {
     await showToast(tab.id, queuedToast(result));
     return result;
   }
-  const result = await transferOne(capture, settings.quickAction, settings);
+  let result;
+  try {
+    result = await transferOne(capture, settings.quickAction, settings);
+  } catch (error) {
+    if (!error.needsVault) throw error;
+    // The first press without a vault name: open Settings on that field, send once it is saved.
+    await savePending(settings.quickAction, [capture]);
+    await localSet({ target_tab: 'settings' });
+    await showToast(
+      tab.id,
+      t('toastNeedsVault', [], 'Enter your vault name in the extension to send this video.'),
+    );
+    chrome.action.openPopup().catch(() => {});
+    return { operation: settings.quickAction, status: 'needs-vault', title: capture.title };
+  }
+  if (result.status === 'success') await forgetPending(capture.url);
   await showToast(
     tab.id,
     result.status !== 'success'
@@ -1355,8 +1447,11 @@ async function createContextMenus() {
   });
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   createContextMenus().catch(console.error);
+  // 'install' only on a first install in this profile; updates report 'update'.
+  if (details?.reason === 'install') return localSet({ [FRESH_INSTALL_KEY]: true });
+  return undefined;
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -1395,8 +1490,9 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 });
 
 chrome.commands.onCommand.addListener((command) => {
+  let tab = null;
   (async () => {
-    const tab = await getCurrentTab();
+    tab = await getCurrentTab();
     if (!tab) return;
     if (command === 'capture_current_video') {
       await runQuickAction(tab);
@@ -1422,7 +1518,16 @@ chrome.commands.onCommand.addListener((command) => {
         result.added ? `Queued (${result.count})` : result.error || 'Already queued',
       );
     }
-  })().catch((error) => console.error('[Obsidian Video Capture]', error));
+  })().catch((error) => {
+    console.error('[Obsidian Video Capture]', error);
+    // The shortcut has no popup to show the reason in: say it on the page.
+    if (command === 'capture_current_video' && tab?.id) {
+      showToast(
+        tab.id,
+        t('toastError', [error.message], `Video Summary Capture: ${error.message}`),
+      );
+    }
+  });
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -1436,10 +1541,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           history: await getHistory(),
           current: await getCurrentTabCapture(),
           targetTab: (await localGet(['target_tab'])).target_tab || '',
+          pending: await getPending().then((p) => (p ? { count: p.items.length } : null)),
         });
         await localSet({ target_tab: '' });
         return;
       }
+      case 'SEND_PENDING':
+        sendResponse({ ok: true, results: await sendPending() });
+        return;
       case 'SYNC_COOKIES':
         sendResponse({ ok: true, result: await syncCookies(message.platform) });
         return;

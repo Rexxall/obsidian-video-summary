@@ -14,6 +14,23 @@ test('ordinary web pages are read as articles; video sites, media and documents 
   assert.equal(isArticleLink('file:///Users/x/a.html'), false);
   assert.equal(isArticleLink('not a link'), false);
   assert.equal(isArticleLink(undefined), false);
+  // A video site outside the backend's platforms is still a video, not a page to read.
+  assert.equal(isArticleLink('https://vimeo.com/76979871'), false);
+  assert.equal(isArticleLink('https://player.vimeo.com/video/76979871'), false);
+  assert.equal(isArticleLink('https://www.dailymotion.com/video/x8abc12'), false);
+  assert.equal(isArticleLink('https://www.twitch.tv/videos/123456789'), false);
+  assert.equal(isArticleLink('https://v.qq.com/x/page/abc.html'), false);
+  // Look-alike hosts are ordinary pages.
+  assert.equal(isArticleLink('https://notvimeo.com/post'), true);
+  // A video site's blog, news, help and encyclopedia pages are articles.
+  assert.equal(isArticleLink('https://news.nicovideo.jp/watch/nw123456'), true);
+  assert.equal(isArticleLink('https://dic.nicovideo.jp/a/abc'), true);
+  assert.equal(isArticleLink('https://blog.twitch.tv/en/2024/01/01/post/'), true);
+  assert.equal(isArticleLink('https://help.vimeo.com/hc/en-us/articles/1'), true);
+  assert.equal(isArticleLink('https://vimeo.com/blog/post/some-story'), true);
+  assert.equal(isArticleLink('https://www.loom.com/blog/async-video'), true);
+  assert.equal(isArticleLink('https://www.loom.com/share/abc123'), false);
+  assert.equal(isArticleLink('https://www.nicovideo.jp/watch/sm9'), false);
 });
 
 test('a note made from a web page is an article even though it keeps the link', () => {

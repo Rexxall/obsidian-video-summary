@@ -10,17 +10,81 @@ const HOSTS: Array<[string, string[]]> = [
   ['wechat', ['mp.weixin.qq.com']],
 ];
 
-export function detectPlatform(url: string): string {
+/**
+ * Well-known video sites the backend does not take ("Unsupported video platform"). Their pages
+ * are players, not articles: reading one would summarise the page around the video.
+ */
+const OTHER_VIDEO_HOSTS = [
+  'vimeo.com',
+  'dailymotion.com',
+  'dai.ly',
+  'twitch.tv',
+  'kick.com',
+  'nicovideo.jp',
+  'nico.ms',
+  'rumble.com',
+  'odysee.com',
+  'bitchute.com',
+  'streamable.com',
+  'loom.com',
+  'fb.watch',
+  'vkvideo.ru',
+  'youku.com',
+  'iqiyi.com',
+  'v.qq.com',
+  'ixigua.com',
+  'kuaishou.com',
+  'acfun.cn',
+];
+
+function parseLink(url: string): URL | null {
   const text = url.trim();
-  let host = '';
   try {
-    host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`).hostname;
+    return new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`);
   } catch {
-    return 'other';
+    return null;
   }
-  host = host.toLowerCase();
+}
+
+function hostOf(url: string): string {
+  return parseLink(url)?.hostname.toLowerCase() ?? '';
+}
+
+function onHost(host: string, entry: string): boolean {
+  return host === entry || host.endsWith(`.${entry}`);
+}
+
+export function detectPlatform(url: string): string {
+  const host = hostOf(url);
+  if (!host) return 'other';
   for (const [platform, hosts] of HOSTS) {
-    if (hosts.some((entry) => host === entry || host.endsWith(`.${entry}`))) return platform;
+    if (hosts.some((entry) => onHost(host, entry))) return platform;
   }
   return 'other';
+}
+
+/** A video site's own articles: its blog, news, help and encyclopedia are pages to read. */
+const ARTICLE_SUBDOMAINS = new Set([
+  'blog',
+  'news',
+  'help',
+  'support',
+  'docs',
+  'dev',
+  'developer',
+  'developers',
+  'dic',
+  'press',
+]);
+const ARTICLE_PATHS = /^\/(blog|news|help|support|docs|press)(\/|$)/i;
+
+/** A video site outside the platforms above: the backend turns it down, and it is not a page. */
+export function isOtherVideoSite(url: string): boolean {
+  const link = parseLink(url);
+  const host = link?.hostname.toLowerCase() ?? '';
+  const entry = host && OTHER_VIDEO_HOSTS.find((item) => onHost(host, item));
+  if (!link || !entry) return false;
+  const sub = host.slice(0, -entry.length).split('.').filter(Boolean);
+  if (sub.some((label) => ARTICLE_SUBDOMAINS.has(label))) return false;
+  return !ARTICLE_PATHS.test(link.pathname);
 }

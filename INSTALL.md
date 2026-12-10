@@ -4,24 +4,26 @@
 
 视频总结由两部分组成：Obsidian 插件，和在你自己电脑上运行的后端。后端跑在 Docker 里，负责取字幕或音频、转文字、调用模型写总结。在 macOS 上，除了装 Docker，其余都在插件设置页里完成。
 
-**整个过程约 10 分钟。** 后端是现成的镜像，第一次下载约 550 MB，通常 1–5 分钟。
+只处理有字幕的 YouTube、B 站视频和粘贴的文稿，不用装后端：一个总结模型加浏览器扩展就够，见 [README 的 A](README.zh-CN.md#a-不装后端)。
+
+**要多久：** Docker 已在运行、手里有密钥，约 10 分钟，其中后端镜像约 550 MB，通常 1–5 分钟下载完。从零开始（装 Docker、注册并充值模型服务商）按 30–60 分钟算；镜像下载不了、改为本机构建时再加约 10 分钟。
 
 ## 四步装好（macOS）
 
-Windows 用[启动脚本](#windows或者想用脚本安装)；Linux 两种都可以。下面的流程只在 macOS 上实测过。
+Windows 和 Linux 用[启动脚本](#windows或者想用脚本安装)。下面的流程只在 macOS 上实测过。
 
 ### 1. 装插件和 Docker
 
 - **插件：** Obsidian 里打开 **设置 → 第三方插件 → 浏览**，搜 **Video Summary**，安装并启用。商店里暂时搜不到时，从 [最新 Release](https://github.com/Rexxall/obsidian-video-summary/releases/latest) 下载 `main.js`、`manifest.json`、`styles.css` 三个文件，放进 `<你的库>/.obsidian/plugins/video-summary/`。
 - **Docker：** 装 [OrbStack](https://orbstack.dev)（较轻）或 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，打开它，等它显示正在运行。没装或没打开时，设置页会直接告诉你，并给下载链接。
 
-### 2. 在设置页选模型、填两把密钥
+### 2. 在设置页选模型、填密钥
 
-打开 **设置 → 视频总结**，最上面是**后端**：
+打开 **设置 → Video Summary → 连接**（收起时点“管理”），在 **模型** 里：
 
-- **总结模型：** 默认 DeepSeek。下拉里还有硅基流动、通义千问、Kimi、Gemini，也可以选“其他”自己填地址。
-- **总结密钥：** 点“链接…”，在 Obsidian 的钥匙串里新建一把，把 [DeepSeek 的密钥](https://platform.deepseek.com/api_keys) 粘贴进去。
-- **语音转写密钥：** 同样新建一把，粘贴 [硅基流动的密钥](https://cloud.siliconflow.cn/account/ak)。没有字幕的视频和本地音视频要用；暂时没有可以先空着。
+- **服务商：** 新装时预选 Anthropic；钥匙串里已经有 Anthropic、OpenAI、Gemini 或 DeepSeek 的密钥时，预选其中第一家有密钥的。想省钱可以选 DeepSeek，费用见下文。后端跑在 Docker 里，用不了 **本机** 一组里的 Claude Code 和 Codex，要选服务商。
+- **API 密钥：** 在 Obsidian 的钥匙串里新建一把，粘贴这家服务商的密钥，例如 [DeepSeek 的密钥](https://platform.deepseek.com/api_keys)。
+- **语音转写密钥：** 同样新建一把，粘贴 [硅基流动的密钥](https://cloud.siliconflow.cn/account/ak)。只在没有字幕的视频（包括没登录时、没有 UP 主字幕的 B 站视频）和本地音视频时用，有字幕的视频用不到，可以先空着。余额为 0 时连免费模型也会被拒绝，充值一两元即可。
 
 密钥存在 Obsidian 的钥匙串里（需要 Obsidian 1.11.4 或更新），不写进笔记库，也不写进 `data.json`。费用见 [准备什么、花多少钱](#准备什么花多少钱)。
 
@@ -60,13 +62,13 @@ Windows 用[启动脚本](#windows或者想用脚本安装)；Linux 两种都可
 | ---------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Obsidian 桌面版                                      | 写笔记                                   | [obsidian.md](https://obsidian.md)                                                                  |
 | Docker Desktop（Windows、macOS）或 OrbStack（macOS） | 运行后端                                 | [Docker Desktop](https://www.docker.com/products/docker-desktop/)、[OrbStack](https://orbstack.dev) |
-| DeepSeek 密钥                                        | 写总结                                   | [DeepSeek 开放平台](https://platform.deepseek.com/api_keys)，充值几元就够用很久                     |
+| 总结模型的密钥，例如 DeepSeek                        | 写总结                                   | [DeepSeek 开放平台](https://platform.deepseek.com/api_keys)，充值几元就够用很久                     |
 | 硅基流动密钥                                         | 没有字幕的视频、本地音视频转文字；读图片 | [硅基流动](https://cloud.siliconflow.cn/account/ak)，语音转写模型免费                               |
 | 哔哩哔哩账号（可选）                                 | 拿 B 站字幕和 AI 字幕                    | 手机客户端扫码即可                                                                                  |
 
 **费用：** 以下价格按 2026-10-29 的官方价格页核对，以对方页面为准。
 
-- **DeepSeek：** 默认模型 `deepseek-flash` 每百万词元输入 1–2 元、输出 4–8 元，工作日白天是高峰价，其余时间半价（[价格页](https://api-docs.deepseek.com/zh-cn/quick_start/pricing)）。总结一个半小时以内的视频通常只要几分钱。
+- **DeepSeek：** `deepseek-flash`（启动脚本的默认模型） 每百万词元输入 1–2 元、输出 4–8 元，工作日白天是高峰价，其余时间半价（[价格页](https://api-docs.deepseek.com/zh-cn/quick_start/pricing)）。总结一个半小时以内的视频通常只要几分钱。
 - **硅基流动：** 语音转写模型 `FunAudioLLM/SenseVoiceSmall` 免费（[价格页](https://siliconflow.cn/pricing)），但账户里要有余额：实测余额为 0 时，连免费模型也会被拒绝（402），充值一两元即可。读图片默认用 `Qwen/Qwen3-VL-8B-Instruct`，按量计费，读一张图通常不到一分钱。
 - **实测：** 2026-10-29 验收时跑了 8 次总结（包括一段 47 分钟的视频），DeepSeek 一共花了约 0.4 元（非高峰时段）。
 
@@ -74,14 +76,14 @@ Windows 用[启动脚本](#windows或者想用脚本安装)；Linux 两种都可
 
 ## 平台说明
 
-- **B 站：** 优先使用。顺序是“UP 主上传的字幕 → B 站 AI 字幕 → 语音转写”。AI 字幕需要先完成第 4 步的扫码登录。
+- **B 站：** 优先使用。顺序是“UP 主上传的字幕 → B 站 AI 字幕 → 语音转写”。AI 字幕需要先完成第 3 步的扫码登录。
 - **YouTube：** 在中国大陆需要代理。在后端的 `.env` 里填 `VS_HTTP_PROXY`（例如 `http://host.docker.internal:7890`），再运行一次启动脚本。
 - **字幕一律用原文：** 取视频音频本身语言的字幕，不用翻译字幕；没有原文字幕时下载音频按原语言转写。笔记仍按你设的语言写，证据引用保留原话。TikTok 自带字幕时也直接用。
 - **抖音、小红书、TikTok：** 尽力而为。平台经常改接口，失败时多半要换新版后端（新版带新的下载器，见下面的“升级到新版本”）或导入登录 cookie；实在不行，就把文案复制出来走“粘贴文稿”。
 
 ## 日常使用
 
-装好以后，这些都在 **设置 → 视频总结 → 后端** 里：
+装好以后，这些都在 **设置 → Video Summary → 连接 → 后端** 里：
 
 | 想做什么       | 怎么做                                                                                             |
 | -------------- | -------------------------------------------------------------------------------------------------- |
@@ -112,7 +114,7 @@ Windows 上还没有实测过插件里的“安装并启动”，请用启动脚
 
 <img src="docs/screenshots/install-2-code.png" width="720" alt="启动脚本显示“好了”和连接码（截图里已遮住）">
 
-连接码相当于后端的口令，不要发给别人。然后在 Obsidian 的 **设置 → 视频总结 → 高级 → 首次配置** 里（Windows 上它就在设置页最上面）：点“从剪贴板粘贴”，点“完整检查”，再点“试运行”。
+连接码相当于后端的口令，不要发给别人。然后在 Obsidian 的 **设置 → Video Summary → 高级 → 首次配置** 里（Windows 上它在“连接”里）：点“从剪贴板粘贴”，点“完整检查”，再点“试运行”。
 
 <img src="docs/screenshots/install-3-check.png" width="720" alt="首次配置：粘贴连接码后完整检查全部通过">
 
@@ -132,21 +134,21 @@ Windows 上还没有实测过插件里的“安装并启动”，请用启动脚
 
 ## 换模型
 
-所有总结步骤共用一个模型，任何兼容 OpenAI 接口的服务都可以。在 **设置 → 视频总结 → 后端 → 总结模型** 里选；用脚本装、想继续用 `.env` 的，改后端文件夹里的 `.env`，再运行一次启动脚本。设置页里选的优先于 `.env`。
+所有总结步骤共用一个模型，任何兼容 OpenAI 接口的服务都可以。在 **设置 → Video Summary → 连接 → 模型** 里选；用脚本装、想继续用 `.env` 的，改后端文件夹里的 `.env`，再运行一次启动脚本。设置页里选的优先于 `.env`。
 
-| 服务             | `VS_CHAT_BASE_URL`                                        | `VS_CHAT_MODEL`                   |
-| ---------------- | --------------------------------------------------------- | --------------------------------- |
-| DeepSeek（默认） | `https://api.deepseek.com`                                | `deepseek-flash`                  |
-| 硅基流动         | `https://api.siliconflow.cn/v1`                           | `deepseek-ai/DeepSeek-V4.1-Flash` |
-| 通义千问         | `https://dashscope.aliyuncs.com/compatible-mode/v1`       | `qwen-plus`                       |
-| Kimi             | `https://api.moonshot.cn/v1`                              | 以 Kimi 控制台的模型列表为准      |
-| Gemini（可选）   | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-flash-latest`             |
+| 服务                 | `VS_CHAT_BASE_URL`                                        | `VS_CHAT_MODEL`                   |
+| -------------------- | --------------------------------------------------------- | --------------------------------- |
+| DeepSeek（脚本默认） | `https://api.deepseek.com`                                | `deepseek-flash`                  |
+| 硅基流动             | `https://api.siliconflow.cn/v1`                           | `deepseek-ai/DeepSeek-V4.1-Flash` |
+| 通义千问             | `https://dashscope.aliyuncs.com/compatible-mode/v1`       | `qwen-plus`                       |
+| Kimi                 | `https://api.moonshot.cn/v1`                              | 以 Kimi 控制台的模型列表为准      |
+| Gemini（可选）       | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-flash-latest`             |
 
-`VS_CHAT_API_KEY` 填对应服务的密钥。语音转写（`VS_SPEECH_*`）和识图（`VS_VISION_*`）同理，可以换成任何兼容 `/audio/transcriptions` 和 `/chat/completions` 的服务。
+`VS_CHAT_API_KEY` 填对应服务的密钥。语音转写（`VS_SPEECH_*`）和识图（`VS_VISION_*`）同理，可以换成任何兼容 `/audio/transcriptions` 和 `/chat/completions` 的服务；设置页里填了语音转写密钥时，它优先于 `.env`，所以换语音转写服务时把设置页那一栏清空。
 
 ## 排错
 
-先在 Obsidian 的“首次配置”里点“完整检查”，它会给出具体做法。常见情况：
+先在 **设置 → Video Summary → 连接 → 后端** 里点“检查”（用脚本装的，在“首次配置”里点“完整检查”），它会给出具体做法。常见情况：
 
 | 现象                                                                                    | 原因                                            | 怎么办                                                                                        |
 | --------------------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -155,7 +157,7 @@ Windows 上还没有实测过插件里的“安装并启动”，请用启动脚
 | 下载后端镜像很慢或失败                                                                  | 连不上 GitHub 的镜像仓库                        | 脚本会自动改为本机构建（约 10 分钟）；在国内可在 `.env` 设 `VS_MIRROR=cn`，直接用国内镜像构建 |
 | “端口 5678 已被占用，改用 5679”                                                         | 电脑上已有别的 n8n                              | 不用管，连接码里已经是新端口                                                                  |
 | 检查显示“连不上后端”                                                                    | 后端没在运行                                    | 点“启动后端”；用脚本装的也可以打开 Docker 后再运行启动脚本                                    |
-| 终端里提示“下载失败”                                                                    | 连不上 GitHub 的镜像仓库                        | 在 设置 → 视频总结 → 高级 → 后端镜像 填镜像站上的同一个镜像，再点一次“安装并启动”             |
+| 终端里提示“下载失败”                                                                    | 连不上 GitHub 的镜像仓库                        | 在 设置 → Video Summary → 高级 → 后端镜像 填镜像站上的同一个镜像，再点一次“安装并启动”        |
 | 提示“这个后端是旧版，还不能从设置里接收模型和密钥”                                      | 后端比插件旧                                    | 点“更新后端”；或继续在后端的 `.env` 里填密钥                                                  |
 | 检查显示“后端还没准备好”                                                                | 刚启动，n8n 还在加载                            | 等一分钟再检查                                                                                |
 | 检查显示“连接码不对”                                                                    | 重新生成过 `.env`，或复制不完整                 | 运行 `./vs-backend.sh code`，重新粘贴                                                         |

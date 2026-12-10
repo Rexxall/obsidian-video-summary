@@ -1,6 +1,6 @@
 import type { PlatformCapability, VideoSummarySettings, WorkflowHealthInfo } from './types';
 
-import { tr } from './utils/i18n';
+import { interfaceLanguageOf, tr } from './utils/i18n';
 // 已知的短链域名：发给后端前先展开成最终链接，减少一类下载失败
 export const SHORT_LINK_HOSTS = [
   'b23.tv',
@@ -230,7 +230,37 @@ export const ERROR_MESSAGES = {
 /**
  * Settings as loaded: defaults first, then whatever the person saved. A saved value always wins,
  * so changing a default (such as the note class) never changes it for someone who already set it.
+ *
+ * On a fresh install, notes are written in the language Obsidian is set to (zh, ja, en; anything
+ * else is English). Every other load keeps the shipped Chinese default for a key it never saved,
+ * which is what such an install has been getting all along.
  */
-export function withDefaultSettings(stored: Partial<VideoSummarySettings>): VideoSummarySettings {
-  return Object.assign({}, DEFAULT_SETTINGS, stored);
+export function withDefaultSettings(
+  stored: Partial<VideoSummarySettings>,
+  options: { freshInstallLanguage?: string } = {},
+): VideoSummarySettings {
+  const settings = Object.assign({}, DEFAULT_SETTINGS, stored);
+  if (options.freshInstallLanguage === undefined) return settings;
+  const language = interfaceLanguageOf(options.freshInstallLanguage);
+  if (stored.defaultLanguage === undefined) settings.defaultLanguage = language;
+  if (stored.quickSummaryOptions === undefined) {
+    settings.quickSummaryOptions = { ...DEFAULT_SETTINGS.quickSummaryOptions, language };
+  }
+  if (stored.quickTranscriptOptions === undefined) {
+    settings.quickTranscriptOptions = { ...DEFAULT_SETTINGS.quickTranscriptOptions, language };
+  }
+  return settings;
+}
+
+/**
+ * A first install has nothing of the plugin's in the vault yet: no data.json (written on the
+ * first load of every install), no history.json, and no settings imported from an old plugin id.
+ * A data.json that is there but unreadable, empty or damaged still means an existing install.
+ */
+export function isFreshInstall(found: {
+  settingsFile: boolean;
+  historyFile: boolean;
+  legacyImported: boolean;
+}): boolean {
+  return !found.settingsFile && !found.historyFile && !found.legacyImported;
 }

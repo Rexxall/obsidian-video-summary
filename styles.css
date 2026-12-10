@@ -1679,6 +1679,17 @@ body {
   container-type: inline-size;
   container-name: vs-view;
 }
+/* Obsidian pads a side view 12 px at the top. The tabs stick at the top of the scrolling box,
+   so that padding would leave a band of scrolling text above the stuck tabs, cut off at the top
+   edge. The space moves into the content instead: a spacer that scrolls away with it. */
+.workspace-leaf-content .video-summary-view.view-content {
+  padding-top: 0;
+}
+.video-summary-view::before {
+  content: '';
+  flex: none;
+  height: var(--size-4-3);
+}
 .video-summary-view .vs-top {
   flex: none;
   padding: 14px 16px 6px;
@@ -1714,11 +1725,20 @@ body {
   margin: 2px 0 10px;
   min-height: 24px;
 }
+/* The row wraps: when the state word and Start backend do not fit side by side (Japanese at
+   290 px), the button drops to its own row. The line's base width is its min-content, the dot
+   and the state word, so only that decides the wrap; the reason after it truncates. */
+.video-summary-view .vs-backend-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
 .video-summary-view button.vs-backend-line {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 6px;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
+  width: min-content;
   min-width: 0;
   height: auto;
   margin: 0;
@@ -1730,10 +1750,26 @@ body {
   font-size: var(--font-ui-smaller);
   max-width: 100%;
 }
-.video-summary-view button.vs-backend-line > span:last-child {
+/* The state word sets the line's min-content, so Start backend wraps before the word is cut;
+   only a panel narrower than the word alone ends it with an ellipsis. */
+.video-summary-view button.vs-backend-line .vs-backend-word {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.video-summary-view button.vs-backend-line .vs-backend-reason {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: -2px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  text-align: left;
+  white-space: normal;
+  word-break: break-all;
 }
 .video-summary-view button.vs-backend-line:hover {
   color: var(--vs-ink);
@@ -1943,6 +1979,9 @@ body {
   flex-direction: column;
   gap: 4px;
 }
+.video-summary-view .vs-field > button.vs-transcript-start {
+  align-self: flex-end;
+}
 :is(.video-summary-view, .vs-modal) .vs-field-inline {
   flex-direction: row;
   align-items: center;
@@ -2109,6 +2148,45 @@ body {
   width: 20px;
   height: 20px;
 }
+/* Platform, tier and elapsed time each stay whole: they move to the next line together. */
+.video-summary-view .vs-job-sub > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A narrow panel: the status pill gets its own row under the title, so a long one (文字起こしを
+   読み込み中) never squeezes the title to nothing; the cancel button stays top right. */
+@container vs-view (max-width: 360px) {
+  .video-summary-view .vs-job-body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 10px;
+    row-gap: 6px;
+  }
+  .video-summary-view .vs-job-body > .vs-thumb {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .video-summary-view .vs-job-body > .vs-job-info {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .video-summary-view .vs-job-body > .vs-job-side {
+    display: contents;
+  }
+  .video-summary-view .vs-job-side > .vs-pill {
+    grid-column: 2 / span 2;
+    grid-row: 2;
+    justify-self: start;
+    max-width: 100%;
+  }
+  .video-summary-view .vs-job-side > button.vs-icon-btn {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
 .video-summary-view .vs-job-actions {
   display: flex;
   gap: 6px;
@@ -2135,6 +2213,68 @@ body {
   color: var(--vs-ink-2);
   font-size: var(--font-ui-smaller);
   line-height: 1.5;
+}
+/* No backend set up: the ways without one, where the job card would be */
+.video-summary-view .vs-nobackend-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 10px 2px 12px;
+}
+.video-summary-view .vs-nobackend-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--vs-ink);
+  /* 500 looks regular in Japanese fonts; 600 reads as a title in every script */
+  font-weight: var(--font-semibold);
+  line-height: 1.4;
+}
+.video-summary-view .vs-nobackend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  position: relative;
+}
+/* Separators start under the text, as in an iOS list */
+.video-summary-view .vs-nobackend-row + .vs-nobackend-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 12px;
+  border-top: 1px solid var(--vs-line);
+}
+.video-summary-view .vs-nobackend-text {
+  flex: 1 1 150px;
+  min-width: 0;
+  color: var(--vs-ink-2);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  word-break: normal;
+  line-break: strict;
+}
+.video-summary-view .vs-nobackend-row button {
+  flex: none;
+  white-space: nowrap;
+}
+/* Lines end between phrases, not inside a word, and no line keeps one character alone.
+   Japanese breaks at phrase boundaries where supported (auto-phrase, Chromium 119+; it needs
+   lang="ja", set on these elements); elsewhere the strict line breaking above still applies.
+   Quoted button names and links stay on one line. */
+.video-summary-view :is(.vs-nobackend-title, .vs-nobackend-text, .vs-empty-title, .vs-empty-hint) {
+  text-wrap-style: pretty;
+}
+.video-summary-view
+  :lang(ja)
+  :is(.vs-nobackend-title, .vs-nobackend-text, .vs-empty-title, .vs-empty-hint) {
+  word-break: auto-phrase;
+}
+.video-summary-view :is(.vs-keep, .vs-empty-hint a) {
+  white-space: nowrap;
 }
 .video-summary-view .vs-job-live {
   max-height: 168px;
@@ -4155,8 +4295,20 @@ body {
     0 0 0 0.5px color-mix(in srgb, var(--text-normal) 10%, transparent),
     0 2px 6px rgb(0 0 0 / 0.1);
 }
+/* In Options the value column is narrow (about 190 px in a 290 px panel): segments that do not
+   fit go to a second row instead of scrolling out of the box, so the selected one always shows.
+   14 px is half a row: the same capsule on one row, rounded corners on two. */
 .video-summary-view.ap .vs-opt-value .vs-seg {
+  display: flex;
+  flex-wrap: wrap;
   gap: 0;
+  width: fit-content;
+  overflow: visible;
+  border-radius: 14px;
+}
+.video-summary-view.ap .vs-opt-value button.vs-seg-item {
+  flex: 1 1 auto;
+  padding-inline: 10px;
 }
 
 /* 按钮：全部胶囊；主按钮顶部一道高光，按下轻缩 */
@@ -4220,10 +4372,22 @@ body {
   border-radius: 6px;
 }
 
-/* 顶栏：内容在下面滚动，玻璃加下沿渐隐 */
+/* 顶栏：和侧栏同色的实底，不用玻璃和下沿渐隐，滚动时内容上方不留一条亮带 */
 .video-summary-view.ap .vs-tab-row.ap-bar-glass {
-  background: var(--ap-glass);
+  background: var(--vs-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   border-bottom: 0;
+}
+.video-summary-view.ap .vs-tab-row.ap-bar-glass::after {
+  content: none;
+}
+/* Translucent window: the panel is see-through, so any solid bar would be a band of colour on
+   the wallpaper and a glass one a faint band. The tabs do not stick there; they scroll away. */
+.is-translucent .video-summary-view.ap .vs-tab-row.ap-bar-glass {
+  position: relative;
+  top: auto;
+  background: transparent;
 }
 
 /* 弹窗：玻璃面板里的内容保持实底分组 */
@@ -4258,8 +4422,14 @@ body {
 .video-summary-view.ap .vs-add-controls .vs-mode-seg {
   flex: none;
 }
+/* Dark: a lighter fill alone barely parts from the track, so the selected segment also gets an
+   accent ring. */
 .theme-dark .ap button.vs-seg-item.is-active {
-  background: color-mix(in srgb, var(--text-normal) 16%, var(--ap-page));
+  background: color-mix(in srgb, var(--text-normal) 22%, var(--ap-page));
+  color: var(--text-normal);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ap-accent) 80%, transparent),
+    0 2px 6px rgb(0 0 0 / 0.3);
 }
 
 /* 设置页每一段是一个分组：段名在组外，组内各行之间是从文字处开始的发丝线 */

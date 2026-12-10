@@ -4,7 +4,8 @@ A browser extension that sends the video you are watching to Obsidian or to your
 
 ## What it does
 
-- **Capture the current tab** as a pending note in Obsidian (`obsidian://` link, or the Local REST API plugin if you set a token).
+- **Summarize the current tab:** the main button and ⌘⇧S hand the video (with its captions) to the Video Summary plugin, which writes the note. Installs from before this change keep the main button they had; change it under **Settings → Main button**.
+- **Save for later** as a pending note in Obsidian (`obsidian://` link, or the Local REST API plugin if you set a token).
 - **Append a link** to one Obsidian file, for a running reading list.
 - **Scan a page** for YouTube, Bilibili, Douyin, TikTok, Xiaohongshu and other video links, pick several, and send them together.
 - **Queue** videos from the toolbar, a shortcut or the right-click menu, and send the queue later.
@@ -18,7 +19,7 @@ A browser extension that sends the video you are watching to Obsidian or to your
 ## Install
 
 1. Install **[Video Summary Capture from the Chrome Web Store](https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn)**. It works in Chrome, Edge, Brave and other Chromium browsers, and updates itself.
-2. Open the extension, go to **Settings**, and enter your vault name and folder.
+2. Press ⌘⇧S (Ctrl+Shift+S on Windows and Linux) on a video. The first time, the extension opens **Settings** at the vault name; enter it and press **Save**, and the video goes right after.
 
 To try a build before it reaches the store, download `video-summary-capture-<version>.zip` from the [latest release](https://github.com/Rexxall/obsidian-video-summary/releases/latest) (under **Other downloads**), unzip it, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the folder.
 

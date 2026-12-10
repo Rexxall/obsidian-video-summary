@@ -37,7 +37,7 @@ import {
   type SettingDefinitionItem,
 } from 'obsidian';
 import { setInterfaceLanguage } from './utils/i18n';
-import { DEMO_NOTE_NAME, demoNoteContent } from './core/DemoNote';
+import { demoNoteContent, demoNotePath } from './core/DemoNote';
 import { VideoSummaryModal } from './modals';
 import { BatchProcessingModal } from './BatchProcessingModal';
 import {
@@ -65,6 +65,7 @@ import {
   SETUP_GUIDE_URL,
   setupTrialTranscript,
   SUPPORTED_PLATFORMS,
+  isFreshInstall,
   withDefaultSettings,
 } from './constants';
 import { pollQrLogin, startQrLogin, type QrLoginTicket } from './core/BilibiliLogin';
@@ -96,6 +97,7 @@ import {
   visualSettingState,
 } from './core/VisualReader';
 import { BackendInstaller } from './core/BackendInstaller';
+import { ChangeSignal } from './core/ChangeSignal';
 import { renderBackendSettings, renderModelSettings } from './views/BackendSettings';
 import { renderNotePreview } from './views/NotePreview';
 import {
@@ -160,6 +162,11 @@ import {
   salvageSettingsJson,
 } from './core/LegacyData';
 import { SETTINGS_SEARCH_TERMS } from './views/settingsSearch';
+import {
+  CONNECTION_BODY_CLASS,
+  CONNECTION_LINE_CLASS,
+  openFoldsAround,
+} from './views/settingsReveal';
 import { tr } from './utils/i18n';
 import { followRename, resolveHistoryPath, type HistoryLookup } from './core/HistoryLinks';
 export default class VideoSummaryPlugin extends Plugin {
@@ -277,6 +284,7 @@ export default class VideoSummaryPlugin extends Plugin {
     // 加载设置
     await this.loadSettings();
     this.ai = createAiClient(this.app, this.settings.modelCache);
+    this.noteLiteReady();
 
     // 初始化API
     this.initializeApiInstance();
@@ -1658,6 +1666,11 @@ export default class VideoSummaryPlugin extends Plugin {
     );
   }
 
+  /** Opens the side panel on its Jobs tab (from a notice the person clicked). */
+  async showJobsPanel(): Promise<void> {
+    (await this.activateView())?.showJobs();
+  }
+
   private async activateView(): Promise<VideoSummaryView | null> {
     const { workspace } = this.app;
 
@@ -1687,13 +1700,20 @@ export default class VideoSummaryPlugin extends Plugin {
    * data.corrupt-<time>.json and whatever still parses is used; a missing file falls back to an
    * install under the old plugin id.
    */
-  private async readStoredData(): Promise<{ stored: JsonRecord; migrated: boolean }> {
+  private async readStoredData(): Promise<{
+    stored: JsonRecord;
+    migrated: boolean;
+    fresh: boolean;
+  }> {
     const adapter = this.app.vault.adapter;
     const dataPath = `${this.pluginDir}/data.json`;
     let raw: string | null = null;
     let present = false;
+    // Until the vault answers whether data.json is there, the install is not taken for a new one.
+    let looked = false;
     try {
       present = await adapter.exists(dataPath);
+      looked = true;
       raw = present ? await adapter.read(dataPath) : null;
     } catch {
       raw = null;
@@ -1721,11 +1741,11 @@ export default class VideoSummaryPlugin extends Plugin {
             ),
         15000,
       );
-      return { stored: {}, migrated: false };
+      return { stored: {}, migrated: false, fresh: false };
     }
     if (raw !== null && raw.trim()) {
       const salvage = salvageSettingsJson(raw);
-      if (!salvage.corrupt) return { stored: salvage.settings, migrated: false };
+      if (!salvage.corrupt) return { stored: salvage.settings, migrated: false, fresh: false };
       await adapter.write(`${this.pluginDir}/data.corrupt-${Date.now()}.json`, raw);
       new Notice(
         tr(
@@ -1741,10 +1761,24 @@ export default class VideoSummaryPlugin extends Plugin {
           webhookHistory: salvage.webhookHistory,
         },
         migrated: true,
+        fresh: false,
       };
     }
     const legacy = await this.importLegacyInstall();
-    return { stored: legacy ?? {}, migrated: legacy !== null };
+    let historyFile = true;
+    if (looked && !present && legacy === null) {
+      try {
+        historyFile = await adapter.exists(this.historyFilePath);
+      } catch {
+        historyFile = true;
+      }
+    }
+    const fresh = isFreshInstall({
+      settingsFile: present || !looked,
+      historyFile,
+      legacyImported: legacy !== null,
+    });
+    return { stored: legacy ?? {}, migrated: legacy !== null, fresh };
   }
 
   /** First start under the new id: read the settings, history and data/ of an old install. */
@@ -1812,8 +1846,12 @@ export default class VideoSummaryPlugin extends Plugin {
   }
 
   async loadSettings() {
-    const { stored, migrated } = await this.readStoredData();
-    this.settings = withDefaultSettings(stored);
+    const { stored, migrated, fresh } = await this.readStoredData();
+    // A fresh install writes notes in Obsidian's language; an existing one keeps what it had.
+    this.settings = withDefaultSettings(
+      stored,
+      fresh ? { freshInstallLanguage: getLanguage() } : {},
+    );
 
     let shouldSave = migrated;
     try {
@@ -2011,8 +2049,26 @@ export default class VideoSummaryPlugin extends Plugin {
     if (this.settingsWriteBlocked) return;
     // data.json 只存配置；history / webhookHistory 落在 history.json（见 queueHistorySave）
     const payload = { ...this.settings, history: [], webhookHistory: [] };
+    this.noteLiteReady();
     await this.saveData(payload);
     this.checkSettingsSaved(JSON.parse(JSON.stringify(payload)) as unknown);
+  }
+
+  /** Tells the status bar and the side panel when the light tier becomes ready or stops. */
+  private readonly liteReadySignal = new ChangeSignal();
+
+  onLiteReadyChange(listener: () => void): () => void {
+    return this.liteReadySignal.subscribe(listener);
+  }
+
+  /**
+   * After a change that can make the light tier ready or not (a saved setting, a key found
+   * while a job waits for one): repaints what shows it, only when it changed.
+   */
+  noteLiteReady() {
+    // Before the model client exists (settings saved while loading) readiness is not known yet.
+    if (!this.ai) return;
+    this.liteReadySignal.update(this.liteReady());
   }
 
   /** Reads data.json back once typing stops and says so if it does not hold what was saved. */
@@ -2293,17 +2349,20 @@ export default class VideoSummaryPlugin extends Plugin {
       const label = tr(
         `视频后端${statusWord(snapshot, this.liteReady())}`,
         `Video backend ${statusWord(snapshot, this.liteReady())}`,
+        `動画のバックエンド：${statusWord(snapshot, this.liteReady())}`,
       );
       word.setText(
         tr(
           `视频 ${statusWord(snapshot, this.liteReady())}`,
           `Video ${statusWord(snapshot, this.liteReady())}`,
+          `動画：${statusWord(snapshot, this.liteReady())}`,
         ),
       );
       item.setAttr('aria-label', label);
     };
     paint();
     this.register(this.backend.monitor.subscribe(paint));
+    this.register(this.onLiteReadyChange(paint));
     const open = () => new BackendHealthModal(this.app, this).open();
     this.registerDomEvent(item, 'click', open);
     this.registerDomEvent(item, 'keydown', (event) => {
@@ -2366,7 +2425,9 @@ export default class VideoSummaryPlugin extends Plugin {
 
   /** Open (or create) the demo note: a real processed result, made without any backend. */
   async openDemoNote() {
-    const path = DEMO_NOTE_NAME();
+    const path = demoNotePath(
+      (name) => this.app.vault.getAbstractFileByPath(name) instanceof TFile,
+    );
     let file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
       const created = await this.app.vault.create(path, demoNoteContent());
@@ -2422,8 +2483,9 @@ export default class VideoSummaryPlugin extends Plugin {
    * 自 2.3.0 起统一走任务队列，这样命令触发的处理也能在侧栏看到进度、取消和失败原因，
    * 状态写回、历史记录、错误处理都由 JobService 统一负责（不再各写一份）。
    */
-  private async processFileWithMode(file: TFile, mode: ProcessingMode) {
+  private async processFileWithMode(file: TFile, mode: ProcessingMode, fromCapture = false) {
     const job = await this.jobService.submitFile(file, {
+      fromCapture,
       mode,
       language: this.settings.defaultLanguage,
       useCache: this.settings.enableCache !== false,
@@ -3319,17 +3381,20 @@ export default class VideoSummaryPlugin extends Plugin {
           return;
         }
       }
-      new Notice(
-        result.status === 'created'
-          ? tr('已捕获，开始处理', 'Captured; processing')
-          : tr('该来源已存在，开始重新处理', 'Already captured; processing again'),
-      );
       const requestedMode = (params.mode || '').trim() as ProcessingMode;
       const mode: ProcessingMode = ['summary', 'transcript-only', 'info-only'].includes(
         requestedMode,
       )
         ? requestedMode
         : this.settings.defaultMode;
+      // Not "processing" when it cannot start: the run below says what is missing instead.
+      if (!(await this.jobService.needsMissingBackend(file, mode))) {
+        new Notice(
+          result.status === 'created'
+            ? tr('已捕获，开始处理', 'Captured; processing')
+            : tr('该来源已存在，开始重新处理', 'Already captured; processing again'),
+        );
+      }
       const activeProcessing = this.captureProcessingLocks.get(result.entry.source_hash);
       if (activeProcessing) {
         new Notice(
@@ -3338,7 +3403,7 @@ export default class VideoSummaryPlugin extends Plugin {
         );
         return;
       }
-      const processing = this.processFileWithMode(file, mode).then(() => undefined);
+      const processing = this.processFileWithMode(file, mode, true).then(() => undefined);
       this.captureProcessingLocks.set(result.entry.source_hash, processing);
       try {
         await processing;
@@ -3589,21 +3654,23 @@ class VideoSummarySettingTab extends PluginSettingTab {
    */
   private renderConnection(containerEl: HTMLElement) {
     const { backend } = this.plugin;
-    const section = containerEl.createDiv({ cls: 'vs-settings-section vs-settings-connection' });
+    const section = containerEl.createDiv({ cls: `vs-settings-section ${CONNECTION_LINE_CLASS}` });
     const line = new Setting(section).setName(tr('连接', 'Connection'));
-    const body = containerEl.createDiv({ cls: 'vs-settings-connection-body' });
+    const body = containerEl.createDiv({ cls: CONNECTION_BODY_CLASS });
     const ready = () => backend.monitor.snapshot().status === 'online' || this.plugin.liteReady();
     if (this.connectionOpen === null) this.connectionOpen = !ready();
     const paint = () => {
       const snapshot = backend.monitor.snapshot();
+      // The settings page is English in a Japanese Obsidian: its status word is too.
       const word = tr(
-        `后端${statusWord(snapshot, this.plugin.liteReady())}`,
-        `Backend ${statusWord(snapshot, this.plugin.liteReady())}`,
+        `后端${statusWord(snapshot, this.plugin.liteReady(), 'settings')}`,
+        `Backend ${statusWord(snapshot, this.plugin.liteReady(), 'settings')}`,
       );
       const lite = this.plugin.settings.liteTierEnabled
         ? tr('轻量档开', 'light tier on')
         : tr('轻量档关', 'light tier off');
-      line.setDesc(`${word} · ${lite}`);
+      // The status word already says the light tier is ready: do not say it twice.
+      line.setDesc(/light tier|轻量档/.test(word) ? word : `${word} · ${lite}`);
     };
     paint();
     const off = backend.monitor.subscribe(() => {
@@ -3626,6 +3693,11 @@ class VideoSummarySettingTab extends PluginSettingTab {
       });
     });
     show();
+    this.openConnection = () => {
+      if (this.connectionOpen) return;
+      this.connectionOpen = true;
+      show();
+    };
 
     // 模型（两档共用，只填一把密钥就能用轻量档）在前，后端在后
     this.group(body, tr('模型', 'Model'));
@@ -3653,9 +3725,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
       (el) => rowName(el) === name,
     );
     if (!row) return;
-    for (let el = row.parentElement; el && el !== host; el = el.parentElement) {
-      if (el instanceof HTMLDetailsElement) el.open = true;
-    }
+    openFoldsAround(row, host, () => this.openConnection());
     // An instant jump: smooth scrolling does not run in a settings window without focus; the flash shows where it landed.
     row.scrollIntoView({ block: 'center' });
     row.removeClass('vs-setting-flash');
@@ -3666,6 +3736,9 @@ class VideoSummarySettingTab extends PluginSettingTab {
 
   /** Whether the writing style's text is open for editing. */
   private styleOpen = false;
+
+  /** Unfolds the model and backend settings under the connection line (set when it is drawn). */
+  private openConnection: () => void = () => undefined;
 
   /** 页头：标题 + 版本副行 + 后端状态（点一下测试连接） */
   private renderSettingsHeader(containerEl: HTMLElement) {
@@ -3688,13 +3761,14 @@ class VideoSummarySettingTab extends PluginSettingTab {
       dot.className = `vs-backend-dot ${statusClass(snapshot, this.plugin.liteReady())}`;
       const reason =
         snapshot.status === 'offline' && snapshot.diagnosis?.fault !== 'not-configured'
-          ? faultReason(snapshot.diagnosis, backend.endpoint())
+          ? faultReason(snapshot.diagnosis, backend.endpoint(), 'settings')
           : snapshot.status === 'starting'
-            ? snapshot.step || ''
+            ? snapshot.settingsStep || snapshot.step || ''
             : '';
+      // The settings page is English in a Japanese Obsidian: its status word is too.
       const word = tr(
-        `后端${statusWord(snapshot, this.plugin.liteReady())}`,
-        `Backend ${statusWord(snapshot, this.plugin.liteReady())}`,
+        `后端${statusWord(snapshot, this.plugin.liteReady(), 'settings')}`,
+        `Backend ${statusWord(snapshot, this.plugin.liteReady(), 'settings')}`,
       );
       label.setText(reason ? `${word} · ${reason}` : word);
     };
