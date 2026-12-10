@@ -14,6 +14,10 @@ export interface ViewState {
   /** 输入框草稿存在 state 里，切换笔记/重绘时不会把用户打了一半的内容清掉 */
   inputDraft: string;
   transcriptDraft: string;
+  /** Name of the subtitle file (.srt / .vtt / .txt) whose text is in the transcript field. */
+  transcriptFile?: string;
+  /** The text that file gave, to tell edits inside it from a different text pasted over it. */
+  transcriptFileText?: string;
   localFileDraft: string;
   tab: PanelTab;
   detail: DetailRef | null;

@@ -1,4 +1,4 @@
-import { fileTitle } from './fileTitle';
+import { bodyTitle, fileTitle } from './fileTitle';
 import { TFile, Vault, parseYaml, stringifyYaml } from 'obsidian';
 import { ProcessingResult, NoteMetadata, VideoInput, ProcessingMode } from '../types';
 import { SUPPORTED_PLATFORMS } from '../constants';
@@ -509,38 +509,7 @@ export class NoteProcessor {
    * 从正文中提取标题
    */
   private extractBodyTitle(body: string): string | null {
-    // 移除frontmatter部分
-    const bodyOnly = body.replace(/^---\n[\s\S]*?\n---\n/, '');
-
-    // 查找第一个标题（# 开头）
-    const titleMatch = bodyOnly.match(/^#\s+(.+)$/m);
-    if (titleMatch) {
-      return titleMatch[1].trim();
-    }
-
-    // 查找第一个二级标题（## 开头）
-    const h2Match = bodyOnly.match(/^##\s+(.+)$/m);
-    if (h2Match) {
-      return h2Match[1].trim();
-    }
-
-    // 查找第一个三级标题（### 开头）
-    const h3Match = bodyOnly.match(/^###\s+(.+)$/m);
-    if (h3Match) {
-      return h3Match[1].trim();
-    }
-
-    // 兜底：取正文第一行非空文本作为标题
-    const lines = bodyOnly
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0);
-    if (lines.length > 0) {
-      return lines[0].slice(0, 80);
-    }
-
-    // 如果没有找到标题，返回null
-    return null;
+    return bodyTitle(body);
   }
 
   /**

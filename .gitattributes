@@ -1,3 +1,5 @@
 # Windows launchers keep their CRLF line endings and the PowerShell script its BOM.
 backend/*.cmd -text
 backend/*.ps1 -text
+# Subtitle fixtures keep their exact bytes: CRLF, BOM, Shift_JIS and GBK are what the tests are about.
+tests/fixtures/subtitles/* -text

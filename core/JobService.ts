@@ -60,6 +60,7 @@ import { canReadScreen } from './VisualReader';
 import { screenNotesFor } from './ScreenPlacement';
 import { ClaimLocks, NoteChangedError, saveNoteRecord } from './NoteRecords';
 import { carriedOver, forkArtifactId, randomHex } from './RecordOwnership';
+import { titleFromSubtitleFile } from './SubtitleFile';
 export interface SubmitOptions {
   mode: ProcessingMode;
   language: SupportedLanguage;
@@ -267,6 +268,7 @@ export class JobService {
         awaitingWrite: options.previewBeforeWrite,
         lite: liteFlags[runnableDrafts.indexOf(draft)],
         waitsForModel: waitsForModel[runnableDrafts.indexOf(draft)],
+        subtitleFile: draft.subtitleFile,
       });
       queued += 1;
     }
@@ -510,6 +512,7 @@ export class JobService {
       return false;
     }
     try {
+      titleFromSubtitleFile(job.result, job);
       await this.persistArtifact(job, job.result);
       await this.applyResult(file, job.result, job.mode, job);
       await this.updateCourseProgressForFile(
@@ -856,6 +859,8 @@ export class JobService {
       // Some remote workers cannot abort an already-running job. Never persist
       // or write a late response after the local user has cancelled it.
       this.assertNotCancelled(job);
+      // A dropped subtitle file names a note whose result has no title (transcript-only).
+      titleFromSubtitleFile(result, job);
 
       if (job.awaitingWrite) {
         // Review gate: keep the result only in JobStore. No artifact,

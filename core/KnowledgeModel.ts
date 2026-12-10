@@ -291,6 +291,9 @@ function parseCueTranscript(text: string, sourceUrl: string): VideoSegment[] {
       index += 1;
     }
     const content = normalizeText(body.join(' '));
+    // Step back onto the line that ended this cue (the next timing line), also for an empty cue:
+    // skipping it here used to swallow the cue after every empty one.
+    index -= 1;
     if (!content) continue;
     const id = stableSegmentId(sourceUrl, timing.start, content, result.length);
     result.push({
@@ -302,7 +305,6 @@ function parseCueTranscript(text: string, sourceUrl: string): VideoSegment[] {
       timing_quality: 'exact',
       timestamp_url: buildTimestampUrl(sourceUrl, timing.start),
     });
-    index -= 1;
   }
   return dedupeRollingCues(result);
 }

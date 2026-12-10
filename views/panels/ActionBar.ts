@@ -13,6 +13,15 @@ import {
 import { platformLabel } from '../../core/NoteIndex';
 import { expandParts, isAbsoluteLocalPath, parseInput } from '../../core/InputParser';
 import { localFilesField } from '../../core/NoBackendPaths';
+import {
+  MAX_SUBTITLE_BYTES,
+  isSubtitleFileName,
+  keepsSubtitleText,
+  mayCarrySubtitles,
+  splitSubtitleFiles,
+  subtitleTitle,
+  subtitleTranscript,
+} from '../../core/SubtitleFile';
 import { revealNoBackendCard } from './NoBackendCard';
 import { FolderSelectModal } from '../../modals/FolderSelectModal';
 import {
@@ -171,23 +180,163 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
   });
 }
 
-/** 拖进来的本机文件只取文件名：后端（docker/n8n）只认 uploads 目录里的文件名 */
+/**
+ * 拖进来的本机文件只取文件名：后端（docker/n8n）只认 uploads 目录里的文件名。
+ * 字幕和文稿文件（.srt / .vtt / .txt）例外：在本机读出内容，填进「手动文稿」，轻量档不用后端就能处理。
+ * 从 Obsidian 文件列表拖来的库内字幕也一样；库内的音视频照旧不拦。
+ */
 function bindFileDrop(box: HTMLElement, ctx: ViewContext, input: HTMLTextAreaElement) {
   box.addEventListener('dragover', (event) => {
-    if (!event.dataTransfer?.types.includes('Files')) return;
+    if (!event.dataTransfer?.types.includes('Files') && !draggedVaultSubtitles(ctx).length) return;
     event.preventDefault();
     box.addClass('is-drop');
   });
   box.addEventListener('dragleave', () => box.removeClass('is-drop'));
   box.addEventListener('drop', (event) => {
     box.removeClass('is-drop');
-    const names = Array.from(event.dataTransfer?.files || [])
-      .map((file) => file.name)
-      .filter(Boolean);
-    if (names.length === 0) return;
+    const vaultSubtitles = draggedVaultSubtitles(ctx);
+    if (vaultSubtitles.length) {
+      event.preventDefault();
+      event.stopPropagation();
+      loadVaultSubtitles(ctx, vaultSubtitles, box);
+      return;
+    }
+    const files = Array.from(event.dataTransfer?.files || []).filter((file) => !!file.name);
+    if (files.length === 0) return;
     event.preventDefault();
-    appendFileNames(ctx, input, names);
+    takeFiles(ctx, input, files);
   });
+}
+
+/**
+ * The transcript field takes dropped subtitle files only (Finder or the vault's file list). Other
+ * drags (media, text) are not touched, so the field behaves as it did before for them.
+ */
+function bindSubtitleDrop(field: HTMLElement, ctx: ViewContext, input: HTMLTextAreaElement) {
+  const carriesSubtitles = (event: DragEvent) =>
+    draggedVaultSubtitles(ctx).length > 0 ||
+    mayCarrySubtitles(Array.from(event.dataTransfer?.items || []));
+  field.addEventListener('dragover', (event) => {
+    if (!carriesSubtitles(event)) return;
+    event.preventDefault();
+    field.addClass('is-drop');
+  });
+  field.addEventListener('dragleave', () => field.removeClass('is-drop'));
+  field.addEventListener('drop', (event) => {
+    field.removeClass('is-drop');
+    const vaultSubtitles = draggedVaultSubtitles(ctx);
+    const files = Array.from(event.dataTransfer?.files || []).filter((file) => !!file.name);
+    if (!vaultSubtitles.length && !files.some((file) => isSubtitleFileName(file.name))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (vaultSubtitles.length) {
+      loadVaultSubtitles(ctx, vaultSubtitles, field);
+      return;
+    }
+    takeFiles(ctx, input, files);
+  });
+}
+
+/** Subtitle files go into the transcript field; the rest are filled in by name, as before. */
+function takeFiles(ctx: ViewContext, input: HTMLTextAreaElement, files: File[]) {
+  const { subtitles, others } = splitSubtitleFiles(files);
+  if (others.length) {
+    appendFileNames(
+      ctx,
+      input,
+      others.map((file) => file.name),
+    );
+  }
+  if (subtitles.length) {
+    void loadSubtitleFile(
+      ctx,
+      subtitles.map((file) => ({
+        name: file.name,
+        size: file.size,
+        read: () => file.arrayBuffer(),
+      })),
+      input.closest('.video-summary-view'),
+    );
+  }
+}
+
+/** Subtitle files being dragged from Obsidian's own file list (not from Finder). */
+function draggedVaultSubtitles(ctx: ViewContext): TFile[] {
+  const drag = (ctx.plugin.app as unknown as { dragManager?: { draggable?: unknown } }).dragManager
+    ?.draggable as { type?: string; file?: unknown; files?: unknown[] } | null;
+  if (!drag) return [];
+  const files = drag.type === 'file' ? [drag.file] : drag.type === 'files' ? drag.files || [] : [];
+  return files.filter(
+    (file): file is TFile => file instanceof TFile && isSubtitleFileName(file.name),
+  );
+}
+
+function loadVaultSubtitles(ctx: ViewContext, files: TFile[], from: HTMLElement) {
+  void loadSubtitleFile(
+    ctx,
+    files.map((file) => ({
+      name: file.name,
+      size: file.stat.size,
+      read: () => ctx.plugin.app.vault.readBinary(file),
+    })),
+    from.closest('.video-summary-view'),
+  );
+}
+
+interface SubtitleSource {
+  name: string;
+  size: number;
+  read: () => Promise<ArrayBuffer>;
+}
+
+/** Reads one subtitle file into the transcript field; the field's label shows the file's name. */
+async function loadSubtitleFile(ctx: ViewContext, sources: SubtitleSource[], view: Element | null) {
+  const [source] = sources;
+  if (!source) return;
+  if (source.size > MAX_SUBTITLE_BYTES) {
+    new Notice(
+      tr(
+        `${source.name} 太大，不像字幕文件`,
+        `${source.name} is too large for a subtitle file`,
+        `${source.name} は字幕ファイルにしては大きすぎます`,
+      ),
+    );
+    return;
+  }
+  let text = '';
+  try {
+    text = subtitleTranscript(source.name, await source.read()).trim();
+  } catch (error) {
+    console.warn('[Video Summary] 读取字幕文件失败', source.name, error);
+  }
+  if (!text) {
+    new Notice(
+      tr(
+        `${source.name} 是空的或读不出来`,
+        `${source.name} is empty or cannot be read`,
+        `${source.name} は空か、読み込めません`,
+      ),
+    );
+    return;
+  }
+  ctx.state.transcriptDraft = text;
+  ctx.state.transcriptFile = source.name;
+  ctx.state.transcriptFileText = text;
+  ctx.state.advancedOpen = true;
+  // The transcript field sits low in the options, away from the Start at the top: put a Start
+  // under it (as Paste a transcript on the no-backend card does) and bring it into view.
+  ctx.state.pasteFromCard = true;
+  ctx.renderAll();
+  view?.querySelector('.vs-transcript-start')?.scrollIntoView({ block: 'center' });
+  if (sources.length > 1) {
+    new Notice(
+      tr(
+        `一次处理一个字幕文件，先用 ${source.name}`,
+        `One subtitle file at a time; using ${source.name}`,
+        `字幕ファイルは 1 つずつ処理します。${source.name} を使います`,
+      ),
+    );
+  }
 }
 
 function renderHeader(root: HTMLElement, ctx: ViewContext) {
@@ -639,10 +788,19 @@ function renderAdvanced(
   }
 
   const transcriptRow = container.createDiv({ cls: 'vs-field' });
-  transcriptRow.createEl('label', {
+  const transcriptLabel = transcriptRow.createEl('label', {
     text: tr('手动文稿', 'Manual transcript', '文字起こし（手動）'),
     cls: 'vs-field-label',
   });
+  // A dropped subtitle file: its name next to the label says where the text came from.
+  transcriptLabel.toggleClass('has-file', !!ctx.state.transcriptFile);
+  const fileTag = ctx.state.transcriptFile
+    ? transcriptLabel.createSpan({
+        cls: 'vs-field-file',
+        text: ctx.state.transcriptFile,
+        attr: { title: ctx.state.transcriptFile },
+      })
+    : null;
   const transcript = transcriptRow.createEl('textarea', {
     cls: 'vs-field-input vs-transcript-input',
     attr: {
@@ -655,8 +813,20 @@ function renderAdvanced(
     },
   });
   transcript.value = ctx.state.transcriptDraft;
+  // Once the options are open, a second subtitle file is dropped where the first one went.
+  bindSubtitleDrop(transcript, ctx, mainInput);
   transcript.addEventListener('input', () => {
     ctx.state.transcriptDraft = transcript.value;
+    // Emptied, or another text pasted over it: the file's name no longer belongs to this text.
+    if (
+      ctx.state.transcriptFile &&
+      !keepsSubtitleText(ctx.state.transcriptFileText || '', transcript.value)
+    ) {
+      ctx.state.transcriptFile = undefined;
+      ctx.state.transcriptFileText = undefined;
+      fileTag?.remove();
+      transcriptLabel.removeClass('has-file');
+    }
   });
 
   const localRow = container.createDiv({ cls: 'vs-field' });
@@ -826,6 +996,18 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
     return;
   }
 
+  // A dropped subtitle file names its note, instead of the first cue number of the SRT.
+  const subtitleFile = ctx.state.transcriptFile;
+  if (
+    subtitleFile &&
+    keepsSubtitleText(ctx.state.transcriptFileText || '', transcript) &&
+    drafts.length === 1 &&
+    drafts[0].source === 'transcript'
+  ) {
+    drafts[0].title = subtitleTitle(subtitleFile);
+    drafts[0].subtitleFile = subtitleFile;
+  }
+
   if (drafts.length > 50) {
     new Notice(tr('一次最多提交 50 条', 'At most 50 at a time', '一度に送れるのは 50 件までです'));
     return;
@@ -845,9 +1027,14 @@ async function submit(ctx: ViewContext, input: HTMLTextAreaElement, fields: Adva
   if (queued > 0) {
     input.value = away?.urls.join('\n') ?? '';
     fields.transcript.value = '';
+    // Clears the dropped file's name from the label; the extra Start under the field has done its job.
+    fields.transcript.dispatchEvent(new Event('input'));
+    fields.transcript.parentElement?.querySelector('.vs-transcript-start')?.remove();
     fields.localFile.value = localFilesField(away);
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = '';
+    ctx.state.transcriptFile = undefined;
+    ctx.state.transcriptFileText = undefined;
     ctx.state.localFileDraft = fields.localFile.value;
     input.dispatchEvent(new Event('input'));
     // 后端不在时已经有一条带“启动后端”的提示，不再叠一条“已提交”
@@ -892,10 +1079,8 @@ function pickLocalFiles(ctx: ViewContext, input: HTMLTextAreaElement) {
   picker.type = 'file';
   picker.multiple = true;
   picker.addEventListener('change', () => {
-    const names = Array.from(picker.files || [])
-      .map((file) => file.name)
-      .filter(Boolean);
-    if (names.length > 0) appendFileNames(ctx, input, names);
+    const files = Array.from(picker.files || []).filter((file) => !!file.name);
+    if (files.length > 0) takeFiles(ctx, input, files);
   });
   picker.click();
 }

@@ -28,7 +28,7 @@
 4. In the extension's **Settings**, enter your vault name, set **Main button** to **Summarize in Obsidian** and press **Save**.
 5. On a YouTube or Bilibili video with captions, press ⌘⇧S (Ctrl+Shift+S on Windows and Linux). The note appears in your vault. Bilibili's AI subtitles need you signed in to bilibili.com in that browser.
 
-**Have a transcript instead?** Run **Open the Video Summary side panel** from the command palette, paste the transcript into the box and press **Start**. To keep the video link in the note, put the link in the box and the transcript in **Options → Manual transcript**. A link on its own in the side panel needs the backend.
+**Have a transcript instead?** Run **Open the Video Summary side panel** from the command palette, paste the transcript into the box and press **Start**. To keep the video link in the note, put the link in the box and the transcript in **Options → Manual transcript**. A subtitle file (`.srt`, `.vtt` or `.txt`, from MacWhisper, whisper.cpp or a video editor) can be dropped on the box instead; its timestamps stay in the note. A link on its own in the side panel needs the backend.
 
 ### B. With the backend
 

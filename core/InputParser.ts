@@ -13,6 +13,8 @@ export interface JobDraft {
   platform?: string;
   /** JSON 模式下保留原始文本，走"从 webhook 结果建笔记"的路径 */
   rawJson?: string;
+  /** The transcript came from this dropped subtitle file (.srt / .vtt / .txt). */
+  subtitleFile?: string;
 }
 
 export interface ParseOptions {
