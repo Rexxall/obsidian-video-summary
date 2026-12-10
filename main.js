@@ -2104,6 +2104,10 @@ function fileTitle(title2) {
     (match, offset, text2) => cjkBefore(text2, offset) ? "\uFF1F" : ""
   ).replace(/\s*[/\\|]\s*/g, " - ").replace(/["<>*]/g, "").replace(/\s{2,}/g, " ").replace(/^[\s.-]+|[\s.]+$/g, "").trim();
 }
+function firstProseLine(body) {
+  const line = body.split(/\r?\n/).map((text2) => text2.trim()).find((text2) => text2.length > 0 && !text2.startsWith("<!--") && !text2.startsWith(">"));
+  return line ? line.slice(0, 80) : null;
+}
 
 // utils/SafeExternalUrl.ts
 function safeExternalHttpUrl(value) {
@@ -3235,6 +3239,7 @@ function parseCueTranscript(text2, sourceUrl) {
       index += 1;
     }
     const content = normalizeText2(body.join(" "));
+    index -= 1;
     if (!content) continue;
     const id = stableSegmentId(sourceUrl, timing.start, content, result.length);
     result.push({
@@ -3246,7 +3251,6 @@ function parseCueTranscript(text2, sourceUrl) {
       timing_quality: "exact",
       timestamp_url: buildTimestampUrl(sourceUrl, timing.start)
     });
-    index -= 1;
   }
   return dedupeRollingCues(result);
 }
@@ -3563,7 +3567,7 @@ function normalizeAttentionRanges(raw) {
 }
 function parseTimingLine(line) {
   const match = line.match(
-    /((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)\s*-->\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)/
+    /((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)\s*--?>\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)/
   );
   if (!match) return null;
   const start = parseClock(match[1]);
@@ -3576,6 +3580,7 @@ function parseClock(value) {
   if (parts3.some((part) => !Number.isFinite(part)) || parts3.length < 2 || parts3.length > 3) {
     return null;
   }
+  if (parts3[parts3.length - 1] >= 60 || parts3.length === 3 && parts3[1] >= 60) return null;
   if (parts3.length === 2) return parts3[0] * 60 + parts3[1];
   return parts3[0] * 3600 + parts3[1] * 60 + parts3[2];
 }
@@ -15356,6 +15361,42 @@ function overlayInset(view, overlay) {
   return Math.min(view.bottom - view.top, view.bottom - Math.max(overlay.top, view.top));
 }
 
+// core/SubtitleFile.ts
+var SUBTITLE_EXTENSION = /\.(srt|vtt|txt)$/i;
+var MAX_SUBTITLE_BYTES = 8 * 1024 * 1024;
+function isSubtitleFileName(name) {
+  return SUBTITLE_EXTENSION.test((name || "").trim());
+}
+function splitSubtitleFiles(files) {
+  const subtitles = [];
+  const others = [];
+  for (const file of files) (isSubtitleFileName(file.name) ? subtitles : others).push(file);
+  return { subtitles, others };
+}
+function subtitleTitle(name) {
+  const base = (name || "").split(/[\\/]/).pop() || "";
+  return base.replace(SUBTITLE_EXTENSION, "").trim() || base;
+}
+function decodeWith(label, bytes, fatal) {
+  try {
+    return new TextDecoder(label, { fatal }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+function decodeSubtitleBytes(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  let text2 = null;
+  if (bytes[0] === 255 && bytes[1] === 254) text2 = decodeWith("utf-16le", bytes, false);
+  else if (bytes[0] === 254 && bytes[1] === 255) text2 = decodeWith("utf-16be", bytes, false);
+  text2 ?? (text2 = decodeWith("utf-8", bytes, true) ?? decodeWith("shift_jis", bytes, true) ?? decodeWith("gb18030", bytes, false) ?? decodeWith("utf-8", bytes, false) ?? "");
+  return normalizeSubtitleText(text2);
+}
+function normalizeSubtitleText(text2) {
+  const body = text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2;
+  return body.split(String.fromCharCode(0)).join("").replace(/\r\n?/g, "\n");
+}
+
 // views/panels/NoBackendCard.ts
 var import_obsidian13 = require("obsidian");
 
@@ -17659,18 +17700,103 @@ function renderActionBar(container, ctx) {
 }
 function bindFileDrop(box, ctx, input) {
   box.addEventListener("dragover", (event) => {
-    if (!event.dataTransfer?.types.includes("Files")) return;
+    if (!event.dataTransfer?.types.includes("Files") && !draggedVaultSubtitles(ctx).length) return;
     event.preventDefault();
     box.addClass("is-drop");
   });
   box.addEventListener("dragleave", () => box.removeClass("is-drop"));
   box.addEventListener("drop", (event) => {
     box.removeClass("is-drop");
-    const names = Array.from(event.dataTransfer?.files || []).map((file) => file.name).filter(Boolean);
-    if (names.length === 0) return;
+    const vaultSubtitles = draggedVaultSubtitles(ctx);
+    if (vaultSubtitles.length) {
+      event.preventDefault();
+      event.stopPropagation();
+      void loadSubtitleFile(
+        ctx,
+        vaultSubtitles.map((file) => ({
+          name: file.name,
+          size: file.stat.size,
+          read: () => ctx.plugin.app.vault.readBinary(file)
+        }))
+      );
+      return;
+    }
+    const files = Array.from(event.dataTransfer?.files || []).filter((file) => !!file.name);
+    if (files.length === 0) return;
     event.preventDefault();
-    appendFileNames(ctx, input, names);
+    takeFiles(ctx, input, files);
   });
+}
+function takeFiles(ctx, input, files) {
+  const { subtitles, others } = splitSubtitleFiles(files);
+  if (others.length) {
+    appendFileNames(
+      ctx,
+      input,
+      others.map((file) => file.name)
+    );
+  }
+  if (subtitles.length) {
+    void loadSubtitleFile(
+      ctx,
+      subtitles.map((file) => ({
+        name: file.name,
+        size: file.size,
+        read: () => file.arrayBuffer()
+      }))
+    );
+  }
+}
+function draggedVaultSubtitles(ctx) {
+  const drag = ctx.plugin.app.dragManager?.draggable;
+  if (!drag) return [];
+  const files = drag.type === "file" ? [drag.file] : drag.type === "files" ? drag.files || [] : [];
+  return files.filter(
+    (file) => file instanceof import_obsidian16.TFile && isSubtitleFileName(file.name)
+  );
+}
+async function loadSubtitleFile(ctx, sources) {
+  const [source] = sources;
+  if (!source) return;
+  if (source.size > MAX_SUBTITLE_BYTES) {
+    new import_obsidian16.Notice(
+      tr(
+        `${source.name} \u592A\u5927\uFF0C\u4E0D\u50CF\u5B57\u5E55\u6587\u4EF6`,
+        `${source.name} is too large for a subtitle file`,
+        `${source.name} \u306F\u5B57\u5E55\u30D5\u30A1\u30A4\u30EB\u306B\u3057\u3066\u306F\u5927\u304D\u3059\u304E\u307E\u3059`
+      )
+    );
+    return;
+  }
+  let text2 = "";
+  try {
+    text2 = decodeSubtitleBytes(await source.read()).trim();
+  } catch (error) {
+    console.warn("[Video Summary] \u8BFB\u53D6\u5B57\u5E55\u6587\u4EF6\u5931\u8D25", source.name, error);
+  }
+  if (!text2) {
+    new import_obsidian16.Notice(
+      tr(
+        `${source.name} \u662F\u7A7A\u7684\u6216\u8BFB\u4E0D\u51FA\u6765`,
+        `${source.name} is empty or cannot be read`,
+        `${source.name} \u306F\u7A7A\u304B\u3001\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093`
+      )
+    );
+    return;
+  }
+  ctx.state.transcriptDraft = text2;
+  ctx.state.transcriptFile = source.name;
+  ctx.state.advancedOpen = true;
+  ctx.renderAll();
+  if (sources.length > 1) {
+    new import_obsidian16.Notice(
+      tr(
+        `\u4E00\u6B21\u5904\u7406\u4E00\u4E2A\u5B57\u5E55\u6587\u4EF6\uFF0C\u5148\u7528 ${source.name}`,
+        `One subtitle file at a time; using ${source.name}`,
+        `\u5B57\u5E55\u30D5\u30A1\u30A4\u30EB\u306F 1 \u3064\u305A\u3064\u51E6\u7406\u3057\u307E\u3059\u3002${source.name} \u3092\u4F7F\u3044\u307E\u3059`
+      )
+    );
+  }
 }
 function renderHeader(root, ctx) {
   const header = root.createDiv({ cls: "vs-header" });
@@ -18051,10 +18177,16 @@ function renderAdvanced(container, ctx, mainInput) {
     );
   }
   const transcriptRow = container.createDiv({ cls: "vs-field" });
-  transcriptRow.createEl("label", {
+  const transcriptLabel = transcriptRow.createEl("label", {
     text: tr("\u624B\u52A8\u6587\u7A3F", "Manual transcript", "\u6587\u5B57\u8D77\u3053\u3057\uFF08\u624B\u52D5\uFF09"),
     cls: "vs-field-label"
   });
+  transcriptLabel.toggleClass("has-file", !!ctx.state.transcriptFile);
+  const fileTag = ctx.state.transcriptFile ? transcriptLabel.createSpan({
+    cls: "vs-field-file",
+    text: ctx.state.transcriptFile,
+    attr: { title: ctx.state.transcriptFile }
+  }) : null;
   const transcript = transcriptRow.createEl("textarea", {
     cls: "vs-field-input vs-transcript-input",
     attr: {
@@ -18069,6 +18201,11 @@ function renderAdvanced(container, ctx, mainInput) {
   transcript.value = ctx.state.transcriptDraft;
   transcript.addEventListener("input", () => {
     ctx.state.transcriptDraft = transcript.value;
+    if (!transcript.value.trim() && ctx.state.transcriptFile) {
+      ctx.state.transcriptFile = void 0;
+      fileTag?.remove();
+      transcriptLabel.removeClass("has-file");
+    }
   });
   const localRow = container.createDiv({ cls: "vs-field" });
   localRow.createEl("label", {
@@ -18220,6 +18357,10 @@ async function submit(ctx, input, fields) {
     );
     return;
   }
+  const subtitleFile = ctx.state.transcriptFile;
+  if (subtitleFile && transcript && drafts.length === 1 && drafts[0].source === "transcript") {
+    drafts[0].title = subtitleTitle(subtitleFile);
+  }
   if (drafts.length > 50) {
     new import_obsidian16.Notice(tr("\u4E00\u6B21\u6700\u591A\u63D0\u4EA4 50 \u6761", "At most 50 at a time", "\u4E00\u5EA6\u306B\u9001\u308C\u308B\u306E\u306F 50 \u4EF6\u307E\u3067\u3067\u3059"));
     return;
@@ -18239,6 +18380,7 @@ async function submit(ctx, input, fields) {
     fields.localFile.value = localFilesField(away);
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = "";
+    ctx.state.transcriptFile = void 0;
     ctx.state.localFileDraft = fields.localFile.value;
     input.dispatchEvent(new Event("input"));
     if (!ctx.plugin.jobs.isHeld()) {
@@ -18279,8 +18421,8 @@ function pickLocalFiles(ctx, input) {
   picker.type = "file";
   picker.multiple = true;
   picker.addEventListener("change", () => {
-    const names = Array.from(picker.files || []).map((file) => file.name).filter(Boolean);
-    if (names.length > 0) appendFileNames(ctx, input, names);
+    const files = Array.from(picker.files || []).filter((file) => !!file.name);
+    if (files.length > 0) takeFiles(ctx, input, files);
   });
   picker.click();
 }
@@ -22531,11 +22673,7 @@ ${fieldLine}`;
     if (h3Match) {
       return h3Match[1].trim();
     }
-    const lines = bodyOnly.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
-    if (lines.length > 0) {
-      return lines[0].slice(0, 80);
-    }
-    return null;
+    return firstProseLine(bodyOnly);
   }
   /**
    * 根据video_title或正文标题重命名文件

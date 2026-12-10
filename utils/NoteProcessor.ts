@@ -1,4 +1,4 @@
-import { fileTitle } from './fileTitle';
+import { fileTitle, firstProseLine } from './fileTitle';
 import { TFile, Vault, parseYaml, stringifyYaml } from 'obsidian';
 import { ProcessingResult, NoteMetadata, VideoInput, ProcessingMode } from '../types';
 import { SUPPORTED_PLATFORMS } from '../constants';
@@ -530,17 +530,8 @@ export class NoteProcessor {
       return h3Match[1].trim();
     }
 
-    // 兜底：取正文第一行非空文本作为标题
-    const lines = bodyOnly
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0);
-    if (lines.length > 0) {
-      return lines[0].slice(0, 80);
-    }
-
-    // 如果没有找到标题，返回null
-    return null;
+    // 兜底：取正文第一行文字作为标题（跳过插件自己的注释标记和 callout 行）；没有就返回 null
+    return firstProseLine(bodyOnly);
   }
 
   /**

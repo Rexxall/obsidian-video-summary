@@ -25,3 +25,16 @@ export function fileTitle(title: string): string {
       .trim()
   );
 }
+
+/**
+ * The first line of a note body that reads as text, for naming a note that has no title: the
+ * plugin's own markers (<!-- … -->) and callout lines (> …) are skipped, so a transcript-only
+ * note is not renamed after "<!-- video-summary-transcript:start -->". Null when nothing is left.
+ */
+export function firstProseLine(body: string): string | null {
+  const line = body
+    .split(/\r?\n/)
+    .map((text) => text.trim())
+    .find((text) => text.length > 0 && !text.startsWith('<!--') && !text.startsWith('>'));
+  return line ? line.slice(0, 80) : null;
+}

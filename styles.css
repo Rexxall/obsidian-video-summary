@@ -1992,6 +1992,23 @@ body {
   color: var(--vs-mute);
   font-size: var(--font-ui-smaller);
 }
+.video-summary-view .vs-field-label.has-file {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.video-summary-view .vs-field-file {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.video-summary-view .vs-field-file::before {
+  content: '\00a0·\00a0';
+  color: var(--vs-mute);
+}
 :is(.video-summary-view, .vs-modal) .vs-field-input {
   width: 100%;
   font-size: var(--font-ui-smaller);
