@@ -2,6 +2,7 @@ import { VideoInput } from '../types';
 import { VideoUtils } from '../utils/VideoUtils';
 import { tr } from '../utils/i18n';
 import { detectPlatform } from './Platform';
+import { tidyPlayerTranscript } from './PlayerTranscript';
 
 export type DraftSource = 'url' | 'local-file' | 'transcript' | 'json';
 
@@ -87,7 +88,7 @@ export function parseInput(raw: string, options: ParseOptions = {}): JobDraft[] 
     ];
   }
 
-  const body = transcript || text;
+  const body = tidyPlayerTranscript(transcript || text);
   if (body) {
     return [
       {
@@ -201,7 +202,7 @@ function titleForTranscript(text: string): string {
 function buildInput(parts: { url?: string; transcript?: string; localFile?: string }): VideoInput {
   const input: VideoInput = {};
   if (parts.url) input.url = parts.url;
-  if (parts.transcript) input.transcript = parts.transcript;
+  if (parts.transcript) input.transcript = tidyPlayerTranscript(parts.transcript);
   if (parts.localFile) input.localFile = parts.localFile;
   return input;
 }
