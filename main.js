@@ -15648,6 +15648,9 @@ function backendEverWorked(saved) {
   const history = saved.history ?? [];
   return history.some((entry) => entry?.result === "success" && entry?.mode === "info-only");
 }
+function installUnfinished(state) {
+  return !!state.installerFolder && state.backendDirPath === state.installerFolder && state.docker === "running" && !state.hasContainer && !state.backendWorked;
+}
 function setupFactsOf(saved, hasBackend) {
   return {
     liteEnabled: saved.liteTierEnabled !== false,
@@ -17887,9 +17890,9 @@ function faultNextStep(diagnosis, endpoint, canStart) {
   switch (diagnosis?.fault) {
     case "not-configured":
       return tr(
-        "\u5230 \u8BBE\u7F6E \u2192 \u89C6\u9891\u603B\u7ED3 \u2192 \u540E\u7AEF \u91CC\u5B89\u88C5\u5E76\u542F\u52A8\u3002",
-        "Go to Settings \u2192 Video Summary \u2192 Backend to install and start it.",
-        "\u8A2D\u5B9A \u2192 Video Summary \u2192 Backend \u3067\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB\u3057\u3066\u8D77\u52D5\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+        "\u5230\u201C\u8BBE\u7F6E \u2192 Video Summary \u2192 \u8FDE\u63A5 \u2192 \u540E\u7AEF\u201D\u91CC\u5B89\u88C5\u5E76\u542F\u52A8\u3002",
+        "Go to Settings \u2192 Video Summary \u2192 Connection \u2192 Backend to install and start it.",
+        "Settings \u2192 Video Summary \u2192 Connection \u2192 Backend \u3067\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB\u3057\u3066\u8D77\u52D5\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     case "unreachable":
       if (canStart)
@@ -18052,7 +18055,12 @@ var _BackendHealthModal = class _BackendHealthModal extends import_obsidian15.Mo
     const reason = snapshot.status === "starting" ? snapshot.step || "" : snapshot.status === "offline" ? faultReason(diagnosis, endpoint) : "";
     if (reason) head.createSpan({ cls: "vs-health-reason", text: reason });
     const serviceDown = diagnosis?.fault === "unreachable" || diagnosis?.fault === "timeout";
-    const step2 = snapshot.status !== "offline" ? "" : backend.lastStartFailure || (backend.canStart() && diagnosis?.fault === "unreachable" ? tr(
+    const neverSetUp = this.plugin.jobService.backendNeverSetUp();
+    const step2 = neverSetUp ? tr(
+      "\u8FD8\u6CA1\u88C5\u540E\u7AEF\u3002\u6709\u5B57\u5E55\u7684 YouTube\u3001B \u7AD9\u89C6\u9891\u548C\u7C98\u8D34\u7684\u6587\u7A3F\u4E0D\u7528\u540E\u7AEF\uFF0C\u9009\u597D\u603B\u7ED3\u6A21\u578B\u5C31\u80FD\u5904\u7406\uFF1B\u522B\u7684\u89C6\u9891\u548C\u672C\u5730\u6587\u4EF6\u8981\u5148\u5728\u8BBE\u7F6E\u91CC\u88C5\u540E\u7AEF\u3002",
+      "No backend is installed. YouTube and Bilibili videos with captions and pasted transcripts need none: choose a summary model and they run. Other videos and local files need the backend, set up in Settings.",
+      "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306F\u307E\u3060\u3042\u308A\u307E\u305B\u3093\u3002\u5B57\u5E55\u306E\u3042\u308B YouTube\u30FBBilibili \u306E\u52D5\u753B\u3068\u8CBC\u308A\u4ED8\u3051\u305F\u6587\u5B57\u8D77\u3053\u3057\u306F\u3001\u8981\u7D04\u30E2\u30C7\u30EB\u3092\u9078\u3079\u3070\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306A\u3057\u3067\u51E6\u7406\u3067\u304D\u307E\u3059\u3002\u307B\u304B\u306E\u52D5\u753B\u3084\u624B\u5143\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u306F\u3001\u8A2D\u5B9A\u3067\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u7528\u610F\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+    ) : snapshot.status !== "offline" ? "" : backend.lastStartFailure || (backend.canStart() && diagnosis?.fault === "unreachable" ? tr(
       "\u201C\u542F\u52A8\u540E\u7AEF\u201D\u4F1A\u6253\u5F00 Docker \u5E76\u542F\u52A8\u5DF2\u88C5\u597D\u7684\u540E\u7AEF\u5BB9\u5668\uFF0C\u4E0D\u4E0B\u8F7D\u4E5F\u4E0D\u66F4\u65B0\u4EFB\u4F55\u4E1C\u897F\u3002",
       "Start backend opens Docker and starts the backend container that is already installed. It downloads and updates nothing.",
       "\u300C\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5\u300D\u306F Docker \u3092\u958B\u304D\u3001\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB\u6E08\u307F\u306E\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30B3\u30F3\u30C6\u30CA\u3092\u8D77\u52D5\u3057\u307E\u3059\u3002\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9\u3084\u66F4\u65B0\u306F\u3057\u307E\u305B\u3093\u3002"
@@ -18116,7 +18124,17 @@ var _BackendHealthModal = class _BackendHealthModal extends import_obsidian15.Mo
       "click",
       fire(() => backend.monitor.check())
     );
-    if (backend.canStart() && snapshot.status !== "online") {
+    if (neverSetUp) {
+      const setUp = actions.createEl("button", {
+        cls: "mod-cta",
+        text: tr("\u53BB\u8BBE\u7F6E", "Open settings", "\u8A2D\u5B9A\u3092\u958B\u304F"),
+        attr: { type: "button" }
+      });
+      setUp.addEventListener("click", () => {
+        this.close();
+        this.plugin.openSettingsPage();
+      });
+    } else if (backend.canStart() && snapshot.status !== "online") {
       const start = actions.createEl("button", {
         cls: "mod-cta",
         text: snapshot.status === "starting" ? tr("\u542F\u52A8\u4E2D\u2026", "Starting\u2026", "\u8D77\u52D5\u4E2D\u2026") : tr("\u542F\u52A8\u540E\u7AEF", "Start backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u3092\u8D77\u52D5"),
@@ -21141,9 +21159,9 @@ function nextStep(diagnosis, platform) {
     case "speech-off":
       return {
         text: tr(
-          "\u8D34\u4E00\u4EFD\u6587\u7A3F\uFF1B\u6216\u8005\u5728\u540E\u7AEF\u6587\u4EF6\u5939\u8FD0\u884C ./vs-backend.sh keys \u586B\u4E0A\u8BED\u97F3\u8F6C\u5199\u5BC6\u94A5\uFF0C\u4EE5\u540E\u6CA1\u5B57\u5E55\u7684\u89C6\u9891\u4E5F\u80FD\u8F6C\u5199\u3002",
-          "Paste a transcript, or run ./vs-backend.sh keys in the backend folder and add a speech-to-text key so videos without subtitles get transcribed.",
-          "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u308B\u304B\u3001\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u30D5\u30A9\u30EB\u30C0\u3067 ./vs-backend.sh keys \u3092\u5B9F\u884C\u3057\u3066\u97F3\u58F0\u8A8D\u8B58\u306E\u30AD\u30FC\u3092\u8FFD\u52A0\u3059\u308B\u3068\u3001\u5B57\u5E55\u306E\u306A\u3044\u52D5\u753B\u3082\u6587\u5B57\u8D77\u3053\u3057\u3067\u304D\u307E\u3059\u3002"
+          "\u8D34\u4E00\u4EFD\u6587\u7A3F\uFF1B\u6216\u8005\u5728\u201C\u8BBE\u7F6E \u2192 Video Summary \u2192 \u8FDE\u63A5 \u2192 \u6A21\u578B\u201D\u91CC\u6DFB\u4E0A\u8BED\u97F3\u8F6C\u5199\u5BC6\u94A5\uFF08\u7845\u57FA\u6D41\u52A8\uFF0C\u4F59\u989D\u4E0D\u80FD\u4E3A 0\uFF09\uFF0C\u4EE5\u540E\u6CA1\u5B57\u5E55\u7684\u89C6\u9891\u4E5F\u80FD\u8F6C\u5199\u3002\u7528\u542F\u52A8\u811A\u672C\u88C5\u7684\u540E\u7AEF\uFF0C\u5728\u5B83\u7684\u6587\u4EF6\u5939\u8FD0\u884C ./vs-backend.sh keys\u3002",
+          "Paste a transcript, or add a speech-to-text key (SiliconFlow, with a balance above 0) in Settings \u2192 Video Summary \u2192 Connection \u2192 Model so videos without subtitles get transcribed. For a backend set up with the start script, run ./vs-backend.sh keys in its folder.",
+          "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8CBC\u308A\u4ED8\u3051\u308B\u304B\u3001Settings \u2192 Video Summary \u2192 Connection \u2192 Model \u3067\u97F3\u58F0\u8A8D\u8B58\u306E\u30AD\u30FC\uFF08SiliconFlow\u3002\u6B8B\u9AD8\u304C 0 \u3060\u3068\u4F7F\u3048\u307E\u305B\u3093\uFF09\u3092\u8FFD\u52A0\u3059\u308B\u3068\u3001\u5B57\u5E55\u306E\u306A\u3044\u52D5\u753B\u3082\u6587\u5B57\u8D77\u3053\u3057\u3067\u304D\u307E\u3059\u3002\u8D77\u52D5\u30B9\u30AF\u30EA\u30D7\u30C8\u3067\u5165\u308C\u305F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306F\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u3067 ./vs-backend.sh keys \u3092\u5B9F\u884C\u3057\u307E\u3059\u3002"
         ),
         action: "paste"
       };
@@ -28595,7 +28613,15 @@ function drawBackend(root, host, redraw) {
     drawProgress(root, host);
     return;
   }
-  if (!plugin.hasBackend() && installer.supported()) {
+  const facts = installer.facts();
+  const unfinished = installer.supported() && installUnfinished({
+    installerFolder: installer.backendDir(),
+    backendDirPath: (plugin.settings.backendDirPath || "").trim(),
+    docker: facts?.docker,
+    hasContainer: !!facts?.container,
+    backendWorked: backendEverWorked(plugin.settings)
+  });
+  if (!plugin.hasBackend() && installer.supported() || unfinished) {
     drawFirstRun(root, host, redraw);
     return;
   }
@@ -33097,6 +33123,13 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
       name: tr("\u6253\u5F00\u89C6\u9891\u603B\u7ED3\u4FA7\u680F", "Open the Video Summary side panel"),
       callback: () => {
         void this.activateView();
+      }
+    });
+    this.addCommand({
+      id: "open-example-note",
+      name: tr("\u6253\u5F00\u793A\u4F8B\u7B14\u8BB0", "Open the example note", "\u30B5\u30F3\u30D7\u30EB\u30CE\u30FC\u30C8\u3092\u958B\u304F"),
+      callback: () => {
+        void this.openDemoNote();
       }
     });
     this.addCommand({
