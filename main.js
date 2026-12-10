@@ -14799,6 +14799,7 @@ function buildNotePrompt(input) {
   const contentType = metadata.content_type || "auto";
   const assessAttention = metadata.attention_assessment !== false;
   const makeLearning = metadata.generate_learning === true;
+  const quizQuestions = makeLearning && metadata.quiz_questions === true;
   const style = String(metadata.note_style || "").trim().slice(0, 4e3);
   const images = (Array.isArray(metadata.note_images) ? metadata.note_images : []).filter(function(image) {
     if (!image || typeof image.url !== "string") return false;
@@ -14922,7 +14923,11 @@ function buildNotePrompt(input) {
       '- attention: {"action":"watch, skim or skip","score":0 to 1,"confidence":0 to 1,"rationale":"one sentence","information_density":0 to 1,"originality":0 to 1,"actionability":0 to 1,"promotional_ratio":0 to 1,"evidence_segment_ids":[],"limitations":[]}.'
     );
   }
-  if (makeLearning) {
+  if (quizQuestions) {
+    lines.push(
+      '- learning: {"flashcards":[{"front":"...","back":"...","evidence_segment_ids":[]}],"questions":[{"prompt":"...","answer":"...","evidence_segment_ids":["one id"]}],"feynman_prompts":[]}, 3 to 8 cards and exactly 3 questions, ids only from the transcript. Each question asks why, how, or for an example the video gives, never a definition copied from a heading; it is answered in one or two sentences, without choices. Its evidence_segment_ids holds the id of the line whose words answer it' + (timed ? ", a line that has a time." : ".")
+    );
+  } else if (makeLearning) {
     lines.push(
       '- learning: {"flashcards":[{"front":"...","back":"...","evidence_segment_ids":[]}],"questions":[],"feynman_prompts":[]}, 3 to 8 cards, ids only from the transcript.'
     );
@@ -15162,6 +15167,25 @@ function pageVideoDetails(params) {
 function str(value) {
   return typeof value === "string" && value.trim() ? value.trim() : void 0;
 }
+var LITE_QUESTIONS = 3;
+function keepGroundedQuestions(learning, segments) {
+  if (!learning || typeof learning !== "object" || Array.isArray(learning)) return learning;
+  const raw = learning.questions;
+  if (!Array.isArray(raw)) return learning;
+  const timed = segments.some((segment) => segment.start !== null);
+  const usable = new Set(
+    segments.filter((segment) => !timed || segment.start !== null).map((segment) => segment.id)
+  );
+  const questions = raw.map((question) => {
+    if (!question || typeof question !== "object") return null;
+    const record = question;
+    const ids = Array.isArray(record.evidence_segment_ids) ? record.evidence_segment_ids.filter(
+      (id) => typeof id === "string" && usable.has(id)
+    ) : [];
+    return ids.length ? { ...record, evidence_segment_ids: ids } : null;
+  }).filter(Boolean).slice(0, LITE_QUESTIONS);
+  return { ...learning, questions };
+}
 async function runLiteJob(deps, input, mode, language2, report, signal, meta = {}) {
   const sourceUrl = input.url || input.sourceUrl || "";
   const base = { transcript_source: "provided_transcript" };
@@ -15201,6 +15225,7 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
         content_type: input.contentType || "auto",
         attention_assessment: input.attentionAssessment !== false,
         generate_learning: input.generateLearning === true,
+        ...input.generateLearning === true ? { quiz_questions: true } : {},
         ...deps.noteStyle?.trim() ? {
           note_style: fillNoteStyle(deps.noteStyle, {
             channel: meta.author,
@@ -15220,6 +15245,9 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
       video_segments: payload.video_segments,
       timing_quality: timing
     });
+    if (input.generateLearning === true && json.learning !== void 0) {
+      payload.learning = keepGroundedQuestions(json.learning, segments);
+    }
     base.note = str(json.note);
     base.summary = str(json.summary);
     base.note_title = str(json.note_title);
@@ -30375,6 +30403,19 @@ function clone3(value) {
 
 // views/LearningReviewModal.ts
 var import_obsidian33 = require("obsidian");
+
+// views/learningGrading.ts
+function questionGrading(item) {
+  return item.choices?.length ? "choice" : "self";
+}
+function answersMatch(actual, expected) {
+  return normalizeAnswer(actual) === normalizeAnswer(expected);
+}
+function normalizeAnswer(value) {
+  return String(value || "").normalize("NFKC").trim().replace(/^[A-HＡ-Ｈ][.、:：)\]]\s*/i, "").replace(/\s+/g, " ").toLocaleLowerCase();
+}
+
+// views/LearningReviewModal.ts
 var LearningReviewModal = class extends import_obsidian33.Modal {
   constructor(app, options) {
     super(app);
@@ -30549,33 +30590,26 @@ var LearningReviewModal = class extends import_obsidian33.Modal {
     correct.addEventListener("click", () => void this.record(item, item.answer, true));
   }
   renderQuestion(container, item) {
-    if (item.choices?.length) {
-      const choices = container.createDiv({ cls: "vs-learning-review-choices" });
-      item.choices.forEach((choice) => {
-        const label = choices.createEl("label", { cls: "vs-learning-review-choice" });
-        const input = label.createEl("input", {
-          attr: {
-            type: "radio",
-            name: `learning-${item.item_id}`,
-            value: choice
-          }
-        });
-        input.checked = this.selectedAnswer === choice;
-        input.addEventListener("change", () => {
-          this.selectedAnswer = choice;
-        });
-        label.createSpan({ text: choice });
-      });
-    } else {
-      const input = container.createEl("textarea", {
-        cls: "vs-learning-review-textarea",
-        attr: { placeholder: tr("\u5199\u4E0B\u4F60\u7684\u7B54\u6848\u2026", "Write your answer\u2026"), rows: "4" }
-      });
-      input.value = this.selectedAnswer;
-      input.addEventListener("input", () => {
-        this.selectedAnswer = input.value;
-      });
+    if (questionGrading(item) === "self") {
+      this.renderShortAnswer(container, item);
+      return;
     }
+    const choices = container.createDiv({ cls: "vs-learning-review-choices" });
+    (item.choices || []).forEach((choice) => {
+      const label = choices.createEl("label", { cls: "vs-learning-review-choice" });
+      const input = label.createEl("input", {
+        attr: {
+          type: "radio",
+          name: `learning-${item.item_id}`,
+          value: choice
+        }
+      });
+      input.checked = this.selectedAnswer === choice;
+      input.addEventListener("change", () => {
+        this.selectedAnswer = choice;
+      });
+      label.createSpan({ text: choice });
+    });
     this.renderConfidence(container);
     const submit2 = container.createEl("button", {
       text: tr("\u63D0\u4EA4\u7B54\u6848", "Submit answer"),
@@ -30590,6 +30624,50 @@ var LearningReviewModal = class extends import_obsidian33.Modal {
       }
       void this.record(item, answer, answersMatch(answer, item.answer));
     });
+  }
+  /**
+   * A short answer is not compared as text: the reader writes (or just thinks of) an answer,
+   * sees the model answer, and says whether they had it.
+   */
+  renderShortAnswer(container, item) {
+    if (!this.revealed) {
+      const input = container.createEl("textarea", {
+        cls: "vs-learning-review-textarea",
+        attr: { placeholder: tr("\u5199\u4E0B\u4F60\u7684\u7B54\u6848\u2026", "Write your answer\u2026"), rows: "4" }
+      });
+      input.value = this.selectedAnswer;
+      input.addEventListener("input", () => {
+        this.selectedAnswer = input.value;
+      });
+      const reveal = container.createEl("button", {
+        text: tr("\u663E\u793A\u7B54\u6848", "Show answer"),
+        cls: "mod-cta",
+        attr: { type: "button" }
+      });
+      reveal.addEventListener("click", () => {
+        this.revealed = true;
+        this.render();
+      });
+      return;
+    }
+    const written = this.selectedAnswer.trim();
+    if (written) {
+      container.createDiv({ text: written, cls: "vs-learning-review-mine" });
+    }
+    container.createDiv({ text: item.answer, cls: "vs-learning-review-answer" });
+    this.renderConfidence(container);
+    const actions = container.createDiv({ cls: "vs-learning-review-actions" });
+    const missed = actions.createEl("button", {
+      text: tr("\u6CA1\u7B54\u51FA\u6765", "I missed it"),
+      attr: { type: "button" }
+    });
+    const got = actions.createEl("button", {
+      text: tr("\u7B54\u51FA\u6765\u4E86", "I got it"),
+      cls: "mod-cta",
+      attr: { type: "button" }
+    });
+    missed.addEventListener("click", () => void this.record(item, written, false));
+    got.addEventListener("click", () => void this.record(item, written, true));
   }
   renderConfidence(container) {
     const row = container.createEl("label", { cls: "vs-learning-review-confidence" });
@@ -30768,12 +30846,6 @@ function selectReviewItems(items, sidecar, mode, at2) {
     const rightDue = rightProgress?.due_at || "";
     return leftDue.localeCompare(rightDue) || left.item_id.localeCompare(right.item_id);
   });
-}
-function answersMatch(actual, expected) {
-  return normalizeAnswer(actual) === normalizeAnswer(expected);
-}
-function normalizeAnswer(value) {
-  return String(value || "").normalize("NFKC").trim().replace(/^[A-HＡ-Ｈ][.、:：)\]]\s*/i, "").replace(/\s+/g, " ").toLocaleLowerCase();
 }
 function progressMessage(progress, state) {
   const due = new Date(progress.due_at).toLocaleString();
