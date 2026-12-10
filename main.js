@@ -5409,6 +5409,7 @@ var DEFAULT_SETTINGS = {
   autoRouteContent: true,
   attentionAssessmentEnabled: true,
   generateLearningArtifacts: false,
+  learningSelfTestQuestions: false,
   readerQuoteTemplate: "",
   // only an edited format is stored; '' is the default
   aiModel: BACKEND_DEFAULT_MODEL_LABEL,
@@ -14846,7 +14847,8 @@ function buildNotePrompt(input) {
     return time + "(" + segment.id + ") " + segment.text;
   }).join("\n") : transcript;
   const lines = [
-    "// " + MARKER,
+    // Notes with self-test questions carry their own marker; every other prompt keeps V6 as it was.
+    "// " + (quizQuestions ? MARKER + "+quiz-1" : MARKER),
     "Write a note about this video in " + lang.name + ". Every heading, callout title and table header is in " + lang.name + " too.",
     "",
     "Title: " + (input.title || "(none)"),
@@ -15168,6 +15170,7 @@ function str(value) {
   return typeof value === "string" && value.trim() ? value.trim() : void 0;
 }
 var LITE_QUESTIONS = 3;
+var SELF_TEST_PROMPT_SUFFIX = "+quiz-1";
 function keepGroundedQuestions(learning, segments) {
   if (!learning || typeof learning !== "object" || Array.isArray(learning)) return learning;
   const raw = learning.questions;
@@ -15203,6 +15206,7 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
     })
   );
   const timing = segments.some((segment) => segment.start !== null) ? "exact" : "none";
+  const selfTest = input.generateLearning === true && deps.selfTestQuestions === true;
   if (segments.length === 0)
     throw new Error(tr("\u6587\u7A3F\u662F\u7A7A\u7684", "The transcript is empty", "\u6587\u5B57\u8D77\u3053\u3057\u304C\u7A7A\u3067\u3059"));
   base.video_transcript = transcriptText(segments);
@@ -15225,7 +15229,7 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
         content_type: input.contentType || "auto",
         attention_assessment: input.attentionAssessment !== false,
         generate_learning: input.generateLearning === true,
-        ...input.generateLearning === true ? { quiz_questions: true } : {},
+        ...selfTest ? { quiz_questions: true } : {},
         ...deps.noteStyle?.trim() ? {
           note_style: fillNoteStyle(deps.noteStyle, {
             channel: meta.author,
@@ -15245,7 +15249,7 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
       video_segments: payload.video_segments,
       timing_quality: timing
     });
-    if (input.generateLearning === true && json.learning !== void 0) {
+    if (selfTest && json.learning !== void 0) {
       payload.learning = keepGroundedQuestions(json.learning, segments);
     }
     base.note = str(json.note);
@@ -15258,7 +15262,7 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
     sourceUrl,
     model: deps.model,
     processingDepth: input.processingDepth,
-    promptVersion: promptVersionFor(deps.noteStyle),
+    promptVersion: promptVersionFor(deps.noteStyle) + (selfTest ? SELF_TEST_PROMPT_SUFFIX : ""),
     requestedContentType: input.contentType,
     autoRoute: input.autoRoute
   });
@@ -17642,6 +17646,19 @@ function renderActionBar(container, ctx) {
   const learnBox = learn.createEl("input", { attr: { type: "checkbox" } });
   learnBox.checked = ctx.plugin.settings.generateLearningArtifacts;
   learn.createSpan({ text: tr("\u5B66\u4E60\u5361", "Learning cards", "\u5B66\u7FD2\u30AB\u30FC\u30C9") });
+  if (ctx.plugin.settings.generateLearningArtifacts) {
+    const quiz = controls.createEl("label", { cls: "vs-check" });
+    const quizBox = quiz.createEl("input", { attr: { type: "checkbox" } });
+    quizBox.checked = ctx.plugin.settings.learningSelfTestQuestions;
+    quiz.createSpan({ text: tr("\u7B80\u7B54\u9898", "Short answers", "\u8A18\u8FF0\u554F\u984C") });
+    quizBox.addEventListener(
+      "change",
+      fire(async () => {
+        ctx.plugin.settings.learningSelfTestQuestions = quizBox.checked;
+        await ctx.plugin.saveSettings();
+      })
+    );
+  }
   learnBox.addEventListener(
     "change",
     fire(async () => {
@@ -26054,7 +26071,8 @@ ${buildInsertionContent(result)}`
           chat: kitChat(this.plugin.ai, slot, aiLang()),
           model: slot.model,
           noteStyle: editableText(settings, "noteStyle"),
-          images
+          images,
+          selfTestQuestions: settings.learningSelfTestQuestions === true
         },
         job.input,
         job.mode,
@@ -31772,6 +31790,8 @@ var SETTINGS_SEARCH_TERMS = [
   "Worth watching?",
   "\u751F\u6210\u5B66\u4E60\u7EC3\u4E60",
   "Generate learning exercises",
+  "\u540C\u65F6\u51FA\u4E09\u9053\u7B80\u7B54\u9898",
+  "Also three short-answer questions",
   "\u5904\u7406\u6A21\u578B",
   "Model",
   "\u8BF7\u6C42\u8D85\u65F6\u65F6\u95F4",
@@ -35806,9 +35826,23 @@ Suggestion: ${res.hint}`) : "";
       (toggle) => toggle.setValue(this.plugin.settings.generateLearningArtifacts).onChange(async (value) => {
         this.plugin.settings.generateLearningArtifacts = value;
         this.plugin.api.setAnalysisDefaults({ generateLearning: value });
+        selfTest.settingEl.toggle(value);
         await this.plugin.saveSettings();
       })
     );
+    const selfTest = new import_obsidian35.Setting(section3).setName(tr("\u540C\u65F6\u51FA\u4E09\u9053\u7B80\u7B54\u9898", "Also three short-answer questions")).setDesc(
+      tr(
+        "\u8F7B\u91CF\u6863\uFF1A\u6BCF\u9053\u9898\u6307\u5411\u56DE\u7B54\u5B83\u7684\u90A3\u4E00\u53E5\uFF0C\u590D\u4E60\u65F6\u5148\u770B\u7B54\u6848\u518D\u81EA\u5DF1\u5224\u5BF9\u9519\u3002",
+        "Light tier: each points to the line that answers it; in review you see the answer, then mark yourself."
+      )
+    ).addToggle(
+      (toggle) => toggle.setValue(this.plugin.settings.learningSelfTestQuestions).onChange(async (value) => {
+        this.plugin.settings.learningSelfTestQuestions = value;
+        await this.plugin.saveSettings();
+      })
+    );
+    selfTest.settingEl.addClass("vs-setting-sub");
+    selfTest.settingEl.toggle(this.plugin.settings.generateLearningArtifacts);
     new import_obsidian35.Setting(section3).setName(tr("\u5904\u7406\u6A21\u578B", "Model")).setDesc(
       tr(
         `\u7531\u540E\u7AEF .env \u91CC\u7684 VS_CHAT_MODEL \u51B3\u5B9A\uFF0C\u6240\u6709\u603B\u7ED3\u6B65\u9AA4\u5171\u7528\u4E00\u4E2A\u6A21\u578B\u3002\u4E0A\u6B21\u68C0\u67E5\uFF1A${this.plugin.settings.aiModel || "\u8FD8\u6CA1\u68C0\u67E5"}\u3002\u6362\u6A21\u578B\uFF1A\u63D2\u4EF6\u88C5\u7684\u540E\u7AEF\u5728\u672C\u9875\u9876\u90E8\u7684\u201C\u6A21\u578B\u201D\u91CC\u6539\uFF1B\u5176\u4ED6\u540E\u7AEF\u6539 .env\uFF0C\u518D\u8FD0\u884C\u4E00\u6B21\u542F\u52A8\u811A\u672C\u3002`,
