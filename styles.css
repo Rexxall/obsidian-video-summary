@@ -1750,11 +1750,21 @@ body {
   font-size: var(--font-ui-smaller);
   max-width: 100%;
 }
-/* The state word sets the line's min-content, so Start backend wraps before the word is cut;
-   only a panel narrower than the word alone ends it with an ellipsis. */
+/* The state word sets the line's min-content, so Start backend wraps before the word is cut.
+   A word in two parts ("not set up · light tier ready") goes onto a second line at the dot when
+   one line is too narrow; only a part wider than the panel ends with an ellipsis. */
 .video-summary-view button.vs-backend-line .vs-backend-word {
   flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.3em;
   min-width: 0;
+  overflow: hidden;
+  text-align: left;
+}
+.video-summary-view button.vs-backend-line .vs-backend-part {
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -250,7 +250,13 @@ function renderBackendLine(root: HTMLElement, ctx: ViewContext) {
         : snapshot.status === 'starting'
           ? snapshot.step || ''
           : '';
-    label.setText(word);
+    // "Backend not set up · light tier ready" breaks at the dot when the panel is too narrow
+    // for one line, instead of losing its end.
+    label.empty();
+    const parts = word.split(' · ');
+    parts.forEach((part, i) =>
+      label.createSpan({ cls: 'vs-backend-part', text: i < parts.length - 1 ? `${part} ·` : part }),
+    );
     because.setText(reason ? `· ${reason}` : '');
     because.toggle(!!reason);
     const text = reason ? `${word} · ${reason}` : word;
