@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+- **AI model picker.** A model you pick from the list is saved, so Test and requests use the model the menu shows. With no model chosen the menu says _Choose a model_; for Claude Code, Codex and Antigravity on this computer it says _Use the CLI's default_, and the program keeps choosing its own model as before. Opening settings never changes a saved model. Gemini through Antigravity (agy) on this computer is now one of the services that need no key (desktop only).
 - **Settings open on a sample note.** The page starts with one line of how the connection stands (model and backend settings fold under it until something needs fixing) and a sample video note. Click a part of the note (properties, the "worth watching" line, frames, timestamps, quotes) and the page jumps to the setting behind it; the note follows your changes as you make them. The written text depends on the model, so it is marked as an illustration.
 - **Settings are grouped by what you are deciding:** what notes say, where they go and how they open, the Ithaca theme, and Advanced. Nothing was removed; timeouts, parallelism, cache and the browser extension moved into Advanced.
 - **The writing style folds to one line** ("Ithaca notebook preset, edited") until you click **Edit**.

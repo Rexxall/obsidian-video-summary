@@ -21457,6 +21457,8 @@ var en = {
   allCount: (n, ago2) => `All \xB7 ${n} \xB7 ${ago2}`,
   manual: "Type a model name\u2026",
   manualPh: "model-id",
+  noModel: "Choose a model",
+  cliDefault: "Use the CLI's default",
   refresh: "Refresh list",
   cheap: "cheap",
   balanced: "balanced",
@@ -21500,6 +21502,8 @@ var zh = {
   all: "\u5168\u90E8",
   allCount: (n, ago2) => `\u5168\u90E8 \xB7 ${n} \u4E2A \xB7 ${ago2}`,
   manual: "\u624B\u52A8\u8F93\u5165\u6A21\u578B\u540D\u2026",
+  noModel: "\u9009\u62E9\u6A21\u578B",
+  cliDefault: "\u7528 CLI \u81EA\u5DF1\u7684\u9ED8\u8BA4",
   refresh: "\u5237\u65B0\u5217\u8868",
   cheap: "\u4FBF\u5B9C",
   balanced: "\u5747\u8861",
@@ -21543,6 +21547,8 @@ var ja = {
   all: "\u3059\u3079\u3066",
   allCount: (n, ago2) => `\u3059\u3079\u3066 \xB7 ${n} \u4EF6 \xB7 ${ago2}`,
   manual: "\u30E2\u30C7\u30EB\u540D\u3092\u5165\u529B\u2026",
+  noModel: "\u30E2\u30C7\u30EB\u3092\u9078\u629E",
+  cliDefault: "CLI \u306E\u65E2\u5B9A\u3092\u4F7F\u3046",
   refresh: "\u4E00\u89A7\u3092\u66F4\u65B0",
   cheap: "\u5B89\u3044",
   balanced: "\u30D0\u30E9\u30F3\u30B9",
@@ -26041,6 +26047,8 @@ function renderAiSettings(containerEl, o) {
       const sel = d.selectEl;
       const picks = rows.filter((r) => r.pick);
       const rest = rows.filter((r) => !r.pick);
+      if (p.localAgent) sel.createEl("option", { value: "", text: s.cliDefault });
+      else if (!slot.model) sel.createEl("option", { value: "", text: s.noModel, attr: { disabled: "" } });
       if (picks.length) {
         const g = sel.createEl("optgroup", { attr: { label: s.recommended } });
         for (const r of picks) g.createEl("option", { value: r.id, text: `${r.id} \xB7 ${s[r.pick.scene]}` });
@@ -26051,12 +26059,7 @@ function renderAiSettings(containerEl, o) {
         for (const r of rest) g.createEl("option", { value: r.id, text: r.id });
       }
       sel.createEl("option", { value: MANUAL, text: s.manual });
-      const shown = showManual ? MANUAL : slot.model || picks[0]?.id || rest[0]?.id || MANUAL;
-      d.setValue(shown);
-      if (!slot.model && shown !== MANUAL) {
-        slot.model = shown;
-        void save2();
-      }
+      d.setValue(showManual ? MANUAL : slot.model || "");
       d.onChange(async (v) => {
         if (v === MANUAL) {
           manualMode = true;
