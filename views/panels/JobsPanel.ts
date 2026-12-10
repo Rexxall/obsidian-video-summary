@@ -18,7 +18,7 @@ import {
   textButton,
   thumbnail,
 } from '../ui';
-import { normalizeRemoteCoverUrl, platformLabel } from '../../core/NoteIndex';
+import { jobSourceLabel, normalizeRemoteCoverUrl } from '../../core/NoteIndex';
 import { openSettings } from './ActionBar';
 import { readableLive } from '../liveText';
 import { captureShortcut, linkWantsPageCapture } from '../../core/LiteRunner';
@@ -225,7 +225,7 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
     attr: { title: job.title },
   });
   const sub = info.createDiv({ cls: 'vs-job-sub' });
-  platformText(sub, job.platform, platformLabel(job.platform));
+  platformText(sub, job.platform, jobSourceLabel(job));
   if (job.lite) {
     sub.createSpan({
       text: tr('轻量档', 'Light tier', 'ライトティア'),

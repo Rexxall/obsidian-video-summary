@@ -3,8 +3,7 @@ import { VideoUtils } from '../utils/VideoUtils';
 import { safeInlineRasterDataUrl, safeRemoteImageUrl } from '../utils/SafeExternalUrl';
 
 import type { JsonRecord } from '../utils/json';
-import { tr } from '../utils/i18n';
-import { detectPlatform } from './Platform';
+import { detectPlatform, jobSourceLabel, platformLabel } from './Platform';
 export interface VideoNoteEntry {
   path: string;
   basename: string;
@@ -746,28 +745,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   });
 }
 
-export { detectPlatform };
-
-export function platformLabel(platform?: string): string {
-  switch (platform) {
-    case 'bilibili':
-      return tr('B站', 'Bilibili');
-    case 'youtube':
-      return 'YouTube';
-    case 'douyin':
-      return tr('抖音', 'Douyin');
-    case 'tiktok':
-      return 'TikTok';
-    case 'xiaohongshu':
-      return tr('小红书', 'Xiaohongshu');
-    case 'x':
-      return 'X';
-    case 'wechat':
-      return tr('公众号', 'WeChat');
-    default:
-      return tr('链接', 'Link');
-  }
-}
+export { detectPlatform, jobSourceLabel, platformLabel };
 
 function sameEntry(a: VideoNoteEntry | undefined, b: VideoNoteEntry | undefined): boolean {
   if (a === b) return true;
