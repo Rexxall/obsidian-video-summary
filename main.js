@@ -17922,13 +17922,20 @@ function renderActionBar(container, ctx) {
       submitBtn.click();
     }
   });
+  question?.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      submitBtn.click();
+    }
+  });
 }
 function renderQuestionField(box, ctx) {
   const { state } = ctx;
-  const field = box.createEl("input", {
+  const field = box.createEl("textarea", {
     cls: "vs-question",
     attr: {
-      type: "text",
+      rows: "1",
       maxlength: String(QUESTION_MAX),
       enterkeyhint: "go",
       placeholder: tr(
@@ -17940,9 +17947,15 @@ function renderQuestionField(box, ctx) {
     }
   });
   field.value = state.questionDraft || "";
+  const fit = () => {
+    field.setCssStyles({ height: "auto" });
+    field.setCssStyles({ height: `${field.scrollHeight}px` });
+  };
   field.addEventListener("input", () => {
     state.questionDraft = field.value;
+    fit();
   });
+  activeWindow.requestAnimationFrame(fit);
   field.addEventListener("keydown", (event) => {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape" && !field.value) {

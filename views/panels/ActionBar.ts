@@ -86,7 +86,7 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
         ctx.renderAll();
         if (state.questionOpen) {
           activeDocument
-            .querySelector<HTMLInputElement>('.video-summary-view .vs-question')
+            .querySelector<HTMLTextAreaElement>('.video-summary-view .vs-question')
             ?.focus();
         }
       },
@@ -194,15 +194,26 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
       submitBtn.click();
     }
   });
+  // The question is one line: Enter starts, like the add box's ⌘/Ctrl+Enter, and never breaks it.
+  question?.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      submitBtn.click();
+    }
+  });
 }
 
-/** One line under the add box: what the person wants to know. Escape on an empty line puts it away. */
-function renderQuestionField(box: HTMLElement, ctx: ViewContext): HTMLInputElement {
+/**
+ * The question under the add box: one line that wraps as it grows, so the whole question (and its
+ * placeholder) stays readable at 290 px. Escape on an empty field puts it away.
+ */
+function renderQuestionField(box: HTMLElement, ctx: ViewContext): HTMLTextAreaElement {
   const { state } = ctx;
-  const field = box.createEl('input', {
+  const field = box.createEl('textarea', {
     cls: 'vs-question',
     attr: {
-      type: 'text',
+      rows: '1',
       maxlength: String(QUESTION_MAX),
       enterkeyhint: 'go',
       placeholder: tr(
@@ -214,9 +225,16 @@ function renderQuestionField(box: HTMLElement, ctx: ViewContext): HTMLInputEleme
     },
   });
   field.value = state.questionDraft || '';
+  const fit = () => {
+    field.setCssStyles({ height: 'auto' });
+    field.setCssStyles({ height: `${field.scrollHeight}px` });
+  };
   field.addEventListener('input', () => {
     state.questionDraft = field.value;
+    fit();
   });
+  // Laid out only once it is in the view; measure then.
+  activeWindow.requestAnimationFrame(fit);
   field.addEventListener('keydown', (event) => {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape' && !field.value) {
@@ -788,7 +806,7 @@ async function submit(
   ctx: ViewContext,
   input: HTMLTextAreaElement,
   fields: AdvancedFields,
-  questionField: HTMLInputElement | null = null,
+  questionField: HTMLTextAreaElement | null = null,
 ) {
   const raw = input.value.trim();
   const transcript = fields.transcript.value.trim();
