@@ -400,7 +400,8 @@ export class NoteIndex {
       title: typeof frontmatter?.video_title === 'string' ? frontmatter.video_title : undefined,
       cover,
       duration: readString(frontmatter?.video_duration),
-      localFile: !!(readString(frontmatter?.local_file) || readString(frontmatter?.localFileName)),
+      // Every field the plugin has used for a local file (see hasLegacyMediaInputFromFrontmatter).
+      localFile: VideoUtils.hasLegacyMediaInputFromFrontmatter(frontmatter),
       // The record this note owns, as NoteRecords decides (an older id property only when the
       // record agrees; a plain copy keeps the property but not the record).
       artifactId: this.artifactFor?.(file.path),

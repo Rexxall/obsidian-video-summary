@@ -22,6 +22,7 @@ import {
   installScript,
   managedCompose,
   planEnv,
+  readEnvValue,
   requiredImage,
 } from './ManagedBackend';
 import { backendModelConfig, modelConfigFingerprint } from './ModelSettings';
@@ -116,9 +117,26 @@ export class BackendInstaller {
     });
   }
 
+  /** A compose file under another name (compose.yml, docker-compose.yml…): the person's own setup. */
+  private otherComposeFile(): boolean {
+    const dir = this.backendDir();
+    return ['compose.yml', 'docker-compose.yml', 'docker-compose.yaml'].some((name) =>
+      pathExists(joinPath(dir, name)),
+    );
+  }
+
+  /** The active connection is the backend in this folder (its port in .env), not another one. */
+  connectionIsFolders(): boolean {
+    const env = readTextOutsideVault(joinPath(this.backendDir(), '.env'));
+    const port = Number(readEnvValue(env ?? '', 'VS_PORT') || BACKEND_DEFAULT_PORT);
+    const mine = connectionFor(port, '').url;
+    return this.plugin.backend.endpoint().replace(/[?#].*$/, '') === mine;
+  }
+
   /** Install or update may write here: a start-script folder, or a compose.yaml the plugin wrote. */
   folderWritable(): boolean {
     const dir = this.backendDir();
+    if (this.otherComposeFile()) return false;
     return (
       pathExists(joinPath(dir, 'Dockerfile')) ||
       composeWritable(readTextOutsideVault(joinPath(dir, 'compose.yaml')))
@@ -165,7 +183,10 @@ export class BackendInstaller {
       // A folder with a compose.yaml the installer did not write (a start-script checkout, the
       // person's own) is theirs: install writes nothing there and leaves the connection alone.
       const dir = this.backendDir();
-      if (pathExists(joinPath(dir, 'compose.yaml')) && !this.folderOwnedByPlugin()) {
+      if (
+        (pathExists(joinPath(dir, 'compose.yaml')) && !this.folderOwnedByPlugin()) ||
+        this.otherComposeFile()
+      ) {
         throw new Error(
           tr(
             `${dir} 里已经有一个不是插件装的后端，没有改动它，也没有改连接。要用插件装的后端，在“高级”里换一个空文件夹再装。`,

@@ -65,7 +65,10 @@ export function installUnfinished(state: {
   backendWorked: boolean;
   /** The folder holds the installer's own script and compose.yaml (see folderOwnedByPlugin). */
   folderOwnedByPlugin: boolean;
-  /** The active connection is a backend on this computer; one elsewhere was chosen on purpose. */
+  /**
+   * The active connection is this folder's backend on this computer; one elsewhere, or another
+   * local one, was chosen on purpose.
+   */
   localConnection: boolean;
 }): boolean {
   return (

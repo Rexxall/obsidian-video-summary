@@ -179,7 +179,7 @@ function drawBackend(root: HTMLElement, host: BackendSettingsHost, redraw: () =>
       hasContainer: !!facts?.container,
       backendWorked: backendEverWorked(plugin.settings),
       folderOwnedByPlugin: installer.folderOwnedByPlugin(),
-      localConnection: plugin.backend.canStart(),
+      localConnection: plugin.backend.canStart() && installer.connectionIsFolders(),
     });
   if ((!plugin.hasBackend() && installer.supported()) || unfinished) {
     drawFirstRun(root, host, redraw);
