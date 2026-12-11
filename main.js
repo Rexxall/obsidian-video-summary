@@ -15412,7 +15412,10 @@ function applyCliLine(provider, ev, acc) {
       acc.stop = ok ? "stop" : "error";
       if (!ok) acc.error = str(at(ev, "result", "error")) ?? "failed";
       const response = str(at(ev, "result", "response"));
-      if (ok && !acc.streamed && response) return response;
+      if (ok && response) {
+        if (!acc.streamed) return response;
+        acc.finalText = response;
+      }
     }
     return "";
   }
@@ -15424,20 +15427,24 @@ function applyCliLine(provider, ev, acc) {
   if (type === "turn.failed" || type === "error") acc.error = str(at(ev, "error", "message")) ?? str(at(ev, "message")) ?? "failed";
   return "";
 }
-async function cleanupConversation(provider, runner, exe, id) {
+async function cleanupConversation(provider, runner, exe, id, warn) {
+  const tell = (message) => {
+    console.warn(`[rex-ai-kit] ${message}`);
+    warn?.(message);
+  };
   if (!id) {
-    console.warn(`[rex-ai-kit] ${provider.name}: no clear conversation id in the output; nothing deleted.`);
+    tell(`${provider.name} may have kept a copy of this request: no conversation id came back, so nothing was deleted. Run "agy conversations list" to check.`);
     return;
   }
   if (!runner.deleteConversation) return;
   try {
     await runner.deleteConversation(exe, id);
   } catch (e) {
-    console.warn(`[rex-ai-kit] ${provider.name}: could not delete conversation ${id}:`, e instanceof Error ? e.message : e);
+    tell(`${provider.name} kept a copy of this request: deleting it failed (${e instanceof Error ? e.message : String(e)}). Run "agy conversations clean -y ${id}".`);
   }
 }
 var busy = false;
-async function completeCli(provider, o, runner, exeOverride) {
+async function completeCli(provider, o, runner, exeOverride, warn, userSignal) {
   if (!runner) throw new AiError(`${provider.name} only works in Obsidian on a computer.`, "bad-response", void 0, "desktop-only", provider.name);
   const exe = await runner.find(provider.localAgent, exeOverride);
   if (!exe) throw new AiError(`${provider.name}: not found on this computer. Install it and sign in once in a terminal, or set its path under Advanced.`, "no-key", void 0, void 0, provider.name);
@@ -15479,12 +15486,12 @@ async function completeCli(provider, o, runner, exeOverride) {
       const msg = stderr.trim().split("\n").slice(-2).join(" ").slice(0, 300);
       throw new AiError(`${provider.name}: no answer${msg ? ` (${msg})` : ""}`, "bad-response", void 0, msg || void 0, provider.name);
     }
-    result = { text: acc.text, usage: acc.usage, stop: acc.stop };
+    result = { text: acc.finalText ?? acc.text, usage: acc.usage, stop: acc.stop };
   } finally {
-    if (ran && o.cleanupConversation && provider.localAgent === "agy") await cleanupConversation(provider, runner, exe, acc.conversationId);
+    if (ran && o.cleanupConversation && provider.localAgent === "agy") await cleanupConversation(provider, runner, exe, acc.conversationId, warn);
     busy = false;
   }
-  if (o.signal?.aborted) throw new AiError("Cancelled", "aborted");
+  if ((userSignal ?? o.signal)?.aborted) throw new AiError("Cancelled", "aborted");
   return result;
 }
 function nodeCliRunner(timeoutMs = 5 * 60 * 1e3) {
@@ -15870,7 +15877,7 @@ async function complete(provider, key, o, deps) {
     ctl.abort();
   }, o.timeoutMs);
   try {
-    return await completeOnce(provider, key, { ...o, signal: ctl.signal }, deps);
+    return await completeOnce(provider, key, { ...o, signal: ctl.signal }, { ...deps, userSignal: o.signal });
   } catch (e) {
     if (timedOut) throw new AiError(`${provider.name}: no reply after ${Math.round(o.timeoutMs / 1e3)} s`, "timeout", void 0, void 0, provider.name);
     throw e;
@@ -15880,7 +15887,7 @@ async function complete(provider, key, o, deps) {
   }
 }
 async function completeOnce(provider, key, o, deps) {
-  if (provider.protocol === "cli") return completeCli(provider, o, deps.cli, deps.cliPath);
+  if (provider.protocol === "cli") return completeCli(provider, o, deps.cli, deps.cliPath, deps.warn, deps.userSignal);
   if (provider.needsKey && !key) throw new AiError(`${provider.name}: no API key. Add one in Settings \u2192 Keychain.`, "no-key", void 0, void 0, provider.name);
   if (!provider.baseUrl) throw new AiError(`${provider.name}: no server address set`, "bad-response");
   const canStream = !!(o.onText && deps.stream && (provider.cors || deps.stream.anyOrigin));
@@ -16107,7 +16114,7 @@ var AiClient = class {
   }
   complete(slot, opts) {
     const p = this.provider(slot);
-    return complete(p, readKey(this.o.keys, p), { ...opts, model: opts.model ?? slot.model }, { transport: this.o.transport, stream: this.o.stream, cli: this.o.cli, cliPath: slot.baseUrl });
+    return complete(p, readKey(this.o.keys, p), { ...opts, model: opts.model ?? slot.model }, { transport: this.o.transport, stream: this.o.stream, cli: this.o.cli, cliPath: slot.baseUrl, warn: this.o.warn });
   }
   /** Cached list unless stale or forced. Only call from settings UI or a user action. */
   async models(slot, force = false, signal) {
@@ -17701,7 +17708,8 @@ function createAiClient(app, cache) {
     stream: import_obsidian12.Platform.isDesktopApp ? nodeStream() : void 0,
     cache: new ModelCache(cache),
     cli: import_obsidian12.Platform.isDesktopApp ? nodeCliRunner() : void 0,
-    lang: aiLang()
+    lang: aiLang(),
+    warn: (message) => new import_obsidian12.Notice(message, 15e3)
   });
 }
 
@@ -28787,7 +28795,7 @@ function renderAiSettings(containerEl, o) {
       );
       const line = keyRow.descEl.createDiv({ cls: "rak-keyline" });
       if (status.kind === "idle" && !o.client.hasKey(slot)) line.createSpan({ cls: "rak-status is-missing", text: s.missing });
-      if (status.kind !== "idle" && status.kind !== "busy") line.createSpan({ cls: `rak-status is-${status.kind}`, text: status.detail && status.kind !== "ok" ? `${statusLabel(s, status.kind)} \xB7 ${status.detail}` : statusLabel(s, status.kind) });
+      if (status.kind !== "idle" && status.kind !== "busy") line.createSpan({ cls: `rak-status is-${status.kind}`, text: status.detail && status.kind !== "ok" ? `${statusLabel(s, status.kind)} \xB7 ${status.detail}` : status.kind === "ok" && status.detail ? status.detail : statusLabel(s, status.kind) });
       if (balanceText) line.createSpan({ cls: "rak-balance", text: balanceText });
       if (!o.client.hasKey(slot) || status.kind === "missing" || status.kind === "invalid") {
         if (p.consoleUrl) linkTo(line, p.consoleUrl, s.getKey);
@@ -28835,7 +28843,7 @@ function renderAiSettings(containerEl, o) {
         if (wasManual) draw();
       });
     });
-    if (showManual) {
+    if (showManual || rows.length === 0) {
       modelRow.addText((t) => {
         t.setPlaceholder(s.manualPh).setValue(slot.model ?? "");
         t.inputEl.addClass("rak-manual");

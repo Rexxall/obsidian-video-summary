@@ -1,4 +1,4 @@
-import { Platform, requestUrl, type App } from 'obsidian';
+import { Notice, Platform, requestUrl, type App } from 'obsidian';
 import {
   AiClient,
   ModelCache,
@@ -29,5 +29,6 @@ export function createAiClient(app: App, cache: ModelCacheData | undefined): AiC
     cache: new ModelCache(cache),
     cli: Platform.isDesktopApp ? nodeCliRunner() : undefined,
     lang: aiLang(),
+    warn: (message) => new Notice(message, 15000),
   });
 }
