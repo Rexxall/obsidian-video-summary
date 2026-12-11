@@ -152,11 +152,14 @@ export class NoteFactory {
   async copyForRerun(file: TFile): Promise<TFile> {
     const folder = file.parent && file.parent.path !== '/' ? file.parent.path : '';
     const path = await this.uniquePath(folder, file.basename);
-    const copy = await this.app.vault.create(path, await this.app.vault.read(file));
+    const content = await this.app.vault.read(file);
+    const copy = await this.app.vault.create(path, content);
     // The copy gets its own record and stays out of the original's course; an older note's record
     // id would point it back at the original's record. Its study progress starts empty, so the
     // original's review date does not apply; the first write sets the copy's own.
-    await this.app.fileManager.processFrontMatter(copy, rerunCopyFrontmatter);
+    await this.app.fileManager.processFrontMatter(copy, (fm: Record<string, unknown>) =>
+      rerunCopyFrontmatter(fm, content),
+    );
     return copy;
   }
 

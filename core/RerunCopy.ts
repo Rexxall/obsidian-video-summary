@@ -6,14 +6,23 @@ export const COPY_DROPS = [
   'video_course_item_id',
   'video_course_position',
   'video_review_due',
-  // The run rebuilds its input from the link, transcript and file only, so the copy gets no
-  // answer: a question left on it would name an answer the note does not have.
-  'question',
 ];
 
-/** The copy's properties: pending again, without what belongs to the original alone. */
-export function rerunCopyFrontmatter(fm: Record<string, unknown>): void {
+/** The answer block the plugin writes at the top of a note for a question brought to the video. */
+const PLUGIN_QUESTION_BLOCK = /^> \[!question\] (?:我的问题|My question|私の問い)/m;
+
+export function hasPluginQuestionBlock(body: string): boolean {
+  return PLUGIN_QUESTION_BLOCK.test(body);
+}
+
+/**
+ * The copy's properties: pending again, without what belongs to the original alone. A question the
+ * plugin answered goes too: the run rebuilds its input from the link, transcript and file only, so
+ * the copy gets no answer. A `question` property of the person's own stays.
+ */
+export function rerunCopyFrontmatter(fm: Record<string, unknown>, body = ''): void {
   fm.video_summary_status = 'pending';
   if ('status' in fm) fm.status = 'pending';
   for (const key of COPY_DROPS) delete fm[key];
+  if (hasPluginQuestionBlock(body)) delete fm.question;
 }

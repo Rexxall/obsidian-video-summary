@@ -12,10 +12,14 @@ void test('a re-run copy does not keep a question it will have no answer for', (
     video_artifact_id: 'a1',
     link: 'https://youtu.be/x',
   };
-  rerunCopyFrontmatter(fm);
+  rerunCopyFrontmatter(fm, '> [!question] My question: Why compost?\n> **Answer:** Clay.');
   assert.deepEqual(fm, {
     video_summary_status: 'pending',
     status: 'pending',
     link: 'https://youtu.be/x',
   });
+  // Re-review 2026-12-11: a question property of the person's own is not the plugin's to drop.
+  const own: Record<string, unknown> = { video_summary_status: 'success', question: 'mine' };
+  rerunCopyFrontmatter(own, 'Some note text.');
+  assert.equal(own.question, 'mine');
 });

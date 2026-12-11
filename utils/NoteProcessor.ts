@@ -1,3 +1,4 @@
+import { hasPluginQuestionBlock } from '../core/RerunCopy';
 import { bodyTitle, fileTitle } from './fileTitle';
 import { TFile, Vault, parseYaml, stringifyYaml } from 'obsidian';
 import { ProcessingResult, NoteMetadata, VideoInput, ProcessingMode } from '../types';
@@ -275,6 +276,8 @@ export class NoteProcessor {
     // 复杂证据保存在 sidecar；frontmatter 只写可安全序列化的标量投影。
     // Older versions also wrote these; the plugin's own records hold them now.
     for (const key of INTERNAL_PROPERTIES) delete fm[key];
+    // A result without an answer replaces the plugin's answer block: its question goes with it.
+    if (!result.question?.trim() && hasPluginQuestionBlock(body)) delete fm.question;
     Object.assign(fm, buildRichFrontmatterFields(result));
     const learningItems =
       (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
