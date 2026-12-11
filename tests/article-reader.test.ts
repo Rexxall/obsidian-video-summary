@@ -62,3 +62,16 @@ void test('a WeChat article is read as a page; its video kind is told apart', ()
   // The player's script names both words without either being in the post.
   assert.equal(wechatVideoKind('var a="mpvideo.qpic.cn"; var b="mp-common-videosnap";'), null);
 });
+
+void test('a video site the backend does not take is read as a page for anyone on the backend path', () => {
+  // Review 2026-12-11: with a backend set up, 2.17.0 read a Vimeo player page with the light tier;
+  // sending it to the backend fails with "Unsupported video platform".
+  assert.equal(isArticleLink('https://vimeo.com/76979871'), false);
+  assert.equal(isArticleLink('https://vimeo.com/76979871', { videoSitesAsPages: true }), true);
+  assert.equal(isArticleLink('https://www.twitch.tv/videos/1', { videoSitesAsPages: true }), true);
+  // Sites the backend takes stay with the backend either way.
+  assert.equal(
+    isArticleLink('https://www.youtube.com/watch?v=K4tpvbkIkL4', { videoSitesAsPages: true }),
+    false,
+  );
+});

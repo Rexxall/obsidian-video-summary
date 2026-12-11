@@ -1010,9 +1010,10 @@ export class JobService {
   private async readArticles(drafts: JobDraft[], mode: ProcessingMode) {
     if (mode === 'info-only' || this.plugin.settings.liteTierEnabled === false) return;
     if (!this.plugin.liteReady()) return;
+    const videoSitesAsPages = !this.backendNeverSetUp();
     const pages = drafts.filter(
       (draft) =>
-        isArticleLink(draft.input.url) &&
+        isArticleLink(draft.input.url, { videoSitesAsPages }) &&
         !draft.input.transcript?.trim() &&
         !draft.input.localFile &&
         !draft.input.localFiles?.length,

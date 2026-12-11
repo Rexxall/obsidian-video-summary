@@ -179,7 +179,8 @@ export function describeTurnedAway(
   if (mode === 'transcript-only') away.modelFree = true;
   if (!away.local && urls.length > 0 && !urls.some(backendTakesLink)) {
     // Pages the light tier reads once a model is ready are not an unsupported site.
-    if (options.pagesUnread && mode !== 'info-only' && urls.every(isArticleLink)) away.page = true;
+    if (options.pagesUnread && mode !== 'info-only' && urls.every((url) => isArticleLink(url)))
+      away.page = true;
     else away.unsupported = true;
   }
   return away;

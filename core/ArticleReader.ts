@@ -5,7 +5,16 @@ import { detectPlatform, isOtherVideoSite } from './Platform';
  * here and written up by the light tier, instead of being sent to the backend, which can only
  * download videos and fails on these.
  */
-export function isArticleLink(url: string | undefined): boolean {
+export function isArticleLink(
+  url: string | undefined,
+  options: {
+    /**
+     * On the backend path, as in 2.17.0: a video site the backend does not take is read as a page
+     * (the backend would fail on it). With no backend, it is turned away as unsupported instead.
+     */
+    videoSitesAsPages?: boolean;
+  } = {},
+): boolean {
   if (!url) return false;
   let parsed: URL;
   try {
@@ -18,7 +27,7 @@ export function isArticleLink(url: string | undefined): boolean {
   const platform = detectPlatform(parsed.href);
   if (platform !== 'other' && platform !== 'wechat') return false;
   // A video site the backend does not take: its page is a player, not an article.
-  if (isOtherVideoSite(parsed.href)) return false;
+  if (!options.videoSitesAsPages && isOtherVideoSite(parsed.href)) return false;
   // Media and documents the backend or a reader handles better than a page parser.
   return !/\.(mp4|m4a|mp3|wav|webm|mov|mkv|flac|ogg|pdf|zip)$/i.test(parsed.pathname);
 }
