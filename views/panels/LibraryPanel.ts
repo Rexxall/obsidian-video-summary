@@ -1,6 +1,7 @@
 import { Notice, TFile, setIcon } from 'obsidian';
 import { ViewContext, LibraryFilter } from '../context';
-import { canLoadRemoteCover, VideoNoteEntry, platformLabel } from '../../core/NoteIndex';
+import { canLoadRemoteCover, VideoNoteEntry } from '../../core/NoteIndex';
+import { entrySourceLabel } from '../../core/Platform';
 import { ConfirmModal } from '../../modals';
 import { liveJobForNote, noteDisplayStatus, NoteDisplayStatus } from '../noteStatus';
 import {
@@ -319,7 +320,7 @@ function renderRow(
   const body = row.createDiv({ cls: 'vs-row-body' });
   body.createDiv({ text: entry.basename, cls: 'vs-row-title' });
   const sub = body.createDiv({ cls: 'vs-row-sub' });
-  platformText(sub, entry.platform, platformLabel(entry.platform));
+  platformText(sub, entry.platform, entrySourceLabel(entry));
   sub.createSpan({ text: formatRelative(entry.mtime) });
   body.addEventListener(
     'click',

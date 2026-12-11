@@ -134,3 +134,17 @@ export function jobSourceLabel(job: {
   }
   return platformLabel(job.platform);
 }
+
+/** The same label for a note in the library: a note without a link came from a transcript or a file. */
+export function entrySourceLabel(entry: {
+  link?: string;
+  platform?: string;
+  localFile?: boolean;
+}): string {
+  if (!entry.link) {
+    return entry.localFile
+      ? tr('本地文件', 'Local file', 'ローカルファイル')
+      : tr('文稿', 'Transcript', '文字起こし');
+  }
+  return platformLabel(entry.platform);
+}

@@ -18,6 +18,8 @@ export interface VideoNoteEntry {
   cover?: string;
   /** 视频时长文本，例如 42:17 */
   duration?: string;
+  /** Made from a local file (the local_file property). */
+  localFile?: boolean;
   /** 机器可读 sidecar id；存在时可在插件内重新打开同步陪读器。 */
   artifactId?: string;
   ctime: number;
@@ -398,6 +400,7 @@ export class NoteIndex {
       title: typeof frontmatter?.video_title === 'string' ? frontmatter.video_title : undefined,
       cover,
       duration: readString(frontmatter?.video_duration),
+      localFile: !!readString(frontmatter?.local_file),
       // The record this note owns, as NoteRecords decides (an older id property only when the
       // record agrees; a plain copy keeps the property but not the record).
       artifactId: this.artifactFor?.(file.path),

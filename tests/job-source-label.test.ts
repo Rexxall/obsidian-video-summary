@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { jobSourceLabel } from '../core/Platform';
+import { entrySourceLabel, jobSourceLabel } from '../core/Platform';
 import { setInterfaceLanguage } from '../utils/i18n';
 
 void test('a pasted transcript reads as a transcript, not a link', () => {
@@ -24,4 +24,12 @@ void test('a pasted transcript reads as a transcript, not a link', () => {
   } finally {
     setInterfaceLanguage('zh');
   }
+});
+
+void test('the library labels a note the same way as its job', () => {
+  // Review 2026-12-11: the job card said Transcript, the library row still said Link.
+  assert.equal(entrySourceLabel({}), '文稿');
+  assert.equal(entrySourceLabel({ localFile: true }), '本地文件');
+  assert.equal(entrySourceLabel({ link: 'https://youtu.be/x', platform: 'youtube' }), 'YouTube');
+  assert.equal(entrySourceLabel({ link: 'https://example.com/a' }), '链接');
 });
