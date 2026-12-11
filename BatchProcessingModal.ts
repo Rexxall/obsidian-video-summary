@@ -1197,6 +1197,9 @@ export class BatchProcessingModal extends Modal {
       if (existingCourseId && existingCourseId !== courseId) continue;
       let link = '';
       if (typeof cached?.link === 'string') link = cached.link.trim();
+      // Only a video note's text is searched for its link: a diary or a reading list that mentions
+      // the video is not the video's note and must not take course properties.
+      if (!link && cached?.video_summary !== true) continue;
       if (!link) {
         const content = await this.app.vault.cachedRead(file);
         link = this.noteProcessor.extractVideoUrl(content) || '';
