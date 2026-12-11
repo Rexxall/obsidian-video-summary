@@ -401,7 +401,15 @@ export class NoteIndex {
       cover,
       duration: readString(frontmatter?.video_duration),
       // Every field the plugin has used for a local file (see hasLegacyMediaInputFromFrontmatter).
-      localFile: VideoUtils.hasLegacyMediaInputFromFrontmatter(frontmatter),
+      localFile: [
+        'local_file',
+        'localFileName',
+        'localFile',
+        'source_file',
+        'audio_source',
+        'video_file',
+        'media_file',
+      ].some((key) => !!readString(frontmatter?.[key])),
       // The record this note owns, as NoteRecords decides (an older id property only when the
       // record agrees; a plain copy keeps the property but not the record).
       artifactId: this.artifactFor?.(file.path),
