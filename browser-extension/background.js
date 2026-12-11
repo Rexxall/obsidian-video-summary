@@ -898,14 +898,23 @@ async function putObsidianRestNote(settings, item) {
   const protocol = settings.obsidianRestProtocol || 'https';
   const port = settings.obsidianRestPort || 27123;
   const title = U.sanitizeFilename(U.cleanTitle(item.title));
-  const filePath = `${U.buildObsidianFilePath(settings.folder, title)}.md`;
-  const url = `${protocol}://127.0.0.1:${port}/vault/${filePath.split('/').map(encodeURIComponent).join('/')}`;
+  const base = U.buildObsidianFilePath(settings.folder, title);
+  const urlOf = (path) =>
+    `${protocol}://127.0.0.1:${port}/vault/${path.split('/').map(encodeURIComponent).join('/')}`;
+  const auth = { Authorization: `Bearer ${settings.obsidianRestToken}` };
+  // PUT replaces a note: a name already taken gets " (2)", " (3)"… so nothing is overwritten.
+  let filePath = `${base}.md`;
+  for (let n = 2; ; n += 1) {
+    const probe = await self.fetch(urlOf(filePath), { method: 'GET', headers: auth });
+    if (probe.status === 404) break;
+    if (!probe.ok) throw new Error(`Obsidian REST HTTP ${probe.status}`);
+    if (n > 50) throw new Error(`Obsidian REST: ${base}.md and 49 numbered copies already exist`);
+    filePath = `${base} (${n}).md`;
+  }
+  const url = urlOf(filePath);
   const response = await self.fetch(url, {
     method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${settings.obsidianRestToken}`,
-      'Content-Type': 'text/markdown',
-    },
+    headers: { ...auth, 'Content-Type': 'text/markdown' },
     body: U.buildPendingNoteContent(item, settings),
   });
   const text = await response.text();

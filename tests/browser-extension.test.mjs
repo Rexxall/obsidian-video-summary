@@ -97,8 +97,9 @@ test('saving settings keeps the token local', async () => {
 
 test('REST notes in a subfolder keep their slashes in the URL', async () => {
   const urls = [];
-  const fetchImpl = async (url) => {
+  const fetchImpl = async (url, init) => {
     urls.push(String(url));
+    if (init?.method === 'GET') return { ok: false, status: 404, text: async () => '' };
     return { ok: true, status: 204, text: async () => '' };
   };
   const { send } = loadBackground({
@@ -111,8 +112,32 @@ test('REST notes in a subfolder keep their slashes in the URL', async () => {
     operation: 'create-pending-rest',
     items: [{ url: 'https://www.youtube.com/watch?v=abc', title: 'A talk?' }],
   });
-  assert.equal(urls.length, 1);
-  assert.match(urls[0], /\/vault\/Videos\/Inbox\/A%20talk_\.md$/);
+  assert.equal(urls.length, 2);
+  assert.match(urls[1], /\/vault\/Videos\/Inbox\/A%20talk_\.md$/);
+});
+
+test('a REST note never replaces a note of the same name', async () => {
+  // Re-review 2026-12-11: PUT replaced the person's own Media/Talk.md (2.17.0 did the same).
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(`${init.method} ${decodeURIComponent(String(url).split('/vault/')[1])}`);
+    if (init.method === 'GET') {
+      const taken = String(url).endsWith('/Talk.md');
+      return { ok: taken, status: taken ? 200 : 404, text: async () => '' };
+    }
+    return { ok: true, status: 204, text: async () => '' };
+  };
+  const { send } = loadBackground({
+    sync: { vaultName: 'V', folder: 'Media' },
+    local: { obsidianRestToken: 't' },
+    fetchImpl,
+  });
+  await send({
+    type: 'TRANSFER_ITEMS',
+    operation: 'create-pending-rest',
+    items: [{ url: 'https://www.youtube.com/watch?v=abc', title: 'Talk' }],
+  });
+  assert.equal(calls.join(' | '), 'GET Media/Talk.md | GET Media/Talk (2).md | PUT Media/Talk (2).md');
 });
 
 const TOKEN = 'c'.repeat(48);
