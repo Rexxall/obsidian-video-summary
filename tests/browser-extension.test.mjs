@@ -137,7 +137,10 @@ test('a REST note never replaces a note of the same name', async () => {
     operation: 'create-pending-rest',
     items: [{ url: 'https://www.youtube.com/watch?v=abc', title: 'Talk' }],
   });
-  assert.equal(calls.join(' | '), 'GET Media/Talk.md | GET Media/Talk (2).md | PUT Media/Talk (2).md');
+  assert.equal(
+    calls.join(' | '),
+    'GET Media/Talk.md | GET Media/Talk (2).md | PUT Media/Talk (2).md',
+  );
 });
 
 const TOKEN = 'c'.repeat(48);
