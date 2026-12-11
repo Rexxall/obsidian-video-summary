@@ -8219,7 +8219,15 @@ var NoteIndex = class {
       cover,
       duration: readString3(frontmatter?.video_duration),
       // Every field the plugin has used for a local file (see hasLegacyMediaInputFromFrontmatter).
-      localFile: VideoUtils.hasLegacyMediaInputFromFrontmatter(frontmatter),
+      localFile: [
+        "local_file",
+        "localFileName",
+        "localFile",
+        "source_file",
+        "audio_source",
+        "video_file",
+        "media_file"
+      ].some((key) => !!readString3(frontmatter?.[key])),
       // The record this note owns, as NoteRecords decides (an older id property only when the
       // record agrees; a plain copy keeps the property but not the record).
       artifactId: this.artifactFor?.(file.path),
@@ -9110,6 +9118,15 @@ async function writeLatestCourseIndex(vault, manifest, createIfMissing) {
     await vault.process(raced, (current) => updateCourseMarkdown(current, manifest));
   }
 }
+
+// core/FrontmatterBlock.ts
+function frontmatterBlock(content) {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!match) return null;
+  return { yaml: match[1].replace(/\r\n/g, "\n"), body: content.slice(match[0].length) };
+}
+var UnreadablePropertiesError = class extends Error {
+};
 
 // core/PlaylistStatus.ts
 function playlistItemStatus(isNew, canCreatePendingNote, videoId) {
@@ -10129,7 +10146,16 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       let link = "";
       if (typeof cached?.link === "string") link = cached.link.trim();
       let content = null;
-      const isVideo = cached ? VideoUtils.isVideoNoteFromFrontmatter(cached) : VideoUtils.isVideoNote(content = await this.app.vault.cachedRead(file));
+      let isVideo = !!cached && VideoUtils.isVideoNoteFromFrontmatter(cached);
+      if (!cached) {
+        content = await this.app.vault.cachedRead(file);
+        const block = frontmatterBlock(content);
+        try {
+          isVideo = !!block && VideoUtils.isVideoNoteFromFrontmatter((0, import_obsidian9.parseYaml)(block.yaml));
+        } catch {
+          isVideo = false;
+        }
+      }
       if (!isVideo) continue;
       if (!link) {
         content ?? (content = await this.app.vault.cachedRead(file));
@@ -17547,7 +17573,7 @@ function wordLinesFrom(text2, max, fromEnd) {
     }
     return { lines, all: true };
   }
-  for (let end = text2.length; end >= 0; ) {
+  for (let end = text2.length; end > 0; ) {
     const start = text2.lastIndexOf("\n", end - 1);
     const line = text2.slice(start + 1, end).trim();
     if (wordLine(line)) {
@@ -23100,15 +23126,6 @@ var FileProcessor = class {
   }
 };
 
-// core/FrontmatterBlock.ts
-function frontmatterBlock(content) {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!match) return null;
-  return { yaml: match[1].replace(/\r\n/g, "\n"), body: content.slice(match[0].length) };
-}
-var UnreadablePropertiesError = class extends Error {
-};
-
 // utils/NoteProcessor.ts
 var import_obsidian24 = require("obsidian");
 
@@ -23634,7 +23651,8 @@ ${body}`;
   }
   async writeStatus(file, state, displayText) {
     const content = await this.vault.read(file);
-    const { fm, body } = this.propertiesForWrite(content);
+    const { fm, body, unreadable } = this.parseFrontmatter(content);
+    if (unreadable) return;
     writePluginStatus(fm, state, displayText, this.prefs().successText);
     if (state === "success" && this.prefs().readingView) markReadingView(fm);
     const newContent = this.buildContent(fm, body);
@@ -23645,7 +23663,8 @@ ${body}`;
   }
   async setProcessingError(file, error) {
     const content = await this.vault.read(file);
-    const { fm, body } = this.propertiesForWrite(content);
+    const { fm, body, unreadable } = this.parseFrontmatter(content);
+    if (unreadable) return;
     const errorMessage2 = this.normalizeErrorMessage(error);
     writePluginStatus(fm, "error", "error", this.prefs().successText);
     fm.processing_error = errorMessage2;
@@ -37578,7 +37597,8 @@ Suggestion: ${res.hint}`) : "";
       (toggle) => toggle.setValue(this.plugin.settings.preflightCheckEnabled !== false).onChange(async (value) => {
         this.plugin.settings.preflightCheckEnabled = value;
         await this.plugin.saveSettings();
-        if (!value && !this.plugin.installer?.restarting) this.plugin.jobs.setHeld(false);
+        const restarting = this.plugin.installer?.restarting || this.plugin.backend.monitor.snapshot().status === "starting";
+        if (!value && !restarting) this.plugin.jobs.setHeld(false);
       })
     );
     new import_obsidian35.Setting(section3).setName(tr("\u77ED\u94FE\u81EA\u52A8\u5C55\u5F00", "Expand short links")).setDesc(
