@@ -1,3 +1,5 @@
+import { UnreadablePropertiesError, frontmatterBlock } from '../core/FrontmatterBlock';
+import { tr } from './i18n';
 import { hasPluginQuestionBlock } from '../core/RerunCopy';
 import { bodyTitle, fileTitle } from './fileTitle';
 import { TFile, Vault, parseYaml, stringifyYaml } from 'obsidian';
@@ -75,20 +77,32 @@ export class NoteProcessor {
   /**
    * 解析 frontmatter 与正文
    */
-  private parseFrontmatter(content: string): { fm: JsonRecord; body: string } {
-    const fmMatch = content.match(/^---\n([\s\S]*?)\n---\n?/);
-    if (fmMatch) {
-      const fmText = fmMatch[1];
-      let fm: JsonRecord = {};
-      try {
-        fm = asRecord(parseYaml(fmText));
-      } catch {
-        fm = {};
-      }
-      const body = content.slice(fmMatch[0].length);
-      return { fm, body };
+  private parseFrontmatter(content: string): { fm: JsonRecord; body: string; unreadable: boolean } {
+    const block = frontmatterBlock(content);
+    if (!block) return { fm: {}, body: content, unreadable: false };
+    try {
+      return { fm: asRecord(parseYaml(block.yaml)), body: block.body, unreadable: false };
+    } catch {
+      return { fm: {}, body: block.body, unreadable: true };
     }
-    return { fm: {}, body: content };
+  }
+
+  /**
+   * The properties for a write. Properties that cannot be read (an unclosed list, a stray quote)
+   * are never written over: the note keeps them and the job says what to fix.
+   */
+  private propertiesForWrite(content: string): { fm: JsonRecord; body: string } {
+    const parsed = this.parseFrontmatter(content);
+    if (parsed.unreadable) {
+      throw new UnreadablePropertiesError(
+        tr(
+          '这篇笔记的属性有格式错误，插件没有改它。修好属性（比如没闭合的方括号、引号）后再处理。',
+          "This note's properties have a formatting error, so the plugin left the note alone. Fix them (an unclosed bracket or quote, for example) and process it again.",
+          'このノートのプロパティに書式の誤りがあるため、プラグインは変更していません。閉じていない括弧や引用符などを直してから、もう一度処理してください。',
+        ),
+      );
+    }
+    return parsed;
   }
 
   /**
@@ -219,7 +233,7 @@ export class NoteProcessor {
     options?: { autoRename?: boolean; conflictStrategy?: 'skip' | 'append-number' | 'append-date' },
   ): Promise<void> {
     const content = await this.vault.read(file);
-    const { fm, body } = this.parseFrontmatter(content);
+    const { fm, body } = this.propertiesForWrite(content);
 
     // 插件状态与用户自己的通用 status 分离；旧插件笔记仍由 setProcessingStatus 兼容。
     fm.video_summary = true;
@@ -346,7 +360,7 @@ export class NoteProcessor {
     displayText: string,
   ): Promise<void> {
     const content = await this.vault.read(file);
-    const { fm, body } = this.parseFrontmatter(content);
+    const { fm, body } = this.propertiesForWrite(content);
     writePluginStatus(fm, state, displayText, this.prefs().successText);
     if (state === 'success' && this.prefs().readingView) markReadingView(fm);
     const newContent = this.buildContent(fm, body);
@@ -358,7 +372,7 @@ export class NoteProcessor {
 
   async setProcessingError(file: TFile, error: unknown): Promise<void> {
     const content = await this.vault.read(file);
-    const { fm, body } = this.parseFrontmatter(content);
+    const { fm, body } = this.propertiesForWrite(content);
     const errorMessage = this.normalizeErrorMessage(error);
     writePluginStatus(fm, 'error', 'error', this.prefs().successText);
     fm.processing_error = errorMessage;

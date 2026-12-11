@@ -45,6 +45,7 @@ All notable changes to this project are documented here.
 - **Turning off Check before processing** releases jobs it was holding (not while the backend restarts with new settings).
 - **Reprocessing a note** removes the `question` property only together with the plugin's answer block, when the new note no longer has it; an info update or a transcript-only run keeps both. A `question` property of your own stays, on re-run copies too.
 - **Importing a course** matches existing notes only among video notes, so a diary or reading list that mentions a video no longer takes course properties.
+- **A note whose properties cannot be read** (an unclosed bracket or quote) is no longer written over: the job stops and says to fix the properties, instead of replacing them with the plugin's own. A note saved with Windows line ends (CRLF) no longer gets a second properties block.
 - Browser extension 0.11.0.
 - **A failed job with no captions and no speech key** points to the speech-to-text key in the plugin's settings (SiliconFlow, balance above 0); `./vs-backend.sh keys` is named only for a backend set up with the start script.
 
