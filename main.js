@@ -5269,13 +5269,15 @@ function demoContent() {
   }
 }
 var DEMO_NOTE_NAME = () => demoContent().name;
-var EARLIER_JA_NAME = "Video Summary example (demo, safe to delete).md";
+var DEMO_NOTE_NAMES = [
+  "Video Summary example (demo, safe to delete).md",
+  "Video Summary \u30B5\u30F3\u30D7\u30EB\uFF08\u30C7\u30E2\u30FB\u524A\u9664\u53EF\uFF09.md",
+  "\u89C6\u9891\u603B\u7ED3\u793A\u4F8B\uFF08\u6F14\u793A\uFF0C\u53EF\u5220\u9664\uFF09.md"
+];
 function demoNotePath(exists) {
   const name = DEMO_NOTE_NAME();
-  if (interfaceLanguage() === "ja" && !exists(name) && exists(EARLIER_JA_NAME)) {
-    return EARLIER_JA_NAME;
-  }
-  return name;
+  if (exists(name)) return name;
+  return DEMO_NOTE_NAMES.find((other) => exists(other)) ?? name;
 }
 function demoNoteContent() {
   const demo = demoContent();
@@ -5542,15 +5544,17 @@ var COPY_DROPS = [
   "video_course_ids",
   "video_course_item_id",
   "video_course_position",
-  "video_review_due",
-  // The run rebuilds its input from the link, transcript and file only, so the copy gets no
-  // answer: a question left on it would name an answer the note does not have.
-  "question"
+  "video_review_due"
 ];
-function rerunCopyFrontmatter(fm) {
+var PLUGIN_QUESTION_BLOCK = /^> \[!question\] (?:我的问题|My question|私の問い)/m;
+function hasPluginQuestionBlock(body) {
+  return PLUGIN_QUESTION_BLOCK.test(body);
+}
+function rerunCopyFrontmatter(fm, body = "") {
   fm.video_summary_status = "pending";
   if ("status" in fm) fm.status = "pending";
   for (const key of COPY_DROPS) delete fm[key];
+  if (hasPluginQuestionBlock(body)) delete fm.question;
 }
 
 // core/Platform.ts
@@ -5695,6 +5699,7 @@ function tidyPlayerTranscript(text2) {
   let lastTime = "";
   let started = false;
   let joinable = false;
+  let spokenNext = false;
   const caption = (at2, words) => {
     for (const chapter of chapters.splice(0)) out.push(`[${at2}] ${chapter}`);
     out.push(`[${at2}] ${words}`);
@@ -5708,9 +5713,12 @@ function tidyPlayerTranscript(text2) {
       lastTime = line;
       started = true;
       joinable = false;
+      spokenNext = true;
       continue;
     }
-    if (time && SPOKEN_DURATION.test(line)) continue;
+    const spoken = spokenNext && SPOKEN_DURATION.test(line);
+    spokenNext = false;
+    if (spoken) continue;
     if (CHAPTER.test(line)) {
       chapters.push(line);
       joinable = false;
@@ -5975,6 +5983,10 @@ function weightedLength(value) {
     length += /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(char) ? 2 : 1;
   }
   return length;
+}
+function oneTranscriptForManyVideos(drafts, manualTranscript) {
+  if (!manualTranscript.trim()) return false;
+  return drafts.filter((draft) => !!draft.input.url).length > 1;
 }
 
 // core/KnowledgeMarkdown.ts
@@ -6456,8 +6468,12 @@ ${body ? `${body}
   async copyForRerun(file) {
     const folder = file.parent && file.parent.path !== "/" ? file.parent.path : "";
     const path = await this.uniquePath(folder, file.basename);
-    const copy = await this.app.vault.create(path, await this.app.vault.read(file));
-    await this.app.fileManager.processFrontMatter(copy, rerunCopyFrontmatter);
+    const content = await this.app.vault.read(file);
+    const copy = await this.app.vault.create(path, content);
+    await this.app.fileManager.processFrontMatter(
+      copy,
+      (fm) => rerunCopyFrontmatter(fm, content)
+    );
     return copy;
   }
   async uniquePath(folder, baseName2) {
@@ -8187,7 +8203,7 @@ var NoteIndex = class {
       title: typeof frontmatter?.video_title === "string" ? frontmatter.video_title : void 0,
       cover,
       duration: readString3(frontmatter?.video_duration),
-      localFile: !!readString3(frontmatter?.local_file),
+      localFile: !!(readString3(frontmatter?.local_file) || readString3(frontmatter?.localFileName)),
       // The record this note owns, as NoteRecords decides (an older id property only when the
       // record agrees; a plain copy keeps the property but not the record).
       artifactId: this.artifactFor?.(file.path),
@@ -9601,7 +9617,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
           text: tr(
             `${item.platform === "youtube" ? "\u9891\u9053" : "UP\u4E3B"}: ${item.author || "\u672A\u77E5"}`,
             `${item.platform === "youtube" ? "Channel" : "Uploader"}: ${item.author || "unknown"}`,
-            `\u6295\u7A3F\u5143\uFF08${item.platform === "youtube" ? "Channel" : "Uploader"}\uFF09\uFF1A${item.author || "unknown"}`
+            `${item.platform === "youtube" ? "\u30C1\u30E3\u30F3\u30CD\u30EB" : "\u6295\u7A3F\u8005"}\uFF1A${item.author || "\u4E0D\u660E"}`
           ),
           cls: "playlist-item-author"
         });
@@ -10096,6 +10112,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       if (existingCourseId && existingCourseId !== courseId) continue;
       let link = "";
       if (typeof cached?.link === "string") link = cached.link.trim();
+      if (!link && cached?.video_summary !== true) continue;
       if (!link) {
         const content = await this.app.vault.cachedRead(file);
         link = this.noteProcessor.extractVideoUrl(content) || "";
@@ -14987,1054 +15004,6 @@ function extractArticle(doc) {
   return { title: title2, text: lines.join("\n\n") };
 }
 
-// tools/note-prompt.mjs
-var NOTE_SYSTEM_MESSAGE = [
-  "You turn video transcripts into notes for Obsidian.",
-  "Write only what the transcript supports. When something is missing, say it is not in the video instead of filling the gap.",
-  "Reply with one JSON object and nothing else."
-].join("\n");
-function buildNotePrompt(input) {
-  const MARKER = "VIDEO_NOTE_PROMPT_V6";
-  const languages = {
-    zh: {
-      name: "Simplified Chinese",
-      summary: "\u6458\u8981",
-      missing: "\u89C6\u9891\u91CC\u6CA1\u6709\u63D0\u5230",
-      screen: "\uFF08\u5C4F\u5E55\uFF09",
-      example: "\u8EAB\u4F53\u5F71\u54CD\u5927\u8111",
-      generic: "\u8981\u70B9\u3001\u6838\u5FC3\u6982\u5FF5\u3001\u4E3B\u8981\u5185\u5BB9\u3001\u603B\u7ED3"
-    },
-    en: {
-      name: "English",
-      summary: "Summary",
-      missing: "Not in the video",
-      screen: "(screen)",
-      example: "Body shapes the brain",
-      generic: "Key points, Main ideas, Summary"
-    },
-    ja: {
-      name: "Japanese",
-      summary: "\u8981\u7D04",
-      missing: "\u52D5\u753B\u3067\u306F\u89E6\u308C\u3089\u308C\u3066\u3044\u306A\u3044",
-      screen: "\uFF08\u753B\u9762\uFF09",
-      example: "\u4F53\u304C\u8133\u3092\u5909\u3048\u308B",
-      generic: "\u8981\u70B9\u3001\u4E3B\u306A\u5185\u5BB9\u3001\u307E\u3068\u3081"
-    }
-  };
-  const lang = languages[input.language] || languages.zh;
-  const metadata = input.metadata && typeof input.metadata === "object" ? input.metadata : {};
-  const contentType = metadata.content_type || "auto";
-  const assessAttention = metadata.attention_assessment !== false;
-  const makeLearning = metadata.generate_learning === true;
-  const quizQuestions = makeLearning && metadata.quiz_questions === true;
-  const style = String(metadata.note_style || "").trim().slice(0, 4e3);
-  const images = (Array.isArray(metadata.note_images) ? metadata.note_images : []).filter(function(image) {
-    if (!image || typeof image.url !== "string") return false;
-    const url = image.url;
-    if (/^https:\/\//.test(url)) return true;
-    return /^[^/\\:][^\\:]*\.(jpe?g|png|webp)$/i.test(url) && url.indexOf("..") < 0;
-  }).slice(0, 6);
-  const screens = (Array.isArray(metadata.screen_notes) ? metadata.screen_notes : []).filter(function(screen) {
-    return screen && typeof screen.time === "string" && typeof screen.text === "string";
-  }).slice(0, 12).map(function(screen) {
-    const image = typeof screen.image === "string" && /^[^/\\:][^\\:]*\.(jpe?g|png|webp)$/i.test(screen.image) && screen.image.indexOf("..") < 0 ? screen.image : "";
-    return {
-      time: screen.time,
-      title: String(screen.title || "").slice(0, 120),
-      text: screen.text.slice(0, 1500),
-      image
-    };
-  });
-  const segments = Array.isArray(input.segments) ? input.segments.filter(function(segment) {
-    return segment && segment.id && segment.text;
-  }) : [];
-  const transcript = String(input.transcript || "");
-  const long = transcript.length > 12e3;
-  const lastSecond = segments.reduce(function(most, segment) {
-    const end = Number(segment.end);
-    const start = Number(segment.start);
-    return Math.max(most, Number.isFinite(end) ? end : Number.isFinite(start) ? start : 0);
-  }, 0);
-  const minutes = lastSecond > 0 ? lastSecond / 60 : transcript.length / 900;
-  const budget = Math.min(3e3, Math.max(800, Math.round(minutes * 150 / 100) * 100));
-  function clock3(seconds) {
-    const total = Math.max(0, Math.floor(Number(seconds) || 0));
-    const minutes2 = Math.floor(total / 60);
-    const rest = total % 60;
-    return (minutes2 < 10 ? "0" : "") + minutes2 + ":" + (rest < 10 ? "0" : "") + rest;
-  }
-  function hasTime(segment) {
-    const start = segment.start;
-    return start !== null && start !== void 0 && start !== "" && Number.isFinite(Number(start));
-  }
-  const timed = segments.some(hasTime);
-  const transcriptText2 = segments.length ? segments.map(function(segment) {
-    const time = hasTime(segment) ? "[" + clock3(segment.start) + "] " : "";
-    return time + "(" + segment.id + ") " + segment.text;
-  }).join("\n") : transcript;
-  const lines = [
-    // Notes with self-test questions carry their own marker; every other prompt keeps V6 as it was.
-    "// " + (quizQuestions ? MARKER + "+quiz-1" : MARKER),
-    "Write a note about this video in " + lang.name + ". Every heading, callout title and table header is in " + lang.name + " too.",
-    "",
-    "Title: " + (input.title || "(none)"),
-    "Author: " + (input.author || "(none)"),
-    "Requested content type: " + contentType,
-    "",
-    segments.length ? timed ? "Transcript (each line: time, segment id in parentheses, words):" : "Transcript (each line: segment id in parentheses, words; this transcript has no times, so write no [mm:ss] anywhere in the note):" : "Transcript:",
-    "---",
-    transcriptText2,
-    "---",
-    "",
-    'NOTE SHAPE (the "note" field, Markdown for Obsidian). The reader rereads these notes in a personal knowledge base. They want to see the structure of the video at a glance and read little prose: diagrams, tables, lists and callouts carry the content; sentences are the glue.',
-    "",
-    "Step 1. Decide what the video mainly is; do not write this step down. A requested content type other than auto is a strong hint. argument: it argues a thesis. method: it teaches how to do something or gives strategies. breakdown: it analyses a work or a thing part by part. story: what happened to a person, company, event or idea over time. explainer: how something works or what it is. conversation: an interview or a discussion.",
-    "",
-    "Step 2. Write the note.",
-    '- Top: "> [!summary] ' + lang.summary + '" with at most 2 sentences: what the video takes on and what it concludes. Never "this video introduces".',
-    '- Then always one picture of the whole video as a Mermaid diagram in a ```mermaid block. argument: flowchart of how the claims lead to the conclusion. method: flowchart from the problem to its cause to the strategies. breakdown: mindmap of the parts. story: timeline of the stages. explainer: flowchart from the simplest idea up to the hardest. conversation: mindmap of topics with the person who spoke to each. 4 to 8 nodes. Use flowchart LR only for up to 5 nodes, otherwise flowchart TD. Every node label in double quotes, like A["' + lang.example + '"], at most 16 characters or 8 words, with no parentheses, colons or quotes inside; ids are plain ASCII.',
-    "- Body: one ## section per part of that picture. Each heading names the actual content in the video's own terms, never a generic label like " + lang.generic + ". Under each heading: first one line in bold with the point of this part; then the content in the most visual form that fits: 2 to 5 short bullets, a table when three or more things share the same attributes, numbered steps for a procedure, a checklist for things to do. At most 2 sentences of prose per section. " + (long ? "3 to 6" : "2 to 4") + " sections.",
-    "- By kind: method puts its strategies in one table (strategy, when to use it, what to do, why it works); explainer adds a table of key terms (term, one-line meaning, example from the video); conversation adds a table of topics with what each person said; story gives each stage its date or order when the video says it.",
-    `- End, only what the video gives: things to do as "- [ ]" items, and 1 to 3 quotes worth keeping, verbatim in the transcript's language with their time. Leave out what the video does not give; never write a section only to fill a slot.`,
-    "",
-    "RULES",
-    "- Leave out logistics and housekeeping: schedules, exam dates, credits, sponsors, greetings, calls to subscribe, jokes that carry no idea.",
-    "- Say each idea once; the summary and the body do not repeat each other.",
-    "- Bold the key terms; when the note is in another language than the video, give a term's original form in parentheses.",
-    "- Write 3 to 6 central concepts as [[wiki links]] the first time they appear (links to notes the reader does not have are turned back into text).",
-    "- Put the time like [12:34] after the bullet or line it supports, when the transcript has times.",
-    "- Put a space between Chinese or Japanese text and Latin words or numbers. Formulas in $...$; code in fenced blocks with the language named.",
-    "- Length: about " + String(budget) + " Chinese or Japanese characters (" + String(Math.round(budget * 0.6)) + " English words) of text; diagrams and tables are not counted. Use the room for substance, not padding.",
-    "- Keep every concrete story, example, case or number the speaker uses to make a point, each with its time; these are what make the note worth rereading. Cut repetition and filler before cutting them.",
-    screens.length ? "- The SCREEN list below is all that is known about the picture. Use it as described there; describe nothing else on screen." : "- The workflow does not receive video frames. Describe scenes, slides, code on screen or music only when the speaker describes them, and say that it is the speaker's description.",
-    '- Write "' + lang.missing + '" only where a fact the reader would expect is not in the video.'
-  ];
-  if (screens.length) {
-    lines.push(
-      "",
-      "SCREEN: what the video shows at these times, each text copied word for word from a frame. Where a section covers that time, use the screen text itself: a table, code, list, formula or exact name from the screen replaces your version rebuilt from the speech. Put the frame in that section as ![caption](path), using the path exactly as given, followed by the time like [12:34]. A fact that appears only on the screen gets " + lang.screen + " after it. Text cut off with \u2026 stays cut off; never complete it. Leave out a screen that adds nothing to the note."
-    );
-    screens.forEach(function(screen) {
-      lines.push(
-        "- [" + screen.time + "] " + screen.title + (screen.image ? " | frame: " + screen.image : ""),
-        screen.text.split("\n").map(function(line) {
-          return "    " + line;
-        }).join("\n")
-      );
-    });
-  }
-  if (images.length) {
-    lines.push(
-      "",
-      "PICTURES you may place where they fit (at most one per section; the first is the cover). Write each as ![caption](url):"
-    );
-    images.forEach(function(image) {
-      lines.push("- " + image.url + (image.label ? " (" + image.label + ")" : ""));
-    });
-  }
-  if (style) {
-    lines.push("", "WRITING STYLE (the reader's own; follow it over the defaults above):", style);
-  }
-  lines.push(
-    "",
-    "JSON FIELDS",
-    "- video_title: a clear title, at most 15 Chinese/Japanese characters or 8 English words, no special symbols.",
-    "- note_title: a readable title for the note in " + lang.name + ", at most 20 Chinese/Japanese characters or 10 English words, naming what the video teaches or argues rather than the channel or episode number. It may differ from video_title.",
-    "- tldr: one sentence in " + lang.name + " with the main takeaway, written fresh: do not copy or cut a sentence from the transcript or the summary, and do not end with an ellipsis.",
-    "- summary: one or two sentences for a list view.",
-    '- note: the Markdown note above, as one JSON string (escape newlines as \\n and quotes as \\").',
-    "- content_type: course, interview, tutorial, news, meeting, review or general; it matches the shape of the note.",
-    '- evidence_claims: up to 8 checkable statements: {"id":"claim-1","claim":"...","evidence":[{"segment_id":"an id in parentheses from the transcript","source":"speech","quote":"the exact words"}],"start":seconds or null,"end":seconds or null,"confidence":0 to 1,"review_state":"supported, needs-review or inference"}. Use only those ids; when the transcript has none, return []. A quote is copied from the transcript in its own language, never translated; the claim is in the language of the note.'
-  );
-  if (assessAttention) {
-    lines.push(
-      '- attention: {"action":"watch, skim or skip","score":0 to 1,"confidence":0 to 1,"rationale":"one sentence","information_density":0 to 1,"originality":0 to 1,"actionability":0 to 1,"promotional_ratio":0 to 1,"evidence_segment_ids":[],"limitations":[]}.'
-    );
-  }
-  if (quizQuestions) {
-    lines.push(
-      '- learning: {"flashcards":[{"front":"...","back":"...","evidence_segment_ids":[]}],"questions":[{"prompt":"...","answer":"...","evidence_segment_ids":["one id"]}],"feynman_prompts":[]}, 3 to 8 cards and exactly 3 questions, ids only from the transcript. Each question asks why, how, or for an example the video gives, never a definition copied from a heading; it is answered in one or two sentences, without choices. Its evidence_segment_ids holds the id of the line whose words answer it' + (timed ? ", a line that has a time." : ".")
-    );
-  } else if (makeLearning) {
-    lines.push(
-      '- learning: {"flashcards":[{"front":"...","back":"...","evidence_segment_ids":[]}],"questions":[],"feynman_prompts":[]}, 3 to 8 cards, ids only from the transcript.'
-    );
-  }
-  lines.push(
-    "",
-    "Times: never invent 0:00 or start=0 when there is no time; use null.",
-    "A statement inferred from the transcript but not said in it gets review_state inference or needs-review."
-  );
-  if (Number(input.retryCount) > 0 && input.parseError) {
-    lines.push(
-      "",
-      "Your previous reply could not be parsed: " + String(input.parseError).slice(0, 300),
-      "Reply again with valid JSON only: no code fence, no text before or after, newlines inside strings escaped."
-    );
-  }
-  return lines.join("\n");
-}
-
-// core/LiteTier.ts
-var SINGLE_PASS_CHARS = 8e4;
-var CHUNK_CHARS = 4e4;
-function clock2(seconds) {
-  const total = Math.max(0, Math.floor(seconds));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor(total % 3600 / 60);
-  const s = total % 60;
-  const mm = String(m).padStart(2, "0");
-  const ss = String(s).padStart(2, "0");
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
-}
-function stamp(segment) {
-  return segment.start === null ? "" : `[${clock2(segment.start)}] `;
-}
-function transcriptText(segments) {
-  return segments.map((segment) => `${stamp(segment)}${segment.text}`).join("\n");
-}
-function promptLength(segments) {
-  return segments.reduce((sum, segment) => sum + segment.text.length + 20, 0);
-}
-function chunkSegments(segments, size = CHUNK_CHARS) {
-  const parts3 = [];
-  let current = [];
-  let length = 0;
-  for (const segment of segments) {
-    const add = segment.text.length + 20;
-    if (current.length && length + add > size) {
-      parts3.push(current);
-      current = [];
-      length = 0;
-    }
-    current.push(segment);
-    length += add;
-  }
-  if (current.length) parts3.push(current);
-  return parts3;
-}
-function noteMessages(request) {
-  return [
-    { role: "system", content: NOTE_SYSTEM_MESSAGE },
-    {
-      role: "user",
-      content: buildNotePrompt({
-        segments: request.segments,
-        transcript: transcriptText(request.segments),
-        title: request.title,
-        author: request.author,
-        language: request.language,
-        metadata: request.metadata,
-        retryCount: request.retryCount,
-        parseError: request.parseError
-      })
-    }
-  ];
-}
-function condenseMessages(part, index, total) {
-  const lines = part.map((s) => `${stamp(s)}(${s.id}) ${s.text}`).join("\n");
-  return [
-    {
-      role: "system",
-      content: "You shorten part of a long video transcript so a later step can write one note from all parts. Keep facts, names, numbers, steps and conclusions; drop filler and repetition."
-    },
-    {
-      role: "user",
-      content: [
-        `Part ${index + 1} of ${total}. Each line: time, segment id in parentheses, words.`,
-        "---",
-        lines,
-        "---",
-        "Reply with plain lines, about a fifth of the length above, in the language of the transcript.",
-        "Each line: the time and the id of the passage it comes from, exactly as given, then the point. Example: [12:34] (seg-0042) The speaker compares A and B and prefers B because it is cheaper."
-      ].join("\n")
-    }
-  ];
-}
-function parseCondensed(text2, known) {
-  const out = [];
-  for (const line of text2.split("\n")) {
-    const match = line.match(/\(([A-Za-z0-9_-]{4,})\)\s*(.+)$/);
-    if (!match) continue;
-    const source = known.get(match[1]);
-    const point = match[2].trim();
-    if (source && point) out.push({ ...source, text: point });
-  }
-  return out;
-}
-function isReasoningModel(model) {
-  const name = (model ?? "").trim().toLowerCase().replace(/^(openai|anthropic)\//, "");
-  return /^(o\d|gpt-([5-9]|\d{2,})|claude-[a-z]+-([5-9]|\d{2,}))/.test(name);
-}
-function partialJsonString(buffer, key) {
-  const match = new RegExp(`"${key}"\\s*:\\s*"`).exec(buffer);
-  if (!match) return "";
-  let out = "";
-  for (let i = match.index + match[0].length; i < buffer.length; i += 1) {
-    const char = buffer[i];
-    if (char === '"') return out;
-    if (char !== "\\") {
-      out += char;
-      continue;
-    }
-    const next = buffer[i + 1];
-    if (next === void 0) return out;
-    i += 1;
-    if (next === "n") out += "\n";
-    else if (next === "t") out += "	";
-    else if (next === "r") continue;
-    else if (next === "u") {
-      const hex = buffer.slice(i + 1, i + 5);
-      if (hex.length < 4) return out;
-      out += String.fromCharCode(parseInt(hex, 16));
-      i += 4;
-    } else out += next;
-  }
-  return out;
-}
-function parseNoteJson(text2) {
-  const trimmed = text2.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-  const first = trimmed.indexOf("{");
-  const last = trimmed.lastIndexOf("}");
-  if (first < 0 || last <= first) throw new Error("\u56DE\u590D\u91CC\u6CA1\u6709 JSON");
-  const value = JSON.parse(trimmed.slice(first, last + 1));
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("\u56DE\u590D\u4E0D\u662F JSON \u5BF9\u8C61");
-  }
-  const note = value.note;
-  if (typeof note !== "string" || !note.trim()) throw new Error("\u56DE\u590D\u91CC\u6CA1\u6709 note");
-  return value;
-}
-async function generateNote(options) {
-  const chat = (messages, jsonMode, onText) => options.chat(messages, jsonMode, onText, options.signal);
-  let segments = options.segments;
-  if (promptLength(segments) > SINGLE_PASS_CHARS) {
-    const known = new Map(segments.map((segment) => [segment.id, segment]));
-    const parts3 = chunkSegments(segments);
-    const condensed = [];
-    for (let i = 0; i < parts3.length; i += 1) {
-      options.onProgress({ stage: `\u957F\u89C6\u9891\uFF0C\u5148\u538B\u7F29\u7B2C ${i + 1}/${parts3.length} \u6BB5` });
-      const text2 = await chat(condenseMessages(parts3[i], i, parts3.length), false, () => void 0);
-      const lines = parseCondensed(text2, known);
-      condensed.push(...lines.length ? lines : parts3[i].slice(0, 20));
-    }
-    segments = condensed;
-  }
-  const request = {
-    segments,
-    title: options.title,
-    author: options.author,
-    language: options.language,
-    metadata: options.metadata
-  };
-  options.onProgress({ stage: "\u6B63\u5728\u8BFB\u6587\u7A3F", live: "" });
-  const show = (full, reasoning) => {
-    const tldr = partialJsonString(full, "tldr");
-    const note = partialJsonString(full, "note");
-    const live = [tldr, note].filter(Boolean).join("\n\n");
-    if (!live && reasoning > 0) {
-      options.onProgress({ stage: "\u6B63\u5728\u8BFB\u6587\u7A3F" });
-      return;
-    }
-    options.onProgress({ stage: "\u6B63\u5728\u5199\u7B14\u8BB0", live });
-  };
-  const reply = await chat(noteMessages(request), true, show);
-  try {
-    return parseNoteJson(reply);
-  } catch (error) {
-    options.onProgress({ stage: "\u56DE\u590D\u683C\u5F0F\u4E0D\u5BF9\uFF0C\u91CD\u5199\u4E00\u6B21", live: "" });
-    const again = await chat(
-      noteMessages({
-        ...request,
-        retryCount: 1,
-        parseError: error instanceof Error ? error.message : String(error)
-      }),
-      true,
-      show
-    );
-    return parseNoteJson(again);
-  }
-}
-
-// core/LiteQuestion.ts
-var MOMENT_ROLES = ["answer", "counterpoint", "verify"];
-var QUESTION_MAX = 200;
-function cleanQuestion(value) {
-  if (typeof value !== "string") return "";
-  const line = value.replace(/\s+/g, " ").trim();
-  return line.length > QUESTION_MAX ? line.slice(0, QUESTION_MAX).trimEnd() : line;
-}
-function withQuestion(drafts, question) {
-  const clean2 = cleanQuestion(question);
-  if (!clean2) return drafts;
-  return drafts.map((draft) => ({ ...draft, input: { ...draft.input, question: clean2 } }));
-}
-function questionAskable(liteReady, mode) {
-  return liteReady && mode === "summary";
-}
-function answersQuestion(decision2, mode, waitsForModel = false) {
-  return decision2.lite && mode === "summary" && !waitsForModel;
-}
-function dropUnansweredQuestions(drafts, answered) {
-  let dropped = 0;
-  drafts.forEach((draft, index) => {
-    if (answered[index] || draft.input.question === void 0) return;
-    const input = { ...draft.input };
-    delete input.question;
-    draft.input = input;
-    dropped += 1;
-  });
-  return dropped;
-}
-function keepsQuestionDraft(linksPutBack, unasked, queued) {
-  return linksPutBack || unasked >= queued;
-}
-function unaskedText(count2, language2) {
-  if (language2 === "en") {
-    return count2 === 1 ? "One item went without the question: only items with a transcript get an answer." : `${count2} items went without the question: only items with a transcript get an answer.`;
-  }
-  if (language2 === "ja") {
-    return `${count2} \u4EF6\u306F\u554F\u3044\u3092\u4ED8\u3051\u305A\u306B\u9001\u308A\u307E\u3057\u305F\u3002\u554F\u3044\u306B\u7B54\u3048\u308B\u306E\u306F\u6587\u5B57\u8D77\u3053\u3057\u306E\u3042\u308B\u3082\u306E\u3060\u3051\u3067\u3059\u3002`;
-  }
-  return `\u6709 ${count2} \u6761\u6CA1\u5E26\u4E0A\u95EE\u9898\uFF1A\u53EA\u6709\u5E26\u6587\u7A3F\u7684\u624D\u4F1A\u56DE\u7B54\u3002`;
-}
-function stampOf(segment) {
-  return segment.start === null ? "" : `[${clock2(segment.start)}] `;
-}
-function terms(text2) {
-  const out = /* @__PURE__ */ new Set();
-  const lower = text2.toLowerCase();
-  for (const word of lower.match(/[\p{L}\p{N}]{3,}/gu) || []) {
-    if (!/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) out.add(word);
-  }
-  const cjk = lower.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu) || [];
-  for (const run of cjk) {
-    for (let i = 0; i + 1 < run.length; i += 1) out.add(run.slice(i, i + 2));
-  }
-  return out;
-}
-function passagesForQuestion(segments, question, budget = SINGLE_PASS_CHARS) {
-  const size = (segment) => segment.text.length + 20;
-  if (segments.reduce((sum, segment) => sum + size(segment), 0) <= budget) return segments;
-  const wanted = terms(question);
-  const scored = segments.map((segment, index) => {
-    let score = 0;
-    for (const term of terms(segment.text)) if (wanted.has(term)) score += 1;
-    return { index, score };
-  }).filter((entry) => entry.score > 0).sort((a, b) => b.score - a.score || a.index - b.index);
-  const keep = /* @__PURE__ */ new Set();
-  let used = 0;
-  const take = (index) => {
-    if (index < 0 || index >= segments.length || keep.has(index)) return true;
-    if (used + size(segments[index]) > budget) return false;
-    keep.add(index);
-    used += size(segments[index]);
-    return true;
-  };
-  for (const { index } of scored) {
-    if (!take(index)) break;
-    take(index - 1);
-    take(index + 1);
-  }
-  if (keep.size === 0) {
-    const total = segments.reduce((sum, segment) => sum + size(segment), 0);
-    const stride = Math.max(1, Math.ceil(total / budget));
-    take(segments.length - 1);
-    for (let i = 0; i < segments.length - 1; i += stride) if (!take(i)) break;
-  }
-  return [...keep].sort((a, b) => a - b).map((index) => segments[index]);
-}
-function questionMessages(question, segments, language2) {
-  const languageName2 = language2 === "en" ? "English" : language2 === "ja" ? "Japanese" : "Simplified Chinese";
-  const lines = segments.map((s) => `${stampOf(s)}(${s.id}) ${s.text}`).join("\n");
-  return [
-    {
-      role: "system",
-      content: "You answer one question about a video from its transcript only. You never add facts the transcript does not contain."
-    },
-    {
-      role: "user",
-      content: [
-        `Question: ${question}`,
-        "",
-        "Transcript (each line: time, segment id in parentheses, words):",
-        "---",
-        lines,
-        "---",
-        "",
-        "Reply with one JSON object:",
-        '{"answer":"...","moments":[{"role":"answer","id":"...","quote":"..."},{"role":"counterpoint","id":"...","quote":"..."},{"role":"verify","id":"...","quote":"..."}],"unanswered":"..."}',
-        `- answer: one sentence in ${languageName2} that answers the question as the video does. If the video does not answer it, write "".`,
-        "- moments: exactly three, in this order. answer: the passage that best answers the question. counterpoint: an exception, a limit or a contrary point the video makes. verify: a claim worth checking again later.",
-        "- id: the segment id of that passage, exactly as given. quote: 3 to 12 words copied character for character from that line, in the language of the transcript.",
-        '- When the video has no passage for a role, give "id":"" and "quote":"" for it. Do not pick a passage that does not fit.',
-        `- unanswered: one sentence in ${languageName2} on what the video leaves open about the question, or "" if nothing.`
-      ].join("\n")
-    }
-  ];
-}
-function plain(text2) {
-  return text2.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-}
-function findCue(quote, id, segments) {
-  const needle = plain(quote);
-  if (needle.length < 4) return void 0;
-  const named = segments.findIndex((segment) => segment.id === id);
-  const window2 = (from, to) => {
-    const part = segments.slice(Math.max(0, from), Math.min(segments.length, to + 1));
-    return plain(part.map((segment) => segment.text).join(""));
-  };
-  if (named >= 0) {
-    if (plain(segments[named].text).includes(needle)) return segments[named];
-    for (const [from, to] of [
-      [named, named + 1],
-      [named - 1, named]
-    ]) {
-      if (from < 0 || to >= segments.length) continue;
-      if (window2(from, to).includes(needle)) {
-        return plain(segments[from].text).includes(needle.slice(0, 4)) ? segments[from] : segments[to];
-      }
-    }
-  }
-  return segments.find((segment) => plain(segment.text).includes(needle));
-}
-function strOf(value) {
-  return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
-}
-function readQuestionReply(question, reply, segments) {
-  const given = Array.isArray(reply.moments) ? reply.moments : [];
-  const byRole = /* @__PURE__ */ new Map();
-  given.forEach((item, index) => {
-    if (!item || typeof item !== "object") return;
-    const record = item;
-    const role = strOf(record.role) || MOMENT_ROLES[index];
-    if (role && !byRole.has(role)) byRole.set(role, record);
-  });
-  const used = /* @__PURE__ */ new Set();
-  const moments = MOMENT_ROLES.map((role) => {
-    const record = byRole.get(role) || {};
-    const quote = strOf(record.quote);
-    const segment = quote ? findCue(quote, strOf(record.id), segments) : void 0;
-    if (segment && used.has(segment.id)) return { role, quote };
-    if (segment) used.add(segment.id);
-    return segment ? { role, segment, quote } : { role, quote };
-  });
-  return {
-    question,
-    answer: strOf(reply.answer),
-    moments,
-    unanswered: strOf(reply.unanswered)
-  };
-}
-function parseJsonObject(text2) {
-  const trimmed = text2.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-  const first = trimmed.indexOf("{");
-  const last = trimmed.lastIndexOf("}");
-  if (first < 0 || last <= first) throw new Error("no JSON in the reply");
-  const value = JSON.parse(trimmed.slice(first, last + 1));
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("the reply is not a JSON object");
-  }
-  return value;
-}
-async function answerQuestion(chat, question, segments, language2, signal) {
-  const passages = passagesForQuestion(segments, question);
-  const messages = questionMessages(question, passages, language2);
-  const empty = {
-    question,
-    answer: "",
-    moments: MOMENT_ROLES.map((role) => ({ role, quote: "" })),
-    unanswered: ""
-  };
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const reply = await chat(messages, true, () => void 0, signal);
-      const parsed = parseJsonObject(reply);
-      if (typeof parsed?.answer !== "string") {
-        throw new Error("The reply has no answer field");
-      }
-      return readQuestionReply(question, parsed, segments);
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      console.warn("[Video Summary] question block", error);
-    }
-  }
-  return { ...empty, failed: true };
-}
-var LABELS2 = {
-  zh: {
-    colon: "\uFF1A",
-    title: "\u6211\u7684\u95EE\u9898",
-    answer: "\u7B54",
-    none: "\u89C6\u9891\u6CA1\u6709\u56DE\u7B54\u8FD9\u4E2A\u95EE\u9898\u3002",
-    roles: { answer: "\u7B54\u6848", counterpoint: "\u4F8B\u5916", verify: "\u5F85\u6838" },
-    missing: "\u6CA1\u627E\u5230\u4F9D\u636E",
-    open: "\u89C6\u9891\u6CA1\u56DE\u7B54",
-    failed: "\u8FD9\u6B21\u6CA1\u80FD\u56DE\u7B54\u8FD9\u4E2A\u95EE\u9898\uFF0C\u7B14\u8BB0\u7684\u5176\u4F59\u90E8\u5206\u7167\u5E38\u5199\u597D\u4E86\u3002"
-  },
-  en: {
-    colon: ": ",
-    title: "My question",
-    answer: "Answer",
-    none: "The video does not answer this.",
-    roles: { answer: "Answer", counterpoint: "Exception", verify: "To check" },
-    missing: "no supporting passage found",
-    open: "Left open",
-    failed: "The question could not be answered this time; the rest of the note is complete."
-  },
-  ja: {
-    colon: "\uFF1A",
-    title: "\u79C1\u306E\u554F\u3044",
-    answer: "\u7B54\u3048",
-    none: "\u3053\u306E\u52D5\u753B\u306F\u3053\u306E\u554F\u3044\u306B\u7B54\u3048\u3066\u3044\u307E\u305B\u3093\u3002",
-    roles: { answer: "\u7B54\u3048", counterpoint: "\u4F8B\u5916", verify: "\u8981\u78BA\u8A8D" },
-    missing: "\u6839\u62E0\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
-    open: "\u52D5\u753B\u304C\u7B54\u3048\u3066\u3044\u306A\u3044\u3053\u3068",
-    failed: "\u4ECA\u56DE\u306F\u3053\u306E\u554F\u3044\u306B\u7B54\u3048\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30CE\u30FC\u30C8\u306E\u307B\u304B\u306E\u90E8\u5206\u306F\u305D\u306E\u307E\u307E\u66F8\u3051\u3066\u3044\u307E\u3059\u3002"
-  }
-};
-function inline(text2) {
-  return text2.replace(/[\r\n]+/g, " ").replace(/^[>#]+\s*/, "");
-}
-function renderQuestionBlock(result, language2) {
-  const label = LABELS2[language2 === "en" || language2 === "ja" ? language2 : "zh"];
-  const lines = [`> [!question] ${label.title}${label.colon}${inline(result.question)}`];
-  if (result.failed) {
-    lines.push(`> ${label.failed}`);
-    return lines.join("\n");
-  }
-  lines.push(
-    `> **${label.answer}${label.colon.trim()}** ${inline(result.answer) || label.none}`,
-    ">"
-  );
-  for (const moment of result.moments) {
-    const role = label.roles[moment.role];
-    if (!moment.segment) {
-      lines.push(`> - ${role} \xB7 *${label.missing}*`);
-      continue;
-    }
-    const time = moment.segment.start === null ? "" : `[${clock2(moment.segment.start)}] `;
-    lines.push(`> - ${time}${role} \xB7 \u201C${inline(moment.quote)}\u201D`);
-  }
-  if (result.unanswered)
-    lines.push(">", `> **${label.open}${label.colon.trim()}** ${inline(result.unanswered)}`);
-  return lines.join("\n");
-}
-
-// core/LiteRunner.ts
-function liteDecision(enabled, hasModel, input, mode) {
-  if (!enabled) return { lite: false, why: "off" };
-  if (mode === "info-only") return { lite: false, why: "mode" };
-  if (input.localFile || input.localFiles?.length) return { lite: false, why: "local" };
-  if (input.skipSourceFetch || input.persistedSegments?.length) {
-    return { lite: false, why: "reprocess" };
-  }
-  if (!input.transcript?.trim()) return { lite: false, why: "no-transcript" };
-  if (mode === "summary" && !hasModel) return { lite: false, why: "no-key" };
-  return { lite: true };
-}
-function linkWantsPageCapture(input, liteReady, mode = "summary") {
-  if (!liteReady || mode === "info-only") return false;
-  if (input.transcript?.trim() || input.localFile || input.localFiles?.length) return false;
-  if (input.skipSourceFetch || input.persistedSegments?.length) return false;
-  if (youTubeVideoId(input.url)) return true;
-  return /^https?:\/\/(www\.|m\.)?bilibili\.com\/video\/(BV|av)/i.test(input.url || "");
-}
-function captureShortcut(isMac) {
-  return isMac ? "\u2318\u21E7S" : "Ctrl+Shift+S";
-}
-function pageVideoDetails(params) {
-  const details = {};
-  const author = (params.author || "").trim();
-  if (author && author.length <= 200 && !/[\r\n]/.test(author)) details.video_author = author;
-  const duration = (params.duration || "").trim();
-  if (/^\d{1,3}(?::\d{2}){1,2}$/.test(duration)) details.video_duration = duration;
-  const cover = (params.cover || "").trim();
-  if (/^https:\/\/i\.ytimg\.com\/vi\/[\w-]{11}\/[\w.-]+$/.test(cover) || /^https:\/\/i\d\.hdslb\.com\/bfs\/[\w/.-]+\.(jpe?g|png|webp)$/i.test(cover)) {
-    details.video_cover = cover;
-  }
-  const frames = parseSheetFrames(params.frames);
-  if (frames.length) details.video_frames = JSON.stringify(frames);
-  return details;
-}
-function str(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : void 0;
-}
-var LITE_QUESTIONS = 3;
-var SELF_TEST_PROMPT_SUFFIX = "+quiz-1";
-function keepGroundedQuestions(learning, segments) {
-  if (!learning || typeof learning !== "object" || Array.isArray(learning)) return learning;
-  const raw = learning.questions;
-  if (!Array.isArray(raw)) return learning;
-  const timed = segments.some((segment) => segment.start !== null);
-  const usable = new Set(
-    segments.filter((segment) => !timed || segment.start !== null).map((segment) => segment.id)
-  );
-  const questions = raw.map((question) => {
-    if (!question || typeof question !== "object") return null;
-    const record = question;
-    const ids = Array.isArray(record.evidence_segment_ids) ? record.evidence_segment_ids.filter(
-      (id) => typeof id === "string" && usable.has(id)
-    ) : [];
-    return ids.length ? { ...record, evidence_segment_ids: ids } : null;
-  }).filter(Boolean).slice(0, LITE_QUESTIONS);
-  return { ...learning, questions };
-}
-async function runLiteJob(deps, input, mode, language2, report, signal, meta = {}) {
-  const sourceUrl = input.url || input.sourceUrl || "";
-  const base = { transcript_source: "provided_transcript" };
-  if (meta.author) base.video_author = meta.author;
-  if (meta.duration) base.video_duration = meta.duration;
-  if (meta.cover) base.video_cover = meta.cover;
-  if (sourceUrl) base.video_platform = detectPlatform2(sourceUrl);
-  report({ stageLabel: tr("\u8BFB\u53D6\u6587\u7A3F", "Reading the transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D") });
-  const segments = parseTranscriptSegments(input.transcript || "", sourceUrl).map(
-    (segment) => ({
-      id: segment.id,
-      start: segment.start,
-      end: segment.end ?? null,
-      text: segment.text
-    })
-  );
-  const timing = segments.some((segment) => segment.start !== null) ? "exact" : "none";
-  const selfTest = input.generateLearning === true && deps.selfTestQuestions === true;
-  if (segments.length === 0)
-    throw new Error(tr("\u6587\u7A3F\u662F\u7A7A\u7684", "The transcript is empty", "\u6587\u5B57\u8D77\u3053\u3057\u304C\u7A7A\u3067\u3059"));
-  base.video_transcript = transcriptText(segments);
-  const payload = {
-    video_segments: segments.map((segment) => ({
-      ...segment,
-      source: "speech",
-      timing_quality: segment.start === null ? "none" : timing
-    })),
-    timing_quality: timing
-  };
-  if (mode === "summary") {
-    const json = await generateNote({
-      chat: deps.chat,
-      segments,
-      title: meta.title,
-      author: meta.author,
-      language: language2,
-      metadata: {
-        content_type: input.contentType || "auto",
-        attention_assessment: input.attentionAssessment !== false,
-        generate_learning: input.generateLearning === true,
-        ...selfTest ? { quiz_questions: true } : {},
-        ...deps.noteStyle?.trim() ? {
-          note_style: fillNoteStyle(deps.noteStyle, {
-            channel: meta.author,
-            date: stampDate(),
-            duration: meta.duration,
-            videoId: youTubeVideoId(sourceUrl) || "",
-            language: language2
-          })
-        } : {},
-        note_images: deps.images?.length ? deps.images : noteImagesFor(sourceUrl, meta.duration),
-        ...input.screenNotes?.length ? { screen_notes: input.screenNotes } : {}
-      },
-      onProgress: ({ stage, live }) => report({ stageLabel: stageText(stage), liveText: live }),
-      signal
-    });
-    Object.assign(payload, json, {
-      video_segments: payload.video_segments,
-      timing_quality: timing
-    });
-    if (selfTest && json.learning !== void 0) {
-      payload.learning = keepGroundedQuestions(json.learning, segments);
-    }
-    base.note = str(json.note);
-    base.summary = str(json.summary);
-    base.note_title = str(json.note_title);
-    base.tldr = str(json.tldr);
-    base.video_title = sourceUrl && meta.title || str(json.video_title);
-  }
-  const question = mode === "summary" ? cleanQuestion(input.question) : "";
-  let questionBlock = "";
-  if (question) {
-    report({ stageLabel: tr("\u56DE\u7B54\u4F60\u7684\u95EE\u9898", "Answering your question", "\u3042\u306A\u305F\u306E\u554F\u3044\u306B\u56DE\u7B54\u4E2D") });
-    const answer = await answerQuestion(deps.chat, question, segments, language2, signal);
-    questionBlock = renderQuestionBlock(answer, language2);
-  }
-  const result = normalizeRichProcessingResult(base, payload, {
-    sourceUrl,
-    model: deps.model,
-    processingDepth: input.processingDepth,
-    promptVersion: promptVersionFor(deps.noteStyle) + (selfTest ? SELF_TEST_PROMPT_SUFFIX : ""),
-    requestedContentType: input.contentType,
-    autoRoute: input.autoRoute
-  });
-  if (!question) return result;
-  return {
-    ...result,
-    question,
-    note: result.note ? `${questionBlock}
-
-${result.note}` : questionBlock
-  };
-}
-function stageText(stage) {
-  const part = /^长视频，先压缩第 (\d+)\/(\d+) 段$/.exec(stage);
-  if (part) {
-    return tr(
-      stage,
-      `Long video: condensing part ${part[1]} of ${part[2]}`,
-      `\u9577\u3044\u52D5\u753B\u306E\u305F\u3081\u3001${part[2]} \u533A\u9593\u4E2D ${part[1]} \u533A\u9593\u76EE\u3092\u8981\u7D04\u4E2D`
-    );
-  }
-  const other = {
-    \u6B63\u5728\u8BFB\u6587\u7A3F: ["Reading the transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D"],
-    \u6B63\u5728\u5199\u7B14\u8BB0: ["Writing the note", "\u30CE\u30FC\u30C8\u3092\u4F5C\u6210\u4E2D"],
-    "\u56DE\u590D\u683C\u5F0F\u4E0D\u5BF9\uFF0C\u91CD\u5199\u4E00\u6B21": [
-      "Reply was malformed, writing it again",
-      "\u5FDC\u7B54\u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u306A\u305F\u3081\u3001\u66F8\u304D\u76F4\u3057\u4E2D"
-    ]
-  };
-  return other[stage] ? tr(stage, other[stage][0], other[stage][1]) : stage;
-}
-
-// core/NoBackendPaths.ts
-var CAPTURE_STORE_URL = "https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn";
-function backendEverWorked(saved) {
-  if ((saved.webhookHistory?.length ?? 0) > 0) return true;
-  const history = saved.history ?? [];
-  return history.some((entry) => entry?.result === "success" && entry?.mode === "info-only");
-}
-function installUnfinished(state) {
-  return state.folderOwnedByPlugin && !!state.installerFolder && state.backendDirPath === state.installerFolder && state.docker === "running" && !state.hasContainer && !state.backendWorked;
-}
-function setupFactsOf(saved, hasBackend) {
-  return {
-    liteEnabled: saved.liteTierEnabled !== false,
-    hasBackend,
-    backendDir: saved.backendDirPath || "",
-    sendsUnchecked: saved.preflightCheckEnabled === false,
-    backendWorked: backendEverWorked(saved)
-  };
-}
-function nothingInstalled(facts) {
-  return !facts.hasBackend && !facts.backendDir.trim() && !facts.backendWorked;
-}
-function backendNeverSetUp(facts) {
-  return facts.liteEnabled && !facts.hasBackend && !facts.backendDir.trim() && !facts.sendsUnchecked && !facts.backendWorked;
-}
-function routeJob(decision2, neverSetUp) {
-  if (decision2.lite) return "lite";
-  if (!neverSetUp) return "backend";
-  return decision2.why === "no-key" ? "model" : "away";
-}
-function backendTakesLink(url) {
-  return detectPlatform2(url) !== "other";
-}
-function describeTurnedAway(inputs, mode, options = {}) {
-  const urls = inputs.map((input) => (input.url || "").trim()).filter(Boolean);
-  const files = inputs.flatMap(
-    (input) => input.localFiles?.length ? input.localFiles : input.localFile ? [input.localFile] : []
-  );
-  const away = {
-    count: inputs.length,
-    local: inputs.some((input) => !!input.localFile || !!input.localFiles?.length),
-    capture: inputs.some((input) => linkWantsPageCapture(input, true, mode)),
-    youtube: urls.some((url) => !!youTubeVideoId(url)),
-    urls,
-    files
-  };
-  if (options.fromNote) away.fromNote = true;
-  if (mode === "info-only") away.infoOnly = true;
-  if (mode === "transcript-only") away.modelFree = true;
-  if (!away.local && urls.length > 0 && !urls.some(backendTakesLink)) {
-    if (options.pagesUnread && mode !== "info-only" && urls.every((url) => isArticleLink(url)))
-      away.page = true;
-    else away.unsupported = true;
-  }
-  return away;
-}
-function mergeTurnedAway(a, b) {
-  const seen = b.urls.length + b.files.length > 0 && b.urls.every((url) => a.urls.includes(url)) && b.files.every((file) => a.files.includes(file));
-  if (seen) return a;
-  const merged = {
-    count: a.count + b.count,
-    local: a.local || b.local,
-    capture: a.capture || b.capture,
-    youtube: a.youtube || b.youtube,
-    urls: [...a.urls, ...b.urls],
-    files: [...a.files, ...b.files]
-  };
-  if (a.fromNote && b.fromNote) merged.fromNote = true;
-  if (a.infoOnly && b.infoOnly) merged.infoOnly = true;
-  if (a.modelFree && b.modelFree) merged.modelFree = true;
-  if (a.unsupported && b.unsupported) merged.unsupported = true;
-  if (a.page && b.page) merged.page = true;
-  return merged;
-}
-function withoutCaptured(away, url) {
-  if (!away) return away;
-  const captured = canonicalSourceIdentity({ url });
-  if (!captured) return away;
-  const urls = away.urls.filter((item) => canonicalSourceIdentity({ url: item }) !== captured);
-  if (urls.length === away.urls.length) return away;
-  if (urls.length === 0 && away.files.length === 0) return null;
-  return { ...away, urls, count: Math.max(1, away.count - (away.urls.length - urls.length)) };
-}
-function pastePlan(away) {
-  if (away.urls.length > 0 && !away.local) {
-    const rest = away.urls.slice(1);
-    return {
-      link: away.urls[0],
-      rest: rest.length > 0 ? { ...away, urls: rest, count: rest.length, heldBack: true } : null,
-      clearFiles: false
-    };
-  }
-  return { link: null, rest: null, clearFiles: true };
-}
-function awayAfterSubmit(away, submittedUrls) {
-  if (!away?.heldBack) return null;
-  return submittedUrls.reduce((left, url) => withoutCaptured(left, url), away);
-}
-function localFilesField(away) {
-  return [...new Set(away?.files ?? [])].join(", ");
-}
-function noBackendActions(away, modelReady) {
-  if (away.page) return ["model"];
-  if (away.unsupported) {
-    if (away.fromNote || away.infoOnly) return [];
-    return modelReady ? ["paste"] : ["model", "paste"];
-  }
-  if (away.infoOnly) return ["backend"];
-  const paths = away.fromNote ? away.capture ? ["extension"] : [] : away.capture ? ["extension", "paste"] : ["paste"];
-  if (paths.length === 0) return ["backend"];
-  if (!modelReady) {
-    return paths[0] === "extension" ? ["extension", "model", "backend"] : ["model", paths[0], "backend"];
-  }
-  return [...paths, "backend"];
-}
-function asksForModel(away) {
-  return noBackendActions(away, away.modelFree === true).includes("model");
-}
-function revealOffset(card, viewHeight, barHeight, bottomInset = 0, gap = 8) {
-  const bottom = viewHeight - Math.max(0, bottomInset);
-  const room = bottom - barHeight;
-  if (card.top >= barHeight && card.bottom <= bottom) return 0;
-  if (card.top < barHeight || card.bottom - card.top + 2 * gap > room) {
-    return card.top - barHeight - gap;
-  }
-  return card.bottom - bottom + gap;
-}
-function overlayInset(view, overlay) {
-  if (!overlay || overlay.right <= overlay.left || overlay.bottom <= overlay.top) return 0;
-  const across = overlay.left < view.right && overlay.right > view.left;
-  if (!across || overlay.top >= view.bottom || overlay.bottom <= view.top) return 0;
-  return Math.min(view.bottom - view.top, view.bottom - Math.max(overlay.top, view.top));
-}
-
-// core/SubtitleFile.ts
-var SUBTITLE_EXTENSION = /\.(srt|vtt|txt)$/i;
-var MAX_SUBTITLE_BYTES = 8 * 1024 * 1024;
-function isSubtitleFileName(name) {
-  return SUBTITLE_EXTENSION.test((name || "").trim());
-}
-function splitSubtitleFiles(files) {
-  const subtitles = [];
-  const others = [];
-  for (const file of files) (isSubtitleFileName(file.name) ? subtitles : others).push(file);
-  return { subtitles, others };
-}
-function subtitleTitle(name) {
-  const base = (name || "").split(/[\\/]/).pop() || "";
-  return base.replace(SUBTITLE_EXTENSION, "").trim() || base;
-}
-function decodeWith(label, bytes, fatal) {
-  try {
-    return new TextDecoder(label, { fatal }).decode(bytes);
-  } catch {
-    return null;
-  }
-}
-function decodeSubtitleBytes(input) {
-  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  let text2 = null;
-  if (bytes[0] === 255 && bytes[1] === 254) text2 = decodeWith("utf-16le", bytes, false);
-  else if (bytes[0] === 254 && bytes[1] === 255) text2 = decodeWith("utf-16be", bytes, false);
-  text2 ?? (text2 = decodeWith("utf-8", bytes, true) ?? legacyText(decodeWith("shift_jis", bytes, true), decodeWith("gb18030", bytes, true)) ?? decodeWith("gb18030", bytes, false) ?? decodeWith("utf-8", bytes, false) ?? "");
-  return normalizeSubtitleText(text2);
-}
-function legacyText(sjis, gb) {
-  if (sjis === null) return gb;
-  if (gb === null) return sjis;
-  const kana = (sjis.match(/[\u3040-\u30ff]/g) ?? []).length;
-  const halfWidth = (sjis.match(/[\uff61-\uff9f]/g) ?? []).length;
-  return kana > halfWidth ? sjis : gb;
-}
-function normalizeSubtitleText(text2) {
-  const body = text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2;
-  return body.split(String.fromCharCode(0)).join("").replace(/\r\n?/g, "\n");
-}
-var CLOCK = String.raw`(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?`;
-var TIMING_LINE = new RegExp(String.raw`^(\s*)(${CLOCK})\s*(-->|->)\s*(${CLOCK})(\s.*)?$`);
-function realClock(value) {
-  const parts3 = value.replace(",", ".").split(":").map(Number);
-  if (parts3[parts3.length - 1] >= 60) return false;
-  return !(parts3.length === 3 && parts3[1] >= 60);
-}
-function looksLikeCueStart(start, previous) {
-  return /[,.]\d/.test(start) || previous === void 0 || !previous.trim() || /^\s*\d+\s*$/.test(previous);
-}
-function repairSubtitleCues(text2) {
-  const out = [];
-  for (const line of text2.split("\n")) {
-    const match = line.match(TIMING_LINE);
-    if (!match) {
-      out.push(line);
-      continue;
-    }
-    const [, indent, start, arrow, end, rest = ""] = match;
-    if (!realClock(start) || !realClock(end)) {
-      while (out.length && (!out[out.length - 1].trim() || /^\s*\d+\s*$/.test(out[out.length - 1]))) {
-        out.pop();
-      }
-      continue;
-    }
-    if (arrow === "->" && !looksLikeCueStart(start, out[out.length - 1])) {
-      out.push(line);
-      continue;
-    }
-    out.push(arrow === "->" ? `${indent}${start} --> ${end}${rest}` : line);
-  }
-  return out.join("\n");
-}
-function subtitleTranscript(name, input) {
-  const text2 = decodeSubtitleBytes(input);
-  return /\.(srt|vtt)$/i.test((name || "").trim()) ? repairSubtitleCues(text2) : text2;
-}
-function edgeLines(text2) {
-  const body = (text2 || "").trim();
-  const firstBreak = body.indexOf("\n");
-  const lastBreak = body.lastIndexOf("\n");
-  return [
-    (firstBreak < 0 ? body : body.slice(0, firstBreak)).trim(),
-    (lastBreak < 0 ? body : body.slice(lastBreak + 1)).trim()
-  ];
-}
-function keepsSubtitleText(loaded, current) {
-  if (!(current || "").trim() || !(loaded || "").trim()) return false;
-  const [firstLoaded, lastLoaded] = edgeLines(loaded);
-  const [first, last] = edgeLines(current);
-  return first === firstLoaded || last === lastLoaded;
-}
-function mayCarrySubtitles(items) {
-  const files = items.filter((item) => item.kind === "file");
-  return files.length > 0 && files.some((item) => !item.type || item.type.startsWith("text/") || /subrip/i.test(item.type));
-}
-function titleFromSubtitleFile(result, job) {
-  if (job.subtitleFile && !result.video_title?.trim() && job.title.trim()) {
-    result.video_title = job.title;
-  }
-  return result;
-}
-
-// views/panels/NoBackendCard.ts
-var import_obsidian13 = require("obsidian");
-
 // vendor/rex-ai-kit/types.ts
 var AiError = class extends Error {
   constructor(message, kind, status, detail, provider) {
@@ -16343,7 +15312,7 @@ function at(v, ...path) {
   }
   return cur;
 }
-var str2 = (v) => typeof v === "string" ? v : void 0;
+var str = (v) => typeof v === "string" ? v : void 0;
 var num = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
 var numLike = (v) => {
   if (typeof v === "number") return Number.isFinite(v) ? v : void 0;
@@ -16393,7 +15362,7 @@ function applyCliLine(provider, ev, acc) {
   if (provider.localAgent === "claude") {
     if (type === "stream_event" && at(ev, "event", "type") === "content_block_delta" && at(ev, "event", "delta", "type") === "text_delta") {
       acc.streamed = true;
-      return str2(at(ev, "event", "delta", "text")) ?? "";
+      return str(at(ev, "event", "delta", "text")) ?? "";
     }
     if (type === "result") {
       const u = (k) => num(at(ev, "usage", k));
@@ -16401,20 +15370,20 @@ function applyCliLine(provider, ev, acc) {
       const isError = !!at(ev, "is_error");
       const result = at(ev, "result");
       acc.stop = isError ? "error" : "stop";
-      if (isError) acc.error = str2(result) ?? str2(at(ev, "subtype")) ?? "error";
+      if (isError) acc.error = str(result) ?? str(at(ev, "subtype")) ?? "error";
       if (!acc.streamed && typeof result === "string" && !isError) return result;
     }
     return "";
   }
   if (provider.localAgent === "agy") {
     const event = at(ev, "event");
-    const id = str2(at(ev, "conversation_id")) ?? str2(at(ev, "result", "conversation_id"));
+    const id = str(at(ev, "conversation_id")) ?? str(at(ev, "result", "conversation_id"));
     if (id !== void 0 && acc.conversationId !== null) {
       if (!CONVERSATION_ID.test(id) || acc.conversationId !== void 0 && acc.conversationId !== id) acc.conversationId = null;
       else acc.conversationId = id;
     }
     if (event === "step_update" && at(ev, "step_update", "step_type") === "agent_response") {
-      const delta = str2(at(ev, "step_update", "text_delta")) ?? "";
+      const delta = str(at(ev, "step_update", "text_delta")) ?? "";
       if (delta) acc.streamed = true;
       return delta;
     }
@@ -16423,18 +15392,18 @@ function applyCliLine(provider, ev, acc) {
       acc.usage = { inputTokens: u("input_tokens"), outputTokens: u("output_tokens"), cachedTokens: u("cache_read_tokens") };
       const ok = at(ev, "result", "status") === "SUCCESS";
       acc.stop = ok ? "stop" : "error";
-      if (!ok) acc.error = str2(at(ev, "result", "error")) ?? "failed";
-      const response = str2(at(ev, "result", "response"));
+      if (!ok) acc.error = str(at(ev, "result", "error")) ?? "failed";
+      const response = str(at(ev, "result", "response"));
       if (ok && !acc.streamed && response) return response;
     }
     return "";
   }
-  if (type === "item.completed" && at(ev, "item", "type") === "agent_message") return (acc.text ? "\n\n" : "") + (str2(at(ev, "item", "text")) ?? "");
+  if (type === "item.completed" && at(ev, "item", "type") === "agent_message") return (acc.text ? "\n\n" : "") + (str(at(ev, "item", "text")) ?? "");
   if (type === "turn.completed") {
     acc.usage = { inputTokens: num(at(ev, "usage", "input_tokens")), outputTokens: num(at(ev, "usage", "output_tokens")), cachedTokens: num(at(ev, "usage", "cached_input_tokens")) };
     acc.stop = "stop";
   }
-  if (type === "turn.failed" || type === "error") acc.error = str2(at(ev, "error", "message")) ?? str2(at(ev, "message")) ?? "failed";
+  if (type === "turn.failed" || type === "error") acc.error = str(at(ev, "error", "message")) ?? str(at(ev, "message")) ?? "failed";
   return "";
 }
 async function cleanupConversation(provider, runner, exe, id) {
@@ -16458,6 +15427,7 @@ async function completeCli(provider, o, runner, exeOverride) {
   busy = true;
   const acc = { text: "", usage: {}, streamed: false };
   let ran = false;
+  let result;
   try {
     const spec = cliSpec(provider, o, exe);
     ran = true;
@@ -16480,19 +15450,24 @@ async function completeCli(provider, o, runner, exeOverride) {
     );
     if (o.signal?.aborted) throw new AiError("Cancelled", "aborted");
     if (acc.error) throw new AiError(`${provider.name}: ${acc.error.slice(0, 300)}`, /log ?in|auth|sign/i.test(acc.error) ? "auth" : "server", void 0, acc.error.slice(0, 300), provider.name);
-    if (code !== 0 && !acc.text) {
+    if (code !== 0) {
       const msg = stderr.trim().split("\n").slice(-3).join(" ").slice(0, 300);
       throw new AiError(`${provider.name}: exited with code ${code}${msg ? ` (${msg})` : ""}`, /log ?in|auth|sign/i.test(msg) ? "auth" : "server", void 0, msg || void 0, provider.name);
+    }
+    if (acc.stop === void 0) {
+      throw new AiError(`${provider.name}: ended without a final result`, "bad-response", void 0, void 0, provider.name);
     }
     if (provider.localAgent === "agy" && !acc.text.trim()) {
       const msg = stderr.trim().split("\n").slice(-2).join(" ").slice(0, 300);
       throw new AiError(`${provider.name}: no answer${msg ? ` (${msg})` : ""}`, "bad-response", void 0, msg || void 0, provider.name);
     }
-    return { text: acc.text, usage: acc.usage, stop: acc.stop ?? "stop" };
+    result = { text: acc.text, usage: acc.usage, stop: acc.stop };
   } finally {
     if (ran && o.cleanupConversation && provider.localAgent === "agy") await cleanupConversation(provider, runner, exe, acc.conversationId);
     busy = false;
   }
+  if (o.signal?.aborted) throw new AiError("Cancelled", "aborted");
+  return result;
 }
 function nodeCliRunner(timeoutMs = 5 * 60 * 1e3) {
   const req = window.require;
@@ -16537,11 +15512,6 @@ function nodeCliRunner(timeoutMs = 5 * 60 * 1e3) {
         cp.execFile(exe, ["conversations", "clean", "-y", id], { env, encoding: "utf8", timeout: 3e4, windowsHide: true }, (err, stdout, stderr) => {
           if (err) return reject(new Error((stderr || err.message).trim().slice(0, 300)));
           if (!/Deleted 1 conversation/.test(stdout)) return reject(new Error(`unexpected reply: ${stdout.trim().slice(0, 300)}`));
-          try {
-            fs.rmSync(path.join(home, ".gemini", "antigravity-cli", "brain", id), { recursive: true, force: true });
-          } catch (e) {
-            return reject(e instanceof Error ? e : new Error(String(e)));
-          }
           resolve();
         });
       });
@@ -16614,7 +15584,7 @@ function raceAbort(p, signal) {
 function errorText(res) {
   const j = res.json;
   const err = at(j, "error");
-  const msg = str2(at(err, "message")) ?? str2(err) ?? str2(at(j, "message")) ?? str2(at(j, "detail")) ?? str2(at(j, 0, "error", "message"));
+  const msg = str(at(err, "message")) ?? str(err) ?? str(at(j, "message")) ?? str(at(j, "detail")) ?? str(at(j, 0, "error", "message"));
   if (typeof msg === "string" && msg.trim()) return redact(msg.trim()).slice(0, 300);
   return redact(res.text?.trim() ?? "").slice(0, 200);
 }
@@ -16797,7 +15767,7 @@ var stopOf = (raw) => typeof raw === "string" ? STOP[raw] ?? raw : void 0;
 function parseResponse(provider, json) {
   switch (provider.protocol) {
     case "anthropic": {
-      const text2 = list(at(json, "content")).filter((b) => at(b, "type") === "text").map((b) => str2(at(b, "text")) ?? "").join("");
+      const text2 = list(at(json, "content")).filter((b) => at(b, "type") === "text").map((b) => str(at(b, "text")) ?? "").join("");
       return {
         text: text2,
         stop: stopOf(at(json, "stop_reason")),
@@ -16806,7 +15776,7 @@ function parseResponse(provider, json) {
     }
     case "gemini": {
       const cand = at(json, "candidates", 0);
-      const text2 = list(at(cand, "content", "parts")).filter((p) => typeof at(p, "text") === "string" && !at(p, "thought")).map((p) => str2(at(p, "text")) ?? "").join("");
+      const text2 = list(at(cand, "content", "parts")).filter((p) => typeof at(p, "text") === "string" && !at(p, "thought")).map((p) => str(at(p, "text")) ?? "").join("");
       return {
         text: text2,
         stop: stopOf(at(cand, "finishReason") ?? at(json, "promptFeedback", "blockReason")),
@@ -16818,11 +15788,11 @@ function parseResponse(provider, json) {
       };
     }
     case "ollama":
-      return { text: str2(at(json, "message", "content")) ?? "", stop: stopOf(at(json, "done_reason")), usage: { inputTokens: num(at(json, "prompt_eval_count")), outputTokens: num(at(json, "eval_count")) } };
+      return { text: str(at(json, "message", "content")) ?? "", stop: stopOf(at(json, "done_reason")), usage: { inputTokens: num(at(json, "prompt_eval_count")), outputTokens: num(at(json, "eval_count")) } };
     default: {
       const choice = at(json, "choices", 0);
       const content = at(choice, "message", "content");
-      const text2 = typeof content === "string" ? content : list(content).map((c) => str2(at(c, "text")) ?? "").join("");
+      const text2 = typeof content === "string" ? content : list(content).map((c) => str(at(c, "text")) ?? "").join("");
       return {
         text: text2,
         stop: stopOf(at(choice, "finish_reason")),
@@ -16845,10 +15815,10 @@ function applyStreamEvent(provider, ev, acc) {
         acc.stop = stopOf(at(ev, "delta", "stop_reason")) ?? acc.stop;
       }
       if (type === "error") {
-        const msg = str2(at(ev, "error", "message")) ?? "stream error";
+        const msg = str(at(ev, "error", "message")) ?? "stream error";
         throw new AiError(`${provider.name}: ${msg}`, "server", void 0, msg, provider.name);
       }
-      return type === "content_block_delta" && at(ev, "delta", "type") === "text_delta" ? str2(at(ev, "delta", "text")) ?? "" : "";
+      return type === "content_block_delta" && at(ev, "delta", "type") === "text_delta" ? str(at(ev, "delta", "text")) ?? "" : "";
     case "gemini": {
       const r = parseResponse(provider, ev);
       if (r.usage?.inputTokens !== void 0) acc.usage = r.usage;
@@ -16860,13 +15830,13 @@ function applyStreamEvent(provider, ev, acc) {
         acc.usage = { inputTokens: num(at(ev, "prompt_eval_count")), outputTokens: num(at(ev, "eval_count")) };
         acc.stop = stopOf(at(ev, "done_reason"));
       }
-      return str2(at(ev, "message", "content")) ?? "";
+      return str(at(ev, "message", "content")) ?? "";
     default: {
       if (at(ev, "usage")) acc.usage = { inputTokens: num(at(ev, "usage", "prompt_tokens")), outputTokens: num(at(ev, "usage", "completion_tokens")) };
       const c = at(ev, "choices", 0);
       const fin = at(c, "finish_reason");
       if (fin) acc.stop = stopOf(fin);
-      return str2(at(c, "delta", "content")) ?? "";
+      return str(at(c, "delta", "content")) ?? "";
     }
   }
 }
@@ -16953,17 +15923,17 @@ function normaliseModels(provider, json) {
   let out = [];
   switch (provider.protocol) {
     case "gemini":
-      out = list(at(json, "models")).filter((m) => list(at(m, "supportedGenerationMethods")).includes("generateContent")).map((m) => ({ id: (str2(at(m, "name")) ?? "").replace(/^models\//, ""), label: str2(at(m, "displayName")) }));
+      out = list(at(json, "models")).filter((m) => list(at(m, "supportedGenerationMethods")).includes("generateContent")).map((m) => ({ id: (str(at(m, "name")) ?? "").replace(/^models\//, ""), label: str(at(m, "displayName")) }));
       break;
     case "ollama":
-      out = list(at(json, "models")).map((m) => ({ id: str2(at(m, "name")) ?? str2(at(m, "model")) ?? "", created: isoSeconds(at(m, "modified_at")) }));
+      out = list(at(json, "models")).map((m) => ({ id: str(at(m, "name")) ?? str(at(m, "model")) ?? "", created: isoSeconds(at(m, "modified_at")) }));
       break;
     case "anthropic":
       out = list(at(json, "data")).map((m) => {
         const vision = at(m, "capabilities", "image_input");
         return {
-          id: str2(at(m, "id")) ?? "",
-          label: str2(at(m, "display_name")),
+          id: str(at(m, "id")) ?? "",
+          label: str(at(m, "display_name")),
           created: isoSeconds(at(m, "created_at")),
           vision: typeof vision === "boolean" ? vision : void 0
         };
@@ -16973,8 +15943,8 @@ function normaliseModels(provider, json) {
       out = list(at(json, "data")).map((m) => {
         const input = list(at(m, "architecture", "input_modalities"));
         return {
-          id: str2(at(m, "id")) ?? "",
-          label: str2(at(m, "name")),
+          id: str(at(m, "id")) ?? "",
+          label: str(at(m, "name")),
           created: num(at(m, "created")),
           vision: Array.isArray(at(m, "architecture", "input_modalities")) ? input.includes("image") : void 0
         };
@@ -17065,7 +16035,7 @@ function parseBalance(provider, j) {
       const info = list(at(j, "balance_infos"))[0];
       const amount = numLike(at(info, "total_balance"));
       if (amount === void 0) return null;
-      const currency = str2(at(info, "currency")) ?? "CNY";
+      const currency = str(at(info, "currency")) ?? "CNY";
       return { amount, currency, text: money(amount, currency) };
     }
     case "openrouter": {
@@ -17459,6 +16429,1095 @@ function nodeStream(idleMs = 12e4) {
   return transport;
 }
 
+// tools/note-prompt.mjs
+var NOTE_SYSTEM_MESSAGE = [
+  "You turn video transcripts into notes for Obsidian.",
+  "Write only what the transcript supports. When something is missing, say it is not in the video instead of filling the gap.",
+  "Reply with one JSON object and nothing else."
+].join("\n");
+function buildNotePrompt(input) {
+  const MARKER = "VIDEO_NOTE_PROMPT_V6";
+  const languages = {
+    zh: {
+      name: "Simplified Chinese",
+      summary: "\u6458\u8981",
+      missing: "\u89C6\u9891\u91CC\u6CA1\u6709\u63D0\u5230",
+      screen: "\uFF08\u5C4F\u5E55\uFF09",
+      example: "\u8EAB\u4F53\u5F71\u54CD\u5927\u8111",
+      generic: "\u8981\u70B9\u3001\u6838\u5FC3\u6982\u5FF5\u3001\u4E3B\u8981\u5185\u5BB9\u3001\u603B\u7ED3"
+    },
+    en: {
+      name: "English",
+      summary: "Summary",
+      missing: "Not in the video",
+      screen: "(screen)",
+      example: "Body shapes the brain",
+      generic: "Key points, Main ideas, Summary"
+    },
+    ja: {
+      name: "Japanese",
+      summary: "\u8981\u7D04",
+      missing: "\u52D5\u753B\u3067\u306F\u89E6\u308C\u3089\u308C\u3066\u3044\u306A\u3044",
+      screen: "\uFF08\u753B\u9762\uFF09",
+      example: "\u4F53\u304C\u8133\u3092\u5909\u3048\u308B",
+      generic: "\u8981\u70B9\u3001\u4E3B\u306A\u5185\u5BB9\u3001\u307E\u3068\u3081"
+    }
+  };
+  const lang = languages[input.language] || languages.zh;
+  const metadata = input.metadata && typeof input.metadata === "object" ? input.metadata : {};
+  const contentType = metadata.content_type || "auto";
+  const assessAttention = metadata.attention_assessment !== false;
+  const makeLearning = metadata.generate_learning === true;
+  const quizQuestions = makeLearning && metadata.quiz_questions === true;
+  const style = String(metadata.note_style || "").trim().slice(0, 4e3);
+  const images = (Array.isArray(metadata.note_images) ? metadata.note_images : []).filter(function(image) {
+    if (!image || typeof image.url !== "string") return false;
+    const url = image.url;
+    if (/^https:\/\//.test(url)) return true;
+    return /^[^/\\:][^\\:]*\.(jpe?g|png|webp)$/i.test(url) && url.indexOf("..") < 0;
+  }).slice(0, 6);
+  const screens = (Array.isArray(metadata.screen_notes) ? metadata.screen_notes : []).filter(function(screen) {
+    return screen && typeof screen.time === "string" && typeof screen.text === "string";
+  }).slice(0, 12).map(function(screen) {
+    const image = typeof screen.image === "string" && /^[^/\\:][^\\:]*\.(jpe?g|png|webp)$/i.test(screen.image) && screen.image.indexOf("..") < 0 ? screen.image : "";
+    return {
+      time: screen.time,
+      title: String(screen.title || "").slice(0, 120),
+      text: screen.text.slice(0, 1500),
+      image
+    };
+  });
+  const segments = Array.isArray(input.segments) ? input.segments.filter(function(segment) {
+    return segment && segment.id && segment.text;
+  }) : [];
+  const transcript = String(input.transcript || "");
+  const long = transcript.length > 12e3;
+  const lastSecond = segments.reduce(function(most, segment) {
+    const end = Number(segment.end);
+    const start = Number(segment.start);
+    return Math.max(most, Number.isFinite(end) ? end : Number.isFinite(start) ? start : 0);
+  }, 0);
+  const minutes = lastSecond > 0 ? lastSecond / 60 : transcript.length / 900;
+  const budget = Math.min(3e3, Math.max(800, Math.round(minutes * 150 / 100) * 100));
+  function clock3(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const minutes2 = Math.floor(total / 60);
+    const rest = total % 60;
+    return (minutes2 < 10 ? "0" : "") + minutes2 + ":" + (rest < 10 ? "0" : "") + rest;
+  }
+  function hasTime(segment) {
+    const start = segment.start;
+    return start !== null && start !== void 0 && start !== "" && Number.isFinite(Number(start));
+  }
+  const timed = segments.some(hasTime);
+  const transcriptText2 = segments.length ? segments.map(function(segment) {
+    const time = hasTime(segment) ? "[" + clock3(segment.start) + "] " : "";
+    return time + "(" + segment.id + ") " + segment.text;
+  }).join("\n") : transcript;
+  const lines = [
+    // Notes with self-test questions carry their own marker; every other prompt keeps V6 as it was.
+    "// " + (quizQuestions ? MARKER + "+quiz-1" : MARKER),
+    "Write a note about this video in " + lang.name + ". Every heading, callout title and table header is in " + lang.name + " too.",
+    "",
+    "Title: " + (input.title || "(none)"),
+    "Author: " + (input.author || "(none)"),
+    "Requested content type: " + contentType,
+    "",
+    segments.length ? timed ? "Transcript (each line: time, segment id in parentheses, words):" : "Transcript (each line: segment id in parentheses, words; this transcript has no times, so write no [mm:ss] anywhere in the note):" : "Transcript:",
+    "---",
+    transcriptText2,
+    "---",
+    "",
+    'NOTE SHAPE (the "note" field, Markdown for Obsidian). The reader rereads these notes in a personal knowledge base. They want to see the structure of the video at a glance and read little prose: diagrams, tables, lists and callouts carry the content; sentences are the glue.',
+    "",
+    "Step 1. Decide what the video mainly is; do not write this step down. A requested content type other than auto is a strong hint. argument: it argues a thesis. method: it teaches how to do something or gives strategies. breakdown: it analyses a work or a thing part by part. story: what happened to a person, company, event or idea over time. explainer: how something works or what it is. conversation: an interview or a discussion.",
+    "",
+    "Step 2. Write the note.",
+    '- Top: "> [!summary] ' + lang.summary + '" with at most 2 sentences: what the video takes on and what it concludes. Never "this video introduces".',
+    '- Then always one picture of the whole video as a Mermaid diagram in a ```mermaid block. argument: flowchart of how the claims lead to the conclusion. method: flowchart from the problem to its cause to the strategies. breakdown: mindmap of the parts. story: timeline of the stages. explainer: flowchart from the simplest idea up to the hardest. conversation: mindmap of topics with the person who spoke to each. 4 to 8 nodes. Use flowchart LR only for up to 5 nodes, otherwise flowchart TD. Every node label in double quotes, like A["' + lang.example + '"], at most 16 characters or 8 words, with no parentheses, colons or quotes inside; ids are plain ASCII.',
+    "- Body: one ## section per part of that picture. Each heading names the actual content in the video's own terms, never a generic label like " + lang.generic + ". Under each heading: first one line in bold with the point of this part; then the content in the most visual form that fits: 2 to 5 short bullets, a table when three or more things share the same attributes, numbered steps for a procedure, a checklist for things to do. At most 2 sentences of prose per section. " + (long ? "3 to 6" : "2 to 4") + " sections.",
+    "- By kind: method puts its strategies in one table (strategy, when to use it, what to do, why it works); explainer adds a table of key terms (term, one-line meaning, example from the video); conversation adds a table of topics with what each person said; story gives each stage its date or order when the video says it.",
+    `- End, only what the video gives: things to do as "- [ ]" items, and 1 to 3 quotes worth keeping, verbatim in the transcript's language with their time. Leave out what the video does not give; never write a section only to fill a slot.`,
+    "",
+    "RULES",
+    "- Leave out logistics and housekeeping: schedules, exam dates, credits, sponsors, greetings, calls to subscribe, jokes that carry no idea.",
+    "- Say each idea once; the summary and the body do not repeat each other.",
+    "- Bold the key terms; when the note is in another language than the video, give a term's original form in parentheses.",
+    "- Write 3 to 6 central concepts as [[wiki links]] the first time they appear (links to notes the reader does not have are turned back into text).",
+    "- Put the time like [12:34] after the bullet or line it supports, when the transcript has times.",
+    "- Put a space between Chinese or Japanese text and Latin words or numbers. Formulas in $...$; code in fenced blocks with the language named.",
+    "- Length: about " + String(budget) + " Chinese or Japanese characters (" + String(Math.round(budget * 0.6)) + " English words) of text; diagrams and tables are not counted. Use the room for substance, not padding.",
+    "- Keep every concrete story, example, case or number the speaker uses to make a point, each with its time; these are what make the note worth rereading. Cut repetition and filler before cutting them.",
+    screens.length ? "- The SCREEN list below is all that is known about the picture. Use it as described there; describe nothing else on screen." : "- The workflow does not receive video frames. Describe scenes, slides, code on screen or music only when the speaker describes them, and say that it is the speaker's description.",
+    '- Write "' + lang.missing + '" only where a fact the reader would expect is not in the video.'
+  ];
+  if (screens.length) {
+    lines.push(
+      "",
+      "SCREEN: what the video shows at these times, each text copied word for word from a frame. Where a section covers that time, use the screen text itself: a table, code, list, formula or exact name from the screen replaces your version rebuilt from the speech. Put the frame in that section as ![caption](path), using the path exactly as given, followed by the time like [12:34]. A fact that appears only on the screen gets " + lang.screen + " after it. Text cut off with \u2026 stays cut off; never complete it. Leave out a screen that adds nothing to the note."
+    );
+    screens.forEach(function(screen) {
+      lines.push(
+        "- [" + screen.time + "] " + screen.title + (screen.image ? " | frame: " + screen.image : ""),
+        screen.text.split("\n").map(function(line) {
+          return "    " + line;
+        }).join("\n")
+      );
+    });
+  }
+  if (images.length) {
+    lines.push(
+      "",
+      "PICTURES you may place where they fit (at most one per section; the first is the cover). Write each as ![caption](url):"
+    );
+    images.forEach(function(image) {
+      lines.push("- " + image.url + (image.label ? " (" + image.label + ")" : ""));
+    });
+  }
+  if (style) {
+    lines.push("", "WRITING STYLE (the reader's own; follow it over the defaults above):", style);
+  }
+  lines.push(
+    "",
+    "JSON FIELDS",
+    "- video_title: a clear title, at most 15 Chinese/Japanese characters or 8 English words, no special symbols.",
+    "- note_title: a readable title for the note in " + lang.name + ", at most 20 Chinese/Japanese characters or 10 English words, naming what the video teaches or argues rather than the channel or episode number. It may differ from video_title.",
+    "- tldr: one sentence in " + lang.name + " with the main takeaway, written fresh: do not copy or cut a sentence from the transcript or the summary, and do not end with an ellipsis.",
+    "- summary: one or two sentences for a list view.",
+    '- note: the Markdown note above, as one JSON string (escape newlines as \\n and quotes as \\").',
+    "- content_type: course, interview, tutorial, news, meeting, review or general; it matches the shape of the note.",
+    '- evidence_claims: up to 8 checkable statements: {"id":"claim-1","claim":"...","evidence":[{"segment_id":"an id in parentheses from the transcript","source":"speech","quote":"the exact words"}],"start":seconds or null,"end":seconds or null,"confidence":0 to 1,"review_state":"supported, needs-review or inference"}. Use only those ids; when the transcript has none, return []. A quote is copied from the transcript in its own language, never translated; the claim is in the language of the note.'
+  );
+  if (assessAttention) {
+    lines.push(
+      '- attention: {"action":"watch, skim or skip","score":0 to 1,"confidence":0 to 1,"rationale":"one sentence","information_density":0 to 1,"originality":0 to 1,"actionability":0 to 1,"promotional_ratio":0 to 1,"evidence_segment_ids":[],"limitations":[]}.'
+    );
+  }
+  if (quizQuestions) {
+    lines.push(
+      '- learning: {"flashcards":[{"front":"...","back":"...","evidence_segment_ids":[]}],"questions":[{"prompt":"...","answer":"...","evidence_segment_ids":["one id"]}],"feynman_prompts":[]}, 3 to 8 cards and exactly 3 questions, ids only from the transcript. Each question asks why, how, or for an example the video gives, never a definition copied from a heading; it is answered in one or two sentences, without choices. Its evidence_segment_ids holds the id of the line whose words answer it' + (timed ? ", a line that has a time." : ".")
+    );
+  } else if (makeLearning) {
+    lines.push(
+      '- learning: {"flashcards":[{"front":"...","back":"...","evidence_segment_ids":[]}],"questions":[],"feynman_prompts":[]}, 3 to 8 cards, ids only from the transcript.'
+    );
+  }
+  lines.push(
+    "",
+    "Times: never invent 0:00 or start=0 when there is no time; use null.",
+    "A statement inferred from the transcript but not said in it gets review_state inference or needs-review."
+  );
+  if (Number(input.retryCount) > 0 && input.parseError) {
+    lines.push(
+      "",
+      "Your previous reply could not be parsed: " + String(input.parseError).slice(0, 300),
+      "Reply again with valid JSON only: no code fence, no text before or after, newlines inside strings escaped."
+    );
+  }
+  return lines.join("\n");
+}
+
+// core/LiteTier.ts
+var SINGLE_PASS_CHARS = 8e4;
+var CHUNK_CHARS = 4e4;
+function clock2(seconds) {
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor(total % 3600 / 60);
+  const s = total % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+function stamp(segment) {
+  return segment.start === null ? "" : `[${clock2(segment.start)}] `;
+}
+function transcriptText(segments) {
+  return segments.map((segment) => `${stamp(segment)}${segment.text}`).join("\n");
+}
+function promptLength(segments) {
+  return segments.reduce((sum, segment) => sum + segment.text.length + 20, 0);
+}
+function chunkSegments(segments, size = CHUNK_CHARS) {
+  const parts3 = [];
+  let current = [];
+  let length = 0;
+  for (const segment of segments) {
+    const add = segment.text.length + 20;
+    if (current.length && length + add > size) {
+      parts3.push(current);
+      current = [];
+      length = 0;
+    }
+    current.push(segment);
+    length += add;
+  }
+  if (current.length) parts3.push(current);
+  return parts3;
+}
+function noteMessages(request) {
+  return [
+    { role: "system", content: NOTE_SYSTEM_MESSAGE },
+    {
+      role: "user",
+      content: buildNotePrompt({
+        segments: request.segments,
+        transcript: transcriptText(request.segments),
+        title: request.title,
+        author: request.author,
+        language: request.language,
+        metadata: request.metadata,
+        retryCount: request.retryCount,
+        parseError: request.parseError
+      })
+    }
+  ];
+}
+function condenseMessages(part, index, total) {
+  const lines = part.map((s) => `${stamp(s)}(${s.id}) ${s.text}`).join("\n");
+  return [
+    {
+      role: "system",
+      content: "You shorten part of a long video transcript so a later step can write one note from all parts. Keep facts, names, numbers, steps and conclusions; drop filler and repetition."
+    },
+    {
+      role: "user",
+      content: [
+        `Part ${index + 1} of ${total}. Each line: time, segment id in parentheses, words.`,
+        "---",
+        lines,
+        "---",
+        "Reply with plain lines, about a fifth of the length above, in the language of the transcript.",
+        "Each line: the time and the id of the passage it comes from, exactly as given, then the point. Example: [12:34] (seg-0042) The speaker compares A and B and prefers B because it is cheaper."
+      ].join("\n")
+    }
+  ];
+}
+function parseCondensed(text2, known) {
+  const out = [];
+  for (const line of text2.split("\n")) {
+    const match = line.match(/\(([A-Za-z0-9_-]{4,})\)\s*(.+)$/);
+    if (!match) continue;
+    const source = known.get(match[1]);
+    const point = match[2].trim();
+    if (source && point) out.push({ ...source, text: point });
+  }
+  return out;
+}
+function isReasoningModel(model) {
+  return fixedTemperature(model ?? "");
+}
+function partialJsonString(buffer, key) {
+  const match = new RegExp(`"${key}"\\s*:\\s*"`).exec(buffer);
+  if (!match) return "";
+  let out = "";
+  for (let i = match.index + match[0].length; i < buffer.length; i += 1) {
+    const char = buffer[i];
+    if (char === '"') return out;
+    if (char !== "\\") {
+      out += char;
+      continue;
+    }
+    const next = buffer[i + 1];
+    if (next === void 0) return out;
+    i += 1;
+    if (next === "n") out += "\n";
+    else if (next === "t") out += "	";
+    else if (next === "r") continue;
+    else if (next === "u") {
+      const hex = buffer.slice(i + 1, i + 5);
+      if (hex.length < 4) return out;
+      out += String.fromCharCode(parseInt(hex, 16));
+      i += 4;
+    } else out += next;
+  }
+  return out;
+}
+function parseNoteJson(text2) {
+  const trimmed = text2.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const first = trimmed.indexOf("{");
+  const last = trimmed.lastIndexOf("}");
+  if (first < 0 || last <= first) throw new Error("\u56DE\u590D\u91CC\u6CA1\u6709 JSON");
+  const value = JSON.parse(trimmed.slice(first, last + 1));
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("\u56DE\u590D\u4E0D\u662F JSON \u5BF9\u8C61");
+  }
+  const note = value.note;
+  if (typeof note !== "string" || !note.trim()) throw new Error("\u56DE\u590D\u91CC\u6CA1\u6709 note");
+  return value;
+}
+async function generateNote(options) {
+  const chat = (messages, jsonMode, onText) => options.chat(messages, jsonMode, onText, options.signal);
+  let segments = options.segments;
+  if (promptLength(segments) > SINGLE_PASS_CHARS) {
+    const known = new Map(segments.map((segment) => [segment.id, segment]));
+    const parts3 = chunkSegments(segments);
+    const condensed = [];
+    for (let i = 0; i < parts3.length; i += 1) {
+      options.onProgress({ stage: `\u957F\u89C6\u9891\uFF0C\u5148\u538B\u7F29\u7B2C ${i + 1}/${parts3.length} \u6BB5` });
+      const text2 = await chat(condenseMessages(parts3[i], i, parts3.length), false, () => void 0);
+      const lines = parseCondensed(text2, known);
+      condensed.push(...lines.length ? lines : parts3[i].slice(0, 20));
+    }
+    segments = condensed;
+  }
+  const request = {
+    segments,
+    title: options.title,
+    author: options.author,
+    language: options.language,
+    metadata: options.metadata
+  };
+  options.onProgress({ stage: "\u6B63\u5728\u8BFB\u6587\u7A3F", live: "" });
+  const show = (full, reasoning) => {
+    const tldr = partialJsonString(full, "tldr");
+    const note = partialJsonString(full, "note");
+    const live = [tldr, note].filter(Boolean).join("\n\n");
+    if (!live && reasoning > 0) {
+      options.onProgress({ stage: "\u6B63\u5728\u8BFB\u6587\u7A3F" });
+      return;
+    }
+    options.onProgress({ stage: "\u6B63\u5728\u5199\u7B14\u8BB0", live });
+  };
+  const reply = await chat(noteMessages(request), true, show);
+  try {
+    return parseNoteJson(reply);
+  } catch (error) {
+    options.onProgress({ stage: "\u56DE\u590D\u683C\u5F0F\u4E0D\u5BF9\uFF0C\u91CD\u5199\u4E00\u6B21", live: "" });
+    const again = await chat(
+      noteMessages({
+        ...request,
+        retryCount: 1,
+        parseError: error instanceof Error ? error.message : String(error)
+      }),
+      true,
+      show
+    );
+    return parseNoteJson(again);
+  }
+}
+
+// core/LiteQuestion.ts
+var MOMENT_ROLES = ["answer", "counterpoint", "verify"];
+var QUESTION_MAX = 200;
+function cleanQuestion(value) {
+  if (typeof value !== "string") return "";
+  const line = value.replace(/\s+/g, " ").trim();
+  return line.length > QUESTION_MAX ? line.slice(0, QUESTION_MAX).trimEnd() : line;
+}
+function withQuestion(drafts, question) {
+  const clean2 = cleanQuestion(question);
+  if (!clean2) return drafts;
+  return drafts.map((draft) => ({ ...draft, input: { ...draft.input, question: clean2 } }));
+}
+function questionAskable(liteReady, mode) {
+  return liteReady && mode === "summary";
+}
+function answersQuestion(decision2, mode, waitsForModel = false) {
+  return decision2.lite && mode === "summary" && !waitsForModel;
+}
+function dropUnansweredQuestions(drafts, answered) {
+  let dropped = 0;
+  drafts.forEach((draft, index) => {
+    if (answered[index] || draft.input.question === void 0) return;
+    const input = { ...draft.input };
+    delete input.question;
+    draft.input = input;
+    dropped += 1;
+  });
+  return dropped;
+}
+function keepsQuestionDraft(linksPutBack, unasked, queued) {
+  return linksPutBack || unasked >= queued;
+}
+function unaskedText(count2, language2) {
+  if (language2 === "en") {
+    return count2 === 1 ? "One item went without the question: only items with a transcript get an answer." : `${count2} items went without the question: only items with a transcript get an answer.`;
+  }
+  if (language2 === "ja") {
+    return `${count2} \u4EF6\u306F\u554F\u3044\u3092\u4ED8\u3051\u305A\u306B\u9001\u308A\u307E\u3057\u305F\u3002\u554F\u3044\u306B\u7B54\u3048\u308B\u306E\u306F\u6587\u5B57\u8D77\u3053\u3057\u306E\u3042\u308B\u3082\u306E\u3060\u3051\u3067\u3059\u3002`;
+  }
+  return `\u6709 ${count2} \u6761\u6CA1\u5E26\u4E0A\u95EE\u9898\uFF1A\u53EA\u6709\u5E26\u6587\u7A3F\u7684\u624D\u4F1A\u56DE\u7B54\u3002`;
+}
+function stampOf(segment) {
+  return segment.start === null ? "" : `[${clock2(segment.start)}] `;
+}
+function terms(text2) {
+  const out = /* @__PURE__ */ new Set();
+  const lower = text2.toLowerCase();
+  for (const word of lower.match(/[\p{L}\p{N}]{3,}/gu) || []) {
+    if (!/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) out.add(word);
+  }
+  const cjk = lower.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu) || [];
+  for (const run of cjk) {
+    for (let i = 0; i + 1 < run.length; i += 1) out.add(run.slice(i, i + 2));
+  }
+  return out;
+}
+function passagesForQuestion(segments, question, budget = SINGLE_PASS_CHARS) {
+  const size = (segment) => segment.text.length + 20;
+  if (segments.reduce((sum, segment) => sum + size(segment), 0) <= budget) return segments;
+  const piece = Math.max(200, Math.floor(budget / 8));
+  segments = segments.flatMap((segment) => {
+    if (segment.text.length <= piece) return [segment];
+    const parts3 = [];
+    for (let at2 = 0; at2 < segment.text.length; at2 += piece) {
+      parts3.push({ ...segment, text: segment.text.slice(at2, at2 + piece) });
+    }
+    return parts3;
+  });
+  const wanted = terms(question);
+  const scored = segments.map((segment, index) => {
+    let score = 0;
+    for (const term of terms(segment.text)) if (wanted.has(term)) score += 1;
+    return { index, score };
+  }).filter((entry) => entry.score > 0).sort((a, b) => b.score - a.score || a.index - b.index);
+  const keep = /* @__PURE__ */ new Set();
+  let used = 0;
+  const take = (index) => {
+    if (index < 0 || index >= segments.length || keep.has(index)) return true;
+    if (used + size(segments[index]) > budget) return false;
+    keep.add(index);
+    used += size(segments[index]);
+    return true;
+  };
+  for (const { index } of scored) {
+    if (!take(index)) break;
+    take(index - 1);
+    take(index + 1);
+  }
+  if (keep.size === 0) {
+    const total = segments.reduce((sum, segment) => sum + size(segment), 0);
+    const stride = Math.max(1, Math.ceil(total / budget));
+    take(segments.length - 1);
+    for (let i = 0; i < segments.length - 1; i += stride) if (!take(i)) break;
+  }
+  return [...keep].sort((a, b) => a - b).map((index) => segments[index]);
+}
+function questionMessages(question, segments, language2) {
+  const languageName2 = language2 === "en" ? "English" : language2 === "ja" ? "Japanese" : "Simplified Chinese";
+  const lines = segments.map((s) => `${stampOf(s)}(${s.id}) ${s.text}`).join("\n");
+  return [
+    {
+      role: "system",
+      content: "You answer one question about a video from its transcript only. You never add facts the transcript does not contain."
+    },
+    {
+      role: "user",
+      content: [
+        `Question: ${question}`,
+        "",
+        "Transcript (each line: time, segment id in parentheses, words):",
+        "---",
+        lines,
+        "---",
+        "",
+        "Reply with one JSON object:",
+        '{"answer":"...","moments":[{"role":"answer","id":"...","quote":"..."},{"role":"counterpoint","id":"...","quote":"..."},{"role":"verify","id":"...","quote":"..."}],"unanswered":"..."}',
+        `- answer: one sentence in ${languageName2} that answers the question as the video does. If the video does not answer it, write "".`,
+        "- moments: exactly three, in this order. answer: the passage that best answers the question. counterpoint: an exception, a limit or a contrary point the video makes. verify: a claim worth checking again later.",
+        "- id: the segment id of that passage, exactly as given. quote: 3 to 12 words copied character for character from that line, in the language of the transcript.",
+        '- When the video has no passage for a role, give "id":"" and "quote":"" for it. Do not pick a passage that does not fit.',
+        `- unanswered: one sentence in ${languageName2} on what the video leaves open about the question, or "" if nothing.`
+      ].join("\n")
+    }
+  ];
+}
+function plain(text2) {
+  return text2.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+function findCue(quote, id, segments) {
+  const needle = plain(quote);
+  if (needle.length < 4) return void 0;
+  const named = segments.findIndex((segment) => segment.id === id);
+  const window2 = (from, to) => {
+    const part = segments.slice(Math.max(0, from), Math.min(segments.length, to + 1));
+    return plain(part.map((segment) => segment.text).join(""));
+  };
+  if (named >= 0) {
+    if (plain(segments[named].text).includes(needle)) return segments[named];
+    for (const [from, to] of [
+      [named, named + 1],
+      [named - 1, named]
+    ]) {
+      if (from < 0 || to >= segments.length) continue;
+      if (window2(from, to).includes(needle)) {
+        return plain(segments[from].text).includes(needle.slice(0, 4)) ? segments[from] : segments[to];
+      }
+    }
+  }
+  return segments.find((segment) => plain(segment.text).includes(needle));
+}
+function strOf(value) {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+}
+function readQuestionReply(question, reply, segments) {
+  const given = Array.isArray(reply.moments) ? reply.moments : [];
+  const byRole = /* @__PURE__ */ new Map();
+  given.forEach((item, index) => {
+    if (!item || typeof item !== "object") return;
+    const record = item;
+    const role = strOf(record.role) || MOMENT_ROLES[index];
+    if (role && !byRole.has(role)) byRole.set(role, record);
+  });
+  const used = /* @__PURE__ */ new Set();
+  const moments = MOMENT_ROLES.map((role) => {
+    const record = byRole.get(role) || {};
+    const quote = strOf(record.quote);
+    const segment = quote ? findCue(quote, strOf(record.id), segments) : void 0;
+    if (segment && used.has(segment.id)) return { role, quote };
+    if (segment) used.add(segment.id);
+    return segment ? { role, segment, quote } : { role, quote };
+  });
+  return {
+    question,
+    answer: strOf(reply.answer),
+    moments,
+    unanswered: strOf(reply.unanswered)
+  };
+}
+function parseJsonObject(text2) {
+  const trimmed = text2.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const first = trimmed.indexOf("{");
+  const last = trimmed.lastIndexOf("}");
+  if (first < 0 || last <= first) throw new Error("no JSON in the reply");
+  const value = JSON.parse(trimmed.slice(first, last + 1));
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("the reply is not a JSON object");
+  }
+  return value;
+}
+async function answerQuestion(chat, question, segments, language2, signal) {
+  const passages = passagesForQuestion(segments, question);
+  const messages = questionMessages(question, passages, language2);
+  const empty = {
+    question,
+    answer: "",
+    moments: MOMENT_ROLES.map((role) => ({ role, quote: "" })),
+    unanswered: ""
+  };
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const reply = await chat(messages, true, () => void 0, signal);
+      const parsed = parseJsonObject(reply);
+      if (typeof parsed?.answer !== "string") {
+        throw new Error("The reply has no answer field");
+      }
+      return readQuestionReply(question, parsed, segments);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      console.warn("[Video Summary] question block", error);
+    }
+  }
+  return { ...empty, failed: true };
+}
+var LABELS2 = {
+  zh: {
+    colon: "\uFF1A",
+    title: "\u6211\u7684\u95EE\u9898",
+    answer: "\u7B54",
+    none: "\u89C6\u9891\u6CA1\u6709\u56DE\u7B54\u8FD9\u4E2A\u95EE\u9898\u3002",
+    roles: { answer: "\u7B54\u6848", counterpoint: "\u4F8B\u5916", verify: "\u5F85\u6838" },
+    missing: "\u6CA1\u627E\u5230\u4F9D\u636E",
+    open: "\u89C6\u9891\u6CA1\u56DE\u7B54",
+    failed: "\u8FD9\u6B21\u6CA1\u80FD\u56DE\u7B54\u8FD9\u4E2A\u95EE\u9898\uFF0C\u7B14\u8BB0\u7684\u5176\u4F59\u90E8\u5206\u7167\u5E38\u5199\u597D\u4E86\u3002"
+  },
+  en: {
+    colon: ": ",
+    title: "My question",
+    answer: "Answer",
+    none: "The video does not answer this.",
+    roles: { answer: "Answer", counterpoint: "Exception", verify: "To check" },
+    missing: "no supporting passage found",
+    open: "Left open",
+    failed: "The question could not be answered this time; the rest of the note is complete."
+  },
+  ja: {
+    colon: "\uFF1A",
+    title: "\u79C1\u306E\u554F\u3044",
+    answer: "\u7B54\u3048",
+    none: "\u3053\u306E\u52D5\u753B\u306F\u3053\u306E\u554F\u3044\u306B\u7B54\u3048\u3066\u3044\u307E\u305B\u3093\u3002",
+    roles: { answer: "\u7B54\u3048", counterpoint: "\u4F8B\u5916", verify: "\u8981\u78BA\u8A8D" },
+    missing: "\u6839\u62E0\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
+    open: "\u52D5\u753B\u304C\u7B54\u3048\u3066\u3044\u306A\u3044\u3053\u3068",
+    failed: "\u4ECA\u56DE\u306F\u3053\u306E\u554F\u3044\u306B\u7B54\u3048\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30CE\u30FC\u30C8\u306E\u307B\u304B\u306E\u90E8\u5206\u306F\u305D\u306E\u307E\u307E\u66F8\u3051\u3066\u3044\u307E\u3059\u3002"
+  }
+};
+function inline(text2) {
+  return text2.replace(/[\r\n]+/g, " ").replace(/^[>#]+\s*/, "");
+}
+function renderQuestionBlock(result, language2) {
+  const label = LABELS2[language2 === "en" || language2 === "ja" ? language2 : "zh"];
+  const lines = [`> [!question] ${label.title}${label.colon}${inline(result.question)}`];
+  if (result.failed) {
+    lines.push(`> ${label.failed}`);
+    return lines.join("\n");
+  }
+  lines.push(
+    `> **${label.answer}${label.colon.trim()}** ${inline(result.answer) || label.none}`,
+    ">"
+  );
+  for (const moment of result.moments) {
+    const role = label.roles[moment.role];
+    if (!moment.segment) {
+      lines.push(`> - ${role} \xB7 *${label.missing}*`);
+      continue;
+    }
+    const time = moment.segment.start === null ? "" : `[${clock2(moment.segment.start)}] `;
+    lines.push(`> - ${time}${role} \xB7 \u201C${inline(moment.quote)}\u201D`);
+  }
+  if (result.unanswered)
+    lines.push(">", `> **${label.open}${label.colon.trim()}** ${inline(result.unanswered)}`);
+  return lines.join("\n");
+}
+
+// core/LiteRunner.ts
+function liteDecision(enabled, hasModel, input, mode) {
+  if (!enabled) return { lite: false, why: "off" };
+  if (mode === "info-only") return { lite: false, why: "mode" };
+  if (input.localFile || input.localFiles?.length) return { lite: false, why: "local" };
+  if (input.skipSourceFetch || input.persistedSegments?.length) {
+    return { lite: false, why: "reprocess" };
+  }
+  if (!input.transcript?.trim()) return { lite: false, why: "no-transcript" };
+  if (mode === "summary" && !hasModel) return { lite: false, why: "no-key" };
+  return { lite: true };
+}
+function linkWantsPageCapture(input, liteReady, mode = "summary") {
+  if (!liteReady || mode === "info-only") return false;
+  if (input.transcript?.trim() || input.localFile || input.localFiles?.length) return false;
+  if (input.skipSourceFetch || input.persistedSegments?.length) return false;
+  if (youTubeVideoId(input.url)) return true;
+  return /^https?:\/\/(www\.|m\.)?bilibili\.com\/video\/(BV|av)/i.test(input.url || "");
+}
+function captureShortcut(isMac) {
+  return isMac ? "\u2318\u21E7S" : "Ctrl+Shift+S";
+}
+function pageVideoDetails(params) {
+  const details = {};
+  const author = (params.author || "").trim();
+  if (author && author.length <= 200 && !/[\r\n]/.test(author)) details.video_author = author;
+  const duration = (params.duration || "").trim();
+  if (/^\d{1,3}(?::\d{2}){1,2}$/.test(duration)) details.video_duration = duration;
+  const cover = (params.cover || "").trim();
+  if (/^https:\/\/i\.ytimg\.com\/vi\/[\w-]{11}\/[\w.-]+$/.test(cover) || /^https:\/\/i\d\.hdslb\.com\/bfs\/[\w/.-]+\.(jpe?g|png|webp)$/i.test(cover)) {
+    details.video_cover = cover;
+  }
+  const frames = parseSheetFrames(params.frames);
+  if (frames.length) details.video_frames = JSON.stringify(frames);
+  return details;
+}
+function str2(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+var LITE_QUESTIONS = 3;
+var SELF_TEST_PROMPT_SUFFIX = "+quiz-1";
+function keepGroundedQuestions(learning, segments) {
+  if (!learning || typeof learning !== "object" || Array.isArray(learning)) return learning;
+  const raw = learning.questions;
+  if (!Array.isArray(raw)) return learning;
+  const timed = segments.some((segment) => segment.start !== null);
+  const usable = new Set(
+    segments.filter((segment) => !timed || segment.start !== null).map((segment) => segment.id)
+  );
+  const questions = raw.map((question) => {
+    if (!question || typeof question !== "object") return null;
+    const record = question;
+    const ids = Array.isArray(record.evidence_segment_ids) ? record.evidence_segment_ids.filter(
+      (id) => typeof id === "string" && usable.has(id)
+    ) : [];
+    return ids.length ? { ...record, evidence_segment_ids: ids } : null;
+  }).filter(Boolean).slice(0, LITE_QUESTIONS);
+  return { ...learning, questions };
+}
+async function runLiteJob(deps, input, mode, language2, report, signal, meta = {}) {
+  const sourceUrl = input.url || input.sourceUrl || "";
+  const base = { transcript_source: "provided_transcript" };
+  if (meta.author) base.video_author = meta.author;
+  if (meta.duration) base.video_duration = meta.duration;
+  if (meta.cover) base.video_cover = meta.cover;
+  if (sourceUrl) base.video_platform = detectPlatform2(sourceUrl);
+  report({ stageLabel: tr("\u8BFB\u53D6\u6587\u7A3F", "Reading the transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D") });
+  const segments = parseTranscriptSegments(input.transcript || "", sourceUrl).map(
+    (segment) => ({
+      id: segment.id,
+      start: segment.start,
+      end: segment.end ?? null,
+      text: segment.text
+    })
+  );
+  const timing = segments.some((segment) => segment.start !== null) ? "exact" : "none";
+  const selfTest = input.generateLearning === true && deps.selfTestQuestions === true;
+  if (segments.length === 0)
+    throw new Error(tr("\u6587\u7A3F\u662F\u7A7A\u7684", "The transcript is empty", "\u6587\u5B57\u8D77\u3053\u3057\u304C\u7A7A\u3067\u3059"));
+  base.video_transcript = transcriptText(segments);
+  const payload = {
+    video_segments: segments.map((segment) => ({
+      ...segment,
+      source: "speech",
+      timing_quality: segment.start === null ? "none" : timing
+    })),
+    timing_quality: timing
+  };
+  if (mode === "summary") {
+    const json = await generateNote({
+      chat: deps.chat,
+      segments,
+      title: meta.title,
+      author: meta.author,
+      language: language2,
+      metadata: {
+        content_type: input.contentType || "auto",
+        attention_assessment: input.attentionAssessment !== false,
+        generate_learning: input.generateLearning === true,
+        ...selfTest ? { quiz_questions: true } : {},
+        ...deps.noteStyle?.trim() ? {
+          note_style: fillNoteStyle(deps.noteStyle, {
+            channel: meta.author,
+            date: stampDate(),
+            duration: meta.duration,
+            videoId: youTubeVideoId(sourceUrl) || "",
+            language: language2
+          })
+        } : {},
+        note_images: deps.images?.length ? deps.images : noteImagesFor(sourceUrl, meta.duration),
+        ...input.screenNotes?.length ? { screen_notes: input.screenNotes } : {}
+      },
+      onProgress: ({ stage, live }) => report({ stageLabel: stageText(stage), liveText: live }),
+      signal
+    });
+    Object.assign(payload, json, {
+      video_segments: payload.video_segments,
+      timing_quality: timing
+    });
+    if (selfTest && json.learning !== void 0) {
+      payload.learning = keepGroundedQuestions(json.learning, segments);
+    }
+    base.note = str2(json.note);
+    base.summary = str2(json.summary);
+    base.note_title = str2(json.note_title);
+    base.tldr = str2(json.tldr);
+    base.video_title = sourceUrl && meta.title || str2(json.video_title);
+  }
+  const question = mode === "summary" ? cleanQuestion(input.question) : "";
+  let questionBlock = "";
+  if (question) {
+    report({ stageLabel: tr("\u56DE\u7B54\u4F60\u7684\u95EE\u9898", "Answering your question", "\u3042\u306A\u305F\u306E\u554F\u3044\u306B\u56DE\u7B54\u4E2D") });
+    const answer = await answerQuestion(deps.chat, question, segments, language2, signal);
+    questionBlock = renderQuestionBlock(answer, language2);
+  }
+  const result = normalizeRichProcessingResult(base, payload, {
+    sourceUrl,
+    model: deps.model,
+    processingDepth: input.processingDepth,
+    promptVersion: promptVersionFor(deps.noteStyle) + (selfTest ? SELF_TEST_PROMPT_SUFFIX : ""),
+    requestedContentType: input.contentType,
+    autoRoute: input.autoRoute
+  });
+  if (!question) return result;
+  return {
+    ...result,
+    question,
+    note: result.note ? `${questionBlock}
+
+${result.note}` : questionBlock
+  };
+}
+function stageText(stage) {
+  const part = /^长视频，先压缩第 (\d+)\/(\d+) 段$/.exec(stage);
+  if (part) {
+    return tr(
+      stage,
+      `Long video: condensing part ${part[1]} of ${part[2]}`,
+      `\u9577\u3044\u52D5\u753B\u306E\u305F\u3081\u3001${part[2]} \u533A\u9593\u4E2D ${part[1]} \u533A\u9593\u76EE\u3092\u8981\u7D04\u4E2D`
+    );
+  }
+  const other = {
+    \u6B63\u5728\u8BFB\u6587\u7A3F: ["Reading the transcript", "\u6587\u5B57\u8D77\u3053\u3057\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D"],
+    \u6B63\u5728\u5199\u7B14\u8BB0: ["Writing the note", "\u30CE\u30FC\u30C8\u3092\u4F5C\u6210\u4E2D"],
+    "\u56DE\u590D\u683C\u5F0F\u4E0D\u5BF9\uFF0C\u91CD\u5199\u4E00\u6B21": [
+      "Reply was malformed, writing it again",
+      "\u5FDC\u7B54\u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u306A\u305F\u3081\u3001\u66F8\u304D\u76F4\u3057\u4E2D"
+    ]
+  };
+  return other[stage] ? tr(stage, other[stage][0], other[stage][1]) : stage;
+}
+
+// core/NoBackendPaths.ts
+var CAPTURE_STORE_URL = "https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn";
+function backendEverWorked(saved) {
+  if ((saved.webhookHistory?.length ?? 0) > 0) return true;
+  const history = saved.history ?? [];
+  return history.some((entry) => entry?.result === "success" && entry?.mode === "info-only");
+}
+function installUnfinished(state) {
+  return state.folderOwnedByPlugin && state.localConnection && !!state.installerFolder && state.backendDirPath === state.installerFolder && state.docker === "running" && !state.hasContainer && !state.backendWorked;
+}
+function setupFactsOf(saved, hasBackend) {
+  return {
+    liteEnabled: saved.liteTierEnabled !== false,
+    hasBackend,
+    backendDir: saved.backendDirPath || "",
+    sendsUnchecked: saved.preflightCheckEnabled === false,
+    backendWorked: backendEverWorked(saved)
+  };
+}
+function nothingInstalled(facts) {
+  return !facts.hasBackend && !facts.backendDir.trim() && !facts.backendWorked;
+}
+function backendNeverSetUp(facts) {
+  return facts.liteEnabled && !facts.hasBackend && !facts.backendDir.trim() && !facts.sendsUnchecked && !facts.backendWorked;
+}
+function routeJob(decision2, neverSetUp) {
+  if (decision2.lite) return "lite";
+  if (!neverSetUp) return "backend";
+  return decision2.why === "no-key" ? "model" : "away";
+}
+function backendTakesLink(url) {
+  return detectPlatform2(url) !== "other";
+}
+function describeTurnedAway(inputs, mode, options = {}) {
+  const urls = inputs.map((input) => (input.url || "").trim()).filter(Boolean);
+  const files = inputs.flatMap(
+    (input) => input.localFiles?.length ? input.localFiles : input.localFile ? [input.localFile] : []
+  );
+  const away = {
+    count: inputs.length,
+    local: inputs.some((input) => !!input.localFile || !!input.localFiles?.length),
+    capture: inputs.some((input) => linkWantsPageCapture(input, true, mode)),
+    youtube: urls.some((url) => !!youTubeVideoId(url)),
+    urls,
+    files
+  };
+  if (options.fromNote) away.fromNote = true;
+  if (mode === "info-only") away.infoOnly = true;
+  if (mode === "transcript-only") away.modelFree = true;
+  if (!away.local && urls.length > 0 && !urls.some(backendTakesLink)) {
+    if (options.pagesUnread && mode !== "info-only" && urls.every((url) => isArticleLink(url)))
+      away.page = true;
+    else away.unsupported = true;
+  }
+  return away;
+}
+function mergeTurnedAway(a, b) {
+  const seen = b.urls.length + b.files.length > 0 && b.urls.every((url) => a.urls.includes(url)) && b.files.every((file) => a.files.includes(file));
+  if (seen) return a;
+  const merged = {
+    count: a.count + b.count,
+    local: a.local || b.local,
+    capture: a.capture || b.capture,
+    youtube: a.youtube || b.youtube,
+    urls: [...a.urls, ...b.urls],
+    files: [...a.files, ...b.files]
+  };
+  if (a.fromNote && b.fromNote) merged.fromNote = true;
+  if (a.infoOnly && b.infoOnly) merged.infoOnly = true;
+  if (a.modelFree && b.modelFree) merged.modelFree = true;
+  if (a.unsupported && b.unsupported) merged.unsupported = true;
+  if (a.page && b.page) merged.page = true;
+  return merged;
+}
+function withoutCaptured(away, url) {
+  if (!away) return away;
+  const captured = canonicalSourceIdentity({ url });
+  if (!captured) return away;
+  const urls = away.urls.filter((item) => canonicalSourceIdentity({ url: item }) !== captured);
+  if (urls.length === away.urls.length) return away;
+  if (urls.length === 0 && away.files.length === 0) return null;
+  return { ...away, urls, count: Math.max(1, away.count - (away.urls.length - urls.length)) };
+}
+function pastePlan(away) {
+  if (away.urls.length > 0 && !away.local) {
+    const rest = away.urls.slice(1);
+    return {
+      link: away.urls[0],
+      // The card for the links left describes those links (a Vimeo link left is unsupported,
+      // whatever the first one was), in the same mode.
+      rest: rest.length > 0 ? {
+        ...describeTurnedAway(
+          rest.map((url) => ({ url })),
+          away.infoOnly ? "info-only" : away.modelFree ? "transcript-only" : "summary",
+          { fromNote: away.fromNote, pagesUnread: away.page }
+        ),
+        heldBack: true
+      } : null,
+      clearFiles: false
+    };
+  }
+  return { link: null, rest: null, clearFiles: true };
+}
+function awayAfterSubmit(away, submittedUrls) {
+  if (!away?.heldBack) return null;
+  return submittedUrls.reduce((left, url) => withoutCaptured(left, url), away);
+}
+function localFilesField(away) {
+  return [...new Set(away?.files ?? [])].join(", ");
+}
+function noBackendActions(away, modelReady) {
+  if (away.page) return ["model"];
+  if (away.unsupported) {
+    if (away.fromNote || away.infoOnly) return [];
+    return modelReady ? ["paste"] : ["model", "paste"];
+  }
+  if (away.infoOnly) return ["backend"];
+  const paths = away.fromNote ? away.capture ? ["extension"] : [] : away.capture ? ["extension", "paste"] : ["paste"];
+  if (paths.length === 0) return ["backend"];
+  if (!modelReady) {
+    return paths[0] === "extension" ? ["extension", "model", "backend"] : ["model", paths[0], "backend"];
+  }
+  return [...paths, "backend"];
+}
+function asksForModel(away) {
+  return noBackendActions(away, away.modelFree === true).includes("model");
+}
+function revealOffset(card, viewHeight, barHeight, bottomInset = 0, gap = 8) {
+  const bottom = viewHeight - Math.max(0, bottomInset);
+  const room = bottom - barHeight;
+  if (card.top >= barHeight && card.bottom <= bottom) return 0;
+  if (card.top < barHeight || card.bottom - card.top + 2 * gap > room) {
+    return card.top - barHeight - gap;
+  }
+  return card.bottom - bottom + gap;
+}
+function overlayInset(view, overlay) {
+  if (!overlay || overlay.right <= overlay.left || overlay.bottom <= overlay.top) return 0;
+  const across = overlay.left < view.right && overlay.right > view.left;
+  if (!across || overlay.top >= view.bottom || overlay.bottom <= view.top) return 0;
+  return Math.min(view.bottom - view.top, view.bottom - Math.max(overlay.top, view.top));
+}
+
+// core/SubtitleFile.ts
+var SUBTITLE_EXTENSION = /\.(srt|vtt|txt)$/i;
+var MAX_SUBTITLE_BYTES = 8 * 1024 * 1024;
+function isSubtitleFileName(name) {
+  return SUBTITLE_EXTENSION.test((name || "").trim());
+}
+function splitSubtitleFiles(files) {
+  const subtitles = [];
+  const others = [];
+  for (const file of files) (isSubtitleFileName(file.name) ? subtitles : others).push(file);
+  return { subtitles, others };
+}
+function subtitleTitle(name) {
+  const base = (name || "").split(/[\\/]/).pop() || "";
+  return base.replace(SUBTITLE_EXTENSION, "").trim() || base;
+}
+function decodeWith(label, bytes, fatal) {
+  try {
+    return new TextDecoder(label, { fatal }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+function decodeSubtitleBytes(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  let text2 = null;
+  if (bytes[0] === 255 && bytes[1] === 254) text2 = decodeWith("utf-16le", bytes, false);
+  else if (bytes[0] === 254 && bytes[1] === 255) text2 = decodeWith("utf-16be", bytes, false);
+  text2 ?? (text2 = decodeWith("utf-8", bytes, true) ?? legacyText(decodeWith("shift_jis", bytes, true), decodeWith("gb18030", bytes, true), bytes) ?? decodeWith("gb18030", bytes, false) ?? decodeWith("utf-8", bytes, false) ?? "");
+  return normalizeSubtitleText(text2);
+}
+function legacyText(sjis, gb, bytes) {
+  if (sjis === null) return gb;
+  if (gb === null) return sjis;
+  const { sjisScore, gbScore } = legacyScores(bytes);
+  if (sjisScore !== gbScore) return sjisScore > gbScore ? sjis : gb;
+  const kana = (sjis.match(/[\u3040-\u30ff]/g) ?? []).length;
+  const halfWidth = (sjis.match(/[\uff61-\uff9f]/g) ?? []).length;
+  return kana > halfWidth ? sjis : gb;
+}
+function legacyScores(bytes) {
+  let sjisScore = 0;
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    if (b < 128) continue;
+    if (b >= 161 && b <= 223) {
+      sjisScore -= 1;
+      continue;
+    }
+    const trail = bytes[i + 1] ?? 0;
+    if (trail >= 64 && trail <= 252 && trail !== 127) {
+      if (b === 129 || b === 130 || b === 131 || b >= 136 && b <= 152) sjisScore += 1;
+      i += 1;
+    }
+  }
+  let gbScore = 0;
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    if (b < 128) continue;
+    const trail = bytes[i + 1] ?? 0;
+    if ((b >= 176 && b <= 215 || b >= 161 && b <= 163) && trail >= 161 && trail <= 254) {
+      gbScore += 1;
+    }
+    i += 1;
+  }
+  return { sjisScore, gbScore };
+}
+function normalizeSubtitleText(text2) {
+  const body = text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2;
+  return body.split(String.fromCharCode(0)).join("").replace(/\r\n?/g, "\n");
+}
+var CLOCK = String.raw`(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?`;
+var TIMING_LINE = new RegExp(String.raw`^(\s*)(${CLOCK})\s*(-->|->)\s*(${CLOCK})(\s.*)?$`);
+function realClock(value) {
+  const parts3 = value.replace(",", ".").split(":").map(Number);
+  if (parts3[parts3.length - 1] >= 60) return false;
+  return !(parts3.length === 3 && parts3[1] >= 60);
+}
+function looksLikeCueStart(start, previous) {
+  return /[,.]\d/.test(start) || previous === void 0 || !previous.trim() || /^\s*\d+\s*$/.test(previous);
+}
+function repairSubtitleCues(text2) {
+  const out = [];
+  for (const line of text2.split("\n")) {
+    const match = line.match(TIMING_LINE);
+    if (!match) {
+      out.push(line);
+      continue;
+    }
+    const [, indent, start, arrow, end, rest = ""] = match;
+    if (!realClock(start) || !realClock(end)) {
+      while (out.length && (!out[out.length - 1].trim() || /^\s*\d+\s*$/.test(out[out.length - 1]))) {
+        out.pop();
+      }
+      continue;
+    }
+    if (arrow === "->" && !looksLikeCueStart(start, out[out.length - 1])) {
+      out.push(line);
+      continue;
+    }
+    out.push(arrow === "->" ? `${indent}${start} --> ${end}${rest}` : line);
+  }
+  return out.join("\n");
+}
+function subtitleTranscript(name, input) {
+  const text2 = decodeSubtitleBytes(input);
+  return /\.(srt|vtt)$/i.test((name || "").trim()) ? repairSubtitleCues(text2) : text2;
+}
+function edgeLines(text2) {
+  const words = (text2 || "").split("\n").map((line) => line.trim()).filter((line) => line && !/^\d+$/.test(line) && line !== "WEBVTT" && !TIMING_LINE.test(line));
+  return [words[0] ?? "", words[words.length - 1] ?? ""];
+}
+function keepsSubtitleText(loaded, current) {
+  if (!(current || "").trim() || !(loaded || "").trim()) return false;
+  const [firstLoaded, lastLoaded] = edgeLines(loaded);
+  const [first, last] = edgeLines(current);
+  return !!first && first === firstLoaded || !!last && last === lastLoaded;
+}
+function mayCarrySubtitles(items) {
+  const files = items.filter((item) => item.kind === "file");
+  return files.length > 0 && files.some((item) => !item.type || item.type.startsWith("text/") || /subrip/i.test(item.type));
+}
+function titleFromSubtitleFile(result, job) {
+  if (job.subtitleFile && !result.video_title?.trim() && job.title.trim()) {
+    result.video_title = job.title;
+  }
+  return result;
+}
+
+// views/panels/NoBackendCard.ts
+var import_obsidian13 = require("obsidian");
+
 // core/AiKit.ts
 var import_obsidian12 = require("obsidian");
 
@@ -17756,6 +17815,15 @@ function pasteTranscript(container, ctx, away) {
     if (field) field.value = "";
     ctx.plugin.jobs.setTurnedAway(plan.rest);
     ctx.renderAll();
+  }
+  const manual = view?.querySelector(".vs-transcript-input");
+  if (manual?.value.trim() || ctx.state.transcriptDraft?.trim()) {
+    ctx.state.advancedOpen = true;
+    ctx.renderAll();
+    const field = view?.querySelector(".vs-transcript-input");
+    field?.focus();
+    field?.select();
+    return;
   }
   const box = view?.querySelector("textarea.vs-input");
   box?.focus();
@@ -19248,6 +19316,17 @@ async function submit(ctx, input, fields, questionField = null) {
     drafts = expanded;
     ctx.state.partsStart = start;
     ctx.state.partsEnd = end;
+  }
+  if (oneTranscriptForManyVideos(drafts, transcript)) {
+    new import_obsidian16.Notice(
+      tr(
+        "\u4E00\u4EFD\u624B\u52A8\u6587\u7A3F\u53EA\u80FD\u914D\u4E00\u4E2A\u89C6\u9891\u3002\u4E00\u6B21\u53EA\u7559\u4E00\u4E2A\u94FE\u63A5\uFF0C\u6216\u5148\u6E05\u7A7A\u201C\u624B\u52A8\u6587\u7A3F\u201D\u3002",
+        "One manual transcript goes with one video. Keep one link at a time, or empty Manual transcript first.",
+        "\u624B\u52D5\u306E\u6587\u5B57\u8D77\u3053\u3057\u306F 1 \u672C\u306E\u52D5\u753B\u306B\u3060\u3051\u4F7F\u3048\u307E\u3059\u3002\u30EA\u30F3\u30AF\u3092 1 \u3064\u306B\u3059\u308B\u304B\u3001\u5148\u306B\u300C\u6587\u5B57\u8D77\u3053\u3057\uFF08\u624B\u52D5\uFF09\u300D\u3092\u7A7A\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+      ),
+      8e3
+    );
+    return;
   }
   if (drafts.length === 0) {
     new import_obsidian16.Notice(
@@ -23408,6 +23487,7 @@ ${body}`;
       }
     }
     for (const key of INTERNAL_PROPERTIES) delete fm[key];
+    if (!result.question?.trim() && hasPluginQuestionBlock(body)) delete fm.question;
     Object.assign(fm, buildRichFrontmatterFields(result));
     const learningItems = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
     if (learningItems > 0 && !fm.video_review_due) {
@@ -27877,6 +27957,10 @@ function composeWritable(compose) {
 function folderOwnedByPlugin(folder) {
   return folder.hasInstallScript && composeWritable(folder.compose);
 }
+function composeEdited(current, next) {
+  const plain3 = (text2) => text2.replace(/(video-summary-backend:)[^}\s]+/g, "$1VERSION").replace(/\r\n/g, "\n").trim();
+  return plain3(current) !== plain3(next);
+}
 function managedCompose(pluginVersion) {
   return `${MANAGED_COMPOSE_MARK} Settings are in .env next to this file.
 name: \${VS_PROJECT:-video-summary}
@@ -28116,6 +28200,11 @@ var BackendInstaller = class {
       hasInstallScript: pathExists(joinPath(dir, INSTALL_SCRIPT_NAME))
     });
   }
+  /** Install or update may write here: a start-script folder, or a compose.yaml the plugin wrote. */
+  folderWritable() {
+    const dir = this.backendDir();
+    return pathExists(joinPath(dir, "Dockerfile")) || composeWritable(readTextOutsideVault(joinPath(dir, "compose.yaml")));
+  }
   async refreshFacts() {
     const endpoint = this.plugin.backend.endpoint();
     const port = this.plugin.hasBackend() && this.plugin.backend.canStart() ? endpointPort(endpoint) : 0;
@@ -28146,6 +28235,15 @@ var BackendInstaller = class {
     this.running = true;
     this.cancelled = false;
     try {
+      const dir = this.backendDir();
+      if (pathExists(joinPath(dir, "compose.yaml")) && !this.folderOwnedByPlugin()) {
+        throw new Error(
+          tr(
+            `${dir} \u91CC\u5DF2\u7ECF\u6709\u4E00\u4E2A\u4E0D\u662F\u63D2\u4EF6\u88C5\u7684\u540E\u7AEF\uFF0C\u6CA1\u6709\u6539\u52A8\u5B83\uFF0C\u4E5F\u6CA1\u6709\u6539\u8FDE\u63A5\u3002\u8981\u7528\u63D2\u4EF6\u88C5\u7684\u540E\u7AEF\uFF0C\u5728\u201C\u9AD8\u7EA7\u201D\u91CC\u6362\u4E00\u4E2A\u7A7A\u6587\u4EF6\u5939\u518D\u88C5\u3002`,
+            `${dir} already holds a backend the plugin did not install. Nothing in it was changed, and neither was the connection. To use the backend the plugin installs, choose an empty folder under Advanced and install again.`
+          )
+        );
+      }
       const { token, port } = await this.writeBackendFolder(false);
       await this.plugin.applyConnection(connectionFor(port, token), true);
       await this.openTerminal();
@@ -28338,7 +28436,12 @@ var BackendInstaller = class {
       makeFolderOutsideVault(joinPath(dir, "uploads"));
       makeFolderOutsideVault(joinPath(dir, "cookies"));
       if (!pathExists(joinPath(dir, "Dockerfile"))) {
-        writeTextOutsideVault(dir, "compose.yaml", managedCompose(manifest.version));
+        const next = managedCompose(manifest.version);
+        const current = readTextOutsideVault(joinPath(dir, "compose.yaml"));
+        if (current !== null && composeEdited(current, next)) {
+          writeTextOutsideVault(dir, `compose.yaml.before-${Date.now()}`, current);
+        }
+        writeTextOutsideVault(dir, "compose.yaml", next);
       }
       writeTextOutsideVault(dir, ".env", plan.text, 384);
       writeTextOutsideVault(
@@ -28648,14 +28751,14 @@ function renderAiSettings(containerEl, o) {
           root.querySelector("input.rak-manual")?.focus();
           return;
         }
-        const wasManual = manualMode;
+        const wasManual = showManual;
         manualMode = false;
         slot.model = v;
         await save2();
         if (wasManual) draw();
       });
     });
-    if (showManual || rows.length === 0) {
+    if (showManual) {
       modelRow.addText((t) => {
         t.setPlaceholder(s.manualPh).setValue(slot.model ?? "");
         t.inputEl.addClass("rak-manual");
@@ -28847,7 +28950,8 @@ function drawBackend(root, host, redraw) {
     docker: facts?.docker,
     hasContainer: !!facts?.container,
     backendWorked: backendEverWorked(plugin.settings),
-    folderOwnedByPlugin: installer.folderOwnedByPlugin()
+    folderOwnedByPlugin: installer.folderOwnedByPlugin(),
+    localConnection: plugin.backend.canStart()
   });
   if (!plugin.hasBackend() && installer.supported() || unfinished) {
     drawFirstRun(root, host, redraw);
@@ -29040,7 +29144,7 @@ function drawInstalled(root, host) {
       })
     );
   }
-  if (managed && installer.supported() && installer.outdated()) {
+  if (managed && installer.supported() && installer.outdated() && installer.folderWritable()) {
     const update = buttons.createEl("button", {
       cls: "mod-cta",
       text: tr("\u66F4\u65B0\u540E\u7AEF", "Update backend"),
@@ -33072,6 +33176,9 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
     this.liteReadySignal = new ChangeSignal();
     this.historyLookupCache = null;
     this.historyPathsFilled = false;
+    /** A CLI provider (Claude Code, Codex, agy) whose program was looked for and not found. */
+    this.localAgentMissing = "";
+    this.localAgentChecked = "";
   }
   creationCounts() {
     if (this.creationCountCache) return this.creationCountCache;
@@ -34556,6 +34663,7 @@ Suggestion: ${result.hint}`) : "";
   noteLiteReady() {
     if (!this.ai) return;
     this.liteReadySignal.update(this.liteReady());
+    void this.checkLocalAgent();
   }
   /** Reads data.json back once typing stops and says so if it does not hold what was saved. */
   checkSettingsSaved(expected) {
@@ -34863,7 +34971,25 @@ Suggestion: ${result.hint}`) : "";
   /** The light tier can make notes now: it is on and a summary model and key are set. */
   liteReady() {
     if (this.settings.liteTierEnabled === false) return false;
+    if (this.localAgentMissing === this.settings.ai.provider) return false;
     return modelChosen(this.settings.ai) && !!this.ai?.hasKey(this.settings.ai);
+  }
+  /**
+   * Looks for the chosen CLI program once per choice (the same lookup as Test), so a missing
+   * program does not count as ready. Unknown until the lookup ends, as before.
+   */
+  async checkLocalAgent() {
+    const slot = this.settings.ai;
+    const key = `${slot.provider}|${slot.baseUrl ?? ""}`;
+    if (!this.ai || this.localAgentChecked === key) return;
+    this.localAgentChecked = key;
+    if (!getProvider(slot.provider)?.localAgent) {
+      this.localAgentMissing = "";
+      return;
+    }
+    const result = await this.ai.check(slot).catch(() => null);
+    this.localAgentMissing = result?.status === "missing" ? slot.provider : "";
+    this.liteReadySignal.update(this.liteReady());
   }
   hasBackend() {
     const profile = this.getActiveWebhookProfile();
@@ -37362,6 +37488,7 @@ Suggestion: ${res.hint}`) : "";
       (toggle) => toggle.setValue(this.plugin.settings.preflightCheckEnabled !== false).onChange(async (value) => {
         this.plugin.settings.preflightCheckEnabled = value;
         await this.plugin.saveSettings();
+        if (!value) this.plugin.jobs.setHeld(false);
       })
     );
     new import_obsidian35.Setting(section3).setName(tr("\u77ED\u94FE\u81EA\u52A8\u5C55\u5F00", "Expand short links")).setDesc(
