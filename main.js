@@ -15430,7 +15430,10 @@ function applyCliLine(provider, ev, acc) {
 async function cleanupConversation(provider, runner, exe, id, warn) {
   const tell = (message) => {
     console.warn(`[rex-ai-kit] ${message}`);
-    warn?.(message);
+    try {
+      warn?.(message);
+    } catch {
+    }
   };
   if (!id) {
     tell(`${provider.name} may have kept a copy of this request: no conversation id came back, so nothing was deleted. Run "agy conversations list" to check.`);
@@ -15482,14 +15485,17 @@ async function completeCli(provider, o, runner, exeOverride, warn, userSignal) {
     if (acc.stop === void 0) {
       throw new AiError(`${provider.name}: ended without a final result`, "bad-response", void 0, void 0, provider.name);
     }
-    if (provider.localAgent === "agy" && !acc.text.trim()) {
+    if (provider.localAgent === "agy" && !(acc.finalText ?? acc.text).trim()) {
       const msg = stderr.trim().split("\n").slice(-2).join(" ").slice(0, 300);
       throw new AiError(`${provider.name}: no answer${msg ? ` (${msg})` : ""}`, "bad-response", void 0, msg || void 0, provider.name);
     }
     result = { text: acc.finalText ?? acc.text, usage: acc.usage, stop: acc.stop };
   } finally {
-    if (ran && o.cleanupConversation && provider.localAgent === "agy") await cleanupConversation(provider, runner, exe, acc.conversationId, warn);
-    busy = false;
+    try {
+      if (ran && o.cleanupConversation && provider.localAgent === "agy") await cleanupConversation(provider, runner, exe, acc.conversationId, warn);
+    } finally {
+      busy = false;
+    }
   }
   if ((userSignal ?? o.signal)?.aborted) throw new AiError("Cancelled", "aborted");
   return result;
@@ -15877,9 +15883,9 @@ async function complete(provider, key, o, deps) {
     ctl.abort();
   }, o.timeoutMs);
   try {
-    return await completeOnce(provider, key, { ...o, signal: ctl.signal }, { ...deps, userSignal: o.signal });
+    return await completeOnce(provider, key, { ...o, signal: ctl.signal }, { ...deps, userSignal: o.signal ?? new AbortController().signal });
   } catch (e) {
-    if (timedOut) throw new AiError(`${provider.name}: no reply after ${Math.round(o.timeoutMs / 1e3)} s`, "timeout", void 0, void 0, provider.name);
+    if (timedOut && !o.signal?.aborted && e instanceof AiError && e.kind === "aborted") throw new AiError(`${provider.name}: no reply after ${Math.round(o.timeoutMs / 1e3)} s`, "timeout", void 0, void 0, provider.name);
     throw e;
   } finally {
     window.clearTimeout(timer);
