@@ -434,8 +434,11 @@ void test('an install that never came up offers Install and start again', () => 
     hasContainer: false,
     backendWorked: false,
     folderOwnedByPlugin: true,
+    localConnection: true,
   };
   assert.equal(installUnfinished(base), true);
+  // Re-review 2026-12-11: after switching to a backend elsewhere, no reinstall is offered.
+  assert.equal(installUnfinished({ ...base, localConnection: false }), false);
   // A backend that ran, one answering on the port, Docker off or a folder of the person's own keep the installed view.
   assert.equal(installUnfinished({ ...base, backendWorked: true }), false);
   assert.equal(installUnfinished({ ...base, hasContainer: true }), false);
@@ -454,6 +457,7 @@ void test('a backend folder of the person’s own is never taken for an unfinish
     hasContainer: false,
     backendWorked: false,
     folderOwnedByPlugin: false,
+    localConnection: true,
   };
   assert.equal(installUnfinished(own), false);
   assert.equal(installUnfinished({ ...own, folderOwnedByPlugin: true }), true);

@@ -9,6 +9,7 @@ import {
   applyModelConfig,
   backendOutdated,
   bundledImageVersion,
+  composeEdited,
   composeWritable,
   folderOwnedByPlugin,
   connectionFor,
@@ -305,4 +306,17 @@ void test('only a folder the plugin wrote counts as the plugin’s', () => {
   assert.equal(composeWritable(null), true);
   assert.equal(composeWritable(ours), true);
   assert.equal(composeWritable(own), false);
+});
+
+void test('an edited plugin compose.yaml is noticed, a new image version is not', () => {
+  // Re-review 2026-12-11: a hand-edited compose.yaml was replaced without a copy.
+  const old = managedCompose('2.16.0');
+  assert.equal(composeEdited(old, managedCompose('2.18.0')), false);
+  assert.equal(
+    composeEdited(
+      old.replace('restart: unless-stopped', 'restart: always'),
+      managedCompose('2.18.0'),
+    ),
+    true,
+  );
 });

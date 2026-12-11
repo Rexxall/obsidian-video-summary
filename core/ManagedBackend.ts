@@ -56,6 +56,19 @@ export function folderOwnedByPlugin(folder: {
   return folder.hasInstallScript && composeWritable(folder.compose);
 }
 
+/**
+ * The plugin's compose.yaml was changed by hand: it differs from what the plugin writes now
+ * by more than the image version.
+ */
+export function composeEdited(current: string, next: string): boolean {
+  const plain = (text: string) =>
+    text
+      .replace(/(video-summary-backend:)[^}\s]+/g, '$1VERSION')
+      .replace(/\r\n/g, '\n')
+      .trim();
+  return plain(current) !== plain(next);
+}
+
 export function managedCompose(pluginVersion: string): string {
   return `${MANAGED_COMPOSE_MARK} Settings are in .env next to this file.
 name: \${VS_PROJECT:-video-summary}

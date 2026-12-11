@@ -15,6 +15,7 @@ import {
   applyModelConfig,
   backendFacts,
   backendOutdated,
+  composeEdited,
   composeWritable,
   folderOwnedByPlugin,
   connectionFor,
@@ -115,6 +116,15 @@ export class BackendInstaller {
     });
   }
 
+  /** Install or update may write here: a start-script folder, or a compose.yaml the plugin wrote. */
+  folderWritable(): boolean {
+    const dir = this.backendDir();
+    return (
+      pathExists(joinPath(dir, 'Dockerfile')) ||
+      composeWritable(readTextOutsideVault(joinPath(dir, 'compose.yaml')))
+    );
+  }
+
   async refreshFacts(): Promise<BackendFacts> {
     const endpoint = this.plugin.backend.endpoint();
     const port =
@@ -152,6 +162,17 @@ export class BackendInstaller {
     this.running = true;
     this.cancelled = false;
     try {
+      // A folder with a compose.yaml the installer did not write (a start-script checkout, the
+      // person's own) is theirs: install writes nothing there and leaves the connection alone.
+      const dir = this.backendDir();
+      if (pathExists(joinPath(dir, 'compose.yaml')) && !this.folderOwnedByPlugin()) {
+        throw new Error(
+          tr(
+            `${dir} 里已经有一个不是插件装的后端，没有改动它，也没有改连接。要用插件装的后端，在“高级”里换一个空文件夹再装。`,
+            `${dir} already holds a backend the plugin did not install. Nothing in it was changed, and neither was the connection. To use the backend the plugin installs, choose an empty folder under Advanced and install again.`,
+          ),
+        );
+      }
       const { token, port } = await this.writeBackendFolder(false);
       await this.plugin.applyConnection(connectionFor(port, token), true);
       await this.openTerminal();
@@ -375,7 +396,13 @@ export class BackendInstaller {
       makeFolderOutsideVault(joinPath(dir, 'cookies'));
       // A folder from the start script keeps its own compose.yaml (it can build the image locally).
       if (!pathExists(joinPath(dir, 'Dockerfile'))) {
-        writeTextOutsideVault(dir, 'compose.yaml', managedCompose(manifest.version));
+        const next = managedCompose(manifest.version);
+        const current = readTextOutsideVault(joinPath(dir, 'compose.yaml'));
+        // An edited copy of the plugin's compose.yaml is kept beside it before it is replaced.
+        if (current !== null && composeEdited(current, next)) {
+          writeTextOutsideVault(dir, `compose.yaml.before-${Date.now()}`, current);
+        }
+        writeTextOutsideVault(dir, 'compose.yaml', next);
       }
       writeTextOutsideVault(dir, '.env', plan.text, 0o600);
       writeTextOutsideVault(
