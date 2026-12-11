@@ -123,8 +123,19 @@ test('a Japanese UI opens the example note made earlier under the English name',
   } finally {
     setInterfaceLanguage('zh');
   }
+  // Re-review 2026-12-11: any example already there is opened, whatever language made it.
   assert.equal(
     demoNotePath((path) => path === earlier),
-    DEMO_NOTE_NAME(),
+    earlier,
   );
+  setInterfaceLanguage('en');
+  try {
+    const chinese = '视频总结示例（演示，可删除）.md';
+    assert.equal(
+      demoNotePath((path) => path === chinese),
+      chinese,
+    );
+  } finally {
+    setInterfaceLanguage('zh');
+  }
 });

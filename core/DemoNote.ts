@@ -327,19 +327,21 @@ function demoContent(): DemoContent {
 
 export const DEMO_NOTE_NAME = () => demoContent().name;
 
-/** Before the Japanese example existed, a Japanese UI got the English one under this name. */
-const EARLIER_JA_NAME = 'Video Summary example (demo, safe to delete).md';
+/** The example's file name in each interface language. */
+const DEMO_NOTE_NAMES = [
+  'Video Summary example (demo, safe to delete).md',
+  'Video Summary サンプル（デモ・削除可）.md',
+  '视频总结示例（演示，可删除）.md',
+];
 
 /**
- * Where the example note is or goes: an example a Japanese UI already made under the earlier
- * English name is opened again instead of making a second one.
+ * Where the example note is or goes: one already in the vault, in any interface language, is
+ * opened again instead of making a second one; a new one takes the current language's name.
  */
 export function demoNotePath(exists: (path: string) => boolean): string {
   const name = DEMO_NOTE_NAME();
-  if (interfaceLanguage() === 'ja' && !exists(name) && exists(EARLIER_JA_NAME)) {
-    return EARLIER_JA_NAME;
-  }
-  return name;
+  if (exists(name)) return name;
+  return DEMO_NOTE_NAMES.find((other) => exists(other)) ?? name;
 }
 
 export function demoNoteContent(): string {
