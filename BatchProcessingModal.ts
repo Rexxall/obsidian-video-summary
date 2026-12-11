@@ -1,4 +1,4 @@
-import { App, Modal, Notice, Setting, TFile, setIcon } from 'obsidian';
+import { App, Modal, Notice, Setting, TFile, parseYaml, setIcon } from 'obsidian';
 import VideoSummaryPlugin from './main';
 import {
   ProcessingMode,
@@ -31,6 +31,7 @@ import { fire } from './utils/fire';
 import { errorMessage } from './utils/errors';
 import { tr } from './utils/i18n';
 import { VideoUtils } from './utils/VideoUtils';
+import { frontmatterBlock } from './core/FrontmatterBlock';
 import { playlistItemStatus } from './core/PlaylistStatus';
 export class BatchProcessingModal extends Modal {
   private plugin: VideoSummaryPlugin;
@@ -1202,9 +1203,18 @@ export class BatchProcessingModal extends Modal {
       // the cache has not read the note yet): a diary or a reading list that mentions or links the
       // video is not the video's note and must not take course properties.
       let content: string | null = null;
-      const isVideo = cached
-        ? VideoUtils.isVideoNoteFromFrontmatter(cached)
-        : VideoUtils.isVideoNote((content = await this.app.vault.cachedRead(file)));
+      // Without the cache, the note's own properties are read: a link in its text alone does
+      // not make it a video note.
+      let isVideo = !!cached && VideoUtils.isVideoNoteFromFrontmatter(cached);
+      if (!cached) {
+        content = await this.app.vault.cachedRead(file);
+        const block = frontmatterBlock(content);
+        try {
+          isVideo = !!block && VideoUtils.isVideoNoteFromFrontmatter(parseYaml(block.yaml));
+        } catch {
+          isVideo = false;
+        }
+      }
       if (!isVideo) continue;
       if (!link) {
         content ??= await this.app.vault.cachedRead(file);
