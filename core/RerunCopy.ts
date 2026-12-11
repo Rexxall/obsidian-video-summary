@@ -9,7 +9,7 @@ export const COPY_DROPS = [
 ];
 
 /** The answer block the plugin writes at the top of a note for a question brought to the video. */
-const PLUGIN_QUESTION_BLOCK = /^> \[!question\] (?:我的问题|My question|私の問い)/m;
+const PLUGIN_QUESTION_BLOCK = /^> \[!question\] (?:我的问题：|My question: |私の問い：)/m;
 
 export function hasPluginQuestionBlock(body: string): boolean {
   return PLUGIN_QUESTION_BLOCK.test(body);

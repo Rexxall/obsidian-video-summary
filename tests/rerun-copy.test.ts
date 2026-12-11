@@ -22,4 +22,8 @@ void test('a re-run copy does not keep a question it will have no answer for', (
   const own: Record<string, unknown> = { video_summary_status: 'success', question: 'mine' };
   rerunCopyFrontmatter(own, 'Some note text.');
   assert.equal(own.question, 'mine');
+  // Re-review 2 2026-12-11: a callout of the person's own that starts the same way is theirs.
+  const callout: Record<string, unknown> = { question: 'mine' };
+  rerunCopyFrontmatter(callout, '> [!question] My questions before class\n> - why?');
+  assert.equal(callout.question, 'mine');
 });

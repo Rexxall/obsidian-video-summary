@@ -276,8 +276,6 @@ export class NoteProcessor {
     // 复杂证据保存在 sidecar；frontmatter 只写可安全序列化的标量投影。
     // Older versions also wrote these; the plugin's own records hold them now.
     for (const key of INTERNAL_PROPERTIES) delete fm[key];
-    // A result without an answer replaces the plugin's answer block: its question goes with it.
-    if (!result.question?.trim() && hasPluginQuestionBlock(body)) delete fm.question;
     Object.assign(fm, buildRichFrontmatterFields(result));
     const learningItems =
       (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
@@ -310,6 +308,9 @@ export class NoteProcessor {
       managedWriteOptionsForMode(mode),
     );
 
+    // The plugin's answer block was replaced by a result without one: its question goes with it.
+    // A run that keeps the body (info update, transcript only) keeps both.
+    if (hasPluginQuestionBlock(body) && !hasPluginQuestionBlock(newBody)) delete fm.question;
     const newContent = this.buildContent(fm, newBody);
     await this.vault.process(file, (current) => {
       if (current !== content) throw new Error('笔记在处理期间已变化，请重试；你的修改已保留。');
