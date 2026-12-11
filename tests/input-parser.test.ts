@@ -1,7 +1,12 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parseInput, titleForUrl } from '../core/InputParser';
+import {
+  expandParts,
+  oneTranscriptForManyVideos,
+  parseInput,
+  titleForUrl,
+} from '../core/InputParser';
 import { setInterfaceLanguage } from '../utils/i18n';
 
 // The shape of an article copied from a blog: headings with anchor links, long
@@ -158,4 +163,19 @@ void test('new note titles follow the interface language; Chinese stays as befor
   } finally {
     setInterfaceLanguage('zh');
   }
+});
+
+void test('one manual transcript is never handed to several videos', () => {
+  // Re-review 2026-12-11: Bilibili P1–P2 or three links with one pasted transcript wrote it twice.
+  const two = parseInput('https://youtu.be/aaaaaaaaaaa\nhttps://youtu.be/bbbbbbbbbbb', {
+    transcript: '[0:00] words',
+  });
+  assert.equal(oneTranscriptForManyVideos(two, '[0:00] words'), true);
+  assert.equal(oneTranscriptForManyVideos(two, '  '), false);
+  const one = parseInput('https://youtu.be/aaaaaaaaaaa', { transcript: '[0:00] words' });
+  assert.equal(oneTranscriptForManyVideos(one, '[0:00] words'), false);
+  const parts = expandParts('https://www.bilibili.com/video/BV1xx411c7mD', 1, 2, {
+    transcript: '[0:00] P1',
+  });
+  assert.equal(oneTranscriptForManyVideos(parts, '[0:00] P1'), true);
 });

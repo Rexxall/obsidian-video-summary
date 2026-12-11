@@ -11,7 +11,12 @@ import {
   textButton,
 } from '../ui';
 import { platformLabel } from '../../core/NoteIndex';
-import { expandParts, isAbsoluteLocalPath, parseInput } from '../../core/InputParser';
+import {
+  expandParts,
+  isAbsoluteLocalPath,
+  oneTranscriptForManyVideos,
+  parseInput,
+} from '../../core/InputParser';
 import { localFilesField } from '../../core/NoBackendPaths';
 import {
   MAX_SUBTITLE_BYTES,
@@ -1093,6 +1098,18 @@ async function submit(
     drafts = expanded;
     ctx.state.partsStart = start;
     ctx.state.partsEnd = end;
+  }
+
+  if (oneTranscriptForManyVideos(drafts, transcript)) {
+    new Notice(
+      tr(
+        '一份手动文稿只能配一个视频。一次只留一个链接，或先清空“手动文稿”。',
+        'One manual transcript goes with one video. Keep one link at a time, or empty Manual transcript first.',
+        '手動の文字起こしは 1 本の動画にだけ使えます。リンクを 1 つにするか、先に「文字起こし（手動）」を空にしてください。',
+      ),
+      8000,
+    );
+    return;
   }
 
   if (drafts.length === 0) {

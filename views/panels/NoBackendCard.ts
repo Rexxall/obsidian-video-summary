@@ -213,6 +213,17 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
     ctx.plugin.jobs.setTurnedAway(plan.rest);
     ctx.renderAll();
   }
+  // A transcript already in the manual field is the one that runs: paste over it there, not in
+  // the box, where it would be ignored.
+  const manual = view?.querySelector<HTMLTextAreaElement>('.vs-transcript-input');
+  if (manual?.value.trim() || ctx.state.transcriptDraft?.trim()) {
+    ctx.state.advancedOpen = true;
+    ctx.renderAll();
+    const field = view?.querySelector<HTMLTextAreaElement>('.vs-transcript-input');
+    field?.focus();
+    field?.select();
+    return;
+  }
   const box = view?.querySelector<HTMLTextAreaElement>('textarea.vs-input');
   box?.focus();
   box?.select();

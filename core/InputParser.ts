@@ -335,3 +335,12 @@ function weightedLength(value: string): number {
   }
   return length;
 }
+
+/**
+ * One manual transcript belongs to one video. With several links (or episodes) and a transcript in
+ * the manual field, each note would be written from the same words, so nothing is started.
+ */
+export function oneTranscriptForManyVideos(drafts: JobDraft[], manualTranscript: string): boolean {
+  if (!manualTranscript.trim()) return false;
+  return drafts.filter((draft) => !!draft.input.url).length > 1;
+}
