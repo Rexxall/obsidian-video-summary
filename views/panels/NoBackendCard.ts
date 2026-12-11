@@ -210,6 +210,18 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
     ctx.state.localFileDraft = '';
     const field = view?.querySelector<HTMLInputElement>('.vs-local-file-input');
     if (field) field.value = '';
+    // A file name typed in the box itself would still be taken before the transcript.
+    const typed = (
+      view?.querySelector<HTMLTextAreaElement>('textarea.vs-input')?.value ?? ''
+    ).trim();
+    if (
+      typed &&
+      away.files.some((name) => typed.split(/[\n,]/).some((part) => part.trim() === name))
+    ) {
+      ctx.state.inputDraft = '';
+      const box = view?.querySelector<HTMLTextAreaElement>('textarea.vs-input');
+      if (box) box.value = '';
+    }
     ctx.plugin.jobs.setTurnedAway(plan.rest);
     ctx.renderAll();
   }

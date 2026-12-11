@@ -1060,7 +1060,10 @@ async function submit(
     keepPartParam: !fields.partsToggle.checked,
   });
 
-  if (fields.partsToggle.checked) {
+  // Before any expansion, which takes only the first link: a transcript with several links
+  // would go to the first one whatever video it belongs to.
+  const manyVideos = oneTranscriptForManyVideos(drafts, transcript);
+  if (fields.partsToggle.checked && !manyVideos) {
     const url = drafts.find((draft) => draft.source === 'url')?.input.url;
     if (!url) {
       new Notice(
@@ -1100,7 +1103,7 @@ async function submit(
     ctx.state.partsEnd = end;
   }
 
-  if (oneTranscriptForManyVideos(drafts, transcript)) {
+  if (manyVideos || oneTranscriptForManyVideos(drafts, transcript)) {
     new Notice(
       tr(
         '一份手动文稿只能配一个视频。一次只留一个链接，或先清空“手动文稿”。',
