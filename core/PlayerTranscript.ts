@@ -27,6 +27,25 @@ const CHAPTER = /^(?:第\s*\d+\s*章|Chapter\s+\d+|チャプター\s*\d+)\s*[:�
  * "1 minute, 4 seconds"). Other tools that put a time on its own line do not write that line,
  * and their transcripts are left exactly as they were pasted.
  */
+/** "1:02:03" → 3723. */
+function clockSeconds(clock: string): number {
+  return clock.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+/** "1分钟4秒钟", "1 hour, 2 minutes, 3 seconds", "1 時間 2 分" → seconds. */
+function spokenSeconds(line: string): number {
+  let total = 0;
+  for (const [, value, unit] of line.matchAll(
+    /(\d+)\s*(秒钟|秒鐘|秒|分钟|分鐘|分|小时|小時|時間|seconds?|minutes?|hours?)/gi,
+  )) {
+    const n = Number(value);
+    if (/^(?:小时|小時|時間|hours?)$/i.test(unit)) total += n * 3600;
+    else if (/^(?:分钟|分鐘|分|minutes?)$/i.test(unit)) total += n * 60;
+    else total += n;
+  }
+  return total;
+}
+
 /** A chapter line's title ("第 1 章：Title" → "Title"); any other line as it is. */
 export function withoutChapterMark(line: string): string {
   return line.match(CHAPTER)?.[1].trim() ?? line;
@@ -78,8 +97,10 @@ export function tidyPlayerTranscript(text: string): string {
       spokenNext = true;
       continue;
     }
-    // Only the line right under a time is that time read aloud; a caption may say "10 minutes".
-    const spoken = spokenNext && SPOKEN_DURATION.test(line);
+    // Only the line right under a time, saying that same time, is the time read aloud; a caption
+    // may say "10 minutes".
+    const spoken =
+      spokenNext && SPOKEN_DURATION.test(line) && spokenSeconds(line) === clockSeconds(time);
     spokenNext = false;
     if (spoken) continue;
     if (CHAPTER.test(line)) {

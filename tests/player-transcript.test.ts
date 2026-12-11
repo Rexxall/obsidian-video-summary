@@ -147,3 +147,25 @@ void test('a caption that says a duration is kept: only the line right under a t
   ].join('\n');
   assert.equal(tidyPlayerTranscript(panel), '[0:00] 10 minutes\n[0:05] Then\n[0:09] End');
 });
+
+void test('a caption that says a duration is kept when it is not the time above it', () => {
+  // Re-review 2 2026-12-11: "10 minutes" under 0:05, "20 minutes" under 0:09… were dropped.
+  const panel = [
+    '0:00',
+    '0 seconds',
+    'Hello',
+    '0:05',
+    '10 minutes',
+    '0:09',
+    '20 minutes',
+    '0:12',
+    '30 minutes',
+    '0:15',
+    '15 seconds',
+    'Bye',
+  ].join('\n');
+  assert.equal(
+    tidyPlayerTranscript(panel),
+    '[0:00] Hello\n[0:05] 10 minutes\n[0:09] 20 minutes\n[0:12] 30 minutes\n[0:15] Bye',
+  );
+});
