@@ -26,6 +26,14 @@ export const DEFAULT_AI_SLOT: AiSlot = { provider: 'anthropic', model: 'claude-s
  */
 const FIRST_KEYED = ['anthropic', 'openai', 'gemini', 'deepseek'];
 
+/**
+ * The slot names a model, or needs none: a CLI on this computer (Claude Code, Codex, Antigravity)
+ * with no model runs with its own default, as the menu's "Use the CLI's default" says.
+ */
+export function modelChosen(slot: AiSlot): boolean {
+  return !!slot.model?.trim() || !!getProvider(slot.provider)?.localAgent;
+}
+
 /** The balanced pick of a provider, or the default slot's model for Anthropic. */
 function balancedModel(provider: string): string {
   const p = getProvider(provider);

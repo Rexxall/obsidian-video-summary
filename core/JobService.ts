@@ -1169,7 +1169,8 @@ export class JobService {
       return await runLiteJob(
         {
           chat: kitChat(this.plugin.ai, slot, aiLang()),
-          model: slot.model,
+          // A CLI left to pick its own model is named by the CLI.
+          model: slot.model || slot.provider,
           noteStyle: editableText(settings, 'noteStyle'),
           images,
           selfTestQuestions: settings.learningSelfTestQuestions === true,

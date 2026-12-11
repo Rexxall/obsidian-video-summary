@@ -106,7 +106,12 @@ import {
   targetMenuTitle,
   targetSettingName,
 } from './core/SettingsMap';
-import { LEGACY_LLM_FIELDS, hasSecretStorage, migrateAiSlot } from './core/ModelSettings';
+import {
+  LEGACY_LLM_FIELDS,
+  hasSecretStorage,
+  migrateAiSlot,
+  modelChosen,
+} from './core/ModelSettings';
 import { createAiClient } from './core/AiKit';
 import { asideName, readJsonGuarded, sameJson, writeJsonChecked } from './core/SafeFiles';
 import type { AiClient } from './vendor/rex-ai-kit/index';
@@ -2423,7 +2428,7 @@ export default class VideoSummaryPlugin extends Plugin {
   /** The light tier can make notes now: it is on and a summary model and key are set. */
   liteReady(): boolean {
     if (this.settings.liteTierEnabled === false) return false;
-    return !!this.settings.ai.model && !!this.ai?.hasKey(this.settings.ai);
+    return modelChosen(this.settings.ai) && !!this.ai?.hasKey(this.settings.ai);
   }
 
   hasBackend(): boolean {
