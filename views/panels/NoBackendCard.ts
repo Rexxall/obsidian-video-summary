@@ -9,6 +9,7 @@ import {
   type TurnedAway,
   noBackendActions,
   overlayInset,
+  pastePlan,
   revealOffset,
 } from '../../core/NoBackendPaths';
 import type { Job } from '../../core/JobStore';
@@ -188,20 +189,33 @@ function buttonLabel(action: NoBackendAction): string {
 
 /**
  * A link stays in the box and the transcript goes in the manual transcript field, so the note
- * keeps its link; a local file is replaced by the transcript.
+ * keeps its link: one link at a time, the others stay on the card. A local file leaves its field
+ * and the transcript goes in the box.
  */
 function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedAway) {
   const view = container.closest('.video-summary-view');
-  if (away.urls.length > 0 && !away.local) {
+  const plan = pastePlan(away);
+  const input = view?.querySelector<HTMLTextAreaElement>('textarea.vs-input');
+  if (plan.link) {
+    ctx.state.inputDraft = plan.link;
+    if (input) input.value = plan.link;
     ctx.state.advancedOpen = true;
     ctx.state.pasteFromCard = true;
+    ctx.plugin.jobs.setTurnedAway(plan.rest);
     ctx.renderAll();
     view?.querySelector<HTMLTextAreaElement>('.vs-transcript-input')?.focus();
     return;
   }
-  const input = view?.querySelector<HTMLTextAreaElement>('textarea.vs-input');
-  input?.focus();
-  input?.select();
+  if (plan.clearFiles) {
+    ctx.state.localFileDraft = '';
+    const field = view?.querySelector<HTMLInputElement>('.vs-local-file-input');
+    if (field) field.value = '';
+    ctx.plugin.jobs.setTurnedAway(plan.rest);
+    ctx.renderAll();
+  }
+  const box = view?.querySelector<HTMLTextAreaElement>('textarea.vs-input');
+  box?.focus();
+  box?.select();
 }
 
 /** On a job that only waits for a summary model: what is missing and where to choose it. */

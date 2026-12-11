@@ -3,15 +3,18 @@ import { test } from 'node:test';
 import {
   CAPTURE_STORE_URL,
   type SavedSetupState,
+  type TurnedAway,
   backendEverWorked,
   backendNeverSetUp,
   asksForModel,
+  awayAfterSubmit,
   describeTurnedAway,
   installUnfinished,
   localFilesField,
   mergeTurnedAway,
   noBackendActions,
   overlayInset,
+  pastePlan,
   revealOffset,
   routeJob,
   setupFactsOf,
@@ -453,4 +456,45 @@ void test('a backend folder of the person’s own is never taken for an unfinish
   };
   assert.equal(installUnfinished(own), false);
   assert.equal(installUnfinished({ ...own, folderOwnedByPlugin: true }), true);
+});
+
+void test('Paste a transcript takes one link at a time, and a local file gives way to the transcript', () => {
+  // Review 2026-12-11 #3: two links and one pasted transcript wrote the same note twice.
+  const two: TurnedAway = {
+    count: 2,
+    local: false,
+    capture: true,
+    youtube: true,
+    urls: ['https://youtu.be/aaaaaaaaaaa', 'https://youtu.be/bbbbbbbbbbb'],
+    files: [],
+  };
+  const plan = pastePlan(two);
+  assert.equal(plan.link, 'https://youtu.be/aaaaaaaaaaa');
+  assert.deepEqual(plan.rest?.urls, ['https://youtu.be/bbbbbbbbbbb']);
+  assert.equal(plan.rest?.count, 1);
+  assert.equal(plan.clearFiles, false);
+  const one = pastePlan({ ...two, count: 1, urls: [two.urls[0]] });
+  assert.equal(one.link, two.urls[0]);
+  assert.equal(one.rest, null);
+  // Review 2026-12-11 #7: the file field kept talk.mp4, so Start went to the file again.
+  const file = pastePlan({ ...two, count: 1, local: true, urls: [], files: ['talk.mp4'] });
+  assert.equal(file.link, null);
+  assert.equal(file.clearFiles, true);
+  assert.equal(file.rest, null);
+});
+
+void test('the link held back for its own transcript stays on the card after the first is sent', () => {
+  const held: TurnedAway = {
+    count: 1,
+    local: false,
+    capture: true,
+    youtube: true,
+    urls: ['https://youtu.be/bbbbbbbbbbb'],
+    files: [],
+    heldBack: true,
+  };
+  assert.deepEqual(awayAfterSubmit(held, ['https://youtu.be/aaaaaaaaaaa'])?.urls, held.urls);
+  assert.equal(awayAfterSubmit(held, ['https://www.youtube.com/watch?v=bbbbbbbbbbb']), null);
+  // An ordinary card still clears on the next Start, as before.
+  assert.equal(awayAfterSubmit({ ...held, heldBack: undefined }, []), null);
 });

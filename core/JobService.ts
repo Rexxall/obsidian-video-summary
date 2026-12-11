@@ -19,6 +19,7 @@ import { Job, JobProgress, JobStore, transcriptRetryInput } from './JobStore';
 import { type LiteVideoMeta, linkWantsPageCapture, liteDecision, runLiteJob } from './LiteRunner';
 import {
   asksForModel,
+  awayAfterSubmit,
   backendNeverSetUp,
   describeTurnedAway,
   mergeTurnedAway,
@@ -213,7 +214,12 @@ export class JobService {
       }
     }
 
-    this.store.setTurnedAway(null);
+    this.store.setTurnedAway(
+      awayAfterSubmit(
+        this.store.turnedAway(),
+        runnableDrafts.flatMap((draft) => (draft.input.url ? [draft.input.url] : [])),
+      ),
+    );
     if (runnableDrafts.length === 0) return jsonCreated;
     await this.readArticles(runnableDrafts, options.mode);
 

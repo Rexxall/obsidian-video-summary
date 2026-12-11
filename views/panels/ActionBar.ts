@@ -960,7 +960,7 @@ function renderAdvanced(
     cls: 'vs-field-label',
   });
   const localFile = localRow.createEl('input', {
-    cls: 'vs-field-input',
+    cls: 'vs-field-input vs-local-file-input',
     attr: {
       type: 'text',
       placeholder: tr(

@@ -139,6 +139,8 @@ export interface TurnedAway {
   page?: boolean;
   /** Get the extension was chosen: the card now offers to open the video for the shortcut. */
   extensionOpened?: boolean;
+  /** Links kept back by Paste a transcript, one at a time: a Start for another item keeps them. */
+  heldBack?: boolean;
 }
 
 /** The backend takes links from the platforms it knows; any other site it turns down. */
@@ -210,6 +212,36 @@ export function withoutCaptured(away: TurnedAway | null, url: string): TurnedAwa
   if (urls.length === away.urls.length) return away;
   if (urls.length === 0 && away.files.length === 0) return null;
   return { ...away, urls, count: Math.max(1, away.count - (away.urls.length - urls.length)) };
+}
+
+/**
+ * What Paste a transcript on the card sets up. One pasted transcript fills one note, so with
+ * several links only the first stays in the box and the others stay on the card; a local file
+ * leaves its field, because a file in it would be taken before the transcript.
+ */
+export function pastePlan(away: TurnedAway): {
+  link: string | null;
+  rest: TurnedAway | null;
+  clearFiles: boolean;
+} {
+  if (away.urls.length > 0 && !away.local) {
+    const rest = away.urls.slice(1);
+    return {
+      link: away.urls[0],
+      rest: rest.length > 0 ? { ...away, urls: rest, count: rest.length, heldBack: true } : null,
+      clearFiles: false,
+    };
+  }
+  return { link: null, rest: null, clearFiles: true };
+}
+
+/** The card after a Start: links held back for a transcript stay until they are sent themselves. */
+export function awayAfterSubmit(
+  away: TurnedAway | null,
+  submittedUrls: readonly string[],
+): TurnedAway | null {
+  if (!away?.heldBack) return null;
+  return submittedUrls.reduce<TurnedAway | null>((left, url) => withoutCaptured(left, url), away);
 }
 
 /** The local file field is one line: names separated by commas, each once. */
