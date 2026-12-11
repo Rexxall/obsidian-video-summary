@@ -63,7 +63,7 @@ export function folderOwnedByPlugin(folder: {
 export function composeEdited(current: string, next: string): boolean {
   const plain = (text: string) =>
     text
-      .replace(/(video-summary-backend:)[^}\s]+/g, '$1VERSION')
+      .replace(/(video-summary-backend:)\d+\.\d+\.\d+(?=})/g, '$1VERSION')
       .replace(/\r\n/g, '\n')
       .trim();
   return plain(current) !== plain(next);

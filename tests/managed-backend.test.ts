@@ -312,6 +312,11 @@ void test('an edited plugin compose.yaml is noticed, a new image version is not'
   // Re-review 2026-12-11: a hand-edited compose.yaml was replaced without a copy.
   const old = managedCompose('2.16.0');
   assert.equal(composeEdited(old, managedCompose('2.18.0')), false);
+  // Re-review 2 2026-12-11: an image pinned by hand is an edit too.
+  assert.equal(
+    composeEdited(old.replace(/:2\.16\.0}/, ':my-custom-pinned-tag}'), managedCompose('2.18.0')),
+    true,
+  );
   assert.equal(
     composeEdited(
       old.replace('restart: unless-stopped', 'restart: always'),

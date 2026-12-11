@@ -111,6 +111,7 @@ export class BackendInstaller {
   /** The backend folder was written by this installer, not brought by the person (see folderOwnedByPlugin). */
   folderOwnedByPlugin(): boolean {
     const dir = this.backendDir();
+    if (this.otherComposeFile()) return false;
     return folderOwnedByPlugin({
       compose: readTextOutsideVault(joinPath(dir, 'compose.yaml')),
       hasInstallScript: pathExists(joinPath(dir, INSTALL_SCRIPT_NAME)),
