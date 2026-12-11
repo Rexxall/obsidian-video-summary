@@ -49,7 +49,7 @@ export function decodeSubtitleBytes(input: ArrayBuffer | Uint8Array): string {
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) text = decodeWith('utf-16be', bytes, false);
   text ??=
     decodeWith('utf-8', bytes, true) ??
-    legacyText(decodeWith('shift_jis', bytes, true), decodeWith('gb18030', bytes, true)) ??
+    legacyText(decodeWith('shift_jis', bytes, true), decodeWith('gb18030', bytes, true), bytes) ??
     decodeWith('gb18030', bytes, false) ??
     decodeWith('utf-8', bytes, false) ??
     '';
@@ -57,15 +57,46 @@ export function decodeSubtitleBytes(input: ArrayBuffer | Uint8Array): string {
 }
 
 /**
- * Japanese text has kana. Shift_JIS read from GBK bytes mostly gives half-width katakana and no
- * hiragana, so Shift_JIS is taken only when it has more full-width kana than half-width ones.
+ * Many byte runs are valid in both Shift_JIS and GBK. Each reading is scored by how many of its
+ * characters come from the everyday part of its table: Shift_JIS kana and level-1 kanji (minus
+ * half-width katakana, which GBK text turns into), GB2312 level-1 hanzi. Ties go by kana.
  */
-function legacyText(sjis: string | null, gb: string | null): string | null {
+function legacyText(sjis: string | null, gb: string | null, bytes: Uint8Array): string | null {
   if (sjis === null) return gb;
   if (gb === null) return sjis;
+  const { sjisScore, gbScore } = legacyScores(bytes);
+  if (sjisScore !== gbScore) return sjisScore > gbScore ? sjis : gb;
   const kana = (sjis.match(/[\u3040-\u30ff]/g) ?? []).length;
   const halfWidth = (sjis.match(/[\uff61-\uff9f]/g) ?? []).length;
   return kana > halfWidth ? sjis : gb;
+}
+
+function legacyScores(bytes: Uint8Array): { sjisScore: number; gbScore: number } {
+  let sjisScore = 0;
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    if (b < 0x80) continue;
+    if (b >= 0xa1 && b <= 0xdf) {
+      sjisScore -= 1;
+      continue;
+    }
+    const trail = bytes[i + 1] ?? 0;
+    if (trail >= 0x40 && trail <= 0xfc && trail !== 0x7f) {
+      if (b === 0x81 || b === 0x82 || b === 0x83 || (b >= 0x88 && b <= 0x98)) sjisScore += 1;
+      i += 1;
+    }
+  }
+  let gbScore = 0;
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    if (b < 0x80) continue;
+    const trail = bytes[i + 1] ?? 0;
+    if (((b >= 0xb0 && b <= 0xd7) || (b >= 0xa1 && b <= 0xa3)) && trail >= 0xa1 && trail <= 0xfe) {
+      gbScore += 1;
+    }
+    i += 1;
+  }
+  return { sjisScore, gbScore };
 }
 
 /** Drops the byte-order mark and NUL bytes and turns CRLF / CR line ends into LF. */

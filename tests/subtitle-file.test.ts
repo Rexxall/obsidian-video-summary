@@ -323,3 +323,21 @@ void test('GBK bytes that also read as Shift_JIS come out as Chinese', () => {
     '朝の散歩',
   );
 });
+
+void test('kanji-only Shift_JIS stays Japanese', () => {
+  // Re-review 2026-12-11: 日本 in Shift_JIS (93 FA 96 7B) was read as GBK 擔杮.
+  assert.equal(decodeSubtitleBytes(new Uint8Array([0x93, 0xfa, 0x96, 0x7b])), '日本');
+  // 東京の天気 and a longer GBK line both still read right.
+  assert.equal(
+    decodeSubtitleBytes(
+      new Uint8Array([0x93, 0x8c, 0x8b, 0x9e, 0x82, 0xcc, 0x93, 0x56, 0x8b, 0x43]),
+    ),
+    '東京の天気',
+  );
+  assert.equal(
+    decodeSubtitleBytes(
+      new Uint8Array([0xbd, 0xf1, 0xcc, 0xec, 0xcc, 0xec, 0xc6, 0xf8, 0xba, 0xdc, 0xba, 0xc3]),
+    ),
+    '今天天气很好',
+  );
+});
