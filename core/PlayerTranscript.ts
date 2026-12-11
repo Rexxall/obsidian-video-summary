@@ -22,46 +22,86 @@ const PANEL_HEADING =
 /** "第 1 章：Title", "Chapter 1: Title", "チャプター 1: Title". */
 const CHAPTER = /^(?:第\s*\d+\s*章|Chapter\s+\d+|チャプター\s*\d+)\s*[:：]\s*(.+)$/i;
 
+/**
+ * YouTube's own panel copy: under most times sits the same time read aloud ("1分钟4秒钟",
+ * "1 minute, 4 seconds"). Other tools that put a time on its own line do not write that line,
+ * and their transcripts are left exactly as they were pasted.
+ */
+/** A chapter line's title ("第 1 章：Title" → "Title"); any other line as it is. */
+export function withoutChapterMark(line: string): string {
+  return line.match(CHAPTER)?.[1].trim() ?? line;
+}
+
 export function looksLikePlayerTranscript(text: string): boolean {
   const lines = text
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
   if (lines.length < 6) return false;
-  const times = lines.filter((line) => TIME.test(line)).length;
-  return times >= 3 && times / lines.length >= 0.25;
+  let times = 0;
+  let spoken = 0;
+  lines.forEach((line, index) => {
+    if (!TIME.test(line)) return;
+    times += 1;
+    if (SPOKEN_DURATION.test(lines[index + 1] ?? '')) spoken += 1;
+  });
+  return spoken >= 3 && spoken * 2 >= times && times / lines.length >= 0.2;
 }
 
+/**
+ * Every line that comes out carries a time, because the transcript parser keeps only timed lines:
+ * a caption that wraps onto a second line is joined to the first, and a chapter line (kept as the
+ * panel wrote it) takes the time of the caption it opens.
+ */
 export function tidyPlayerTranscript(text: string): string {
   if (!looksLikePlayerTranscript(text)) return text;
   const out: string[] = [];
+  const chapters: string[] = [];
   let time = '';
+  let lastTime = '';
   let started = false;
+  let joinable = false;
+  const caption = (at: string, words: string) => {
+    for (const chapter of chapters.splice(0)) out.push(`[${at}] ${chapter}`);
+    out.push(`[${at}] ${words}`);
+    joinable = true;
+  };
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
     if (TIME.test(line)) {
       time = line;
+      lastTime = line;
       started = true;
+      joinable = false;
       continue;
     }
     if (time && SPOKEN_DURATION.test(line)) continue;
-    const chapter = line.match(CHAPTER);
-    if (chapter) {
-      if (out.length > 0) out.push('');
-      out.push(`## ${chapter[1].trim()}`, '');
-      time = '';
+    if (CHAPTER.test(line)) {
+      chapters.push(line);
+      joinable = false;
       continue;
     }
     if (!started && PANEL_HEADING.test(line)) continue;
     const inline = line.match(INLINE_TIME);
     if (inline) {
-      out.push(`[${inline[1]}] ${inline[2]}`);
+      lastTime = inline[1];
+      caption(inline[1], inline[2]);
       time = '';
       continue;
     }
-    out.push(time ? `[${time}] ${line}` : line);
-    time = '';
+    if (time) {
+      caption(time, line);
+      time = '';
+      continue;
+    }
+    if (joinable && out.length > 0) {
+      out[out.length - 1] += ` ${line}`;
+      continue;
+    }
+    out.push(line);
   }
+  // Chapters after the last caption keep the last time seen.
+  for (const chapter of chapters) out.push(lastTime ? `[${lastTime}] ${chapter}` : chapter);
   return out.join('\n').trim();
 }

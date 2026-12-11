@@ -3,6 +3,7 @@ import { ProcessingMode, ProcessingResult, SupportedLanguage, VideoInput } from 
 import { errorMessage } from '../utils/errors';
 import { WriteFailedError, type PendingRecord } from './PendingResults';
 import type { TurnedAway } from './NoBackendPaths';
+import { tidyPlayerTranscript } from './PlayerTranscript';
 export type JobState = 'queued' | 'running' | 'review' | 'success' | 'error' | 'cancelled';
 
 export interface JobLogEntry {
@@ -90,7 +91,7 @@ export function transcriptRetryInput(input: VideoInput, transcript: string): Vid
     localFile: undefined,
     localFiles: undefined,
     sourceUrl: input.url || input.sourceUrl,
-    transcript: transcript.trim(),
+    transcript: tidyPlayerTranscript(transcript).trim(),
   };
 }
 

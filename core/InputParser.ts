@@ -2,7 +2,7 @@ import { VideoInput } from '../types';
 import { VideoUtils } from '../utils/VideoUtils';
 import { tr } from '../utils/i18n';
 import { detectPlatform } from './Platform';
-import { tidyPlayerTranscript } from './PlayerTranscript';
+import { tidyPlayerTranscript, withoutChapterMark } from './PlayerTranscript';
 
 export type DraftSource = 'url' | 'local-file' | 'transcript' | 'json';
 
@@ -95,7 +95,7 @@ export function parseInput(raw: string, options: ParseOptions = {}): JobDraft[] 
     return [
       {
         title: titleForTranscript(body),
-        input: buildInput({ transcript: body }),
+        input: buildInput({ transcript: body, tidied: true }),
         source: 'transcript',
       },
     ];
@@ -194,17 +194,25 @@ function titleForTranscript(text: string): string {
       .split('\n')
       .map((line) => proseOf(line.replace(/^#+\s*/, '')))
       // A transcript copied from a player starts with times ("0:00", "[00:12]"); skip them.
-      .map((line) => line.replace(TIME_ONLY, '').trim())
+      .map((line) => withoutChapterMark(line.replace(TIME_ONLY, '').trim()))
       .find((line) => line.length > 0) || '';
   const snippet = firstLine.substring(0, 12).replace(/[<>:"/\\|?*\s]/g, '_');
   if (snippet) return `${tr('文稿', 'Transcript', '文字起こし')}_${stamp}_${snippet}`;
   return `${tr('文稿处理', 'Transcript', '文字起こし')}_${stamp}`;
 }
 
-function buildInput(parts: { url?: string; transcript?: string; localFile?: string }): VideoInput {
+function buildInput(parts: {
+  url?: string;
+  transcript?: string;
+  localFile?: string;
+  /** The transcript was already passed through tidyPlayerTranscript. */
+  tidied?: boolean;
+}): VideoInput {
   const input: VideoInput = {};
   if (parts.url) input.url = parts.url;
-  if (parts.transcript) input.transcript = tidyPlayerTranscript(parts.transcript);
+  if (parts.transcript) {
+    input.transcript = parts.tidied ? parts.transcript : tidyPlayerTranscript(parts.transcript);
+  }
   if (parts.localFile) input.localFile = parts.localFile;
   return input;
 }
