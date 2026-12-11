@@ -99,7 +99,7 @@ export class BackendHealthModal extends Modal {
 
     const serviceDown = diagnosis?.fault === 'unreachable' || diagnosis?.fault === 'timeout';
     // Nothing was ever installed: Start backend would have nothing to start.
-    const neverSetUp = this.plugin.jobService.backendNeverSetUp();
+    const neverSetUp = this.plugin.jobService.nothingInstalled();
     // The one next step. Where Start backend is that step, say what the button does instead.
     const step = neverSetUp
       ? tr(

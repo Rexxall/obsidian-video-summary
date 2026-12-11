@@ -24,6 +24,7 @@ import {
   describeTurnedAway,
   mergeTurnedAway,
   noBackendActions,
+  nothingInstalled,
   routeJob,
   setupFactsOf,
   withoutCaptured,
@@ -184,6 +185,11 @@ export class JobService {
   /** No backend was ever set up here (see NoBackendPaths). */
   backendNeverSetUp(): boolean {
     return backendNeverSetUp(setupFactsOf(this.plugin.settings, this.plugin.hasBackend()));
+  }
+
+  /** No backend on this computer to start or check (see nothingInstalled). */
+  nothingInstalled(): boolean {
+    return nothingInstalled(setupFactsOf(this.plugin.settings, this.plugin.hasBackend()));
   }
 
   /** Of the last submit's queued items, how many carried a question that they will not answer. */
@@ -1056,7 +1062,9 @@ export class JobService {
    * and offers Start backend when the backend is off.
    */
   private async waitForBackendOrExplain(inputs: VideoInput[], mode: ProcessingMode) {
-    if (this.plugin.hasBackend() || this.plugin.settings.liteTierEnabled === false) {
+    // The same test as the routing above: anyone on the backend path (a connection, a backend
+    // folder, links sent unchecked, a finished backend job) gets the usual check.
+    if (!this.backendNeverSetUp()) {
       const liteReady = this.plugin.liteReady();
       const fromPage = inputs.some((input) => linkWantsPageCapture(input, liteReady, mode));
       await this.plugin.backend.readyOrHold(fromPage);

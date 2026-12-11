@@ -87,6 +87,15 @@ export function setupFactsOf(saved: SavedSetupState, hasBackend: boolean): Backe
 }
 
 /**
+ * Nothing on this computer points at a backend: no connection, no backend folder, no job a backend
+ * finished. Unlike backendNeverSetUp it ignores the light tier and the pre-check, which decide where
+ * jobs go, not whether there is anything to start.
+ */
+export function nothingInstalled(facts: BackendSetupFacts): boolean {
+  return !facts.hasBackend && !facts.backendDir.trim() && !facts.backendWorked;
+}
+
+/**
  * No backend was ever set up on this install. Any sign of one (a connection, a backend folder,
  * links sent unchecked to the backend address, a job a backend finished) means the person is on
  * the backend path, maybe with it off or still installing: their jobs keep going to it as before.

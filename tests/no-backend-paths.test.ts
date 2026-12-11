@@ -13,6 +13,7 @@ import {
   localFilesField,
   mergeTurnedAway,
   noBackendActions,
+  nothingInstalled,
   overlayInset,
   pastePlan,
   revealOffset,
@@ -497,4 +498,22 @@ void test('the link held back for its own transcript stays on the card after the
   assert.equal(awayAfterSubmit(held, ['https://www.youtube.com/watch?v=bbbbbbbbbbb']), null);
   // An ordinary card still clears on the next Start, as before.
   assert.equal(awayAfterSubmit({ ...held, heldBack: undefined }, []), null);
+});
+
+void test('the check-up looks at what is installed, not at how jobs are routed', () => {
+  // Review 2026-12-11 #10: with the pre-check off, a computer with nothing installed was offered
+  // Start backend; routing still treats that person as on the backend path.
+  const facts = {
+    liteEnabled: true,
+    hasBackend: false,
+    backendDir: '',
+    sendsUnchecked: true,
+    backendWorked: false,
+  };
+  assert.equal(backendNeverSetUp(facts), false);
+  assert.equal(nothingInstalled(facts), true);
+  assert.equal(nothingInstalled({ ...facts, backendDir: '/u/vs' }), false);
+  assert.equal(nothingInstalled({ ...facts, hasBackend: true }), false);
+  assert.equal(nothingInstalled({ ...facts, backendWorked: true }), false);
+  assert.equal(nothingInstalled({ ...facts, liteEnabled: false }), true);
 });
