@@ -5546,7 +5546,7 @@ var COPY_DROPS = [
   "video_course_position",
   "video_review_due"
 ];
-var PLUGIN_QUESTION_BLOCK = /^> \[!question\] (?:我的问题|My question|私の問い)/m;
+var PLUGIN_QUESTION_BLOCK = /^> \[!question\] (?:我的问题：|My question: |私の問い：)/m;
 function hasPluginQuestionBlock(body) {
   return PLUGIN_QUESTION_BLOCK.test(body);
 }
@@ -5676,6 +5676,21 @@ var INLINE_TIME2 = /^(\d{1,2}(?::\d{2}){1,2})\s+(\S.*)$/;
 var SPOKEN_DURATION = /^(?:\d+\s*(?:秒钟|秒鐘|秒|分钟|分鐘|分|小时|小時|時間|seconds?|minutes?|hours?)[\s,，、]*)+$/i;
 var PANEL_HEADING = /^(?:在此视频中|在此影片中|章节|章節|转写文稿|轉錄稿|文字记录|搜索转写内容|搜尋轉錄稿|In this video|Chapters|Transcript|Search transcript|この動画の内容|チャプター|文字起こし|文字起こしを検索)$/i;
 var CHAPTER = /^(?:第\s*\d+\s*章|Chapter\s+\d+|チャプター\s*\d+)\s*[:：]\s*(.+)$/i;
+function clockSeconds(clock3) {
+  return clock3.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+}
+function spokenSeconds(line) {
+  let total = 0;
+  for (const [, value, unit] of line.matchAll(
+    /(\d+)\s*(秒钟|秒鐘|秒|分钟|分鐘|分|小时|小時|時間|seconds?|minutes?|hours?)/gi
+  )) {
+    const n = Number(value);
+    if (/^(?:小时|小時|時間|hours?)$/i.test(unit)) total += n * 3600;
+    else if (/^(?:分钟|分鐘|分|minutes?)$/i.test(unit)) total += n * 60;
+    else total += n;
+  }
+  return total;
+}
 function withoutChapterMark(line) {
   return line.match(CHAPTER)?.[1].trim() ?? line;
 }
@@ -5716,7 +5731,7 @@ function tidyPlayerTranscript(text2) {
       spokenNext = true;
       continue;
     }
-    const spoken = spokenNext && SPOKEN_DURATION.test(line);
+    const spoken = spokenNext && SPOKEN_DURATION.test(line) && spokenSeconds(line) === clockSeconds(time);
     spokenNext = false;
     if (spoken) continue;
     if (CHAPTER.test(line)) {
@@ -8203,7 +8218,8 @@ var NoteIndex = class {
       title: typeof frontmatter?.video_title === "string" ? frontmatter.video_title : void 0,
       cover,
       duration: readString3(frontmatter?.video_duration),
-      localFile: !!(readString3(frontmatter?.local_file) || readString3(frontmatter?.localFileName)),
+      // Every field the plugin has used for a local file (see hasLegacyMediaInputFromFrontmatter).
+      localFile: VideoUtils.hasLegacyMediaInputFromFrontmatter(frontmatter),
       // The record this note owns, as NoteRecords decides (an older id property only when the
       // record agrees; a plain copy keeps the property but not the record).
       artifactId: this.artifactFor?.(file.path),
@@ -10112,9 +10128,11 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       if (existingCourseId && existingCourseId !== courseId) continue;
       let link = "";
       if (typeof cached?.link === "string") link = cached.link.trim();
-      if (!link && cached?.video_summary !== true) continue;
+      let content = null;
+      const isVideo = cached ? VideoUtils.isVideoNoteFromFrontmatter(cached) : VideoUtils.isVideoNote(content = await this.app.vault.cachedRead(file));
+      if (!isVideo) continue;
       if (!link) {
-        const content = await this.app.vault.cachedRead(file);
+        content ?? (content = await this.app.vault.cachedRead(file));
         link = this.noteProcessor.extractVideoUrl(content) || "";
       }
       if (!link) continue;
@@ -17324,6 +17342,7 @@ function withoutCaptured(away, url) {
   const urls = away.urls.filter((item) => canonicalSourceIdentity({ url: item }) !== captured);
   if (urls.length === away.urls.length) return away;
   if (urls.length === 0 && away.files.length === 0) return null;
+  if (away.files.length === 0) return { ...restCard(away, urls), heldBack: away.heldBack };
   return { ...away, urls, count: Math.max(1, away.count - (away.urls.length - urls.length)) };
 }
 function pastePlan(away) {
@@ -17333,14 +17352,7 @@ function pastePlan(away) {
       link: away.urls[0],
       // The card for the links left describes those links (a Vimeo link left is unsupported,
       // whatever the first one was), in the same mode.
-      rest: rest.length > 0 ? {
-        ...describeTurnedAway(
-          rest.map((url) => ({ url })),
-          away.infoOnly ? "info-only" : away.modelFree ? "transcript-only" : "summary",
-          { fromNote: away.fromNote, pagesUnread: away.page }
-        ),
-        heldBack: true
-      } : null,
+      rest: rest.length > 0 ? { ...restCard(away, rest), heldBack: true } : null,
       clearFiles: false
     };
   }
@@ -17349,6 +17361,15 @@ function pastePlan(away) {
 function awayAfterSubmit(away, submittedUrls) {
   if (!away?.heldBack) return null;
   return submittedUrls.reduce((left, url) => withoutCaptured(left, url), away);
+}
+function restCard(away, urls) {
+  const card = describeTurnedAway(
+    urls.map((url) => ({ url })),
+    away.infoOnly ? "info-only" : away.modelFree ? "transcript-only" : "summary",
+    { fromNote: away.fromNote, pagesUnread: away.page }
+  );
+  if (away.extensionOpened) card.extensionOpened = true;
+  return card;
 }
 function localFilesField(away) {
   return [...new Set(away?.files ?? [])].join(", ");
@@ -17494,15 +17515,48 @@ function subtitleTranscript(name, input) {
   const text2 = decodeSubtitleBytes(input);
   return /\.(srt|vtt)$/i.test((name || "").trim()) ? repairSubtitleCues(text2) : text2;
 }
-function edgeLines(text2) {
-  const words = (text2 || "").split("\n").map((line) => line.trim()).filter((line) => line && !/^\d+$/.test(line) && line !== "WEBVTT" && !TIMING_LINE.test(line));
-  return [words[0] ?? "", words[words.length - 1] ?? ""];
+var EDGE_LINES = 3;
+function wordLine(line) {
+  return !!line && !/^\d+$/.test(line) && line !== "WEBVTT" && !TIMING_LINE.test(line);
+}
+function wordLinesFrom(text2, max, fromEnd) {
+  const lines = [];
+  if (!fromEnd) {
+    for (let at2 = 0; at2 <= text2.length; ) {
+      const end = text2.indexOf("\n", at2);
+      const line = text2.slice(at2, end < 0 ? text2.length : end).trim();
+      if (wordLine(line)) {
+        if (lines.length === max) return { lines, all: false };
+        lines.push(line);
+      }
+      if (end < 0) break;
+      at2 = end + 1;
+    }
+    return { lines, all: true };
+  }
+  for (let end = text2.length; end >= 0; ) {
+    const start = text2.lastIndexOf("\n", end - 1);
+    const line = text2.slice(start + 1, end).trim();
+    if (wordLine(line)) {
+      if (lines.length === max) return { lines, all: false };
+      lines.unshift(line);
+    }
+    if (start < 0) break;
+    end = start;
+  }
+  return { lines, all: true };
 }
 function keepsSubtitleText(loaded, current) {
   if (!(current || "").trim() || !(loaded || "").trim()) return false;
-  const [firstLoaded, lastLoaded] = edgeLines(loaded);
-  const [first, last] = edgeLines(current);
-  return !!first && first === firstLoaded || !!last && last === lastLoaded;
+  const short = wordLinesFrom(loaded, EDGE_LINES * 2, false);
+  if (short.all) {
+    if (short.lines.length === 0) return false;
+    const now = new Set(wordLinesFrom(current, EDGE_LINES * 20, false).lines);
+    const kept = short.lines.filter((line) => now.has(line)).length;
+    return kept * 2 >= short.lines.length;
+  }
+  const same = (fromEnd) => wordLinesFrom(loaded, EDGE_LINES, fromEnd).lines.join("\n") === wordLinesFrom(current, EDGE_LINES, fromEnd).lines.join("\n");
+  return same(false) || same(true);
 }
 function mayCarrySubtitles(items) {
   const files = items.filter((item) => item.kind === "file");
@@ -17813,6 +17867,12 @@ function pasteTranscript(container, ctx, away) {
     ctx.state.localFileDraft = "";
     const field = view?.querySelector(".vs-local-file-input");
     if (field) field.value = "";
+    const typed = (view?.querySelector("textarea.vs-input")?.value ?? "").trim();
+    if (typed && away.files.some((name) => typed.split(/[\n,]/).some((part) => part.trim() === name))) {
+      ctx.state.inputDraft = "";
+      const box2 = view?.querySelector("textarea.vs-input");
+      if (box2) box2.value = "";
+    }
     ctx.plugin.jobs.setTurnedAway(plan.rest);
     ctx.renderAll();
   }
@@ -19278,7 +19338,8 @@ async function submit(ctx, input, fields, questionField = null) {
     localFiles,
     keepPartParam: !fields.partsToggle.checked
   });
-  if (fields.partsToggle.checked) {
+  const manyVideos = oneTranscriptForManyVideos(drafts, transcript);
+  if (fields.partsToggle.checked && !manyVideos) {
     const url = drafts.find((draft) => draft.source === "url")?.input.url;
     if (!url) {
       new import_obsidian16.Notice(
@@ -19317,7 +19378,7 @@ async function submit(ctx, input, fields, questionField = null) {
     ctx.state.partsStart = start;
     ctx.state.partsEnd = end;
   }
-  if (oneTranscriptForManyVideos(drafts, transcript)) {
+  if (manyVideos || oneTranscriptForManyVideos(drafts, transcript)) {
     new import_obsidian16.Notice(
       tr(
         "\u4E00\u4EFD\u624B\u52A8\u6587\u7A3F\u53EA\u80FD\u914D\u4E00\u4E2A\u89C6\u9891\u3002\u4E00\u6B21\u53EA\u7559\u4E00\u4E2A\u94FE\u63A5\uFF0C\u6216\u5148\u6E05\u7A7A\u201C\u624B\u52A8\u6587\u7A3F\u201D\u3002",
@@ -23487,7 +23548,6 @@ ${body}`;
       }
     }
     for (const key of INTERNAL_PROPERTIES) delete fm[key];
-    if (!result.question?.trim() && hasPluginQuestionBlock(body)) delete fm.question;
     Object.assign(fm, buildRichFrontmatterFields(result));
     const learningItems = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
     if (learningItems > 0 && !fm.video_review_due) {
@@ -23513,6 +23573,7 @@ ${body}`;
       sourceUrl,
       managedWriteOptionsForMode(mode)
     );
+    if (hasPluginQuestionBlock(body) && !hasPluginQuestionBlock(newBody)) delete fm.question;
     const newContent = this.buildContent(fm, newBody);
     await this.vault.process(file, (current) => {
       if (current !== content) throw new Error("\u7B14\u8BB0\u5728\u5904\u7406\u671F\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\uFF1B\u4F60\u7684\u4FEE\u6539\u5DF2\u4FDD\u7559\u3002");
@@ -27720,7 +27781,7 @@ var BackendControl = class {
   async readyOrHold(fromPage = false) {
     if (!this.preflightOn()) return true;
     const diagnosis = await this.freshDiagnosis();
-    if (diagnosis.ok) return true;
+    if (diagnosis.ok || !this.preflightOn()) return true;
     this.plugin.jobs.setHeld(true);
     const snapshot = this.monitor.snapshot();
     if (snapshot.status === "starting") {
@@ -27958,7 +28019,7 @@ function folderOwnedByPlugin(folder) {
   return folder.hasInstallScript && composeWritable(folder.compose);
 }
 function composeEdited(current, next) {
-  const plain3 = (text2) => text2.replace(/(video-summary-backend:)[^}\s]+/g, "$1VERSION").replace(/\r\n/g, "\n").trim();
+  const plain3 = (text2) => text2.replace(/(video-summary-backend:)\d+\.\d+\.\d+(?=})/g, "$1VERSION").replace(/\r\n/g, "\n").trim();
   return plain3(current) !== plain3(next);
 }
 function managedCompose(pluginVersion) {
@@ -28195,14 +28256,30 @@ var BackendInstaller = class {
   /** The backend folder was written by this installer, not brought by the person (see folderOwnedByPlugin). */
   folderOwnedByPlugin() {
     const dir = this.backendDir();
+    if (this.otherComposeFile()) return false;
     return folderOwnedByPlugin({
       compose: readTextOutsideVault(joinPath(dir, "compose.yaml")),
       hasInstallScript: pathExists(joinPath(dir, INSTALL_SCRIPT_NAME))
     });
   }
+  /** A compose file under another name (compose.yml, docker-compose.yml…): the person's own setup. */
+  otherComposeFile() {
+    const dir = this.backendDir();
+    return ["compose.yml", "docker-compose.yml", "docker-compose.yaml"].some(
+      (name) => pathExists(joinPath(dir, name))
+    );
+  }
+  /** The active connection is the backend in this folder (its port in .env), not another one. */
+  connectionIsFolders() {
+    const env = readTextOutsideVault(joinPath(this.backendDir(), ".env"));
+    const port = Number(readEnvValue(env ?? "", "VS_PORT") || BACKEND_DEFAULT_PORT);
+    const mine = connectionFor(port, "").url;
+    return this.plugin.backend.endpoint().replace(/[?#].*$/, "") === mine;
+  }
   /** Install or update may write here: a start-script folder, or a compose.yaml the plugin wrote. */
   folderWritable() {
     const dir = this.backendDir();
+    if (this.otherComposeFile()) return false;
     return pathExists(joinPath(dir, "Dockerfile")) || composeWritable(readTextOutsideVault(joinPath(dir, "compose.yaml")));
   }
   async refreshFacts() {
@@ -28236,7 +28313,7 @@ var BackendInstaller = class {
     this.cancelled = false;
     try {
       const dir = this.backendDir();
-      if (pathExists(joinPath(dir, "compose.yaml")) && !this.folderOwnedByPlugin()) {
+      if (pathExists(joinPath(dir, "compose.yaml")) && !this.folderOwnedByPlugin() || this.otherComposeFile()) {
         throw new Error(
           tr(
             `${dir} \u91CC\u5DF2\u7ECF\u6709\u4E00\u4E2A\u4E0D\u662F\u63D2\u4EF6\u88C5\u7684\u540E\u7AEF\uFF0C\u6CA1\u6709\u6539\u52A8\u5B83\uFF0C\u4E5F\u6CA1\u6709\u6539\u8FDE\u63A5\u3002\u8981\u7528\u63D2\u4EF6\u88C5\u7684\u540E\u7AEF\uFF0C\u5728\u201C\u9AD8\u7EA7\u201D\u91CC\u6362\u4E00\u4E2A\u7A7A\u6587\u4EF6\u5939\u518D\u88C5\u3002`,
@@ -28951,7 +29028,7 @@ function drawBackend(root, host, redraw) {
     hasContainer: !!facts?.container,
     backendWorked: backendEverWorked(plugin.settings),
     folderOwnedByPlugin: installer.folderOwnedByPlugin(),
-    localConnection: plugin.backend.canStart()
+    localConnection: plugin.backend.canStart() && installer.connectionIsFolders()
   });
   if (!plugin.hasBackend() && installer.supported() || unfinished) {
     drawFirstRun(root, host, redraw);
@@ -33176,9 +33253,6 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
     this.liteReadySignal = new ChangeSignal();
     this.historyLookupCache = null;
     this.historyPathsFilled = false;
-    /** A CLI provider (Claude Code, Codex, agy) whose program was looked for and not found. */
-    this.localAgentMissing = "";
-    this.localAgentChecked = "";
   }
   creationCounts() {
     if (this.creationCountCache) return this.creationCountCache;
@@ -34663,7 +34737,6 @@ Suggestion: ${result.hint}`) : "";
   noteLiteReady() {
     if (!this.ai) return;
     this.liteReadySignal.update(this.liteReady());
-    void this.checkLocalAgent();
   }
   /** Reads data.json back once typing stops and says so if it does not hold what was saved. */
   checkSettingsSaved(expected) {
@@ -34971,25 +35044,7 @@ Suggestion: ${result.hint}`) : "";
   /** The light tier can make notes now: it is on and a summary model and key are set. */
   liteReady() {
     if (this.settings.liteTierEnabled === false) return false;
-    if (this.localAgentMissing === this.settings.ai.provider) return false;
     return modelChosen(this.settings.ai) && !!this.ai?.hasKey(this.settings.ai);
-  }
-  /**
-   * Looks for the chosen CLI program once per choice (the same lookup as Test), so a missing
-   * program does not count as ready. Unknown until the lookup ends, as before.
-   */
-  async checkLocalAgent() {
-    const slot = this.settings.ai;
-    const key = `${slot.provider}|${slot.baseUrl ?? ""}`;
-    if (!this.ai || this.localAgentChecked === key) return;
-    this.localAgentChecked = key;
-    if (!getProvider(slot.provider)?.localAgent) {
-      this.localAgentMissing = "";
-      return;
-    }
-    const result = await this.ai.check(slot).catch(() => null);
-    this.localAgentMissing = result?.status === "missing" ? slot.provider : "";
-    this.liteReadySignal.update(this.liteReady());
   }
   hasBackend() {
     const profile = this.getActiveWebhookProfile();
@@ -34998,10 +35053,11 @@ Suggestion: ${result.hint}`) : "";
   }
   /** Open (or create) the demo note: a real processed result, made without any backend. */
   async openDemoNote() {
-    const path = demoNotePath(
-      (name) => this.app.vault.getAbstractFileByPath(name) instanceof import_obsidian35.TFile
-    );
-    let file = this.app.vault.getAbstractFileByPath(path);
+    const byName = (name) => this.app.vault.getMarkdownFiles().find(
+      (candidate) => candidate.name === name && this.app.metadataCache.getFileCache(candidate)?.frontmatter?.video_summary_demo === true
+    ) ?? this.app.vault.getAbstractFileByPath(name);
+    const path = demoNotePath((name) => byName(name) instanceof import_obsidian35.TFile);
+    let file = byName(path);
     if (!(file instanceof import_obsidian35.TFile)) {
       const created = await this.app.vault.create(path, demoNoteContent());
       const cssClass = this.settings.noteCssClass ?? "";
@@ -37488,7 +37544,7 @@ Suggestion: ${res.hint}`) : "";
       (toggle) => toggle.setValue(this.plugin.settings.preflightCheckEnabled !== false).onChange(async (value) => {
         this.plugin.settings.preflightCheckEnabled = value;
         await this.plugin.saveSettings();
-        if (!value) this.plugin.jobs.setHeld(false);
+        if (!value && !this.plugin.installer?.restarting) this.plugin.jobs.setHeld(false);
       })
     );
     new import_obsidian35.Setting(section3).setName(tr("\u77ED\u94FE\u81EA\u52A8\u5C55\u5F00", "Expand short links")).setDesc(
