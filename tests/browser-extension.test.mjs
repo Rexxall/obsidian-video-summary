@@ -852,3 +852,28 @@ test('a send that waited for the vault name keeps the captions it read', async (
   assert.equal(calls[0].transcript, item.transcript);
   assert.ok(!local.pending_send);
 });
+
+test('two videos sent before the vault name is saved both go once it is saved', async () => {
+  // Review 2026-12-11 #9: the second press replaced the first waiting video.
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(String(url));
+    return { ok: true, status: 202, text: async () => '{"ok":true}' };
+  };
+  const { send, local } = loadBackground({ sync: { sendCaptions: false }, fetchImpl });
+  const a = { url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', title: 'A' };
+  const b = { url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb', title: 'B' };
+  await send({ type: 'TRANSFER_ITEMS', items: [a], operation: 'process-via-plugin' });
+  await send({ type: 'TRANSFER_ITEMS', items: [b], operation: 'create-pending-note' });
+  assert.equal(local.pending_send.items.map((item) => item.url).join(' '), `${a.url} ${b.url}`);
+  const state = await send({ type: 'GET_STATE' });
+  assert.equal(state.pending.count, 2);
+  await send({ type: 'SAVE_SETTINGS', settings: { vaultName: 'V' } });
+  const sent = await send({ type: 'SEND_PENDING' });
+  assert.equal(sent.results.length, 2);
+  assert.equal(
+    sent.results.map((result) => result.operation).join(' '),
+    'process-via-plugin create-pending-note',
+  );
+  assert.ok(!local.pending_send);
+});

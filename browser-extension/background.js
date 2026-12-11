@@ -125,8 +125,19 @@ async function clearQueue() {
 const PENDING_KEY = 'pending_send';
 const PENDING_TTL_MS = 30 * 60 * 1000;
 
+/**
+ * Adds to the waiting send instead of replacing it: each video keeps the operation it was sent
+ * with, and a video sent again replaces only its own earlier entry.
+ */
 async function savePending(operation, items) {
-  await localSet({ [PENDING_KEY]: { operation, items, at: Date.now() } });
+  const current = await getPending();
+  const key = (item) => U.cleanVideoUrl(item?.url || '', { keepTimestamp: false });
+  const incoming = items.map((item) => ({ ...item, pendingOperation: operation }));
+  const keys = new Set(incoming.map(key));
+  const kept = (current?.items ?? [])
+    .map((item) => ({ ...item, pendingOperation: item.pendingOperation || current.operation }))
+    .filter((item) => !keys.has(key(item)));
+  await localSet({ [PENDING_KEY]: { operation, items: [...kept, ...incoming], at: Date.now() } });
 }
 
 /** The waiting send, or null; one older than half an hour is dropped. */
@@ -146,7 +157,13 @@ async function sendPending() {
   const pending = await getPending();
   if (!pending) return [];
   await chrome.storage.local.remove(PENDING_KEY);
-  return transferMany(pending.items, pending.operation);
+  // In the order they were pressed, each with its own operation.
+  const results = [];
+  for (const entry of pending.items) {
+    const { pendingOperation, ...item } = entry;
+    results.push(...(await transferMany([item], pendingOperation || pending.operation)));
+  }
+  return results;
 }
 
 /** A video that went out another way (the pairing code, a retry) no longer waits. */
