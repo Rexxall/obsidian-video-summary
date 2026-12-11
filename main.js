@@ -23100,6 +23100,15 @@ var FileProcessor = class {
   }
 };
 
+// core/FrontmatterBlock.ts
+function frontmatterBlock(content) {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!match) return null;
+  return { yaml: match[1].replace(/\r\n/g, "\n"), body: content.slice(match[0].length) };
+}
+var UnreadablePropertiesError = class extends Error {
+};
+
 // utils/NoteProcessor.ts
 var import_obsidian24 = require("obsidian");
 
@@ -23391,19 +23400,30 @@ var NoteProcessor = class {
    * 解析 frontmatter 与正文
    */
   parseFrontmatter(content) {
-    const fmMatch = content.match(/^---\n([\s\S]*?)\n---\n?/);
-    if (fmMatch) {
-      const fmText = fmMatch[1];
-      let fm = {};
-      try {
-        fm = asRecord((0, import_obsidian24.parseYaml)(fmText));
-      } catch {
-        fm = {};
-      }
-      const body = content.slice(fmMatch[0].length);
-      return { fm, body };
+    const block = frontmatterBlock(content);
+    if (!block) return { fm: {}, body: content, unreadable: false };
+    try {
+      return { fm: asRecord((0, import_obsidian24.parseYaml)(block.yaml)), body: block.body, unreadable: false };
+    } catch {
+      return { fm: {}, body: block.body, unreadable: true };
     }
-    return { fm: {}, body: content };
+  }
+  /**
+   * The properties for a write. Properties that cannot be read (an unclosed list, a stray quote)
+   * are never written over: the note keeps them and the job says what to fix.
+   */
+  propertiesForWrite(content) {
+    const parsed = this.parseFrontmatter(content);
+    if (parsed.unreadable) {
+      throw new UnreadablePropertiesError(
+        tr(
+          "\u8FD9\u7BC7\u7B14\u8BB0\u7684\u5C5E\u6027\u6709\u683C\u5F0F\u9519\u8BEF\uFF0C\u63D2\u4EF6\u6CA1\u6709\u6539\u5B83\u3002\u4FEE\u597D\u5C5E\u6027\uFF08\u6BD4\u5982\u6CA1\u95ED\u5408\u7684\u65B9\u62EC\u53F7\u3001\u5F15\u53F7\uFF09\u540E\u518D\u5904\u7406\u3002",
+          "This note's properties have a formatting error, so the plugin left the note alone. Fix them (an unclosed bracket or quote, for example) and process it again.",
+          "\u3053\u306E\u30CE\u30FC\u30C8\u306E\u30D7\u30ED\u30D1\u30C6\u30A3\u306B\u66F8\u5F0F\u306E\u8AA4\u308A\u304C\u3042\u308B\u305F\u3081\u3001\u30D7\u30E9\u30B0\u30A4\u30F3\u306F\u5909\u66F4\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u9589\u3058\u3066\u3044\u306A\u3044\u62EC\u5F27\u3084\u5F15\u7528\u7B26\u306A\u3069\u3092\u76F4\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u51E6\u7406\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+        )
+      );
+    }
+    return parsed;
   }
   /**
    * 构建包含 frontmatter 的内容
@@ -23517,7 +23537,7 @@ ${body}`;
    */
   async updateNote(file, result, mode, options) {
     const content = await this.vault.read(file);
-    const { fm, body } = this.parseFrontmatter(content);
+    const { fm, body } = this.propertiesForWrite(content);
     fm.video_summary = true;
     const article = isArticleNote(fm);
     if (article && (!fm.source_type || fm.source_type === "video")) fm.source_type = "article";
@@ -23614,7 +23634,7 @@ ${body}`;
   }
   async writeStatus(file, state, displayText) {
     const content = await this.vault.read(file);
-    const { fm, body } = this.parseFrontmatter(content);
+    const { fm, body } = this.propertiesForWrite(content);
     writePluginStatus(fm, state, displayText, this.prefs().successText);
     if (state === "success" && this.prefs().readingView) markReadingView(fm);
     const newContent = this.buildContent(fm, body);
@@ -23625,7 +23645,7 @@ ${body}`;
   }
   async setProcessingError(file, error) {
     const content = await this.vault.read(file);
-    const { fm, body } = this.parseFrontmatter(content);
+    const { fm, body } = this.propertiesForWrite(content);
     const errorMessage2 = this.normalizeErrorMessage(error);
     writePluginStatus(fm, "error", "error", this.prefs().successText);
     fm.processing_error = errorMessage2;
