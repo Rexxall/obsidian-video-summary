@@ -534,3 +534,16 @@ void test('the card for the links left describes those links', () => {
   assert.equal(rest?.capture, false);
   assert.equal(rest?.heldBack, true);
 });
+
+void test('a link the extension sent leaves a card for the others alone', () => {
+  // Re-review 2 2026-12-11: after the extension sent the YouTube video, the Vimeo link left was
+  // still offered the extension and the backend.
+  const mixed = describeTurnedAway(
+    [{ url: 'https://youtu.be/aaaaaaaaaaa' }, { url: 'https://vimeo.com/76979871' }],
+    'summary',
+  );
+  const left = withoutCaptured(mixed, 'https://www.youtube.com/watch?v=aaaaaaaaaaa');
+  assert.deepEqual(left?.urls, ['https://vimeo.com/76979871']);
+  assert.equal(left?.unsupported, true);
+  assert.equal(left?.capture, false);
+});

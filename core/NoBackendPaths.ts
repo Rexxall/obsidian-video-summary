@@ -224,6 +224,8 @@ export function withoutCaptured(away: TurnedAway | null, url: string): TurnedAwa
   const urls = away.urls.filter((item) => canonicalSourceIdentity({ url: item }) !== captured);
   if (urls.length === away.urls.length) return away;
   if (urls.length === 0 && away.files.length === 0) return null;
+  // Only links left: the card describes those links (a Vimeo link left is unsupported).
+  if (away.files.length === 0) return { ...restCard(away, urls), heldBack: away.heldBack };
   return { ...away, urls, count: Math.max(1, away.count - (away.urls.length - urls.length)) };
 }
 
@@ -243,17 +245,7 @@ export function pastePlan(away: TurnedAway): {
       link: away.urls[0],
       // The card for the links left describes those links (a Vimeo link left is unsupported,
       // whatever the first one was), in the same mode.
-      rest:
-        rest.length > 0
-          ? {
-              ...describeTurnedAway(
-                rest.map((url) => ({ url })),
-                away.infoOnly ? 'info-only' : away.modelFree ? 'transcript-only' : 'summary',
-                { fromNote: away.fromNote, pagesUnread: away.page },
-              ),
-              heldBack: true,
-            }
-          : null,
+      rest: rest.length > 0 ? { ...restCard(away, rest), heldBack: true } : null,
       clearFiles: false,
     };
   }
@@ -267,6 +259,17 @@ export function awayAfterSubmit(
 ): TurnedAway | null {
   if (!away?.heldBack) return null;
   return submittedUrls.reduce<TurnedAway | null>((left, url) => withoutCaptured(left, url), away);
+}
+
+/** A card for the links left of a turned-away set, in the same mode. */
+function restCard(away: TurnedAway, urls: string[]): TurnedAway {
+  const card = describeTurnedAway(
+    urls.map((url) => ({ url })),
+    away.infoOnly ? 'info-only' : away.modelFree ? 'transcript-only' : 'summary',
+    { fromNote: away.fromNote, pagesUnread: away.page },
+  );
+  if (away.extensionOpened) card.extensionOpened = true;
+  return card;
 }
 
 /** The local file field is one line: names separated by commas, each once. */
