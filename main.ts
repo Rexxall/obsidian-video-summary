@@ -114,7 +114,7 @@ import {
 } from './core/ModelSettings';
 import { createAiClient } from './core/AiKit';
 import { asideName, readJsonGuarded, sameJson, writeJsonChecked } from './core/SafeFiles';
-import type { AiClient } from './vendor/rex-ai-kit/index';
+import { getProvider, type AiClient } from './vendor/rex-ai-kit/index';
 import { NoteArtifactLinks } from './core/NoteArtifactLinks';
 import { pageVideoDetails } from './core/LiteRunner';
 import { BackendHealthModal } from './views/BackendHealthModal';
@@ -2083,6 +2083,7 @@ export default class VideoSummaryPlugin extends Plugin {
     // Before the model client exists (settings saved while loading) readiness is not known yet.
     if (!this.ai) return;
     this.liteReadySignal.update(this.liteReady());
+    void this.checkLocalAgent();
   }
 
   /** Reads data.json back once typing stops and says so if it does not hold what was saved. */
@@ -2428,7 +2429,30 @@ export default class VideoSummaryPlugin extends Plugin {
   /** The light tier can make notes now: it is on and a summary model and key are set. */
   liteReady(): boolean {
     if (this.settings.liteTierEnabled === false) return false;
+    if (this.localAgentMissing === this.settings.ai.provider) return false;
     return modelChosen(this.settings.ai) && !!this.ai?.hasKey(this.settings.ai);
+  }
+
+  /** A CLI provider (Claude Code, Codex, agy) whose program was looked for and not found. */
+  private localAgentMissing = '';
+  private localAgentChecked = '';
+
+  /**
+   * Looks for the chosen CLI program once per choice (the same lookup as Test), so a missing
+   * program does not count as ready. Unknown until the lookup ends, as before.
+   */
+  private async checkLocalAgent() {
+    const slot = this.settings.ai;
+    const key = `${slot.provider}|${slot.baseUrl ?? ''}`;
+    if (!this.ai || this.localAgentChecked === key) return;
+    this.localAgentChecked = key;
+    if (!getProvider(slot.provider)?.localAgent) {
+      this.localAgentMissing = '';
+      return;
+    }
+    const result = await this.ai.check(slot).catch(() => null);
+    this.localAgentMissing = result?.status === 'missing' ? slot.provider : '';
+    this.liteReadySignal.update(this.liteReady());
   }
 
   hasBackend(): boolean {
