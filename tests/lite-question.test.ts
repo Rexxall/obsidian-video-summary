@@ -8,6 +8,7 @@ import { runLiteJob } from '../core/LiteRunner';
 import { buildRichFrontmatterFields } from '../core/KnowledgeMarkdown';
 import {
   QUESTION_MAX,
+  answerQuestion,
   cleanQuestion,
   findCue,
   passagesForQuestion,
@@ -269,4 +270,31 @@ void test('the stored question is one line of at most 200 characters; blank leav
   assert.equal(withQuestion(drafts, '  '), drafts);
   assert.equal(withQuestion(drafts, ' why? ')[0].input.question, 'why?');
   assert.equal(drafts[0].input.question, undefined);
+});
+
+void test('a question sharing no words with a long transcript still gets the whole video, spread out', () => {
+  // Review 2026-12-11 #6: only the first of 1,000 captions reached the answering call.
+  const segments: LiteSegment[] = Array.from({ length: 1000 }, (_, i) => ({
+    id: `c${i}`,
+    start: i * 6,
+    end: i * 6 + 6,
+    text: `${'这一段讲的是一些铺垫和例子，'.repeat(7)}${i}`,
+  }));
+  segments[999] = { ...segments[999], text: '最后的结论是：每天坚持比偶尔突击有效得多。' };
+  const picked = passagesForQuestion(segments, 'What is the conclusion?', 12_000);
+  const ids = picked.map((segment) => segment.id);
+  assert.ok(picked.length > 50, `only ${picked.length} passage(s) went to the model`);
+  assert.ok(ids.includes('c0') && ids.includes('c999'), 'the opening and the ending both go');
+  assert.ok(picked.reduce((sum, segment) => sum + segment.text.length + 20, 0) <= 12_000);
+});
+
+void test('an empty reply is a failed answer, not “the video does not answer this”', async () => {
+  const chat: Chat = async () => '{}';
+  const result = await answerQuestion(chat, 'Why?', SEGS, 'en');
+  assert.equal(result.failed, true);
+  const honest: Chat = async () =>
+    JSON.stringify({ answer: '', moments: [], unanswered: 'It never says.' });
+  const none = await answerQuestion(honest, 'Why?', SEGS, 'en');
+  assert.equal(none.failed, undefined);
+  assert.equal(none.unanswered, 'It never says.');
 });

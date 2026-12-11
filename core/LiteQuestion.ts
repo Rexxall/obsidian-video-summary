@@ -175,8 +175,14 @@ export function passagesForQuestion(
     take(index - 1);
     take(index + 1);
   }
-  // Nothing in common with the question: the opening of the video, so the call still has context.
-  for (let i = 0; keep.size === 0 && i < segments.length; i += 1) if (!take(i)) break;
+  // Nothing in common with the question (another language, or words like "conclusion"): passages
+  // spread evenly over the whole video, first and last included, up to the budget.
+  if (keep.size === 0) {
+    const total = segments.reduce((sum, segment) => sum + size(segment), 0);
+    const stride = Math.max(1, Math.ceil(total / budget));
+    take(segments.length - 1);
+    for (let i = 0; i < segments.length - 1; i += stride) if (!take(i)) break;
+  }
   return [...keep].sort((a, b) => a - b).map((index) => segments[index]);
 }
 
@@ -335,8 +341,13 @@ export async function answerQuestion(
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const reply = await chat(messages, true, () => undefined, signal);
+      const parsed = parseJsonObject(reply);
+      // A reply without the answer field is no answer at all ("{}"), not "the video does not say".
+      if (typeof (parsed as { answer?: unknown } | null)?.answer !== 'string') {
+        throw new Error('The reply has no answer field');
+      }
       // Quotes are looked up in the whole transcript, not only the passages the call saw.
-      return readQuestionReply(question, parseJsonObject(reply), segments);
+      return readQuestionReply(question, parsed, segments);
     } catch (error) {
       if (signal?.aborted) throw error;
       console.warn('[Video Summary] question block', error);
