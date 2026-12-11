@@ -5535,6 +5535,24 @@ function isFreshInstall(found) {
   return !found.settingsFile && !found.historyFile && !found.legacyImported;
 }
 
+// core/RerunCopy.ts
+var COPY_DROPS = [
+  "video_artifact_id",
+  "video_course_id",
+  "video_course_ids",
+  "video_course_item_id",
+  "video_course_position",
+  "video_review_due",
+  // The run rebuilds its input from the link, transcript and file only, so the copy gets no
+  // answer: a question left on it would name an answer the note does not have.
+  "question"
+];
+function rerunCopyFrontmatter(fm) {
+  fm.video_summary_status = "pending";
+  if ("status" in fm) fm.status = "pending";
+  for (const key of COPY_DROPS) delete fm[key];
+}
+
 // core/Platform.ts
 var HOSTS = [
   ["bilibili", ["bilibili.com", "b23.tv"]],
@@ -5641,6 +5659,12 @@ function jobSourceLabel(job) {
   }
   return platformLabel(job.platform);
 }
+function entrySourceLabel(entry) {
+  if (!entry.link) {
+    return entry.localFile ? tr("\u672C\u5730\u6587\u4EF6", "Local file", "\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB") : tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057");
+  }
+  return platformLabel(entry.platform);
+}
 
 // core/PlayerTranscript.ts
 var TIME2 = /^\d{1,2}(?::\d{2}){1,2}$/;
@@ -5648,43 +5672,70 @@ var INLINE_TIME2 = /^(\d{1,2}(?::\d{2}){1,2})\s+(\S.*)$/;
 var SPOKEN_DURATION = /^(?:\d+\s*(?:秒钟|秒鐘|秒|分钟|分鐘|分|小时|小時|時間|seconds?|minutes?|hours?)[\s,，、]*)+$/i;
 var PANEL_HEADING = /^(?:在此视频中|在此影片中|章节|章節|转写文稿|轉錄稿|文字记录|搜索转写内容|搜尋轉錄稿|In this video|Chapters|Transcript|Search transcript|この動画の内容|チャプター|文字起こし|文字起こしを検索)$/i;
 var CHAPTER = /^(?:第\s*\d+\s*章|Chapter\s+\d+|チャプター\s*\d+)\s*[:：]\s*(.+)$/i;
+function withoutChapterMark(line) {
+  return line.match(CHAPTER)?.[1].trim() ?? line;
+}
 function looksLikePlayerTranscript(text2) {
   const lines = text2.split("\n").map((line) => line.trim()).filter(Boolean);
   if (lines.length < 6) return false;
-  const times = lines.filter((line) => TIME2.test(line)).length;
-  return times >= 3 && times / lines.length >= 0.25;
+  let times = 0;
+  let spoken = 0;
+  lines.forEach((line, index) => {
+    if (!TIME2.test(line)) return;
+    times += 1;
+    if (SPOKEN_DURATION.test(lines[index + 1] ?? "")) spoken += 1;
+  });
+  return spoken >= 3 && spoken * 2 >= times && times / lines.length >= 0.2;
 }
 function tidyPlayerTranscript(text2) {
   if (!looksLikePlayerTranscript(text2)) return text2;
   const out = [];
+  const chapters = [];
   let time = "";
+  let lastTime = "";
   let started = false;
+  let joinable = false;
+  const caption = (at2, words) => {
+    for (const chapter of chapters.splice(0)) out.push(`[${at2}] ${chapter}`);
+    out.push(`[${at2}] ${words}`);
+    joinable = true;
+  };
   for (const raw of text2.split("\n")) {
     const line = raw.trim();
     if (!line) continue;
     if (TIME2.test(line)) {
       time = line;
+      lastTime = line;
       started = true;
+      joinable = false;
       continue;
     }
     if (time && SPOKEN_DURATION.test(line)) continue;
-    const chapter = line.match(CHAPTER);
-    if (chapter) {
-      if (out.length > 0) out.push("");
-      out.push(`## ${chapter[1].trim()}`, "");
-      time = "";
+    if (CHAPTER.test(line)) {
+      chapters.push(line);
+      joinable = false;
       continue;
     }
     if (!started && PANEL_HEADING.test(line)) continue;
     const inline2 = line.match(INLINE_TIME2);
     if (inline2) {
-      out.push(`[${inline2[1]}] ${inline2[2]}`);
+      lastTime = inline2[1];
+      caption(inline2[1], inline2[2]);
       time = "";
       continue;
     }
-    out.push(time ? `[${time}] ${line}` : line);
-    time = "";
+    if (time) {
+      caption(time, line);
+      time = "";
+      continue;
+    }
+    if (joinable && out.length > 0) {
+      out[out.length - 1] += ` ${line}`;
+      continue;
+    }
+    out.push(line);
   }
+  for (const chapter of chapters) out.push(lastTime ? `[${lastTime}] ${chapter}` : chapter);
   return out.join("\n").trim();
 }
 
@@ -5748,7 +5799,7 @@ ${transcript}` : text2,
     return [
       {
         title: titleForTranscript(body),
-        input: buildInput({ transcript: body }),
+        input: buildInput({ transcript: body, tidied: true }),
         source: "transcript"
       }
     ];
@@ -5826,7 +5877,7 @@ function titleForTranscript(text2) {
     String(now.getMinutes()).padStart(2, "0"),
     String(now.getSeconds()).padStart(2, "0")
   ].join("");
-  const firstLine = text2.split("\n").map((line) => proseOf(line.replace(/^#+\s*/, ""))).map((line) => line.replace(TIME_ONLY, "").trim()).find((line) => line.length > 0) || "";
+  const firstLine = text2.split("\n").map((line) => proseOf(line.replace(/^#+\s*/, ""))).map((line) => withoutChapterMark(line.replace(TIME_ONLY, "").trim())).find((line) => line.length > 0) || "";
   const snippet = firstLine.substring(0, 12).replace(/[<>:"/\\|?*\s]/g, "_");
   if (snippet) return `${tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057")}_${stamp2}_${snippet}`;
   return `${tr("\u6587\u7A3F\u5904\u7406", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057")}_${stamp2}`;
@@ -5834,7 +5885,9 @@ function titleForTranscript(text2) {
 function buildInput(parts3) {
   const input = {};
   if (parts3.url) input.url = parts3.url;
-  if (parts3.transcript) input.transcript = tidyPlayerTranscript(parts3.transcript);
+  if (parts3.transcript) {
+    input.transcript = parts3.tidied ? parts3.transcript : tidyPlayerTranscript(parts3.transcript);
+  }
   if (parts3.localFile) input.localFile = parts3.localFile;
   return input;
 }
@@ -6304,14 +6357,6 @@ function isSafeFrontmatterScalar(value) {
 }
 
 // core/NoteFactory.ts
-var COPY_DROPS = [
-  "video_artifact_id",
-  "video_course_id",
-  "video_course_ids",
-  "video_course_item_id",
-  "video_course_position",
-  "video_review_due"
-];
 var NoteFactory = class {
   constructor(app) {
     this.app = app;
@@ -6412,11 +6457,7 @@ ${body ? `${body}
     const folder = file.parent && file.parent.path !== "/" ? file.parent.path : "";
     const path = await this.uniquePath(folder, file.basename);
     const copy = await this.app.vault.create(path, await this.app.vault.read(file));
-    await this.app.fileManager.processFrontMatter(copy, (fm) => {
-      fm.video_summary_status = "pending";
-      if ("status" in fm) fm.status = "pending";
-      for (const key of COPY_DROPS) delete fm[key];
-    });
+    await this.app.fileManager.processFrontMatter(copy, rerunCopyFrontmatter);
     return copy;
   }
   async uniquePath(folder, baseName2) {
@@ -8146,6 +8187,7 @@ var NoteIndex = class {
       title: typeof frontmatter?.video_title === "string" ? frontmatter.video_title : void 0,
       cover,
       duration: readString3(frontmatter?.video_duration),
+      localFile: !!readString3(frontmatter?.local_file),
       // The record this note owns, as NoteRecords decides (an older id property only when the
       // record agrees; a plain copy keeps the property but not the record).
       artifactId: this.artifactFor?.(file.path),
@@ -9102,10 +9144,13 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     contentEl.addClass("vs-modal");
     const header = contentEl.createDiv({ cls: "vs-modal-header is-centered" });
     header.createSpan({ cls: "vs-modal-header-spacer" });
-    header.createSpan({ text: tr("\u6279\u91CF\u5904\u7406", "Batch processing"), cls: "vs-modal-title" });
+    header.createSpan({
+      text: tr("\u6279\u91CF\u5904\u7406", "Batch processing", "\u4E00\u62EC\u51E6\u7406"),
+      cls: "vs-modal-title"
+    });
     const closeBtn = header.createEl("button", {
       cls: "vs-icon-btn",
-      attr: { type: "button", "aria-label": tr("\u5173\u95ED", "Close") }
+      attr: { type: "button", "aria-label": tr("\u5173\u95ED", "Close", "\u9589\u3058\u308B") }
     });
     (0, import_obsidian9.setIcon)(closeBtn, "x");
     closeBtn.onclick = () => this.close();
@@ -9115,12 +9160,12 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       [
         {
           value: "files",
-          label: tr("\u672C\u5730\u7B14\u8BB0\u6587\u4EF6", "Notes in this vault"),
+          label: tr("\u672C\u5730\u7B14\u8BB0\u6587\u4EF6", "Notes in this vault", "\u3053\u306E\u4FDD\u7BA1\u5EAB\u306E\u30CE\u30FC\u30C8"),
           icon: "files"
         },
         {
           value: "playlist",
-          label: tr("\u5BFC\u5165\u89C6\u9891\u8BFE\u7A0B", "Import a video course"),
+          label: tr("\u5BFC\u5165\u89C6\u9891\u8BFE\u7A0B", "Import a video course", "\u52D5\u753B\u30B3\u30FC\u30B9\u3092\u53D6\u308A\u8FBC\u3080"),
           icon: "list-video"
         }
       ],
@@ -9133,8 +9178,8 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     const chipRow = bodyEl.createDiv({ cls: "vs-chip-row" });
     configChip(
       chipRow,
-      tr("\u5904\u7406\u6A21\u5F0F", "Processing mode"),
-      processingModes().find((item) => item.value === this.mode)?.label || tr("\u5B8C\u6574\u603B\u7ED3", "Full summary"),
+      tr("\u5904\u7406\u6A21\u5F0F", "Processing mode", "\u51E6\u7406\u30E2\u30FC\u30C9"),
+      processingModes().find((item) => item.value === this.mode)?.label || tr("\u5B8C\u6574\u603B\u7ED3", "Full summary", "\u30D5\u30EB\u8981\u7D04"),
       processingModes().map((item) => ({
         title: item.label,
         onClick: () => {
@@ -9145,7 +9190,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     );
     configChip(
       chipRow,
-      tr("\u8F93\u51FA\u8BED\u8A00", "Output language"),
+      tr("\u8F93\u51FA\u8BED\u8A00", "Output language", "\u51FA\u529B\u8A00\u8A9E"),
       LANGUAGE_OPTIONS.find((item) => item.value === this.language)?.label || this.language,
       LANGUAGE_OPTIONS.map((item) => ({
         title: item.label,
@@ -9164,7 +9209,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       cls: "vs-search-input",
       attr: {
         type: "text",
-        placeholder: tr("\u641C\u7D22\u6587\u4EF6\u540D\u2026", "Search file names\u2026"),
+        placeholder: tr("\u641C\u7D22\u6587\u4EF6\u540D\u2026", "Search file names\u2026", "\u30D5\u30A1\u30A4\u30EB\u540D\u3067\u691C\u7D22\u2026"),
         value: this.searchFilter
       }
     });
@@ -9176,16 +9221,16 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       })
     );
     const statusLabels = {
-      all: tr("\u5168\u90E8\u72B6\u6001", "All statuses"),
+      all: tr("\u5168\u90E8\u72B6\u6001", "All statuses", "\u3059\u3079\u3066\u306E\u72B6\u614B"),
       pending: tr("\u5F85\u5904\u7406", "Pending", "\u672A\u51E6\u7406"),
       error: tr("\u5904\u7406\u5931\u8D25", "Failed", "\u5931\u6557"),
-      processed: tr("\u5DF2\u5904\u7406", "Processed")
+      processed: tr("\u5DF2\u5904\u7406", "Processed", "\u51E6\u7406\u6E08\u307F")
     };
     const dateLabels = {
-      all: tr("\u5168\u90E8\u65F6\u95F4", "Any time"),
-      today: tr("\u4ECA\u5929", "Today"),
-      week: tr("\u672C\u5468", "This week"),
-      month: tr("\u672C\u6708", "This month")
+      all: tr("\u5168\u90E8\u65F6\u95F4", "Any time", "\u3059\u3079\u3066\u306E\u671F\u9593"),
+      today: tr("\u4ECA\u5929", "Today", "\u4ECA\u65E5"),
+      week: tr("\u672C\u5468", "This week", "\u4ECA\u9031"),
+      month: tr("\u672C\u6708", "This month", "\u4ECA\u6708")
     };
     const applied = [
       this.statusFilter !== "all" ? statusLabels[this.statusFilter] : "",
@@ -9199,7 +9244,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     };
     this.filterPill(
       this.filterEl,
-      applied.length ? applied.join(" \xB7 ") : tr("\u7B5B\u9009", "Filter"),
+      applied.length ? applied.join(" \xB7 ") : tr("\u7B5B\u9009", "Filter", "\u7D5E\u308A\u8FBC\u307F"),
       () => [
         ...Object.entries(statusLabels).map(([value, label]) => ({
           title: label,
@@ -9207,7 +9252,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
           onClick: pick(() => this.statusFilter = value)
         })),
         ...["all", ...this.collectFolders()].map((folder, index) => ({
-          title: folder === "all" ? tr("\u5168\u90E8\u6587\u4EF6\u5939", "All folders") : folder,
+          title: folder === "all" ? tr("\u5168\u90E8\u6587\u4EF6\u5939", "All folders", "\u3059\u3079\u3066\u306E\u30D5\u30A9\u30EB\u30C0") : folder,
           checked: this.folderFilter === folder,
           separatorBefore: index === 0,
           onClick: pick(() => this.folderFilter = folder)
@@ -9227,27 +9272,35 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     iconButton(
       quickRow,
       "more-horizontal",
-      tr("\u9009\u62E9", "Select"),
+      tr("\u9009\u62E9", "Select", "\u9078\u629E"),
       (event) => showMenu(event, [
         {
-          title: tr("\u5168\u9009", "Select all"),
+          title: tr("\u5168\u9009", "Select all", "\u3059\u3079\u3066\u9078\u629E"),
           icon: "check-check",
           onClick: () => void this.selectAllVisible()
         },
-        { title: tr("\u6E05\u7A7A", "Clear"), icon: "x", onClick: () => void this.selectNone() },
         {
-          title: tr("\u9009\u62E9\u5F85\u5904\u7406", "Select pending"),
+          title: tr("\u6E05\u7A7A", "Clear", "\u9078\u629E\u3092\u89E3\u9664"),
+          icon: "x",
+          onClick: () => void this.selectNone()
+        },
+        {
+          title: tr("\u9009\u62E9\u5F85\u5904\u7406", "Select pending", "\u672A\u51E6\u7406\u306E\u30CE\u30FC\u30C8\u3092\u9078\u629E"),
           icon: "circle-dashed",
           separatorBefore: true,
           onClick: () => void this.selectByStatus("pending")
         },
         {
-          title: tr("\u9009\u62E9\u5931\u8D25", "Select failed"),
+          title: tr("\u9009\u62E9\u5931\u8D25", "Select failed", "\u51E6\u7406\u306B\u5931\u6557\u3057\u305F\u30CE\u30FC\u30C8\u3092\u9078\u629E"),
           icon: "circle-alert",
           onClick: () => void this.selectByStatus("error")
         },
         {
-          title: tr("\u53EA\u770B\u7F3A\u5C11\u89C6\u9891\u4FE1\u606F\u7684", "Only notes missing video info"),
+          title: tr(
+            "\u53EA\u770B\u7F3A\u5C11\u89C6\u9891\u4FE1\u606F\u7684",
+            "Only notes missing video info",
+            "\u52D5\u753B\u60C5\u5831\u306E\u306A\u3044\u30CE\u30FC\u30C8\u306E\u307F\u8868\u793A"
+          ),
           checked: this.infoFilter === "no-info",
           separatorBefore: true,
           onClick: async () => {
@@ -9261,23 +9314,25 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     this.fileListEl = fileSelectionEl.createDiv({ cls: "vs-modal-list" });
     this.renderLastBatch(fileSelectionEl);
     const playlistSelectionEl = bodyEl.createDiv({ cls: "batch-playlist-selection" });
-    new import_obsidian9.Setting(playlistSelectionEl).setName(tr("\u8BFE\u7A0B\u6765\u6E90\u94FE\u63A5", "Course source link")).setDesc(
+    new import_obsidian9.Setting(playlistSelectionEl).setName(tr("\u8BFE\u7A0B\u6765\u6E90\u94FE\u63A5", "Course source link", "\u30B3\u30FC\u30B9\u306E\u53D6\u308A\u8FBC\u307F\u5143\u30EA\u30F3\u30AF")).setDesc(
       tr(
         "\u652F\u6301 YouTube \u64AD\u653E\u5217\u8868\u4E0E\u54D4\u54E9\u54D4\u54E9\u5408\u96C6/\u6536\u85CF\u5939\uFF1B\u89E3\u6790\u548C\u5BFC\u5165\u4E0D\u4F1A\u8C03\u7528 AI",
-        "YouTube playlists and Bilibili collections or favourites; reading and importing them does not call the AI"
+        "YouTube playlists and Bilibili collections or favourites; reading and importing them does not call the AI",
+        "YouTube \u306E\u518D\u751F\u30EA\u30B9\u30C8\u3068 Bilibili \u306E\u30B3\u30EC\u30AF\u30B7\u30E7\u30F3\u30FB\u304A\u6C17\u306B\u5165\u308A\u306B\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u3059\u3002\u8AAD\u307F\u8FBC\u307F\u3084\u53D6\u308A\u8FBC\u307F\u306B AI \u306F\u4F7F\u7528\u3057\u307E\u305B\u3093\u3002"
       )
     ).addText(
       (text2) => text2.setPlaceholder(
         tr(
           "YouTube \u64AD\u653E\u5217\u8868\u6216\u54D4\u54E9\u54D4\u54E9\u5408\u96C6/\u6536\u85CF\u5939\u94FE\u63A5",
-          "YouTube playlist or Bilibili collection/favourites link"
+          "YouTube playlist or Bilibili collection/favourites link",
+          "YouTube \u306E\u518D\u751F\u30EA\u30B9\u30C8\u3001\u307E\u305F\u306F Bilibili \u306E\u30B3\u30EC\u30AF\u30B7\u30E7\u30F3\u30FB\u304A\u6C17\u306B\u5165\u308A\u306E\u30EA\u30F3\u30AF"
         )
       ).setValue(this.playlistUrl).onChange((value) => {
         this.playlistUrl = value;
       })
     );
     const parseButton = playlistSelectionEl.createEl("button", {
-      text: tr("\u9884\u89C8\u589E\u91CF", "Preview changes"),
+      text: tr("\u9884\u89C8\u589E\u91CF", "Preview changes", "\u5909\u66F4\u5185\u5BB9\u3092\u30D7\u30EC\u30D3\u30E5\u30FC"),
       cls: "vs-text-btn is-primary",
       attr: { type: "button" }
     });
@@ -9292,13 +9347,18 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       cls: "vs-quick-chip",
       attr: {
         type: "button",
-        title: tr("\u540C\u65F6\u5904\u7406\u7684\u6700\u5927\u6570\u91CF", "Most items processed at the same time")
+        title: tr(
+          "\u540C\u65F6\u5904\u7406\u7684\u6700\u5927\u6570\u91CF",
+          "Most items processed at the same time",
+          "\u540C\u6642\u306B\u51E6\u7406\u3067\u304D\u308B\u6700\u5927\u4EF6\u6570"
+        )
       }
     });
     concurrency.setText(
       tr(
         `\u5E76\u53D1 ${this.plugin.settings.batchConcurrency}`,
-        `Parallel ${this.plugin.settings.batchConcurrency}`
+        `Parallel ${this.plugin.settings.batchConcurrency}`,
+        `\u540C\u6642\u5B9F\u884C\u6570 ${this.plugin.settings.batchConcurrency}`
       )
     );
     concurrency.addEventListener("click", (event) => {
@@ -9311,14 +9371,14 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
             this.plugin.settings.batchConcurrency = value;
             this.plugin.jobs.setConcurrency(value);
             await this.plugin.saveSettings();
-            concurrency.setText(tr(`\u5E76\u53D1 ${value}`, `Parallel ${value}`));
+            concurrency.setText(tr(`\u5E76\u53D1 ${value}`, `Parallel ${value}`, `\u540C\u6642\u5B9F\u884C\u6570 ${value}`));
           }
         }))
       );
     });
     footer.createSpan({ cls: "vs-quick-spacer" });
     const cancelButton = footer.createEl("button", {
-      text: tr("\u53D6\u6D88", "Cancel"),
+      text: tr("\u53D6\u6D88", "Cancel", "\u30AD\u30E3\u30F3\u30BB\u30EB"),
       cls: "vs-text-btn",
       attr: { type: "button" }
     });
@@ -9329,7 +9389,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     });
     const startIcon = this.startButtonEl.createSpan({ cls: "vs-btn-icon" });
     (0, import_obsidian9.setIcon)(startIcon, "play");
-    this.startLabelEl = this.startButtonEl.createSpan({ text: tr("\u5F00\u59CB\u5904\u7406", "Start") });
+    this.startLabelEl = this.startButtonEl.createSpan({ text: tr("\u5F00\u59CB\u5904\u7406", "Start", "\u958B\u59CB") });
     this.startButtonEl.addEventListener("click", () => {
       void this.startBatchProcessing();
     });
@@ -9381,16 +9441,20 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     const card = container.createDiv({ cls: "vs-last-batch" });
     const row = card.createDiv({ cls: "vs-last-batch-row" });
     row.createSpan({
-      text: tr(`\u4E0A\u6B21\u6279\u91CF \xB7 ${batch.length} \u4E2A\u6587\u4EF6`, `Last batch \xB7 ${batch.length} files`),
+      text: tr(
+        `\u4E0A\u6B21\u6279\u91CF \xB7 ${batch.length} \u4E2A\u6587\u4EF6`,
+        `Last batch \xB7 ${batch.length} files`,
+        `\u524D\u56DE\u306E\u4E00\u62EC\u51E6\u7406 \xB7 \u30D5\u30A1\u30A4\u30EB ${batch.length} \u4EF6`
+      ),
       cls: "vs-last-batch-title"
     });
     row.createSpan({
-      text: tr(`${success} \u6210\u529F`, `${success} succeeded`),
+      text: tr(`${success} \u6210\u529F`, `${success} succeeded`, `\u6210\u529F ${success} \u4EF6`),
       cls: "vs-mono vs-last-ok"
     });
     if (failed > 0)
       row.createSpan({
-        text: tr(`${failed} \u5931\u8D25`, `${failed} failed`),
+        text: tr(`${failed} \u5931\u8D25`, `${failed} failed`, `\u5931\u6557 ${failed} \u4EF6`),
         cls: "vs-mono vs-last-fail"
       });
     const bar = card.createDiv({ cls: "vs-last-batch-bar" });
@@ -9423,13 +9487,18 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
         this.startLabelEl.setText(
           this.courseImport ? count2 > 0 ? tr(
             `\u5BFC\u5165\u8BFE\u7A0B \xB7 \u65B0\u5EFA ${count2} \u6761\u5F85\u5904\u7406\u7B14\u8BB0`,
-            `Import course \xB7 create ${count2} pending notes`
-          ) : tr("\u66F4\u65B0\u8BFE\u7A0B\u7D22\u5F15", "Update course index") : tr("\u5148\u9884\u89C8\u8BFE\u7A0B\u589E\u91CF", "Preview the course changes first")
+            `Import course \xB7 create ${count2} pending notes`,
+            `\u30B3\u30FC\u30B9\u3092\u53D6\u308A\u8FBC\u307F\u3001\u672A\u51E6\u7406\u30CE\u30FC\u30C8\u3092 ${count2} \u4EF6\u4F5C\u6210`
+          ) : tr("\u66F4\u65B0\u8BFE\u7A0B\u7D22\u5F15", "Update course index", "\u30B3\u30FC\u30B9\u306E\u30A4\u30F3\u30C7\u30C3\u30AF\u30B9\u3092\u66F4\u65B0") : tr(
+            "\u5148\u9884\u89C8\u8BFE\u7A0B\u589E\u91CF",
+            "Preview the course changes first",
+            "\u5148\u306B\u30B3\u30FC\u30B9\u306E\u5909\u66F4\u5185\u5BB9\u3092\u30D7\u30EC\u30D3\u30E5\u30FC"
+          )
         );
       } else {
         const count2 = this.selectedFiles.length;
         this.startLabelEl.setText(
-          count2 > 0 ? tr(`\u5F00\u59CB\u5904\u7406 ${count2} \u4E2A`, `Process ${count2}`) : tr("\u5F00\u59CB\u5904\u7406", "Start")
+          count2 > 0 ? tr(`\u5F00\u59CB\u5904\u7406 ${count2} \u4E2A`, `Process ${count2}`, `${count2} \u4EF6\u3092\u51E6\u7406`) : tr("\u5F00\u59CB\u5904\u7406", "Start", "\u958B\u59CB")
         );
       }
     }
@@ -9437,21 +9506,25 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       this.countEl.setText(
         tr(
           `\u5DF2\u9009 ${this.selectedFiles.length} / ${this.allVideoFiles.length}`,
-          `Selected ${this.selectedFiles.length} / ${this.allVideoFiles.length}`
+          `Selected ${this.selectedFiles.length} / ${this.allVideoFiles.length}`,
+          `\u9078\u629E\u4E2D ${this.selectedFiles.length} / ${this.allVideoFiles.length} \u4EF6`
         )
       );
     }
   }
   async parsePlaylist() {
     if (!this.playlistUrl.trim()) {
-      new import_obsidian9.Notice(tr("\u8BF7\u8F93\u5165\u64AD\u653E\u5217\u8868\u94FE\u63A5", "Enter a playlist link"));
+      new import_obsidian9.Notice(
+        tr("\u8BF7\u8F93\u5165\u64AD\u653E\u5217\u8868\u94FE\u63A5", "Enter a playlist link", "\u518D\u751F\u30EA\u30B9\u30C8\u306E\u30EA\u30F3\u30AF\u3092\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002")
+      );
       return;
     }
     if (!PlaylistProcessor.isPlaylistUrl(this.playlistUrl)) {
       new import_obsidian9.Notice(
         tr(
           "\u8BF7\u8F93\u5165\u6709\u6548\u7684 YouTube \u64AD\u653E\u5217\u8868\u6216\u54D4\u54E9\u54D4\u54E9\u5408\u96C6/\u6536\u85CF\u5939\u94FE\u63A5",
-          "Enter a valid YouTube playlist or Bilibili collection/favourites link"
+          "Enter a valid YouTube playlist or Bilibili collection/favourites link",
+          "YouTube \u306E\u518D\u751F\u30EA\u30B9\u30C8\u3001\u307E\u305F\u306F Bilibili \u306E\u30B3\u30EC\u30AF\u30B7\u30E7\u30F3\u30FB\u304A\u6C17\u306B\u5165\u308A\u306E\u6709\u52B9\u306A\u30EA\u30F3\u30AF\u3092\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
         )
       );
       return;
@@ -9459,7 +9532,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     if (!this.playlistEl) return;
     this.playlistEl.empty();
     this.playlistEl.createEl("p", {
-      text: tr("\u6B63\u5728\u89E3\u6790\u64AD\u653E\u5217\u8868...", "Reading the playlist..."),
+      text: tr("\u6B63\u5728\u89E3\u6790\u64AD\u653E\u5217\u8868...", "Reading the playlist...", "\u518D\u751F\u30EA\u30B9\u30C8\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"),
       cls: "mod-muted"
     });
     try {
@@ -9482,19 +9555,25 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       this.selectedPlaylistKeys = new Set(selectableKeys);
       this.playlistEl.empty();
       this.playlistEl.createEl("h4", {
-        text: tr(`\u8BFE\u7A0B: ${playlistInfo.title}`, `Course: ${playlistInfo.title}`)
+        text: tr(
+          `\u8BFE\u7A0B: ${playlistInfo.title}`,
+          `Course: ${playlistInfo.title}`,
+          `\u30B3\u30FC\u30B9\uFF1A${playlistInfo.title}`
+        )
       });
       this.playlistEl.createEl("p", {
         text: tr(
           `\u5171 ${playlistInfo.itemCount} \u4E2A \xB7 \u65B0\u589E ${courseImport.diff.new.length} \xB7 \u5DF2\u5B58\u5728 ${courseImport.diff.existing.length} \xB7 \u6765\u6E90\u79FB\u9664 ${courseImport.diff.removed.length}`,
-          `${playlistInfo.itemCount} videos \xB7 ${courseImport.diff.new.length} new \xB7 ${courseImport.diff.existing.length} existing \xB7 ${courseImport.diff.removed.length} removed at the source`
+          `${playlistInfo.itemCount} videos \xB7 ${courseImport.diff.new.length} new \xB7 ${courseImport.diff.existing.length} existing \xB7 ${courseImport.diff.removed.length} removed at the source`,
+          `\u52D5\u753B ${playlistInfo.itemCount} \u672C \xB7 \u65B0\u898F ${courseImport.diff.new.length} \u672C \xB7 \u767B\u9332\u6E08\u307F ${courseImport.diff.existing.length} \u672C \xB7 \u53D6\u308A\u8FBC\u307F\u5143\u3067\u524A\u9664 ${courseImport.diff.removed.length} \u672C`
         )
       });
       if (playlistInfo.truncated) {
         this.playlistEl.createEl("p", {
           text: tr(
             `\u5DF2\u89E6\u8FBE\u5B89\u5168\u4E0A\u9650\uFF08${playlistInfo.fetchedPages} \u9875\uFF09\uFF0C\u5F53\u524D\u9884\u89C8\u53EF\u80FD\u4E0D\u662F\u5B8C\u6574\u5217\u8868`,
-            `Reached the safety limit (${playlistInfo.fetchedPages} pages); this preview may be incomplete`
+            `Reached the safety limit (${playlistInfo.fetchedPages} pages); this preview may be incomplete`,
+            `\u8AAD\u307F\u8FBC\u307F\u4E0A\u9650\uFF08${playlistInfo.fetchedPages} \u30DA\u30FC\u30B8\uFF09\u306B\u9054\u3057\u307E\u3057\u305F\u3002\u30D7\u30EC\u30D3\u30E5\u30FC\u306B\u4E00\u90E8\u306E\u52D5\u753B\u304C\u8868\u793A\u3055\u308C\u3066\u3044\u306A\u3044\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002`
           ),
           cls: "mod-warning"
         });
@@ -9521,13 +9600,18 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
         infoEl.createDiv({
           text: tr(
             `${item.platform === "youtube" ? "\u9891\u9053" : "UP\u4E3B"}: ${item.author || "\u672A\u77E5"}`,
-            `${item.platform === "youtube" ? "Channel" : "Uploader"}: ${item.author || "unknown"}`
+            `${item.platform === "youtube" ? "Channel" : "Uploader"}: ${item.author || "unknown"}`,
+            `\u6295\u7A3F\u5143\uFF08${item.platform === "youtube" ? "Channel" : "Uploader"}\uFF09\uFF1A${item.author || "unknown"}`
           ),
           cls: "playlist-item-author"
         });
         if (item.duration) {
           infoEl.createDiv({
-            text: tr(`\u65F6\u957F: ${item.duration}`, `Length: ${item.duration}`),
+            text: tr(
+              `\u65F6\u957F: ${item.duration}`,
+              `Length: ${item.duration}`,
+              `\u518D\u751F\u6642\u9593\uFF1A${item.duration}`
+            ),
             cls: "playlist-item-duration"
           });
         }
@@ -9540,7 +9624,8 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       new import_obsidian9.Notice(
         tr(
           `\u8BFE\u7A0B\u589E\u91CF\u5DF2\u5C31\u7EEA\uFF1A${courseImport.diff.new.length} \u4E2A\u65B0\u589E\u89C6\u9891\uFF08\u5C1A\u672A\u8C03\u7528 AI\uFF09`,
-          `Course changes ready: ${courseImport.diff.new.length} new videos (no AI used yet)`
+          `Course changes ready: ${courseImport.diff.new.length} new videos (no AI used yet)`,
+          `\u30B3\u30FC\u30B9\u306E\u5909\u66F4\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u307E\u3057\u305F\u3002\u65B0\u3057\u3044\u52D5\u753B\u306F ${courseImport.diff.new.length} \u672C\u3067\u3059\uFF08AI \u306F\u307E\u3060\u4F7F\u7528\u3057\u3066\u3044\u307E\u305B\u3093\uFF09\u3002`
         )
       );
     } catch (error) {
@@ -9548,11 +9633,19 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       const message = messageOf(error);
       this.playlistEl.empty();
       this.playlistEl.createEl("p", {
-        text: tr(`\u274C \u89E3\u6790\u5931\u8D25: ${message}`, `\u274C Could not read it: ${message}`),
+        text: tr(
+          `\u274C \u89E3\u6790\u5931\u8D25: ${message}`,
+          `\u274C Could not read it: ${message}`,
+          `\u274C \u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${message}`
+        ),
         cls: "mod-warning"
       });
       new import_obsidian9.Notice(
-        tr(`\u274C \u89E3\u6790\u64AD\u653E\u5217\u8868\u5931\u8D25: ${message}`, `\u274C Could not read the playlist: ${message}`)
+        tr(
+          `\u274C \u89E3\u6790\u64AD\u653E\u5217\u8868\u5931\u8D25: ${message}`,
+          `\u274C Could not read the playlist: ${message}`,
+          `\u274C \u518D\u751F\u30EA\u30B9\u30C8\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${message}`
+        )
       );
     }
   }
@@ -9577,7 +9670,15 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     const filteredFiles = await this.getFilteredFiles();
     if (filteredFiles.length === 0) {
       this.fileListEl.createDiv({
-        text: this.allVideoFiles.length === 0 ? tr("\u5E93\u91CC\u8FD8\u6CA1\u6709\u89C6\u9891\u7B14\u8BB0", "No video notes in this vault yet") : tr("\u6CA1\u6709\u7B26\u5408\u7B5B\u9009\u6761\u4EF6\u7684\u7B14\u8BB0", "No notes match the filters"),
+        text: this.allVideoFiles.length === 0 ? tr(
+          "\u5E93\u91CC\u8FD8\u6CA1\u6709\u89C6\u9891\u7B14\u8BB0",
+          "No video notes in this vault yet",
+          "\u3053\u306E\u4FDD\u7BA1\u5EAB\u306B\u306F\u307E\u3060\u52D5\u753B\u30CE\u30FC\u30C8\u304C\u3042\u308A\u307E\u305B\u3093\u3002"
+        ) : tr(
+          "\u6CA1\u6709\u7B26\u5408\u7B5B\u9009\u6761\u4EF6\u7684\u7B14\u8BB0",
+          "No notes match the filters",
+          "\u7D5E\u308A\u8FBC\u307F\u6761\u4EF6\u306B\u4E00\u81F4\u3059\u308B\u30CE\u30FC\u30C8\u304C\u3042\u308A\u307E\u305B\u3093\u3002"
+        ),
         cls: "vs-modal-empty"
       });
       this.updateStartButton();
@@ -9602,7 +9703,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
         });
       }
       sub.createSpan({
-        text: file.parent?.path && file.parent.path !== "/" ? file.parent.path : tr("\u6839\u76EE\u5F55", "Vault root")
+        text: file.parent?.path && file.parent.path !== "/" ? file.parent.path : tr("\u6839\u76EE\u5F55", "Vault root", "\u4FDD\u7BA1\u5EAB\u306E\u30EB\u30FC\u30C8")
       });
       sub.createSpan({ text: new Date(file.stat.mtime).toLocaleDateString("zh-CN") });
       statusPill(row, entry?.status || "pending");
@@ -9673,7 +9774,13 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
   }
   async processFiles() {
     if (this.selectedFiles.length === 0) {
-      new import_obsidian9.Notice(tr("\u8BF7\u5148\u9009\u62E9\u8981\u5904\u7406\u7684\u6587\u4EF6", "Select files to process first"));
+      new import_obsidian9.Notice(
+        tr(
+          "\u8BF7\u5148\u9009\u62E9\u8981\u5904\u7406\u7684\u6587\u4EF6",
+          "Select files to process first",
+          "\u5148\u306B\u51E6\u7406\u3059\u308B\u30D5\u30A1\u30A4\u30EB\u3092\u9078\u629E\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+        )
+      );
       return;
     }
     if (!await this.plugin.ensureBackendReady()) return;
@@ -9725,7 +9832,8 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
           new import_obsidian9.Notice(
             tr(
               `\u274C ${file.basename} \u65E0\u6CD5\u52A0\u5165\u6279\u91CF\u4EFB\u52A1: ${normalizedError.message}`,
-              `\u274C ${file.basename} could not join the batch: ${normalizedError.message}`
+              `\u274C ${file.basename} could not join the batch: ${normalizedError.message}`,
+              `\u274C ${file.basename} \u3092\u4E00\u62EC\u51E6\u7406\u306B\u8FFD\u52A0\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${normalizedError.message}`
             ),
             5e3
           );
@@ -9761,7 +9869,14 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
               result.result.artifact?.artifact_id
             );
             this.progress.completed++;
-            new import_obsidian9.Notice(tr(`\u2705 ${file.basename} \u5904\u7406\u5B8C\u6210`, `\u2705 ${file.basename} done`), 3e3);
+            new import_obsidian9.Notice(
+              tr(
+                `\u2705 ${file.basename} \u5904\u7406\u5B8C\u6210`,
+                `\u2705 ${file.basename} done`,
+                `\u2705 ${file.basename} \u306E\u51E6\u7406\u304C\u5B8C\u4E86\u3057\u307E\u3057\u305F\u3002`
+              ),
+              3e3
+            );
           } catch (updateError) {
             console.error(`\u66F4\u65B0\u7B14\u8BB0\u5931\u8D25: ${file.basename}`, updateError);
             await this.noteProcessor.setProcessingError(file, updateError);
@@ -9770,7 +9885,8 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
             new import_obsidian9.Notice(
               tr(
                 `\u274C ${file.basename} \u66F4\u65B0\u5931\u8D25: ${errorMessage(updateError)}`,
-                `\u274C ${file.basename} could not be updated: ${errorMessage(updateError)}`
+                `\u274C ${file.basename} could not be updated: ${errorMessage(updateError)}`,
+                `\u274C ${file.basename} \u3092\u66F4\u65B0\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${errorMessage(updateError)}`
               ),
               5e3
             );
@@ -9788,7 +9904,8 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
             new import_obsidian9.Notice(
               tr(
                 `\u274C ${file.basename} \u5904\u7406\u5931\u8D25: ${result.error}`,
-                `\u274C ${file.basename} failed: ${result.error}`
+                `\u274C ${file.basename} failed: ${result.error}`,
+                `\u274C ${file.basename} \u306E\u51E6\u7406\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${result.error}`
               ),
               5e3
             );
@@ -9809,7 +9926,8 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       this.updateProgressDisplay();
       const successText = tr(
         `\u6279\u91CF\u5904\u7406\u5B8C\u6210\uFF01\u6210\u529F: ${this.progress.completed}, \u5931\u8D25: ${this.progress.failed}`,
-        `Batch finished. Succeeded: ${this.progress.completed}, failed: ${this.progress.failed}`
+        `Batch finished. Succeeded: ${this.progress.completed}, failed: ${this.progress.failed}`,
+        `\u4E00\u62EC\u51E6\u7406\u304C\u5B8C\u4E86\u3057\u307E\u3057\u305F\u3002\u6210\u529F ${this.progress.completed} \u4EF6\u3001\u5931\u6557 ${this.progress.failed} \u4EF6`
       );
       new import_obsidian9.Notice(successText, 5e3);
     } catch (error) {
@@ -9819,7 +9937,8 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       new import_obsidian9.Notice(
         tr(
           `\u274C \u6279\u91CF\u5904\u7406\u5931\u8D25: ${errorMessage(error)}`,
-          `\u274C Batch processing failed: ${errorMessage(error)}`
+          `\u274C Batch processing failed: ${errorMessage(error)}`,
+          `\u274C \u4E00\u62EC\u51E6\u7406\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${errorMessage(error)}`
         ),
         0
       );
@@ -9827,7 +9946,13 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
   }
   async processPlaylist() {
     if (!this.courseImport || !this.playlistInfo) {
-      new import_obsidian9.Notice(tr("\u8BF7\u5148\u9884\u89C8\u8BFE\u7A0B\u589E\u91CF", "Preview the course changes first"));
+      new import_obsidian9.Notice(
+        tr(
+          "\u8BF7\u5148\u9884\u89C8\u8BFE\u7A0B\u589E\u91CF",
+          "Preview the course changes first",
+          "\u5148\u306B\u30B3\u30FC\u30B9\u306E\u5909\u66F4\u5185\u5BB9\u3092\u30D7\u30EC\u30D3\u30E5\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+        )
+      );
       return;
     }
     const selectedKeys = new Set(this.selectedPlaylistKeys);
@@ -9940,7 +10065,8 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       new import_obsidian9.Notice(
         tr(
           `\u8BFE\u7A0B\u5DF2\u5BFC\u5165\uFF1A${this.progress.completed} \u6761\u5F85\u5904\u7406\u7B14\u8BB0\uFF0C\u672A\u8C03\u7528 AI${this.progress.failed > 0 ? `\uFF0C${this.progress.failed} \u6761\u521B\u5EFA\u5931\u8D25` : ""}`,
-          `Course imported: ${this.progress.completed} pending notes, no AI used${this.progress.failed > 0 ? `, ${this.progress.failed} could not be created` : ""}`
+          `Course imported: ${this.progress.completed} pending notes, no AI used${this.progress.failed > 0 ? `, ${this.progress.failed} could not be created` : ""}`,
+          `\u30B3\u30FC\u30B9\u3092\u53D6\u308A\u8FBC\u307F\u307E\u3057\u305F\u3002\u672A\u51E6\u7406\u30CE\u30FC\u30C8 ${this.progress.completed} \u4EF6${this.progress.failed > 0 ? `\u3001${this.progress.failed} \u4EF6\u306F\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F` : ""}\uFF08AI \u306F\u4F7F\u7528\u3057\u3066\u3044\u307E\u305B\u3093\uFF09`
         ),
         5e3
       );
@@ -9949,7 +10075,11 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       this.progress.status = "error";
       this.updateProgressDisplay();
       new import_obsidian9.Notice(
-        tr(`\u274C \u8BFE\u7A0B\u5BFC\u5165\u5931\u8D25: ${messageOf(error)}`, `\u274C Course import failed: ${messageOf(error)}`),
+        tr(
+          `\u274C \u8BFE\u7A0B\u5BFC\u5165\u5931\u8D25: ${messageOf(error)}`,
+          `\u274C Course import failed: ${messageOf(error)}`,
+          `\u274C \u30B3\u30FC\u30B9\u306E\u53D6\u308A\u8FBC\u307F\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${messageOf(error)}`
+        ),
         0
       );
     }
@@ -9980,7 +10110,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     return byKey;
   }
   async resolveCourseIndexPath(manifest) {
-    const folder = [this.plugin.settings.outputFolder || "", tr("\u8BFE\u7A0B", "Lecture")].filter(Boolean).join("/");
+    const folder = [this.plugin.settings.outputFolder || "", tr("\u8BFE\u7A0B", "Lecture", "\u30B3\u30FC\u30B9")].filter(Boolean).join("/");
     await this.ensureDirectoryExists(folder);
     const base = courseIndexBaseName(manifest);
     let path = folder ? `${folder}/${base}.md` : `${base}.md`;
@@ -10012,9 +10142,13 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
   updateProgressDisplay() {
     if (!this.progressEl) return;
     this.progressEl.empty();
-    const statusText = this.progress.status === "running" ? tr("\u23F3 \u5904\u7406\u4E2D", "\u23F3 Processing") : this.progress.status === "complete" ? tr("\u2705 \u5B8C\u6210", "\u2705 Done") : this.progress.status === "error" ? tr("\u274C \u9519\u8BEF", "\u274C Error") : tr("\u{1F4FA} \u5C31\u7EEA", "\u{1F4FA} Ready");
+    const statusText = this.progress.status === "running" ? tr("\u23F3 \u5904\u7406\u4E2D", "\u23F3 Processing", "\u23F3 \u51E6\u7406\u4E2D") : this.progress.status === "complete" ? tr("\u2705 \u5B8C\u6210", "\u2705 Done", "\u2705 \u5B8C\u4E86") : this.progress.status === "error" ? tr("\u274C \u9519\u8BEF", "\u274C Error", "\u274C \u30A8\u30E9\u30FC") : tr("\u{1F4FA} \u5C31\u7EEA", "\u{1F4FA} Ready", "\u{1F4FA} \u6E96\u5099\u5B8C\u4E86");
     this.progressEl.createEl("h3", {
-      text: tr(`\u6279\u91CF\u5904\u7406\u72B6\u6001: ${statusText}`, `Batch status: ${statusText}`)
+      text: tr(
+        `\u6279\u91CF\u5904\u7406\u72B6\u6001: ${statusText}`,
+        `Batch status: ${statusText}`,
+        `\u4E00\u62EC\u51E6\u7406\u306E\u72B6\u614B\uFF1A${statusText}`
+      )
     });
     if (this.progress.total > 0) {
       const progressBar = this.progressEl.createDiv({ cls: "progress-bar" });
@@ -10024,27 +10158,30 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
       this.progressEl.createEl("p", {
         text: tr(
           `\u8FDB\u5EA6: ${this.progress.completed + this.progress.failed}/${this.progress.total}`,
-          `Progress: ${this.progress.completed + this.progress.failed}/${this.progress.total}`
+          `Progress: ${this.progress.completed + this.progress.failed}/${this.progress.total}`,
+          `\u9032\u6357\uFF1A${this.progress.completed + this.progress.failed} / ${this.progress.total}`
         )
       });
       this.progressEl.createEl("p", {
         text: tr(
           `\u6210\u529F: ${this.progress.completed}, \u5931\u8D25: ${this.progress.failed}`,
-          `Succeeded: ${this.progress.completed}, failed: ${this.progress.failed}`
+          `Succeeded: ${this.progress.completed}, failed: ${this.progress.failed}`,
+          `\u6210\u529F ${this.progress.completed} \u4EF6\u3001\u5931\u6557 ${this.progress.failed} \u4EF6`
         )
       });
       if (this.progress.current) {
         this.progressEl.createEl("p", {
           text: tr(
             `\u5F53\u524D\u5904\u7406: ${this.progress.current}`,
-            `Now processing: ${this.progress.current}`
+            `Now processing: ${this.progress.current}`,
+            `\u51E6\u7406\u4E2D\uFF1A${this.progress.current}`
           ),
           cls: "current-file"
         });
       }
       if (this.progress.status === "running" || this.progress.status === "complete") {
         const statusListEl = this.progressEl.createDiv({ cls: "status-list" });
-        statusListEl.createEl("h4", { text: tr("\u5904\u7406\u72B6\u6001\u8BE6\u60C5:", "Details:") });
+        statusListEl.createEl("h4", { text: tr("\u5904\u7406\u72B6\u6001\u8BE6\u60C5:", "Details:", "\u51E6\u7406\u72B6\u6CC1\u306E\u8A73\u7D30") });
         const processedCount = this.progress.completed + this.progress.failed;
         if (processedCount > 0) {
           const statusSummary = statusListEl.createDiv({ cls: "status-summary" });
@@ -10052,18 +10189,24 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
             cls: "status-item success",
             text: tr(
               `\u2705 \u5DF2\u5B8C\u6210: ${this.progress.completed} \u4E2A`,
-              `\u2705 Done: ${this.progress.completed}`
+              `\u2705 Done: ${this.progress.completed}`,
+              `\u2705 \u5B8C\u4E86\uFF1A${this.progress.completed} \u4EF6`
             )
           });
           statusSummary.createDiv({
             cls: "status-item error",
-            text: tr(`\u274C \u5931\u8D25: ${this.progress.failed} \u4E2A`, `\u274C Failed: ${this.progress.failed}`)
+            text: tr(
+              `\u274C \u5931\u8D25: ${this.progress.failed} \u4E2A`,
+              `\u274C Failed: ${this.progress.failed}`,
+              `\u274C \u5931\u6557\uFF1A${this.progress.failed} \u4EF6`
+            )
           });
           statusSummary.createDiv({
             cls: "status-item pending",
             text: tr(
               `\u23F3 \u5F85\u5904\u7406: ${this.progress.total - processedCount} \u4E2A`,
-              `\u23F3 Waiting: ${this.progress.total - processedCount}`
+              `\u23F3 Waiting: ${this.progress.total - processedCount}`,
+              `\u23F3 \u672A\u51E6\u7406\uFF1A${this.progress.total - processedCount} \u4EF6`
             )
           });
         }
@@ -14778,7 +14921,7 @@ var import_obsidian22 = require("obsidian");
 var import_obsidian16 = require("obsidian");
 
 // core/ArticleReader.ts
-function isArticleLink(url) {
+function isArticleLink(url, options = {}) {
   if (!url) return false;
   let parsed;
   try {
@@ -14789,7 +14932,7 @@ function isArticleLink(url) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
   const platform = detectPlatform2(parsed.href);
   if (platform !== "other" && platform !== "wechat") return false;
-  if (isOtherVideoSite(parsed.href)) return false;
+  if (!options.videoSitesAsPages && isOtherVideoSite(parsed.href)) return false;
   return !/\.(mp4|m4a|mp3|wav|webm|mov|mkv|flac|ogg|pdf|zip)$/i.test(parsed.pathname);
 }
 function wechatVideoKind(html) {
@@ -15293,7 +15436,12 @@ function passagesForQuestion(segments, question, budget = SINGLE_PASS_CHARS) {
     take(index - 1);
     take(index + 1);
   }
-  for (let i = 0; keep.size === 0 && i < segments.length; i += 1) if (!take(i)) break;
+  if (keep.size === 0) {
+    const total = segments.reduce((sum, segment) => sum + size(segment), 0);
+    const stride = Math.max(1, Math.ceil(total / budget));
+    take(segments.length - 1);
+    for (let i = 0; i < segments.length - 1; i += stride) if (!take(i)) break;
+  }
   return [...keep].sort((a, b) => a - b).map((index) => segments[index]);
 }
 function questionMessages(question, segments, language2) {
@@ -15401,7 +15549,11 @@ async function answerQuestion(chat, question, segments, language2, signal) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const reply = await chat(messages, true, () => void 0, signal);
-      return readQuestionReply(question, parseJsonObject(reply), segments);
+      const parsed = parseJsonObject(reply);
+      if (typeof parsed?.answer !== "string") {
+        throw new Error("The reply has no answer field");
+      }
+      return readQuestionReply(question, parsed, segments);
     } catch (error) {
       if (signal?.aborted) throw error;
       console.warn("[Video Summary] question block", error);
@@ -15649,7 +15801,7 @@ function backendEverWorked(saved) {
   return history.some((entry) => entry?.result === "success" && entry?.mode === "info-only");
 }
 function installUnfinished(state) {
-  return !!state.installerFolder && state.backendDirPath === state.installerFolder && state.docker === "running" && !state.hasContainer && !state.backendWorked;
+  return state.folderOwnedByPlugin && !!state.installerFolder && state.backendDirPath === state.installerFolder && state.docker === "running" && !state.hasContainer && !state.backendWorked;
 }
 function setupFactsOf(saved, hasBackend) {
   return {
@@ -15659,6 +15811,9 @@ function setupFactsOf(saved, hasBackend) {
     sendsUnchecked: saved.preflightCheckEnabled === false,
     backendWorked: backendEverWorked(saved)
   };
+}
+function nothingInstalled(facts) {
+  return !facts.hasBackend && !facts.backendDir.trim() && !facts.backendWorked;
 }
 function backendNeverSetUp(facts) {
   return facts.liteEnabled && !facts.hasBackend && !facts.backendDir.trim() && !facts.sendsUnchecked && !facts.backendWorked;
@@ -15688,7 +15843,8 @@ function describeTurnedAway(inputs, mode, options = {}) {
   if (mode === "info-only") away.infoOnly = true;
   if (mode === "transcript-only") away.modelFree = true;
   if (!away.local && urls.length > 0 && !urls.some(backendTakesLink)) {
-    if (options.pagesUnread && mode !== "info-only" && urls.every(isArticleLink)) away.page = true;
+    if (options.pagesUnread && mode !== "info-only" && urls.every((url) => isArticleLink(url)))
+      away.page = true;
     else away.unsupported = true;
   }
   return away;
@@ -15719,6 +15875,21 @@ function withoutCaptured(away, url) {
   if (urls.length === away.urls.length) return away;
   if (urls.length === 0 && away.files.length === 0) return null;
   return { ...away, urls, count: Math.max(1, away.count - (away.urls.length - urls.length)) };
+}
+function pastePlan(away) {
+  if (away.urls.length > 0 && !away.local) {
+    const rest = away.urls.slice(1);
+    return {
+      link: away.urls[0],
+      rest: rest.length > 0 ? { ...away, urls: rest, count: rest.length, heldBack: true } : null,
+      clearFiles: false
+    };
+  }
+  return { link: null, rest: null, clearFiles: true };
+}
+function awayAfterSubmit(away, submittedUrls) {
+  if (!away?.heldBack) return null;
+  return submittedUrls.reduce((left, url) => withoutCaptured(left, url), away);
 }
 function localFilesField(away) {
   return [...new Set(away?.files ?? [])].join(", ");
@@ -15784,8 +15955,15 @@ function decodeSubtitleBytes(input) {
   let text2 = null;
   if (bytes[0] === 255 && bytes[1] === 254) text2 = decodeWith("utf-16le", bytes, false);
   else if (bytes[0] === 254 && bytes[1] === 255) text2 = decodeWith("utf-16be", bytes, false);
-  text2 ?? (text2 = decodeWith("utf-8", bytes, true) ?? decodeWith("shift_jis", bytes, true) ?? decodeWith("gb18030", bytes, false) ?? decodeWith("utf-8", bytes, false) ?? "");
+  text2 ?? (text2 = decodeWith("utf-8", bytes, true) ?? legacyText(decodeWith("shift_jis", bytes, true), decodeWith("gb18030", bytes, true)) ?? decodeWith("gb18030", bytes, false) ?? decodeWith("utf-8", bytes, false) ?? "");
   return normalizeSubtitleText(text2);
+}
+function legacyText(sjis, gb) {
+  if (sjis === null) return gb;
+  if (gb === null) return sjis;
+  const kana = (sjis.match(/[\u3040-\u30ff]/g) ?? []).length;
+  const halfWidth = (sjis.match(/[\uff61-\uff9f]/g) ?? []).length;
+  return kana > halfWidth ? sjis : gb;
 }
 function normalizeSubtitleText(text2) {
   const body = text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2;
@@ -17287,6 +17465,9 @@ var import_obsidian12 = require("obsidian");
 // core/ModelSettings.ts
 var DEFAULT_AI_SLOT = { provider: "anthropic", model: "claude-sonnet-5-5" };
 var FIRST_KEYED = ["anthropic", "openai", "gemini", "deepseek"];
+function modelChosen(slot) {
+  return !!slot.model?.trim() || !!getProvider(slot.provider)?.localAgent;
+}
 function balancedModel(provider) {
   const p = getProvider(provider);
   return p ? defaultModel(p, "balanced") : "";
@@ -17557,16 +17738,28 @@ function buttonLabel(action) {
 }
 function pasteTranscript(container, ctx, away) {
   const view = container.closest(".video-summary-view");
-  if (away.urls.length > 0 && !away.local) {
+  const plan = pastePlan(away);
+  const input = view?.querySelector("textarea.vs-input");
+  if (plan.link) {
+    ctx.state.inputDraft = plan.link;
+    if (input) input.value = plan.link;
     ctx.state.advancedOpen = true;
     ctx.state.pasteFromCard = true;
+    ctx.plugin.jobs.setTurnedAway(plan.rest);
     ctx.renderAll();
     view?.querySelector(".vs-transcript-input")?.focus();
     return;
   }
-  const input = view?.querySelector("textarea.vs-input");
-  input?.focus();
-  input?.select();
+  if (plan.clearFiles) {
+    ctx.state.localFileDraft = "";
+    const field = view?.querySelector(".vs-local-file-input");
+    if (field) field.value = "";
+    ctx.plugin.jobs.setTurnedAway(plan.rest);
+    ctx.renderAll();
+  }
+  const box = view?.querySelector("textarea.vs-input");
+  box?.focus();
+  box?.select();
 }
 function renderModelWait(card, ctx) {
   const row = card.createDiv({
@@ -18055,7 +18248,7 @@ var _BackendHealthModal = class _BackendHealthModal extends import_obsidian15.Mo
     const reason = snapshot.status === "starting" ? snapshot.step || "" : snapshot.status === "offline" ? faultReason(diagnosis, endpoint) : "";
     if (reason) head.createSpan({ cls: "vs-health-reason", text: reason });
     const serviceDown = diagnosis?.fault === "unreachable" || diagnosis?.fault === "timeout";
-    const neverSetUp = this.plugin.jobService.backendNeverSetUp();
+    const neverSetUp = this.plugin.jobService.nothingInstalled();
     const step2 = neverSetUp ? tr(
       "\u8FD8\u6CA1\u88C5\u540E\u7AEF\u3002\u6709\u5B57\u5E55\u7684 YouTube\u3001B \u7AD9\u89C6\u9891\u548C\u7C98\u8D34\u7684\u6587\u7A3F\u4E0D\u7528\u540E\u7AEF\uFF0C\u9009\u597D\u603B\u7ED3\u6A21\u578B\u5C31\u80FD\u5904\u7406\uFF1B\u522B\u7684\u89C6\u9891\u548C\u672C\u5730\u6587\u4EF6\u8981\u5148\u5728\u8BBE\u7F6E\u91CC\u88C5\u540E\u7AEF\u3002",
       "No backend is installed. YouTube and Bilibili videos with captions and pasted transcripts need none: choose a summary model and they run. Other videos and local files need the backend, set up in Settings.",
@@ -18934,7 +19127,7 @@ function renderAdvanced(container, ctx, mainInput) {
     cls: "vs-field-label"
   });
   const localFile = localRow.createEl("input", {
-    cls: "vs-field-input",
+    cls: "vs-field-input vs-local-file-input",
     attr: {
       type: "text",
       placeholder: tr(
@@ -20283,7 +20476,7 @@ function renderRow(listEl, ctx, entry, observer) {
   const body = row.createDiv({ cls: "vs-row-body" });
   body.createDiv({ text: entry.basename, cls: "vs-row-title" });
   const sub = body.createDiv({ cls: "vs-row-sub" });
-  platformText(sub, entry.platform, platformLabel(entry.platform));
+  platformText(sub, entry.platform, entrySourceLabel(entry));
   sub.createSpan({ text: formatRelative(entry.mtime) });
   body.addEventListener(
     "click",
@@ -23623,7 +23816,7 @@ function transcriptRetryInput(input, transcript) {
     localFile: void 0,
     localFiles: void 0,
     sourceUrl: input.url || input.sourceUrl,
-    transcript: transcript.trim()
+    transcript: tidyPlayerTranscript(transcript).trim()
   };
 }
 var JobStore = class {
@@ -26079,6 +26272,10 @@ var JobService = class {
   backendNeverSetUp() {
     return backendNeverSetUp(setupFactsOf(this.plugin.settings, this.plugin.hasBackend()));
   }
+  /** No backend on this computer to start or check (see nothingInstalled). */
+  nothingInstalled() {
+    return nothingInstalled(setupFactsOf(this.plugin.settings, this.plugin.hasBackend()));
+  }
   /** How many items of the last submit went without the question the person typed. */
   unaskedQuestions() {
     return this.unasked;
@@ -26099,7 +26296,12 @@ var JobService = class {
         jsonCreated += 1;
       }
     }
-    this.store.setTurnedAway(null);
+    this.store.setTurnedAway(
+      awayAfterSubmit(
+        this.store.turnedAway(),
+        runnableDrafts.flatMap((draft) => draft.input.url ? [draft.input.url] : [])
+      )
+    );
     if (runnableDrafts.length === 0) return jsonCreated;
     await this.readArticles(runnableDrafts, options.mode);
     let decisions = runnableDrafts.map(
@@ -26774,8 +26976,9 @@ ${buildInsertionContent(result)}`
   async readArticles(drafts, mode) {
     if (mode === "info-only" || this.plugin.settings.liteTierEnabled === false) return;
     if (!this.plugin.liteReady()) return;
+    const videoSitesAsPages = !this.backendNeverSetUp();
     const pages = drafts.filter(
-      (draft) => isArticleLink(draft.input.url) && !draft.input.transcript?.trim() && !draft.input.localFile && !draft.input.localFiles?.length
+      (draft) => isArticleLink(draft.input.url, { videoSitesAsPages }) && !draft.input.transcript?.trim() && !draft.input.localFile && !draft.input.localFiles?.length
     );
     if (pages.length === 0) return;
     const notice = new import_obsidian26.Notice(
@@ -26819,7 +27022,7 @@ ${buildInsertionContent(result)}`
    * and offers Start backend when the backend is off.
    */
   async waitForBackendOrExplain(inputs, mode) {
-    if (this.plugin.hasBackend() || this.plugin.settings.liteTierEnabled === false) {
+    if (!this.backendNeverSetUp()) {
       const liteReady = this.plugin.liteReady();
       const fromPage = inputs.some((input) => linkWantsPageCapture(input, liteReady, mode));
       await this.plugin.backend.readyOrHold(fromPage);
@@ -26917,7 +27120,8 @@ ${buildInsertionContent(result)}`
       return await runLiteJob(
         {
           chat: kitChat(this.plugin.ai, slot, aiLang()),
-          model: slot.model,
+          // A CLI left to pick its own model is named by the CLI.
+          model: slot.model || slot.provider,
           noteStyle: editableText(settings, "noteStyle"),
           images,
           selfTestQuestions: settings.learningSelfTestQuestions === true
@@ -27666,8 +27870,15 @@ function bundledImageVersion(image) {
 function isBundledImage(image) {
   return /(?:^|\/)video-summary-backend(?::|@|$)/.test(image || "");
 }
+var MANAGED_COMPOSE_MARK = "# Written by the Video Summary plugin.";
+function composeWritable(compose) {
+  return compose === null || compose.trimStart().startsWith(MANAGED_COMPOSE_MARK);
+}
+function folderOwnedByPlugin(folder) {
+  return folder.hasInstallScript && composeWritable(folder.compose);
+}
 function managedCompose(pluginVersion) {
-  return `# Written by the Video Summary plugin. Settings are in .env next to this file.
+  return `${MANAGED_COMPOSE_MARK} Settings are in .env next to this file.
 name: \${VS_PROJECT:-video-summary}
 
 services:
@@ -27897,6 +28108,14 @@ var BackendInstaller = class {
   backendDir() {
     return (this.plugin.settings.backendDirPath || "").trim() || joinPath(homeFolder(), "video-summary-backend");
   }
+  /** The backend folder was written by this installer, not brought by the person (see folderOwnedByPlugin). */
+  folderOwnedByPlugin() {
+    const dir = this.backendDir();
+    return folderOwnedByPlugin({
+      compose: readTextOutsideVault(joinPath(dir, "compose.yaml")),
+      hasInstallScript: pathExists(joinPath(dir, INSTALL_SCRIPT_NAME))
+    });
+  }
   async refreshFacts() {
     const endpoint = this.plugin.backend.endpoint();
     const port = this.plugin.hasBackend() && this.plugin.backend.canStart() ? endpointPort(endpoint) : 0;
@@ -28097,6 +28316,14 @@ var BackendInstaller = class {
   async writeBackendFolder(update) {
     const dir = this.backendDir();
     const { settings, manifest } = this.plugin;
+    if (!pathExists(joinPath(dir, "Dockerfile")) && !composeWritable(readTextOutsideVault(joinPath(dir, "compose.yaml")))) {
+      throw new Error(
+        tr(
+          `${dir} \u91CC\u5DF2\u7ECF\u6709\u4E00\u4EFD\u4E0D\u662F\u63D2\u4EF6\u5199\u7684 compose.yaml\uFF0C\u6CA1\u6709\u6539\u52A8\u5B83\uFF0C\u4E5F\u6CA1\u6709\u6539\u8FDE\u63A5\u3002\u8981\u7528\u63D2\u4EF6\u88C5\u7684\u540E\u7AEF\uFF0C\u5728\u201C\u9AD8\u7EA7\u201D\u91CC\u6362\u4E00\u4E2A\u7A7A\u6587\u4EF6\u5939\u518D\u88C5\u3002`,
+          `${dir} already has a compose.yaml the plugin did not write. Nothing in it was changed, and neither was the connection. To use the backend the plugin installs, choose an empty folder under Advanced and install again.`
+        )
+      );
+    }
     const existingEnv = readTextOutsideVault(joinPath(dir, ".env"));
     let port = BACKEND_DEFAULT_PORT;
     if (!/^\s*VS_PORT=\d+/m.test(existingEnv ?? "")) {
@@ -28619,7 +28846,8 @@ function drawBackend(root, host, redraw) {
     backendDirPath: (plugin.settings.backendDirPath || "").trim(),
     docker: facts?.docker,
     hasContainer: !!facts?.container,
-    backendWorked: backendEverWorked(plugin.settings)
+    backendWorked: backendEverWorked(plugin.settings),
+    folderOwnedByPlugin: installer.folderOwnedByPlugin()
   });
   if (!plugin.hasBackend() && installer.supported() || unfinished) {
     drawFirstRun(root, host, redraw);
@@ -34635,7 +34863,7 @@ Suggestion: ${result.hint}`) : "";
   /** The light tier can make notes now: it is on and a summary model and key are set. */
   liteReady() {
     if (this.settings.liteTierEnabled === false) return false;
-    return !!this.settings.ai.model && !!this.ai?.hasKey(this.settings.ai);
+    return modelChosen(this.settings.ai) && !!this.ai?.hasKey(this.settings.ai);
   }
   hasBackend() {
     const profile = this.getActiveWebhookProfile();
