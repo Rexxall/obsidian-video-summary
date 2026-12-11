@@ -298,3 +298,14 @@ void test('an empty reply is a failed answer, not “the video does not answer t
   assert.equal(none.failed, undefined);
   assert.equal(none.unanswered, 'It never says.');
 });
+
+void test('one long untimed transcript still reaches the question, cut to the budget', () => {
+  // Re-review 2026-12-11: 84,005 characters with no spaces and no times sent no passage at all.
+  const text = `${'这是一段很长的中文讲稿没有空格也没有时间'.repeat(4200)}结论是早睡。`;
+  const segments: LiteSegment[] = [{ id: 's0', start: null, end: null, text }];
+  const picked = passagesForQuestion(segments, 'What is the conclusion?', 12_000);
+  assert.ok(picked.length > 0);
+  const size = picked.reduce((sum, segment) => sum + segment.text.length + 20, 0);
+  assert.ok(size <= 12_000 && size > 6_000, `size ${size}`);
+  assert.ok(picked.at(-1)?.text.endsWith('结论是早睡。'), 'the ending is kept');
+});

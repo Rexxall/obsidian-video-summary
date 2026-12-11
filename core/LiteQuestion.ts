@@ -152,6 +152,17 @@ export function passagesForQuestion(
 ): LiteSegment[] {
   const size = (segment: LiteSegment) => segment.text.length + 20;
   if (segments.reduce((sum, segment) => sum + size(segment), 0) <= budget) return segments;
+  // A passage longer than an eighth of the budget (an untimed transcript is one passage) is cut
+  // into pieces that keep its id, so the choice below can take parts of it.
+  const piece = Math.max(200, Math.floor(budget / 8));
+  segments = segments.flatMap((segment) => {
+    if (segment.text.length <= piece) return [segment];
+    const parts: LiteSegment[] = [];
+    for (let at = 0; at < segment.text.length; at += piece) {
+      parts.push({ ...segment, text: segment.text.slice(at, at + piece) });
+    }
+    return parts;
+  });
   const wanted = terms(question);
   const scored = segments
     .map((segment, index) => {
