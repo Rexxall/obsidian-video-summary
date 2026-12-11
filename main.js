@@ -28888,7 +28888,7 @@ function renderAiSettings(containerEl, o) {
         if (wasManual) draw();
       });
     });
-    if (showManual || rows.length === 0) {
+    if (showManual) {
       modelRow.addText((t) => {
         t.setPlaceholder(s.manualPh).setValue(slot.model ?? "");
         t.inputEl.addClass("rak-manual");
