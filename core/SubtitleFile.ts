@@ -196,7 +196,8 @@ function wordLinesFrom(
     }
     return { lines, all: true };
   }
-  for (let end = text.length; end >= 0; ) {
+  // end > 0: lastIndexOf with a negative start would find a break at 0 again, forever.
+  for (let end = text.length; end > 0; ) {
     const start = text.lastIndexOf('\n', end - 1);
     const line = text.slice(start + 1, end).trim();
     if (wordLine(line)) {

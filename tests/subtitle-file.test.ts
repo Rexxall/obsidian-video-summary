@@ -361,3 +361,13 @@ void test('two subtitle files that open with the same greeting are still told ap
   assert.equal(keepsSubtitleText(a, b), false);
   assert.equal(keepsSubtitleText(a, `${a}\n`), true);
 });
+
+void test('a field that starts with a line break does not hang the check', () => {
+  // Third review 2026-12-11: lastIndexOf('\n', -1) found index 0 again and looped forever.
+  const long = Array.from(
+    { length: 10 },
+    (_, i) => `${i + 1}\n00:00:0${i},000 --> 00:00:0${i},500\nline ${i}`,
+  ).join('\n\n');
+  assert.equal(keepsSubtitleText(long, '\nhello'), false);
+  assert.equal(keepsSubtitleText(long, '\n'), false);
+});
