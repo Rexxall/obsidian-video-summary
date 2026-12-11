@@ -877,3 +877,21 @@ test('two videos sent before the vault name is saved both go once it is saved', 
   );
   assert.ok(!local.pending_send);
 });
+
+test('the shortcut sends the tab it was pressed on, even when another tab is in front by then', async () => {
+  // Re-review 2026-12-11: B's link with A's captions after switching tabs right after ⌘⇧S.
+  const a = { id: 3, url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', title: 'A' };
+  const b = { id: 4, url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb', title: 'B' };
+  let opened = 0;
+  const { listeners, local } = loadBackground({
+    sync: { sendCaptions: false, quickAction: 'process-via-plugin' },
+    tabs: { query: async () => [b], create: async () => ({}), update: async () => ({}) },
+    openPopup: async () => {
+      opened += 1;
+    },
+  });
+  listeners.command('capture_current_video', a);
+  for (let i = 0; i < 50 && opened === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.match(local.pending_send.items[0].url, /aaaaaaaaaaa/);
+  assert.equal(local.pending_send.items[0].title, 'A');
+});

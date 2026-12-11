@@ -772,8 +772,9 @@ function youTubeCoverSize(covers) {
 /** Operations that put the video into Obsidian, where the captions can be used. */
 const CAPTION_OPERATIONS = ['create-pending-note', 'process-via-plugin', 'create-pending-rest'];
 
-async function getCurrentTabCapture() {
-  const tab = await getCurrentTab();
+/** The given tab (where a shortcut was pressed), else the one in front now. */
+async function getCurrentTabCapture(pressedOn = null) {
+  const tab = pressedOn?.url ? pressedOn : await getCurrentTab();
   if (!tab || !tab.url) return null;
   const timestamp = await getTimestamp(tab.id);
   return normalizeCaptureItem({
@@ -1376,7 +1377,8 @@ async function runQuickAction(tab, info, access = Promise.resolve(false)) {
   const settings = await getSettings();
   // A right-clicked thumbnail sends its own video, its captions read in a background tab.
   const linked = await linkedVideoCapture(info, tab);
-  const capture = linked || (await getCurrentTabCapture());
+  // The tab the shortcut or menu was used on, so its link and its captions belong together.
+  const capture = linked || (await getCurrentTabCapture(tab));
   if (!capture) throw new Error('No current tab to capture.');
   // A YouTube or Bilibili page that is not a video (home, a channel, search) has nothing to send.
   if (!linked && /(^|\.)(youtube\.com|bilibili\.com)$/i.test(safeHost(capture.url))) {
@@ -1483,11 +1485,11 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === 'capture-current') {
       await runQuickAction(tab, info, access);
     } else if (info.menuItemId === 'append-current') {
-      const capture = await getCurrentTabCapture();
+      const capture = await getCurrentTabCapture(tab);
       await transferMany([capture], 'append-link');
       await showToast(tab.id, t('toastAppended', [], 'Appended to your list'));
     } else if (info.menuItemId === 'queue-current') {
-      const capture = await getCurrentTabCapture();
+      const capture = await getCurrentTabCapture(tab);
       const result = await addToQueue(capture);
       await showToast(tab.id, queuedToast(result));
     } else if (info.menuItemId === 'queue-link' && info.linkUrl) {
@@ -1506,19 +1508,20 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   );
 });
 
-chrome.commands.onCommand.addListener((command) => {
+chrome.commands.onCommand.addListener((command, pressedOn) => {
   let tab = null;
   (async () => {
-    tab = await getCurrentTab();
+    // Chrome passes the tab the shortcut was pressed on; the front tab may have changed since.
+    tab = pressedOn?.url ? pressedOn : await getCurrentTab();
     if (!tab) return;
     if (command === 'capture_current_video') {
       await runQuickAction(tab);
     } else if (command === 'append_current_video') {
-      const capture = await getCurrentTabCapture();
+      const capture = await getCurrentTabCapture(tab);
       await transferMany([capture], 'append-link');
       await showToast(tab.id, t('toastAppended', [], 'Appended to your list'));
     } else if (command === 'queue_current_video') {
-      const capture = await getCurrentTabCapture();
+      const capture = await getCurrentTabCapture(tab);
       const result = await addToQueue(capture);
       await localSet({ target_tab: 'queue' });
       await showToast(tab.id, queuedToast(result));
