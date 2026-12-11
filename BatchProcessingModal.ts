@@ -611,7 +611,7 @@ export class BatchProcessingModal extends Modal {
           text: tr(
             `${item.platform === 'youtube' ? '频道' : 'UP主'}: ${item.author || '未知'}`,
             `${item.platform === 'youtube' ? 'Channel' : 'Uploader'}: ${item.author || 'unknown'}`,
-            `投稿元（${item.platform === 'youtube' ? 'Channel' : 'Uploader'}）：${item.author || 'unknown'}`,
+            `${item.platform === 'youtube' ? 'チャンネル' : '投稿者'}：${item.author || '不明'}`,
           ),
           cls: 'playlist-item-author',
         });
