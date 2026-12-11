@@ -102,7 +102,8 @@ export class BackendControl {
   async readyOrHold(fromPage = false): Promise<boolean> {
     if (!this.preflightOn()) return true;
     const diagnosis = await this.freshDiagnosis();
-    if (diagnosis.ok) return true;
+    // The check may have been turned off while it ran: then nothing is held.
+    if (diagnosis.ok || !this.preflightOn()) return true;
     this.plugin.jobs.setHeld(true);
     const snapshot = this.monitor.snapshot();
     if (snapshot.status === 'starting') {

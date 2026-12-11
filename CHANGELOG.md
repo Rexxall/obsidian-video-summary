@@ -41,8 +41,7 @@ All notable changes to this project are documented here.
 - **One manual transcript, one video:** with several links or episodes and a transcript in **Manual transcript**, Start says so and starts nothing, instead of writing every note from the same words.
 - **Two links turned away, one transcript:** **Paste a transcript** keeps one link in the box and the others on the card, so each transcript goes to its own video. For a local file it clears the file field, so the pasted transcript is what runs.
 - **Open the example note** is a command, so the example stays reachable after the first job.
-- **A Claude Code, Codex or Antigravity program that cannot be found** no longer counts as a ready model, so jobs wait for a model instead of starting and failing.
-- **Turning off Check before processing** releases jobs it was holding.
+- **Turning off Check before processing** releases jobs it was holding (not while the backend restarts with new settings).
 - **Reprocessing a note from its saved record** removes the `question` property together with the plugin's answer block it replaces; a `question` property of your own stays, on re-run copies too.
 - **Importing a course** matches existing notes only among video notes, so a diary or reading list that mentions a video no longer takes course properties.
 - Browser extension 0.11.0.
