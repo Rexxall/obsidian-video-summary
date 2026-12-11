@@ -2439,10 +2439,19 @@ export default class VideoSummaryPlugin extends Plugin {
 
   /** Open (or create) the demo note: a real processed result, made without any backend. */
   async openDemoNote() {
-    const path = demoNotePath(
-      (name) => this.app.vault.getAbstractFileByPath(name) instanceof TFile,
-    );
-    let file = this.app.vault.getAbstractFileByPath(path);
+    // An example moved into a folder is still the example: it is found by its name, and only a
+    // video demo note counts.
+    const byName = (name: string) =>
+      this.app.vault
+        .getMarkdownFiles()
+        .find(
+          (candidate) =>
+            candidate.name === name &&
+            this.app.metadataCache.getFileCache(candidate)?.frontmatter?.video_summary_demo ===
+              true,
+        ) ?? this.app.vault.getAbstractFileByPath(name);
+    const path = demoNotePath((name) => byName(name) instanceof TFile);
+    let file = byName(path);
     if (!(file instanceof TFile)) {
       const created = await this.app.vault.create(path, demoNoteContent());
       const cssClass = this.settings.noteCssClass ?? '';
