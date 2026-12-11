@@ -30,6 +30,7 @@ import { syncCourseIndexAtomic } from './core/CourseIndexWriter';
 import { fire } from './utils/fire';
 import { errorMessage } from './utils/errors';
 import { tr } from './utils/i18n';
+import { VideoUtils } from './utils/VideoUtils';
 import { playlistItemStatus } from './core/PlaylistStatus';
 export class BatchProcessingModal extends Modal {
   private plugin: VideoSummaryPlugin;
@@ -1197,11 +1198,16 @@ export class BatchProcessingModal extends Modal {
       if (existingCourseId && existingCourseId !== courseId) continue;
       let link = '';
       if (typeof cached?.link === 'string') link = cached.link.trim();
-      // Only a video note's text is searched for its link: a diary or a reading list that mentions
-      // the video is not the video's note and must not take course properties.
-      if (!link && cached?.video_summary !== true) continue;
+      // Only a video note counts (any of the markers the library knows, read from the text when
+      // the cache has not read the note yet): a diary or a reading list that mentions or links the
+      // video is not the video's note and must not take course properties.
+      let content: string | null = null;
+      const isVideo = cached
+        ? VideoUtils.isVideoNoteFromFrontmatter(cached)
+        : VideoUtils.isVideoNote((content = await this.app.vault.cachedRead(file)));
+      if (!isVideo) continue;
       if (!link) {
-        const content = await this.app.vault.cachedRead(file);
+        content ??= await this.app.vault.cachedRead(file);
         link = this.noteProcessor.extractVideoUrl(content) || '';
       }
       if (!link) continue;
