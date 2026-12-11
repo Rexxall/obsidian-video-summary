@@ -727,8 +727,9 @@ test('without a vault name the send waits and goes as soon as the name is saved'
   assert.equal(sent.results.length, 1);
   assert.match(sent.results[0].error, /active tab/);
   assert.notEqual(sent.results[0].needsVault, true);
-  assert.ok(!local.pending_send);
-  assert.equal((await send({ type: 'GET_STATE' })).pending, null);
+  // That send failed, so the video keeps waiting with what was read, for the next try.
+  assert.equal(local.pending_send.items.length, 1);
+  assert.equal((await send({ type: 'GET_STATE' })).pending.count, 1);
 });
 
 test('a waiting send expires after half an hour', async () => {
@@ -900,7 +901,38 @@ test('two videos sent before the vault name is saved both go once it is saved', 
     sent.results.map((result) => result.operation).join(' '),
     'process-via-plugin create-pending-note',
   );
+  // The test browser cannot open the obsidian:// link, so both stay waiting, each with its action.
+  assert.equal(
+    local.pending_send.items.map((item) => item.pendingOperation).join(' '),
+    'process-via-plugin create-pending-note',
+  );
+});
+
+test('a send that worked leaves nothing waiting', async () => {
+  const fetchImpl = async () => ({ ok: true, status: 202, text: async () => '{"ok":true}' });
+  const item = { url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'A talk' };
+  const { send, local } = loadBackground({
+    sync: { vaultName: 'V', sendInBackground: true },
+    local: {
+      obsidianBridge: `vsb1.27183.${'c'.repeat(48)}`,
+      pending_send: { operation: 'process-via-plugin', items: [item], at: Date.now() },
+    },
+    fetchImpl,
+  });
+  await send({ type: 'SEND_PENDING' });
   assert.ok(!local.pending_send);
+});
+
+test('two sends at the same moment both wait', async () => {
+  // Re-review 2026-12-11: overlapping sends kept only B.
+  const { send, local } = loadBackground({ sync: { sendCaptions: false } });
+  const a = { url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', title: 'A' };
+  const b = { url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb', title: 'B' };
+  await Promise.all([
+    send({ type: 'TRANSFER_ITEMS', items: [a], operation: 'process-via-plugin' }),
+    send({ type: 'TRANSFER_ITEMS', items: [b], operation: 'process-via-plugin' }),
+  ]);
+  assert.equal(local.pending_send.items.length, 2);
 });
 
 test('the shortcut sends the tab it was pressed on, even when another tab is in front by then', async () => {

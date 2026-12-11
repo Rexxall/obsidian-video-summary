@@ -129,7 +129,19 @@ const PENDING_TTL_MS = 30 * 60 * 1000;
  * Adds to the waiting send instead of replacing it: each video keeps the operation it was sent
  * with, and a video sent again replaces only its own earlier entry.
  */
-async function savePending(operation, items) {
+// Two sends at once would each read the waiting list and write back their own copy: one at a time.
+let pendingLock = Promise.resolve();
+function withPendingLock(work) {
+  const run = pendingLock.then(work, work);
+  pendingLock = run.catch(() => undefined);
+  return run;
+}
+
+function savePending(operation, items) {
+  return withPendingLock(() => savePendingNow(operation, items));
+}
+
+async function savePendingNow(operation, items) {
   const current = await getPending();
   const key = (item) => U.cleanVideoUrl(item?.url || '', { keepTimestamp: false });
   const incoming = items.map((item) => ({ ...item, pendingOperation: operation }));
@@ -154,15 +166,26 @@ async function getPending() {
 }
 
 async function sendPending() {
-  const pending = await getPending();
+  const pending = await withPendingLock(async () => {
+    const current = await getPending();
+    if (current) await chrome.storage.local.remove(PENDING_KEY);
+    return current;
+  });
   if (!pending) return [];
-  await chrome.storage.local.remove(PENDING_KEY);
-  // In the order they were pressed, each with its own operation.
+  // In the order they were pressed, each with its own operation. One that fails for another
+  // reason than the vault name (which waits again by itself) keeps waiting, captions and all.
   const results = [];
+  const failed = [];
   for (const entry of pending.items) {
     const { pendingOperation, ...item } = entry;
-    results.push(...(await transferMany([item], pendingOperation || pending.operation)));
+    const operation = pendingOperation || pending.operation;
+    const sent = await transferMany([item], operation);
+    results.push(...sent);
+    if (sent.some((result) => result.status === 'error' && !result.needsVault)) {
+      failed.push({ operation, item });
+    }
   }
+  for (const { operation, item } of failed) await savePending(operation, [item]);
   return results;
 }
 
