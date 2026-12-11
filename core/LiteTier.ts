@@ -1,3 +1,4 @@
+import { fixedTemperature } from '../vendor/rex-ai-kit/index';
 /**
  * The light tier: a transcript becomes a note by calling the person's own
  * model directly, with no backend. Same prompt (v5) and the same
@@ -149,14 +150,13 @@ export function parseCondensed(text: string, known: Map<string, LiteSegment>): L
   return out;
 }
 
-/** OpenAI reasoning models (o-series, gpt-5 and later); keep in step with backend/init/configure.mjs. */
+/**
+ * OpenAI reasoning models (o-series, gpt-5 and later) and Claude 5 and later, which reject
+ * `temperature`: the AI kit's own rule, so the two cannot drift apart. Keep in step with
+ * backend/init/configure.mjs.
+ */
 export function isReasoningModel(model: string | undefined): boolean {
-  const name = (model ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/^(openai|anthropic)\//, '');
-  // Claude 5 and later reject `temperature` like OpenAI's reasoning models do.
-  return /^(o\d|gpt-([5-9]|\d{2,})|claude-[a-z]+-([5-9]|\d{2,}))/.test(name);
+  return fixedTemperature(model ?? '');
 }
 
 /**
