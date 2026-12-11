@@ -313,3 +313,13 @@ void test('local media files still stay with the backend in the light tier', () 
     why: 'local',
   });
 });
+
+void test('GBK bytes that also read as Shift_JIS come out as Chinese', () => {
+  // Review 2026-12-11 #5: “中文” in GBK is D6 D0 CE C4, which Shift_JIS reads as ﾖﾐﾎﾄ.
+  assert.equal(decodeSubtitleBytes(new Uint8Array([0xd6, 0xd0, 0xce, 0xc4])), '中文');
+  // Japanese in Shift_JIS still reads as Japanese: 朝の散歩 = 92 A9 82 CC 8E 55 95 E0.
+  assert.equal(
+    decodeSubtitleBytes(new Uint8Array([0x92, 0xa9, 0x82, 0xcc, 0x8e, 0x55, 0x95, 0xe0])),
+    '朝の散歩',
+  );
+});

@@ -40,7 +40,7 @@ function decodeWith(label: string, bytes: Uint8Array, fatal: boolean): string | 
 /**
  * The file's text. UTF-8 and UTF-16 (with a byte-order mark) first; otherwise the two legacy
  * encodings subtitle tools still write: Shift_JIS (older Japanese tools) and GB18030/GBK (Chinese).
- * Shift_JIS is tried strictly before GB18030, which accepts almost any bytes.
+ * Many GBK bytes are valid Shift_JIS too (“中文” reads as ﾖﾐﾎﾄ); see legacyText.
  */
 export function decodeSubtitleBytes(input: ArrayBuffer | Uint8Array): string {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -49,11 +49,23 @@ export function decodeSubtitleBytes(input: ArrayBuffer | Uint8Array): string {
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) text = decodeWith('utf-16be', bytes, false);
   text ??=
     decodeWith('utf-8', bytes, true) ??
-    decodeWith('shift_jis', bytes, true) ??
+    legacyText(decodeWith('shift_jis', bytes, true), decodeWith('gb18030', bytes, true)) ??
     decodeWith('gb18030', bytes, false) ??
     decodeWith('utf-8', bytes, false) ??
     '';
   return normalizeSubtitleText(text);
+}
+
+/**
+ * Japanese text has kana. Shift_JIS read from GBK bytes mostly gives half-width katakana and no
+ * hiragana, so Shift_JIS is taken only when it has more full-width kana than half-width ones.
+ */
+function legacyText(sjis: string | null, gb: string | null): string | null {
+  if (sjis === null) return gb;
+  if (gb === null) return sjis;
+  const kana = (sjis.match(/[\u3040-\u30ff]/g) ?? []).length;
+  const halfWidth = (sjis.match(/[\uff61-\uff9f]/g) ?? []).length;
+  return kana > halfWidth ? sjis : gb;
 }
 
 /** Drops the byte-order mark and NUL bytes and turns CRLF / CR line ends into LF. */
