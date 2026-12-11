@@ -190,7 +190,11 @@ async function sendPending() {
 }
 
 /** A video that went out another way (the pairing code, a retry) no longer waits. */
-async function forgetPending(url) {
+function forgetPending(url) {
+  return withPendingLock(() => forgetPendingNow(url));
+}
+
+async function forgetPendingNow(url) {
   const pending = (await localGet([PENDING_KEY]))[PENDING_KEY];
   if (!pending || !Array.isArray(pending.items)) return;
   const target = U.cleanVideoUrl(url || '', { keepTimestamp: false });
