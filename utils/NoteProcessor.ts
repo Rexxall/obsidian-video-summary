@@ -360,7 +360,9 @@ export class NoteProcessor {
     displayText: string,
   ): Promise<void> {
     const content = await this.vault.read(file);
-    const { fm, body } = this.propertiesForWrite(content);
+    const { fm, body, unreadable } = this.parseFrontmatter(content);
+    // Properties that cannot be read are left alone; the job reports what went wrong.
+    if (unreadable) return;
     writePluginStatus(fm, state, displayText, this.prefs().successText);
     if (state === 'success' && this.prefs().readingView) markReadingView(fm);
     const newContent = this.buildContent(fm, body);
@@ -372,7 +374,9 @@ export class NoteProcessor {
 
   async setProcessingError(file: TFile, error: unknown): Promise<void> {
     const content = await this.vault.read(file);
-    const { fm, body } = this.propertiesForWrite(content);
+    const { fm, body, unreadable } = this.parseFrontmatter(content);
+    // Properties that cannot be read are left alone; the job reports what went wrong.
+    if (unreadable) return;
     const errorMessage = this.normalizeErrorMessage(error);
     writePluginStatus(fm, 'error', 'error', this.prefs().successText);
     fm.processing_error = errorMessage;

@@ -5585,7 +5585,11 @@ class VideoSummarySettingTab extends PluginSettingTab {
             this.plugin.settings.preflightCheckEnabled = value;
             await this.plugin.saveSettings();
             // With the check off nothing holds jobs back: a queue held by it goes now.
-            if (!value && !this.plugin.installer?.restarting) this.plugin.jobs.setHeld(false);
+            // Not while the backend restarts with new settings: that hold ends when it is back.
+            const restarting =
+              this.plugin.installer?.restarting ||
+              this.plugin.backend.monitor.snapshot().status === 'starting';
+            if (!value && !restarting) this.plugin.jobs.setHeld(false);
           }),
       );
 
