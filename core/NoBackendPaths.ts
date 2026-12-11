@@ -54,7 +54,8 @@ export function backendEverWorked(saved: SavedSetupState): boolean {
  * Terminal step was cancelled, the download failed, or Obsidian restarted part way. Docker runs and
  * no container answers on the port, so the settings page offers Install and start again instead
  * of controls for a backend that does not exist. A backend that ever finished a job, Docker being
- * off (nothing can be seen), or someone's own container on the port all keep the installed view.
+ * off (nothing can be seen), someone's own container on the port, or a folder the installer did not
+ * write (their own compose.yaml) all keep the installed view.
  */
 export function installUnfinished(state: {
   installerFolder: string;
@@ -62,8 +63,11 @@ export function installUnfinished(state: {
   docker: 'missing' | 'stopped' | 'running' | undefined;
   hasContainer: boolean;
   backendWorked: boolean;
+  /** The folder holds the installer's own script and compose.yaml (see folderOwnedByPlugin). */
+  folderOwnedByPlugin: boolean;
 }): boolean {
   return (
+    state.folderOwnedByPlugin &&
     !!state.installerFolder &&
     state.backendDirPath === state.installerFolder &&
     state.docker === 'running' &&

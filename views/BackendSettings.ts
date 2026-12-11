@@ -178,6 +178,7 @@ function drawBackend(root: HTMLElement, host: BackendSettingsHost, redraw: () =>
       docker: facts?.docker,
       hasContainer: !!facts?.container,
       backendWorked: backendEverWorked(plugin.settings),
+      folderOwnedByPlugin: installer.folderOwnedByPlugin(),
     });
   if ((!plugin.hasBackend() && installer.supported()) || unfinished) {
     drawFirstRun(root, host, redraw);

@@ -429,6 +429,7 @@ void test('an install that never came up offers Install and start again', () => 
     docker: 'running' as const,
     hasContainer: false,
     backendWorked: false,
+    folderOwnedByPlugin: true,
   };
   assert.equal(installUnfinished(base), true);
   // A backend that ran, one answering on the port, Docker off or a folder of the person's own keep the installed view.
@@ -438,4 +439,18 @@ void test('an install that never came up offers Install and start again', () => 
   assert.equal(installUnfinished({ ...base, docker: undefined }), false);
   assert.equal(installUnfinished({ ...base, backendDirPath: '/elsewhere' }), false);
   assert.equal(installUnfinished({ ...base, backendDirPath: '' }), false);
+});
+
+void test('a backend folder of the person’s own is never taken for an unfinished install', () => {
+  // Review 2026-12-11 #1: /srv/my-compose with its own compose.yaml, container removed, no job yet.
+  const own = {
+    installerFolder: '/srv/my-compose',
+    backendDirPath: '/srv/my-compose',
+    docker: 'running' as const,
+    hasContainer: false,
+    backendWorked: false,
+    folderOwnedByPlugin: false,
+  };
+  assert.equal(installUnfinished(own), false);
+  assert.equal(installUnfinished({ ...own, folderOwnedByPlugin: true }), true);
 });

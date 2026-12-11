@@ -15,6 +15,8 @@ import {
   applyModelConfig,
   backendFacts,
   backendOutdated,
+  composeWritable,
+  folderOwnedByPlugin,
   connectionFor,
   installScript,
   managedCompose,
@@ -102,6 +104,15 @@ export class BackendInstaller {
       (this.plugin.settings.backendDirPath || '').trim() ||
       joinPath(homeFolder(), 'video-summary-backend')
     );
+  }
+
+  /** The backend folder was written by this installer, not brought by the person (see folderOwnedByPlugin). */
+  folderOwnedByPlugin(): boolean {
+    const dir = this.backendDir();
+    return folderOwnedByPlugin({
+      compose: readTextOutsideVault(joinPath(dir, 'compose.yaml')),
+      hasInstallScript: pathExists(joinPath(dir, INSTALL_SCRIPT_NAME)),
+    });
   }
 
   async refreshFacts(): Promise<BackendFacts> {
@@ -336,6 +347,18 @@ export class BackendInstaller {
   private async writeBackendFolder(update: boolean): Promise<{ token: string; port: number }> {
     const dir = this.backendDir();
     const { settings, manifest } = this.plugin;
+    // A folder with a compose.yaml of the person's own is theirs: nothing in it is written or replaced.
+    if (
+      !pathExists(joinPath(dir, 'Dockerfile')) &&
+      !composeWritable(readTextOutsideVault(joinPath(dir, 'compose.yaml')))
+    ) {
+      throw new Error(
+        tr(
+          `${dir} 里已经有一份不是插件写的 compose.yaml，没有改动它，也没有改连接。要用插件装的后端，在“高级”里换一个空文件夹再装。`,
+          `${dir} already has a compose.yaml the plugin did not write. Nothing in it was changed, and neither was the connection. To use the backend the plugin installs, choose an empty folder under Advanced and install again.`,
+        ),
+      );
+    }
     const existingEnv = readTextOutsideVault(joinPath(dir, '.env'));
     let port = BACKEND_DEFAULT_PORT;
     // Only a folder without a port of its own gets one picked: the first free one from 5678 up.

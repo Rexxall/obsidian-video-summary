@@ -9,6 +9,8 @@ import {
   applyModelConfig,
   backendOutdated,
   bundledImageVersion,
+  composeWritable,
+  folderOwnedByPlugin,
   connectionFor,
   installScript,
   isBundledImage,
@@ -287,4 +289,20 @@ void test('with keys managed in settings, key fixes point at settings, not at .e
   const fixed = withSettingsFixes(steps);
   assert.doesNotMatch(fixed[1].fix || '', /\.env|vs-backend/);
   assert.equal(fixed[2].fix, 'Update the backend.');
+});
+
+void test('only a folder the plugin wrote counts as the plugin’s', () => {
+  const ours = managedCompose('2.17.0');
+  assert.equal(folderOwnedByPlugin({ compose: ours, hasInstallScript: true }), true);
+  // Written before the download, then cancelled: the script is there, compose.yaml too.
+  assert.equal(folderOwnedByPlugin({ compose: null, hasInstallScript: true }), true);
+  // A compose.yaml of the person's own, with or without our script beside it.
+  const own = 'services:\n  n8n:\n    image: n8nio/n8n\n';
+  assert.equal(folderOwnedByPlugin({ compose: own, hasInstallScript: true }), false);
+  assert.equal(folderOwnedByPlugin({ compose: own, hasInstallScript: false }), false);
+  assert.equal(folderOwnedByPlugin({ compose: ours, hasInstallScript: false }), false);
+  // Install may write only where nothing of the person's would be replaced.
+  assert.equal(composeWritable(null), true);
+  assert.equal(composeWritable(ours), true);
+  assert.equal(composeWritable(own), false);
 });

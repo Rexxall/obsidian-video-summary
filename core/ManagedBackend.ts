@@ -37,8 +37,27 @@ export function isBundledImage(image: string): boolean {
  * compose.yaml for a backend folder the plugin writes. The same service as
  * backend/compose.yaml, without the build section: this folder has no Dockerfile.
  */
+/** The first line of every compose.yaml the plugin writes. */
+export const MANAGED_COMPOSE_MARK = '# Written by the Video Summary plugin.';
+
+/** A compose.yaml the plugin may replace: none yet, or one it wrote itself. */
+export function composeWritable(compose: string | null): boolean {
+  return compose === null || compose.trimStart().startsWith(MANAGED_COMPOSE_MARK);
+}
+
+/**
+ * The plugin's installer made this folder: its Terminal script is there and compose.yaml, if any,
+ * is the plugin's. A folder of the person's own (their compose.yaml, a start-script checkout) is not.
+ */
+export function folderOwnedByPlugin(folder: {
+  compose: string | null;
+  hasInstallScript: boolean;
+}): boolean {
+  return folder.hasInstallScript && composeWritable(folder.compose);
+}
+
 export function managedCompose(pluginVersion: string): string {
-  return `# Written by the Video Summary plugin. Settings are in .env next to this file.
+  return `${MANAGED_COMPOSE_MARK} Settings are in .env next to this file.
 name: \${VS_PROJECT:-video-summary}
 
 services:
