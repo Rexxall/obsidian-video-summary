@@ -241,7 +241,19 @@ export function pastePlan(away: TurnedAway): {
     const rest = away.urls.slice(1);
     return {
       link: away.urls[0],
-      rest: rest.length > 0 ? { ...away, urls: rest, count: rest.length, heldBack: true } : null,
+      // The card for the links left describes those links (a Vimeo link left is unsupported,
+      // whatever the first one was), in the same mode.
+      rest:
+        rest.length > 0
+          ? {
+              ...describeTurnedAway(
+                rest.map((url) => ({ url })),
+                away.infoOnly ? 'info-only' : away.modelFree ? 'transcript-only' : 'summary',
+                { fromNote: away.fromNote, pagesUnread: away.page },
+              ),
+              heldBack: true,
+            }
+          : null,
       clearFiles: false,
     };
   }

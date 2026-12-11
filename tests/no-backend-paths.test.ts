@@ -521,3 +521,16 @@ void test('the check-up looks at what is installed, not at how jobs are routed',
   assert.equal(nothingInstalled({ ...facts, backendWorked: true }), false);
   assert.equal(nothingInstalled({ ...facts, liteEnabled: false }), true);
 });
+
+void test('the card for the links left describes those links', () => {
+  // Re-review 2026-12-11: after YouTube was taken, the Vimeo link left was still offered the extension.
+  const mixed = describeTurnedAway(
+    [{ url: 'https://youtu.be/aaaaaaaaaaa' }, { url: 'https://vimeo.com/76979871' }],
+    'summary',
+  );
+  const rest = pastePlan(mixed).rest;
+  assert.deepEqual(rest?.urls, ['https://vimeo.com/76979871']);
+  assert.equal(rest?.unsupported, true);
+  assert.equal(rest?.capture, false);
+  assert.equal(rest?.heldBack, true);
+});
