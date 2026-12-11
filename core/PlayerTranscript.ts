@@ -61,6 +61,7 @@ export function tidyPlayerTranscript(text: string): string {
   let lastTime = '';
   let started = false;
   let joinable = false;
+  let spokenNext = false;
   const caption = (at: string, words: string) => {
     for (const chapter of chapters.splice(0)) out.push(`[${at}] ${chapter}`);
     out.push(`[${at}] ${words}`);
@@ -74,9 +75,13 @@ export function tidyPlayerTranscript(text: string): string {
       lastTime = line;
       started = true;
       joinable = false;
+      spokenNext = true;
       continue;
     }
-    if (time && SPOKEN_DURATION.test(line)) continue;
+    // Only the line right under a time is that time read aloud; a caption may say "10 minutes".
+    const spoken = spokenNext && SPOKEN_DURATION.test(line);
+    spokenNext = false;
+    if (spoken) continue;
     if (CHAPTER.test(line)) {
       chapters.push(line);
       joinable = false;

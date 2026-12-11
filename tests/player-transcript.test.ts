@@ -131,3 +131,19 @@ void test('a pasted panel copy and the same copy pasted to retry a job give one 
   const retried = transcriptRetryInput({ url: 'https://youtu.be/x' }, panel).transcript;
   assert.equal(retried, pasted);
 });
+
+void test('a caption that says a duration is kept: only the line right under a time is the spoken time', () => {
+  // Re-review 2026-12-11: "0:00", "0 seconds", "10 minutes" lost the caption "10 minutes".
+  const panel = [
+    '0:00',
+    '0 seconds',
+    '10 minutes',
+    '0:05',
+    '5 seconds',
+    'Then',
+    '0:09',
+    '9 seconds',
+    'End',
+  ].join('\n');
+  assert.equal(tidyPlayerTranscript(panel), '[0:00] 10 minutes\n[0:05] Then\n[0:09] End');
+});
