@@ -5575,6 +5575,8 @@ class VideoSummarySettingTab extends PluginSettingTab {
           .onChange(async (value) => {
             this.plugin.settings.preflightCheckEnabled = value;
             await this.plugin.saveSettings();
+            // With the check off nothing holds jobs back: a queue held by it goes now.
+            if (!value) this.plugin.jobs.setHeld(false);
           }),
       );
 
