@@ -169,27 +169,67 @@ export function subtitleTranscript(name: string, input: ArrayBuffer | Uint8Array
   return /\.(srt|vtt)$/i.test((name || '').trim()) ? repairSubtitleCues(text) : text;
 }
 
-/**
- * The first and last lines that carry words: cue numbers, timing lines and the WEBVTT header are
- * the same in every subtitle file ("1", "00:00:01,000 --> …") and say nothing about which it is.
- */
-function edgeLines(text: string): [string, string] {
-  const words = (text || '')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line && !/^\d+$/.test(line) && line !== 'WEBVTT' && !TIMING_LINE.test(line));
-  return [words[0] ?? '', words[words.length - 1] ?? ''];
+const EDGE_LINES = 3;
+
+/** A line that carries words: not a cue number, a timing line or the WEBVTT header. */
+function wordLine(line: string): boolean {
+  return !!line && !/^\d+$/.test(line) && line !== 'WEBVTT' && !TIMING_LINE.test(line);
+}
+
+/** Up to `max` lines with words from the start (or the end), and whether that was all of them. */
+function wordLinesFrom(
+  text: string,
+  max: number,
+  fromEnd: boolean,
+): { lines: string[]; all: boolean } {
+  const lines: string[] = [];
+  if (!fromEnd) {
+    for (let at = 0; at <= text.length; ) {
+      const end = text.indexOf('\n', at);
+      const line = text.slice(at, end < 0 ? text.length : end).trim();
+      if (wordLine(line)) {
+        if (lines.length === max) return { lines, all: false };
+        lines.push(line);
+      }
+      if (end < 0) break;
+      at = end + 1;
+    }
+    return { lines, all: true };
+  }
+  for (let end = text.length; end >= 0; ) {
+    const start = text.lastIndexOf('\n', end - 1);
+    const line = text.slice(start + 1, end).trim();
+    if (wordLine(line)) {
+      if (lines.length === max) return { lines, all: false };
+      lines.unshift(line);
+    }
+    if (start < 0) break;
+    end = start;
+  }
+  return { lines, all: true };
 }
 
 /**
  * Whether the transcript field still holds the dropped file's text: edits inside it keep the file's
  * name; emptying the field, or pasting a different text over it, drops the name (and the title).
+ * Cue numbers and timing lines are the same in every file and are not compared. A long file is the
+ * same while its first or its last three lines with words are; a short one while at least half of
+ * its lines with words are still there. Only the ends of a long file are read, so typing in a large
+ * file stays cheap.
  */
 export function keepsSubtitleText(loaded: string, current: string): boolean {
   if (!(current || '').trim() || !(loaded || '').trim()) return false;
-  const [firstLoaded, lastLoaded] = edgeLines(loaded);
-  const [first, last] = edgeLines(current);
-  return (!!first && first === firstLoaded) || (!!last && last === lastLoaded);
+  const short = wordLinesFrom(loaded, EDGE_LINES * 2, false);
+  if (short.all) {
+    if (short.lines.length === 0) return false;
+    const now = new Set(wordLinesFrom(current, EDGE_LINES * 20, false).lines);
+    const kept = short.lines.filter((line) => now.has(line)).length;
+    return kept * 2 >= short.lines.length;
+  }
+  const same = (fromEnd: boolean) =>
+    wordLinesFrom(loaded, EDGE_LINES, fromEnd).lines.join('\n') ===
+    wordLinesFrom(current, EDGE_LINES, fromEnd).lines.join('\n');
+  return same(false) || same(true);
 }
 
 /**

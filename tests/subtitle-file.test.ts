@@ -351,3 +351,13 @@ void test('another SRT pasted over a dropped one is not taken for the same file'
   assert.equal(keepsSubtitleText(a, b), false);
   assert.equal(keepsSubtitleText(a, a.replace('Let it rise.', 'Let it rise twice.')), true);
 });
+
+void test('two subtitle files that open with the same greeting are still told apart', () => {
+  // Re-review 2 2026-12-11: both started with “各位好”, so B kept A's name.
+  const a =
+    '1\n00:00:01,000 --> 00:00:02,000\n各位好\n\n2\n00:00:03,000 --> 00:00:04,000\n今天讲面包\n\n3\n00:00:05,000 --> 00:00:06,000\n先揉面';
+  const b =
+    '1\n00:00:01,000 --> 00:00:02,000\n各位好\n\n2\n00:00:03,000 --> 00:00:04,000\n今天讲链条\n\n3\n00:00:05,000 --> 00:00:06,000\n先上油';
+  assert.equal(keepsSubtitleText(a, b), false);
+  assert.equal(keepsSubtitleText(a, `${a}\n`), true);
+});
