@@ -341,3 +341,13 @@ void test('kanji-only Shift_JIS stays Japanese', () => {
     '今天天气很好',
   );
 });
+
+void test('another SRT pasted over a dropped one is not taken for the same file', () => {
+  // Re-review 2026-12-11: both start with the cue number "1", so B was named after A.srt.
+  const a =
+    '1\n00:00:01,000 --> 00:00:02,000\nBread needs time.\n\n2\n00:00:03,000 --> 00:00:04,000\nLet it rise.';
+  const b =
+    '1\n00:00:01,000 --> 00:00:02,000\nOil the chain.\n\n2\n00:00:03,000 --> 00:00:04,000\nWipe it off.';
+  assert.equal(keepsSubtitleText(a, b), false);
+  assert.equal(keepsSubtitleText(a, a.replace('Let it rise.', 'Let it rise twice.')), true);
+});

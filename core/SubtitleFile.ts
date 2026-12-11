@@ -169,14 +169,16 @@ export function subtitleTranscript(name: string, input: ArrayBuffer | Uint8Array
   return /\.(srt|vtt)$/i.test((name || '').trim()) ? repairSubtitleCues(text) : text;
 }
 
+/**
+ * The first and last lines that carry words: cue numbers, timing lines and the WEBVTT header are
+ * the same in every subtitle file ("1", "00:00:01,000 --> …") and say nothing about which it is.
+ */
 function edgeLines(text: string): [string, string] {
-  const body = (text || '').trim();
-  const firstBreak = body.indexOf('\n');
-  const lastBreak = body.lastIndexOf('\n');
-  return [
-    (firstBreak < 0 ? body : body.slice(0, firstBreak)).trim(),
-    (lastBreak < 0 ? body : body.slice(lastBreak + 1)).trim(),
-  ];
+  const words = (text || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^\d+$/.test(line) && line !== 'WEBVTT' && !TIMING_LINE.test(line));
+  return [words[0] ?? '', words[words.length - 1] ?? ''];
 }
 
 /**
@@ -187,7 +189,7 @@ export function keepsSubtitleText(loaded: string, current: string): boolean {
   if (!(current || '').trim() || !(loaded || '').trim()) return false;
   const [firstLoaded, lastLoaded] = edgeLines(loaded);
   const [first, last] = edgeLines(current);
-  return first === firstLoaded || last === lastLoaded;
+  return (!!first && first === firstLoaded) || (!!last && last === lastLoaded);
 }
 
 /**
