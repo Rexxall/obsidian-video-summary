@@ -12,7 +12,7 @@ import {
 } from '../core/KnowledgeMarkdown';
 
 import { errorMessage } from './errors';
-import { asRecord, type JsonRecord } from './json';
+import { isRecord, type JsonRecord } from './json';
 import { withCssClass } from './noteCssClass';
 import {
   applyDefaultProperties,
@@ -77,13 +77,23 @@ export class NoteProcessor {
   /**
    * 解析 frontmatter 与正文
    */
-  private parseFrontmatter(content: string): { fm: JsonRecord; body: string; unreadable: boolean } {
+  private parseFrontmatter(content: string): {
+    fm: JsonRecord;
+    body: string;
+    unreadable: false | 'nonMapping' | 'syntax';
+  } {
     const block = frontmatterBlock(content);
     if (!block) return { fm: {}, body: content, unreadable: false };
     try {
-      return { fm: asRecord(parseYaml(block.yaml)), body: block.body, unreadable: false };
+      const fm: unknown = parseYaml(block.yaml);
+      if (isRecord(fm)) return { fm, body: block.body, unreadable: false };
+      // A comment-only block and an explicit YAML null can both parse as null.
+      const empty = block.yaml
+        .split('\n')
+        .every((line) => !line.trim() || line.trimStart().startsWith('#'));
+      return { fm: {}, body: block.body, unreadable: empty ? false : 'nonMapping' };
     } catch {
-      return { fm: {}, body: block.body, unreadable: true };
+      return { fm: {}, body: block.body, unreadable: 'syntax' };
     }
   }
 
@@ -93,6 +103,15 @@ export class NoteProcessor {
    */
   private propertiesForWrite(content: string): { fm: JsonRecord; body: string } {
     const parsed = this.parseFrontmatter(content);
+    if (parsed.unreadable === 'nonMapping') {
+      throw new UnreadablePropertiesError(
+        tr(
+          '笔记开头的 --- 被当成了属性块，这次没有改动笔记',
+          'The opening --- was read as a properties block, so the note was left unchanged.',
+          'ノート冒頭の --- がプロパティとして扱われたため、今回はノートを変更していません。',
+        ),
+      );
+    }
     if (parsed.unreadable) {
       throw new UnreadablePropertiesError(
         tr(
@@ -324,7 +343,7 @@ export class NoteProcessor {
 
     // The plugin's answer block was replaced by a result without one: its question goes with it.
     // A run that keeps the body (info update, transcript only) keeps both.
-    if (hasPluginQuestionBlock(body) && !hasPluginQuestionBlock(newBody)) delete fm.question;
+    if (hasPluginQuestionBlock(body) && !hasPluginQuestionBlock(newBody)) delete fm.video_question;
     const newContent = this.buildContent(fm, newBody);
     await this.vault.process(file, (current) => {
       if (current !== content) throw new Error('笔记在处理期间已变化，请重试；你的修改已保留。');

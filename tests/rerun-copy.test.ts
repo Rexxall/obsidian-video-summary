@@ -17,7 +17,8 @@ void test('a re-run copy does not keep a question it will have no answer for', (
   const fm: Record<string, unknown> = {
     video_summary_status: 'success',
     status: 'success',
-    question: 'Why compost?',
+    video_question: 'Why compost?',
+    question: 'mine',
     video_artifact_id: 'a1',
     link: 'https://youtu.be/x',
   };
@@ -25,6 +26,7 @@ void test('a re-run copy does not keep a question it will have no answer for', (
   assert.deepEqual(fm, {
     video_summary_status: 'pending',
     status: 'pending',
+    question: 'mine',
     link: 'https://youtu.be/x',
   });
   // Re-review 2026-12-11: a question property of the person's own is not the plugin's to drop.

@@ -76,6 +76,7 @@ export function tidyPlayerTranscript(text: string): string {
   if (!looksLikePlayerTranscript(text)) return text;
   const out: string[] = [];
   const chapters: string[] = [];
+  let preface = '';
   let time = '';
   let lastTime = '';
   let started = false;
@@ -83,13 +84,15 @@ export function tidyPlayerTranscript(text: string): string {
   let spokenNext = false;
   const caption = (at: string, words: string) => {
     for (const chapter of chapters.splice(0)) out.push(`[${at}] ${chapter}`);
-    out.push(`[${at}] ${words}`);
+    out.push(`[${at}] ${preface}${words}`.trimEnd());
+    preface = '';
     joinable = true;
   };
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
     if (TIME.test(line)) {
+      if (time && preface) caption(time, '');
       time = line;
       lastTime = line;
       started = true;
@@ -111,6 +114,7 @@ export function tidyPlayerTranscript(text: string): string {
     if (!started && PANEL_HEADING.test(line)) continue;
     const inline = line.match(INLINE_TIME);
     if (inline) {
+      started = true;
       lastTime = inline[1];
       caption(inline[1], inline[2]);
       time = '';
@@ -125,8 +129,10 @@ export function tidyPlayerTranscript(text: string): string {
       out[out.length - 1] += ` ${line}`;
       continue;
     }
-    out.push(line);
+    if (!started) preface += `${line} `;
+    else out.push(line);
   }
+  if (time && preface) caption(time, '');
   // Chapters after the last caption keep the last time seen.
   for (const chapter of chapters) out.push(lastTime ? `[${lastTime}] ${chapter}` : chapter);
   return out.join('\n').trim();

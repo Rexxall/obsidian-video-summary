@@ -10,6 +10,7 @@ const bundle = await esbuild.build({
     contents: `
       export { VisualReader } from './core/VisualReader';
       export { NoteProcessor } from './utils/NoteProcessor';
+      export { setInterfaceLanguage } from './utils/i18n';
     `,
     resolveDir: new URL('../', import.meta.url).pathname,
   },
@@ -100,4 +101,102 @@ test('info-only keeps provided_transcript and the note body', async () => {
   assert.equal(body, 'My note');
   await processor.updateNote({}, { note: 'Summary' }, 'summary');
   assert.equal(parseYaml(text.split('---\n')[1]).provided_transcript, undefined);
+});
+
+function editableNote(text) {
+  const processor = new NoteProcessor({
+    read: () => text,
+    process: (_, edit) => {
+      text = edit(text);
+    },
+  });
+  return { processor, read: () => text, properties: () => parseYaml(text.split('---\n')[1]) };
+}
+
+for (const [name, eol] of [
+  ['CRLF', '\r\n'],
+  ['LF', '\n'],
+]) {
+  test(`empty ${name} properties keep the first section on status writes`, async () => {
+    const body = ['First section', '---', 'Next section'].join(eol);
+    const note = editableNote('---' + eol + '---' + eol + body);
+    await note.processor.setProcessingStatus({}, 'pending');
+    assert.ok(note.read().endsWith(body));
+    assert.equal(note.properties().video_summary_status, 'pending');
+  });
+}
+
+test('trailing spaces on a closing fence keep provided_transcript readable', () => {
+  const { processor } = editableNote('');
+  for (const ending of ['---  \t\nBody', '--- \t', '---\nBody']) {
+    assert.equal(
+      processor.extractProvidedTranscript('---\nprovided_transcript: words\n' + ending),
+      'words',
+    );
+  }
+});
+
+test('a spaced opening fence stays in the body with later dividers', async () => {
+  const body = '--- \nprovided_transcript: words\n---\nFirst section\n---\nNext section';
+  const note = editableNote(body);
+  assert.equal(note.processor.extractProvidedTranscript(body), null);
+  await note.processor.setProcessingStatus({}, 'pending');
+  assert.ok(note.read().endsWith(body));
+  assert.equal(note.properties().video_summary_status, 'pending');
+});
+
+test('comment-only properties allow status and result writes', async () => {
+  const original = '---\n# comment\n\n  # another comment\n---\nBody';
+  const note = editableNote(original);
+  await note.processor.setProcessingStatus({}, 'pending');
+  assert.equal(note.properties().video_summary_status, 'pending');
+  assert.ok(note.read().endsWith('Body'));
+  const result = editableNote(original);
+  await result.processor.updateNote({}, { note: 'Summary' }, 'summary');
+  assert.match(result.read(), /Summary/);
+});
+
+test('non-mapping properties explain the opening fence in each language', async (t) => {
+  t.after(() => mod.exports.setInterfaceLanguage('zh'));
+  for (const [language, message] of [
+    ['zh', /笔记开头的 --- 被当成了属性块，这次没有改动笔记/],
+    ['en', /---.*properties.*unchanged/],
+    ['ja', /---.*プロパティ.*変更していません/],
+  ]) {
+    mod.exports.setInterfaceLanguage(language);
+    for (const yaml of ['- item', 'null', 'Text']) {
+      const note = editableNote(`---\n${yaml}\n---\nBody`);
+      await assert.rejects(note.processor.updateNote({}, { note: 'Summary' }, 'summary'), message);
+    }
+  }
+});
+
+test('scalar and list properties block status and result writes', async () => {
+  for (const yaml of ['First section', 'false', '0', '- item', '[]', 'null']) {
+    const original = `---\n${yaml}\n---\nBody`;
+    const note = editableNote(original);
+    await note.processor.setProcessingStatus({}, 'pending');
+    assert.equal(note.read(), original);
+    await assert.rejects(note.processor.updateNote({}, { note: 'Summary' }, 'summary'));
+    assert.equal(note.read(), original);
+  }
+});
+
+test('answer and rerun preserve the user question property', async () => {
+  for (const question of ['mine', ['one', 'two']]) {
+    const note = editableNote(`---\n${stringifyYaml({ question })}---\nBody`);
+    await note.processor.updateNote(
+      {},
+      {
+        question: 'Why?',
+        note: '> [!question] My question: Why?\n> Because.',
+      },
+      'summary',
+    );
+    assert.deepEqual(note.properties().question, question);
+    assert.equal(note.properties().video_question, 'Why?');
+    await note.processor.updateNote({}, { note: 'New summary' }, 'summary');
+    assert.deepEqual(note.properties().question, question);
+    assert.ok(!('video_question' in note.properties()));
+  }
 });

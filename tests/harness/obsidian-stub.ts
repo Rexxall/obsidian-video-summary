@@ -3,6 +3,10 @@
  * (see tests/question-submit.test.mjs). Every export does nothing; tests pass their own fakes.
  */
 export class Notice {
+  static messages: string[] = [];
+  constructor(message: string) {
+    Notice.messages.push(message);
+  }
   hide() {}
   setMessage() {
     return this;
@@ -10,7 +14,10 @@ export class Notice {
 }
 export class TFile {}
 export class TFolder {}
-export class Modal {}
+export class Menu {}
+export class Modal {
+  open() {}
+}
 export class Component {}
 export class Plugin {}
 export class PluginSettingTab {}

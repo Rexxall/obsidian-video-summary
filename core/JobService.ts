@@ -116,6 +116,7 @@ export class JobService {
     this.store.setConcurrency(plugin.settings.batchConcurrency || 2);
     // Only after something waits for a model: nothing runs at startup.
     plugin.register(this.store.subscribe(() => this.watchModel()));
+    plugin.register(plugin.onLiteReadyChange(() => this.watchModel()));
     plugin.register(() => this.stopModelWatch());
   }
 
@@ -123,7 +124,7 @@ export class JobService {
   private modelTimer: number | null = null;
 
   private watchModel() {
-    if (this.modelTimer !== null || !this.waitsForModel()) return;
+    if (this.modelTimer !== null || !this.waitsForModel() || this.plugin.liteReady()) return;
     this.modelTimer = window.setInterval(() => this.modelMaybeReady(), 2000);
   }
 
@@ -153,13 +154,29 @@ export class JobService {
     }
     if (this.plugin.liteReady()) {
       this.stopModelWatch();
-      this.store.releaseModelWaits((job) => this.liteFor(job.input, job.mode).lite);
+      // The readiness signal redraws the card. Only its Start button may send the transcript.
       return;
     }
     // A backend was set up meanwhile, or the light tier turned off: the backend takes them, as before.
     if (this.store.waitingForModel().length > 0 && !this.backendNeverSetUp()) {
       void this.releaseToBackend();
     }
+  }
+
+  startModelJob(id: string) {
+    const released = this.store.releaseModelWaits(
+      (job) => job.id === id && this.liteFor(job.input, job.mode).lite,
+    );
+    if (!released) {
+      new Notice(
+        tr(
+          '未能开始处理，请检查总结模型和任务状态。',
+          'Could not start processing. Check the summary model and job status.',
+          '処理を開始できませんでした。要約モデルとジョブの状態を確認してください。',
+        ),
+      );
+    }
+    this.watchModel();
   }
 
   private releasingToBackend = false;

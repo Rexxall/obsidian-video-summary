@@ -24,5 +24,5 @@ export function rerunCopyFrontmatter(fm: Record<string, unknown>, body = ''): vo
   fm.video_summary_status = 'pending';
   if ('status' in fm && !Array.isArray(fm.status)) fm.status = 'pending';
   for (const key of COPY_DROPS) delete fm[key];
-  if (hasPluginQuestionBlock(body)) delete fm.question;
+  if (hasPluginQuestionBlock(body)) delete fm.video_question;
 }

@@ -153,7 +153,7 @@ export function buildRichFrontmatterFields(
   );
   assignNonEmptyString(fields, 'summary', result.summary);
   // The question the person brought: a property so notes can be found by what was asked.
-  assignNonEmptyString(fields, 'question', result.question);
+  assignNonEmptyString(fields, 'video_question', result.question);
   // The transcript goes in a folded callout at the end of the note, and the artifact id,
   // content type, attention and depth stay in the plugin's own records (NoteArtifactLinks):
   // properties hold only what a person reads or filters by.

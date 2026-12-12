@@ -38,7 +38,7 @@ const link = (title) => ({
   input: { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', question: QUESTION },
 });
 const questionLines = (notes) =>
-  Object.values(notes).filter((text) => /^question:/m.test(text)).length;
+  Object.values(notes).filter((text) => /^video_question:/m.test(text)).length;
 
 test('a pasted transcript in summary mode keeps the question in its job and placeholder', async () => {
   const out = await runSubmit({ drafts: [transcript('a')], mode: 'summary', backend: false });

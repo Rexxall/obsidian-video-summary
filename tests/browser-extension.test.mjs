@@ -570,7 +570,7 @@ test('full-size Bilibili frames travel only over the background channel, never i
     return { ok: true, status: 202, text: async () => '{"ok":true}' };
   };
   const { send } = loadBackground({
-    sync: { vaultName: 'V', sendCaptions: false, sendInBackground: true },
+    sync: { vaultName: 'V', sendCaptions: true, sendInBackground: true },
     local: { obsidianBridge: `vsb1.27183.${'c'.repeat(48)}` },
     fetchImpl,
   });
@@ -954,4 +954,118 @@ test('the shortcut sends the tab it was pressed on, even when another tab is in 
   for (let i = 0; i < 50 && opened === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
   assert.match(local.pending_send.items[0].url, /aaaaaaaaaaa/);
   assert.equal(local.pending_send.items[0].title, 'A');
+});
+
+function pendingUri(item, tabUrl) {
+  const tab = { id: 3, url: tabUrl };
+  const links = [];
+  const page = {
+    URL,
+    location: { href: tabUrl },
+    document: {
+      createElement: () => ({ click() {}, remove() {} }),
+      body: { appendChild: (link) => links.push(link.href) },
+    },
+  };
+  page.self = page;
+  vm.createContext(page);
+  let injections = 0;
+  const { send, local } = loadBackground({
+    sync: { vaultName: 'V', sendInBackground: false },
+    local: { pending_send: { operation: 'process-via-plugin', items: [item], at: Date.now() } },
+    tabs: { query: async () => [tab] },
+    executeScript: async ({ files, func, args }) => {
+      injections++;
+      if (files) {
+        for (const file of files) vm.runInContext(readFileSync(new URL(file, dir), 'utf8'), page);
+        return [];
+      }
+      page.args = args;
+      return [{ result: vm.runInContext(`(${func})(...args)`, page) }];
+    },
+  });
+  return {
+    tab,
+    page,
+    links,
+    local,
+    injections: () => injections,
+    retry: async () => (await send({ type: 'SEND_PENDING' })).results[0],
+  };
+}
+
+test('pending URIs wait for the same video through navigation and ignore &t=95s', async () => {
+  const url = 'https://www.youtube.com/watch?v=abcdefghijk';
+  const item = { url, sourceTabUrl: url + '&t=2', transcript: 'private words' };
+  const { tab, page, links, local, injections, retry } = pendingUri(item, url + 'x');
+  assert.match((await retry()).error, /video page/i);
+  assert.equal(injections(), 0);
+  assert.equal(local.pending_send.items[0].transcript, item.transcript);
+  tab.url = url + '&t=95s';
+  assert.equal((await retry()).status, 'error');
+  assert.ok(injections() > 0);
+  assert.equal(links.length, 0);
+  assert.equal(local.pending_send.items.length, 1);
+  page.location.href = url + '&t=96s';
+  assert.equal((await retry()).status, 'success');
+  assert.match(links[0], /^obsidian:.*transcript=/);
+  assert.ok(!local.pending_send);
+});
+
+test('pending Bilibili URIs ignore tracking but keep the same part', async () => {
+  const url = 'https://www.bilibili.com/video/BV1xx411c7mD/?p=2';
+  const item = { url, sourceTabUrl: url + '&spm_id_from=333' };
+  const { tab, page, links, injections, retry } = pendingUri(item, url.replace('p=2', 'p=3'));
+  assert.equal((await retry()).status, 'error');
+  assert.equal(injections(), 0);
+  tab.url = url + '&vd_source=abc';
+  assert.equal((await retry()).status, 'error');
+  assert.equal(links.length, 0);
+  page.location.href = url + '&vd_source=xyz&spm_id_from=444';
+  assert.equal((await retry()).status, 'success');
+  assert.equal(links.length, 1);
+});
+
+test('pending page-scan URIs need no source tab URL', async () => {
+  const item = { url: 'https://www.youtube.com/watch?v=abcdefghijk', source: 'page-scan' };
+  const { retry, links, local, injections } = pendingUri(item, 'https://example.org/list');
+  assert.equal((await retry()).status, 'success');
+  assert.equal(injections(), 1);
+  assert.match(links[0], /^obsidian:/);
+  assert.ok(!local.pending_send);
+});
+
+test('pending sends drop cached captions and frames when captions are off', async () => {
+  const url = 'https://www.youtube.com/watch?v=abcdefghijk';
+  const item = {
+    url,
+    sourceTabUrl: url,
+    transcript: 'privatewords',
+    videoFrames: 'privateframes',
+    videoStills: 'privatestills',
+    videoCover: 'privatecover',
+  };
+  for (const background of [true, false]) {
+    let payload;
+    const { send } = loadBackground({
+      sync: { vaultName: 'V', sendInBackground: background, sendCaptions: false },
+      local: {
+        obsidianBridge: `vsb1.27183.${'c'.repeat(48)}`,
+        pending_send: { operation: 'process-via-plugin', items: [item], at: Date.now() },
+      },
+      tabs: { query: async () => [{ id: 1, url }] },
+      executeScript: async ({ files, args }) => {
+        if (files) return [];
+        payload = args[0];
+        return [{ result: true }];
+      },
+      fetchImpl: async (_, init) => {
+        payload = init.body;
+        return { ok: true, status: 202 };
+      },
+    });
+    assert.equal((await send({ type: 'SEND_PENDING' })).results[0].status, 'success');
+    assert.match(payload, /abcdefghijk/);
+    assert.doesNotMatch(payload, /private|transcript|frame_images/);
+  }
 });

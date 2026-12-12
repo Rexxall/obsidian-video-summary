@@ -1,6 +1,6 @@
 /**
  * Drives the real JobService.submit with a fake plugin, vault and job store, so a test can see
- * which placeholder notes get a `question:` property. Bundled by tests/question-submit.test.mjs
+ * which placeholder notes get a `video_question:` property. Bundled by tests/question-submit.test.mjs
  * with 'obsidian' pointed at tests/harness/obsidian-stub.ts.
  */
 import type { App } from 'obsidian';
@@ -70,6 +70,7 @@ export async function runSubmit(scenario: Scenario): Promise<Outcome> {
       webhookProfiles: [],
     },
     register: () => undefined,
+    onLiteReadyChange: () => () => {},
     liteReady: () => true,
     hasBackend: () => scenario.backend,
     createNoteProcessor: () => ({}),

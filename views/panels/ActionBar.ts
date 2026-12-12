@@ -36,6 +36,7 @@ import {
   withQuestion,
 } from '../../core/LiteQuestion';
 import { revealNoBackendCard } from './NoBackendCard';
+import { ConfirmModal } from '../../modals/ConfirmModal';
 import { FolderSelectModal } from '../../modals/FolderSelectModal';
 import {
   ProcessingDepth,
@@ -449,6 +450,23 @@ async function loadSubtitleFile(ctx: ViewContext, sources: SubtitleSource[], vie
     );
     return;
   }
+  const draft = ctx.state.transcriptDraft;
+  if (draft.trim() && draft !== ctx.state.transcriptFileText) {
+    const replace = await new Promise<boolean>((resolve) => {
+      new ConfirmModal(
+        ctx.plugin.app,
+        tr('替换手动文稿？', 'Replace manual transcript?', '手動の文字起こしを置き換えますか？'),
+        tr(
+          '框里改过的内容会被替换。',
+          'Your edits in the box will be replaced.',
+          '入力欄で編集した内容が置き換わります。',
+        ),
+        resolve,
+        tr('替换', 'Replace', '置き換える'),
+      ).open();
+    });
+    if (!replace || draft !== ctx.state.transcriptDraft) return;
+  }
   ctx.state.transcriptDraft = text;
   ctx.state.transcriptFile = source.name;
   ctx.state.transcriptFileText = text;
@@ -569,6 +587,7 @@ function renderBackendLine(root: HTMLElement, ctx: ViewContext) {
       return;
     }
     paint();
+    if (ctx.plugin.jobs.waitingForModel().length) ctx.renderPanels();
   });
   ctx.registerHeaderCleanup?.(offLite);
 
@@ -1039,9 +1058,10 @@ async function submit(
   fields: AdvancedFields,
   questionField: HTMLTextAreaElement | null = null,
 ) {
-  const raw = input.value.trim();
+  const submitted = { input: input.value, files: fields.localFile.value };
+  const raw = submitted.input.trim();
   const transcript = fields.transcript.value.trim();
-  const localFiles = fields.localFile.value.trim();
+  const localFiles = submitted.files.trim();
 
   if (!raw && !transcript && !localFiles) {
     new Notice(
@@ -1173,6 +1193,7 @@ async function submit(
   // card that says why.
   const away = ctx.plugin.jobs.turnedAway();
   if (queued === 0 && away) {
+    away.submitted = submitted;
     ctx.state.tab = 'jobs';
     ctx.renderPanels();
     revealNoBackendCard(input);
@@ -1185,6 +1206,7 @@ async function submit(
     fields.transcript.dispatchEvent(new Event('input'));
     fields.transcript.parentElement?.querySelector('.vs-transcript-start')?.remove();
     fields.localFile.value = localFilesField(away);
+    if (away) away.submitted = { input: input.value, files: fields.localFile.value };
     ctx.state.inputDraft = input.value;
     ctx.state.transcriptDraft = '';
     ctx.state.transcriptFile = undefined;

@@ -179,7 +179,7 @@ async function sendPending() {
   for (const entry of pending.items) {
     const { pendingOperation, ...item } = entry;
     const operation = pendingOperation || pending.operation;
-    const sent = await transferMany([item], operation);
+    const sent = await transferMany([item], operation, item.sourceTabUrl);
     results.push(...sent);
     if (sent.some((result) => result.status === 'error' && !result.needsVault)) {
       failed.push({ operation, item });
@@ -876,20 +876,43 @@ async function showToast(tabId, message) {
   }
 }
 
-async function openObsidianUri(uri) {
+async function openObsidianUri(uri, sourceTabUrl) {
   const tab = await getCurrentTab();
+  const wrongPage = () =>
+    new Error(
+      t('errPendingPage', [], 'Return to the original video page and save again to retry.'),
+    );
+  const expected = sourceTabUrl && U.cleanVideoUrl(sourceTabUrl, { keepTimestamp: false });
+  if (expected) {
+    if (!tab?.id || U.cleanVideoUrl(tab.url, { keepTimestamp: false }) !== expected)
+      throw wrongPage();
+    // The injected function runs in the tab's isolated world, outside the service worker.
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: ['vendor/shared.global.js', 'utils.js'],
+    });
+  }
   if (!tab?.id) throw new Error('No active tab available for opening Obsidian URI.');
-  await chrome.scripting.executeScript({
+  const results = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
-    func: (targetUri) => {
+    func: (targetUri, expectedUrl) => {
+      // The tab can navigate between query and execution.
+      if (
+        expectedUrl &&
+        self.VideoCaptureUtils?.cleanVideoUrl(location.href, { keepTimestamp: false }) !==
+          expectedUrl
+      )
+        return false;
       const link = document.createElement('a');
       link.href = targetUri;
       document.body.appendChild(link);
       link.click();
       link.remove();
+      return true;
     },
-    args: [uri],
+    args: [uri, expected || null],
   });
+  if (expected && !results[0]?.result) throw wrongPage();
 }
 
 function backendHeaders(settings) {
@@ -1000,8 +1023,14 @@ async function sendToPluginInBackground(settings, item, { process }) {
   return 'sent';
 }
 
-async function transferOne(rawItem, operation, settings) {
+async function transferOne(rawItem, operation, settings, sourceTabUrl) {
   const item = normalizeCaptureItem(rawItem);
+  if (settings.sendCaptions === false) {
+    item.transcript = '';
+    item.videoFrames = '';
+    item.videoStills = '';
+    item.videoCover = '';
+  }
   const actionForPayload = operation === 'append-link' ? 'append-link' : 'process';
 
   let bridge = 'skipped';
@@ -1016,14 +1045,14 @@ async function transferOne(rawItem, operation, settings) {
   if (operation === 'create-pending-note') {
     if (!settings.vaultName) throw vaultRequired(bridge === 'closed');
     const uri = U.buildObsidianNewUri(settings.vaultName, settings.folder, item, settings);
-    await openObsidianUri(uri);
+    await openObsidianUri(uri, sourceTabUrl);
     await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
     return { operation, status: 'success', title: item.title };
   }
   if (operation === 'process-via-plugin') {
     if (!settings.vaultName) throw vaultRequired(bridge === 'closed');
     const uri = U.buildObsidianProcessUri(settings.vaultName, item, settings);
-    await openObsidianUri(uri);
+    await openObsidianUri(uri, sourceTabUrl);
     await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
     return { operation, status: 'success', title: item.title };
   }
@@ -1041,7 +1070,7 @@ async function transferOne(rawItem, operation, settings) {
       );
     }
     const uri = U.buildObsidianAppendUri(settings.vaultName, settings.appendPath, item);
-    await openObsidianUri(uri);
+    await openObsidianUri(uri, sourceTabUrl);
     await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
     return { operation, status: 'success', title: item.title };
   }
@@ -1101,7 +1130,7 @@ async function syncCookies(platform) {
   return { count: Number(body?.cookies) || cookies.length };
 }
 
-async function transferMany(items, operation) {
+async function transferMany(items, operation, sourceTabUrl) {
   const settings = await getSettings();
   const results = [];
   const waiting = [];
@@ -1123,7 +1152,7 @@ async function transferMany(items, operation) {
           }
         }
       }
-      const result = await transferOne(item, operation, settings);
+      const result = await transferOne(item, operation, settings, sourceTabUrl);
       if (result.status === 'success') await forgetPending(item?.url);
       results.push(result);
     } catch (error) {

@@ -156,6 +156,8 @@ export interface TurnedAway {
   extensionOpened?: boolean;
   /** Links kept back by Paste a transcript, one at a time: a Start for another item keeps them. */
   heldBack?: boolean;
+  /** Exact field values left by Start, before the user could type something else. */
+  submitted?: { input: string; files: string };
 }
 
 /** The backend takes links from the platforms it knows; any other site it turns down. */
@@ -284,7 +286,7 @@ export type NoBackendAction = 'model' | 'extension' | 'paste' | 'backend';
 
 /**
  * At most three, the most direct first. The extension leads wherever it can send the video: a
- * capture without a summary model waits for one and then starts, so Choose a model follows it.
+ * capture without a summary model waits for one and a click on Start, so Choose a model follows it.
  * A pasted transcript needs the model first, so there choosing it comes first and the paste path
  * waits until the card is drawn again. A note run
  * again has no box to paste into, so only the extension is offered there. A site the backend

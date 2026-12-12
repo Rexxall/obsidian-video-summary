@@ -10,6 +10,7 @@ export class ConfirmModal extends Modal {
     private title: string,
     private message: string,
     resolve: (value: boolean) => void,
+    private confirmText?: string,
   ) {
     super(app);
     this.resolve = resolve;
@@ -35,7 +36,7 @@ export class ConfirmModal extends Modal {
 
     // 确认按钮
     const confirmBtn = buttonContainer.createEl('button', {
-      text: tr('确认', 'Confirm'),
+      text: this.confirmText ?? tr('确认', 'Confirm'),
       cls: 'mod-cta',
     });
     confirmBtn.onclick = () => {
@@ -44,10 +45,12 @@ export class ConfirmModal extends Modal {
     };
 
     // 取消按钮
-    const cancelBtn = buttonContainer.createEl('button', {
-      text: tr('取消', 'Cancel'),
-      cls: 'mod-warning',
-    });
+    const cancelBtn = buttonContainer.createEl(
+      'button',
+      this.confirmText !== undefined
+        ? { text: tr('取消', 'Cancel', 'キャンセル') }
+        : { text: tr('取消', 'Cancel'), cls: 'mod-warning' },
+    );
     cancelBtn.onclick = () => {
       this.settle(false);
       this.close();

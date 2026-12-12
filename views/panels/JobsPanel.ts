@@ -254,7 +254,7 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
   // n8n 是一次性请求拿不到中间态，这里就只说"处理中"，不编造阶段
   statusPill(side, job.state === 'queued' ? 'queued' : 'running', {
     label:
-      modelWaitLabel(job) ??
+      modelWaitLabel(job, ctx) ??
       (job.state === 'queued'
         ? ctx.plugin.jobs.isHeld()
           ? tr('等待后端', 'Waiting for backend', 'バックエンド待ち')
@@ -285,7 +285,7 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
   });
   if (job.progress !== undefined) fill.style.width = `${Math.round(job.progress * 100)}%`;
 
-  if (job.state === 'queued' && job.waitsForModel) renderModelWait(card, ctx);
+  if (job.state === 'queued' && job.waitsForModel) renderModelWait(card, ctx, job);
 
   // Held for a backend that is off, though the extension could send this one with captions.
   if (

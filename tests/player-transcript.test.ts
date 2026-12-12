@@ -169,3 +169,31 @@ void test('a caption that says a duration is kept when it is not the time above 
     '[0:00] Hello\n[0:05] 10 minutes\n[0:09] 20 minutes\n[0:12] 30 minutes\n[0:15] Bye',
   );
 });
+
+void test('panel preface joins the first timed caption', () => {
+  const text = [
+    '更正：发言人是张老师',
+    'Transcript',
+    '第二行说明',
+    '0:02',
+    '2秒钟',
+    '大家好',
+    '0:05',
+    '5秒钟',
+    '第二句',
+    '0:08',
+    '8秒钟',
+    '第三句',
+  ].join('\n');
+  const segments = parseTranscriptSegments(tidyPlayerTranscript(text));
+  assert.equal(segments[0].start, 2);
+  assert.deepEqual(
+    segments.map((segment) => segment.text),
+    ['更正：发言人是张老师 第二行说明 大家好', '第二句', '第三句'],
+  );
+});
+
+void test('a preface keeps the first timestamp even when its caption is empty', () => {
+  const text = 'Correction\n0:02\n2 seconds\n0:05\n5 seconds\nNext\n0:08\n8 seconds\nLast';
+  assert.equal(tidyPlayerTranscript(text), '[0:02] Correction\n[0:05] Next\n[0:08] Last');
+});

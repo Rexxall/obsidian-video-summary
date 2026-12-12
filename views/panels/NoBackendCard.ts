@@ -1,4 +1,4 @@
-import { Platform } from 'obsidian';
+import { Notice, Platform } from 'obsidian';
 import { interfaceLanguage, tr } from '../../utils/i18n';
 import { STRINGS } from '../../vendor/rex-ai-kit/index';
 import { aiLang } from '../../core/AiKit';
@@ -128,18 +128,11 @@ function rowText(action: NoBackendAction, away: TurnedAway): string {
     case 'model':
       // The title already says it.
       if (away.page) return '';
-      if (away.fromNote) {
-        return tr(
-          '扩展发来的视频会等总结模型，选好后自动开始。',
-          'What the extension sends waits for a summary model and starts once you choose one.',
-          '拡張機能から送った動画は要約モデルを待ち、選ぶと自動で始まります。',
-        );
-      }
-      return away.capture
+      return away.fromNote || away.capture
         ? tr(
-            '扩展发来的视频会等总结模型，选好后自动开始。',
-            'What the extension sends waits for a summary model and starts once you choose one.',
-            '拡張機能から送った動画は要約モデルを待ち、選ぶと自動で始まります。',
+            '选好总结模型后，在扩展发来的视频卡片上点“开始处理”。',
+            'Choose a summary model, then click Start processing on the video card.',
+            '要約モデルを選んでから、動画のカードで「処理を開始」を押してください。',
           )
         : tr(
             '贴文稿要先选总结模型。',
@@ -196,6 +189,27 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
   const view = container.closest('.video-summary-view');
   const plan = pastePlan(away);
   const input = view?.querySelector<HTMLTextAreaElement>('textarea.vs-input');
+  const typed = (input?.value ?? ctx.state.inputDraft).trim();
+  const field = plan.clearFiles
+    ? view?.querySelector<HTMLInputElement>('.vs-local-file-input')
+    : null;
+  const files = plan.clearFiles ? (field?.value ?? ctx.state.localFileDraft).trim() : '';
+  if (
+    (typed && typed !== away.submitted?.input.trim()) ||
+    (files && files !== away.submitted?.files.trim())
+  ) {
+    new Notice(
+      tr(
+        '输入框里有新内容，先提交或清空再贴文稿',
+        'Submit or clear the new content in the box before pasting a transcript.',
+        '入力欄に新しい内容があります。送信または消去してから文字起こしを貼り付けてください。',
+      ),
+    );
+    ctx.state.advancedOpen = true;
+    ctx.renderAll();
+    view?.querySelector<HTMLTextAreaElement>('.vs-transcript-input')?.focus();
+    return;
+  }
   if (plan.link) {
     ctx.state.inputDraft = plan.link;
     if (input) input.value = plan.link;
@@ -208,19 +222,14 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
   }
   if (plan.clearFiles) {
     ctx.state.localFileDraft = '';
-    const field = view?.querySelector<HTMLInputElement>('.vs-local-file-input');
     if (field) field.value = '';
     // A file name typed in the box itself would still be taken before the transcript.
-    const typed = (
-      view?.querySelector<HTMLTextAreaElement>('textarea.vs-input')?.value ?? ''
-    ).trim();
     if (
       typed &&
       away.files.some((name) => typed.split(/[\n,]/).some((part) => part.trim() === name))
     ) {
       ctx.state.inputDraft = '';
-      const box = view?.querySelector<HTMLTextAreaElement>('textarea.vs-input');
-      if (box) box.value = '';
+      if (input) input.value = '';
     }
     ctx.plugin.jobs.setTurnedAway(plan.rest);
     ctx.renderAll();
@@ -242,30 +251,41 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
 }
 
 /** On a job that only waits for a summary model: what is missing and where to choose it. */
-export function renderModelWait(card: HTMLElement, ctx: ViewContext) {
+export function renderModelWait(card: HTMLElement, ctx: ViewContext, job: Job) {
   const row = card.createDiv({
     cls: 'vs-job-hint vs-nobackend-row',
     attr: { lang: interfaceLanguage() },
   });
-  row.createDiv({
-    cls: 'vs-nobackend-text',
-    text: tr(
-      '只差一个总结模型，选好后自动开始。',
-      'Only a summary model is missing. It starts once you choose one.',
-      '足りないのは要約モデルだけです。選ぶと自動で始まります。',
-    ),
-  });
+  const ready = ctx.plugin.liteReady();
+  if (!ready) {
+    row.createDiv({
+      cls: 'vs-nobackend-text',
+      text: tr(
+        '请先选择总结模型。',
+        'Choose a summary model first.',
+        '先に要約モデルを選んでください。',
+      ),
+    });
+  }
   const button = row.createEl('button', {
-    text: tr('选择模型', 'Choose a model', 'モデルを選ぶ'),
+    text: ready
+      ? tr('开始处理', 'Start processing', '処理を開始')
+      : tr('选择模型', 'Choose a model', 'モデルを選ぶ'),
     cls: 'mod-cta',
     attr: { type: 'button' },
   });
-  button.addEventListener('click', () => openModelSetting(ctx));
+  button.addEventListener('click', () => {
+    if (ready) ctx.plugin.jobService.startModelJob(job.id);
+    else openModelSetting(ctx);
+  });
 }
 
 /** The pill on such a job. */
-export function modelWaitLabel(job: Job): string | undefined {
-  return job.waitsForModel ? tr('等总结模型', 'Waiting for a model', 'モデル待ち') : undefined;
+export function modelWaitLabel(job: Job, ctx: ViewContext): string | undefined {
+  if (!job.waitsForModel) return undefined;
+  return ctx.plugin.liteReady()
+    ? tr('等待开始', 'Ready to start', '開始待ち')
+    : tr('等总结模型', 'Waiting for a model', 'モデル待ち');
 }
 
 /** The empty panel with no backend: the two ways without one, in a line. */

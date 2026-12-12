@@ -427,6 +427,9 @@
   "toastReadingCaptions": {
     "message": "字幕を読み込んでいます…"
   },
+  "errPendingPage": {
+    "message": "元の動画ページに戻り、もう一度保存して再送してください。"
+  },
   "errBridgeCode": {
     "message": "Obsidian のペアリングコードが一致しません。Obsidian の Video Summary 設定からもう一度コピーしてください。"
   },

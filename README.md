@@ -70,7 +70,7 @@ Details and troubleshooting: [install guide](docs/INSTALL.en.md).
 - **Evidence mode:** timed segments, claims with their source and confidence, and a watch, skim or skip verdict with the best ranges.
 - **Reader:** the video beside its transcript, click a line to seek, keep highlights. Local media and YouTube follow playback; Bilibili seeks on click. A time in a note plays that second in the reader beside it; Cmd/Ctrl-click opens the browser.
 - **Learning:** optional flashcards and questions with a local review schedule; on the light tier, optional short-answer questions that point to the line that answers them.
-- **A question of your own:** on the light tier, ask one question before Start and the note opens with the answer and the lines it rests on.
+- **A question of your own:** on the light tier, ask one question before Start and the note opens with the answer and the lines it rests on. Find these notes by the `video_question` property.
 - **Subtitle files:** drop an `.srt`, `.vtt` or `.txt` on the side panel to use it as the transcript.
 - **Across videos:** one search over transcripts and evidence, a claim matrix for two or more videos, and playlists compiled into a course without calling the model.
 - **Side panel:** the open note, the input, jobs with their stage, elapsed time, cancel and retry, and a library of every video note. Turn on preview to confirm each result before it touches a note.
