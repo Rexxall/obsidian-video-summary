@@ -52,6 +52,7 @@ const MIRRORED_STATUS = new Set([
 ]);
 
 export function shouldMirrorStatus(value: unknown, successText?: string): boolean {
+  if (Array.isArray(value)) return false;
   const text = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
   if (text === '') return true;
   if (successText && text === successText.trim()) return true;

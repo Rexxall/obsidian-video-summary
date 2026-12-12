@@ -5552,7 +5552,7 @@ function hasPluginQuestionBlock(body) {
 }
 function rerunCopyFrontmatter(fm, body = "") {
   fm.video_summary_status = "pending";
-  if ("status" in fm) fm.status = "pending";
+  if ("status" in fm && !Array.isArray(fm.status)) fm.status = "pending";
   for (const key of COPY_DROPS) delete fm[key];
   if (hasPluginQuestionBlock(body)) delete fm.question;
 }
@@ -23275,6 +23275,7 @@ var MIRRORED_STATUS = /* @__PURE__ */ new Set([
   "\u975E\u89C6\u9891\u7B14\u8BB0"
 ]);
 function shouldMirrorStatus(value, successText) {
+  if (Array.isArray(value)) return false;
   const text2 = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
   if (text2 === "") return true;
   if (successText && text2 === successText.trim()) return true;
@@ -23607,7 +23608,7 @@ ${body}`;
     delete fm.processing_error;
     delete fm.processing_error_code;
     delete fm.processing_error_at;
-    if (fm.provided_transcript) delete fm.provided_transcript;
+    if (mode !== "info-only" && fm.provided_transcript) delete fm.provided_transcript;
     if (Array.isArray(fm.tags)) {
       fm.tags = fm.tags.filter((tag) => tag !== "video-summary/inbox");
       if (fm.tags.length === 0) delete fm.tags;
@@ -26159,8 +26160,11 @@ var VisualReader = class {
     });
     const kept = new Set(moments.map((moment) => moment.image?.split("/").pop()));
     for (const link of previous.filter((item) => !kept.has(item.split("/").pop()))) {
+      const name = link.split("/").pop() || "";
+      if (!/^.+-画面-(?:\d|[1-5]\d|[1-9]\d*[0-5]\d)[0-5]\d\.jpg$/.test(name)) continue;
       const stale = this.deps.app.metadataCache.getFirstLinkpathDest(link, file.path);
-      if (!stale || await this.stillUsed(stale, file, rewritten)) continue;
+      if (!stale || stale.name !== name || link !== name && link !== stale.path) continue;
+      if (await this.stillUsed(stale, file, rewritten)) continue;
       await this.deps.app.fileManager.trashFile(stale);
     }
     return placed;

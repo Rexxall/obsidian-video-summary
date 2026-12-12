@@ -3,6 +3,15 @@ import { test } from 'node:test';
 
 import { rerunCopyFrontmatter } from '../core/RerunCopy';
 
+void test('a re-run copy preserves list-valued status', () => {
+  for (const status of [['reading', 'review'], ['success'], []]) {
+    const fm = { status: [...status], video_summary_status: 'success' };
+    rerunCopyFrontmatter(fm);
+    assert.deepEqual(fm.status, status);
+    assert.equal(fm.video_summary_status, 'pending');
+  }
+});
+
 void test('a re-run copy does not keep a question it will have no answer for', () => {
   // Review 2026-12-11 #8.
   const fm: Record<string, unknown> = {

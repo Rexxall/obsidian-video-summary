@@ -216,11 +216,15 @@ export class VisualReader {
     });
     const kept = new Set(moments.map((moment) => moment.image?.split('/').pop()));
     for (const link of previous.filter((item) => !kept.has(item.split('/').pop()))) {
+      const name = link.split('/').pop() || '';
+      // collect() writes mss, mmss or hmmss before the note may be renamed or moved.
+      if (!/^.+-画面-(?:\d|[1-5]\d|[1-9]\d*[0-5]\d)[0-5]\d\.jpg$/.test(name)) continue;
       // Only the exact file this note embedded, and only when nothing still shows it: a re-run
       // copy shares the original's frames, another folder may hold the same name, and the note
       // itself may embed the frame again outside its screen cards.
       const stale = this.deps.app.metadataCache.getFirstLinkpathDest(link, file.path);
-      if (!stale || (await this.stillUsed(stale, file, rewritten))) continue;
+      if (!stale || stale.name !== name || (link !== name && link !== stale.path)) continue;
+      if (await this.stillUsed(stale, file, rewritten)) continue;
       await this.deps.app.fileManager.trashFile(stale);
     }
     return placed;

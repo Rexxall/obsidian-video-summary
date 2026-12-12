@@ -98,6 +98,15 @@ void test('success with a ❌ display mark keeps the plugin state readable as su
   assert.equal(fm.status, 'running');
 });
 
+void test('list-valued status survives plugin status updates', () => {
+  for (const status of [['reading', 'review'], ['pending'], []]) {
+    const fm = { status: [...status], video_summary_status: 'pending' };
+    writePluginStatus(fm, 'running', 'running');
+    assert.deepEqual(fm.status, status);
+    assert.equal(fm.video_summary_status, 'running');
+  }
+});
+
 void test('status values a person set by hand are kept', () => {
   for (const own of ['🔍', '✅', '▶️', '📌', 'reference']) {
     const fm: Record<string, unknown> = { status: own };

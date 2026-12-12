@@ -301,7 +301,7 @@ export class NoteProcessor {
     delete fm.processing_error_at;
 
     // 清理 provided_transcript
-    if (fm.provided_transcript) delete fm.provided_transcript;
+    if (mode !== 'info-only' && fm.provided_transcript) delete fm.provided_transcript;
     // A note captured from outside leaves the inbox once it is written: no inbox tag, no empty fields.
     if (Array.isArray(fm.tags)) {
       fm.tags = (fm.tags as unknown[]).filter((tag) => tag !== 'video-summary/inbox');
