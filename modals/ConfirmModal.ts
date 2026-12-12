@@ -48,7 +48,7 @@ export class ConfirmModal extends Modal {
     const cancelBtn = buttonContainer.createEl(
       'button',
       this.confirmText !== undefined
-        ? { text: tr('取消', 'Cancel', 'キャンセル') }
+        ? { text: tr('取消', 'Cancel', 'キャンセル'), cls: 'vs-replace-cancel' }
         : { text: tr('取消', 'Cancel'), cls: 'mod-warning' },
     );
     cancelBtn.onclick = () => {
@@ -56,7 +56,8 @@ export class ConfirmModal extends Modal {
       this.close();
     };
 
-    // 安全默认：按回车或通过键盘操作时不会意外授权敏感动作。
+    // Obsidian 可能在 onOpen 后聚焦首个按钮。换字幕时让回车仍然取消。
+    if (this.confirmText !== undefined) buttonContainer.prepend(cancelBtn);
     cancelBtn.focus();
   }
 

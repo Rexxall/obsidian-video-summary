@@ -253,7 +253,7 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
 /** On a job that only waits for a summary model: what is missing and where to choose it. */
 export function renderModelWait(card: HTMLElement, ctx: ViewContext, job: Job) {
   const row = card.createDiv({
-    cls: 'vs-job-hint vs-nobackend-row',
+    cls: 'vs-nobackend-row',
     attr: { lang: interfaceLanguage() },
   });
   const ready = ctx.plugin.liteReady();

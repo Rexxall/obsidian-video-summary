@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import test from 'node:test';
 import esbuild from 'esbuild';
 
-// Expose the two event handlers only in the bundled test, without loading an Obsidian window.
+// Expose private panel functions only in the bundled test, without loading an Obsidian window.
 const root = new URL('../', import.meta.url).pathname;
 const bundle = await esbuild.build({
   stdin: {
@@ -14,6 +15,7 @@ const bundle = await esbuild.build({
       export { JobStore } from './core/JobStore';
       export { ConfirmModal } from './modals/ConfirmModal';
       export { loadSubtitleFile } from './views/panels/ActionBar';
+      export { renderActiveJob } from './views/panels/JobsPanel';
       export { pasteTranscript, renderModelWait } from './views/panels/NoBackendCard';
     `,
     resolveDir: root,
@@ -23,14 +25,18 @@ const bundle = await esbuild.build({
     {
       name: 'panel-handlers',
       setup(build) {
-        build.onLoad({ filter: /\/(ActionBar|NoBackendCard)\.ts$/ }, async ({ path }) => ({
-          contents:
-            (await readFile(path, 'utf8')) +
-            (path.endsWith('ActionBar.ts')
-              ? '\nexport { loadSubtitleFile };'
-              : '\nexport { pasteTranscript };'),
-          loader: 'ts',
-        }));
+        const expose = {
+          'ActionBar.ts': 'loadSubtitleFile',
+          'NoBackendCard.ts': 'pasteTranscript',
+          'JobsPanel.ts': 'renderActiveJob',
+        };
+        build.onLoad(
+          { filter: /\/(ActionBar|NoBackendCard|JobsPanel)\.ts$/ },
+          async ({ path }) => ({
+            contents: (await readFile(path, 'utf8')) + `\nexport { ${expose[basename(path)]} };`,
+            loader: 'ts',
+          }),
+        );
       },
     },
   ],
@@ -44,7 +50,7 @@ new Function('module', bundle.outputFiles[0].text)(mod);
 const { JobService, JobStore, ConfirmModal, loadSubtitleFile, pasteTranscript, renderModelWait } =
   mod.exports;
 
-const { Notice, setInterfaceLanguage } = mod.exports;
+const { Notice, setInterfaceLanguage, renderActiveJob } = mod.exports;
 
 function modelQueue(t) {
   let ready = false;
@@ -155,37 +161,123 @@ test('model readiness waits for Start on each job card', async (t) => {
   assert.equal(jobs.waitingForModel()[0].id, first.id);
 });
 
-test('subtitle confirmation names Replace and focuses a neutral Cancel', async (t) => {
-  t.after(() => setInterfaceLanguage('zh'));
-  const render = (modal) => {
-    const buttons = [];
-    let message = '';
-    modal.modalEl = { addClass() {} };
-    modal.contentEl = {
-      empty() {},
-      createDiv() {
-        return this;
-      },
-      appendText(text) {
-        message += text;
-      },
-      createEl(tag, options) {
+test('model wait cards have no progress bar or divider before Start', (t) => {
+  const { plugin, enqueue, setReady } = modelQueue(t);
+  plugin.noteIndex = { coverForUrl: () => undefined };
+  const job = enqueue('waiting');
+  function render(current) {
+    const nodes = [];
+    const container = {
+      createEl(tag, { cls = '', text } = {}) {
         const el = {
-          ...options,
-          focus() {
-            this.focused = true;
+          ...container,
+          tag,
+          text,
+          parentElement: this,
+          classList: new Set(cls.split(' ')),
+          style: {},
+          addClass(cls) {
+            this.classList.add(cls);
           },
+          addEventListener() {},
         };
-        if (tag === 'button') buttons.push(el);
+        nodes.push(el);
         return el;
       },
+      createDiv(options) {
+        return this.createEl('div', options);
+      },
+      createSpan(options) {
+        return this.createEl('span', options);
+      },
     };
-    modal.onOpen();
-    return { buttons, message };
+    renderActiveJob(container, { plugin }, current);
+    return nodes;
+  }
+  for (const [ready, label] of [
+    [true, '开始处理'],
+    [false, '选择模型'],
+  ]) {
+    setReady(ready);
+    const nodes = render(job);
+    const button = nodes.find((el) => el.tag === 'button' && el.text === label);
+    assert.ok(button);
+    assert.deepEqual(
+      {
+        progress: nodes.some((el) => el.classList.has('vs-progress')),
+        divider: button.parentElement.classList.has('vs-job-hint'),
+      },
+      { progress: false, divider: false },
+    );
+    assert.ok(button.parentElement.classList.has('vs-nobackend-row'));
+  }
+  const queued = render({ ...job, waitsForModel: false });
+  assert.ok(queued.some((el) => el.classList.has('is-indeterminate')));
+  const running = render({ ...job, waitsForModel: false, state: 'running', progress: 0.4 });
+  assert.equal(running.find((el) => el.classList.has('vs-progress-fill')).style.width, '40%');
+});
+
+function renderConfirmation(modal) {
+  const document = { activeElement: null };
+  const buttons = [];
+  let message = '';
+  modal.modalEl = { addClass() {} };
+  modal.contentEl = {
+    empty() {},
+    createDiv() {
+      return this;
+    },
+    appendText(text) {
+      message += text;
+    },
+    prepend(button) {
+      buttons.splice(buttons.indexOf(button), 1);
+      buttons.unshift(button);
+    },
+    createEl(tag, options) {
+      const el = {
+        ...options,
+        focus() {
+          document.activeElement = this;
+        },
+      };
+      if (tag === 'button') buttons.push(el);
+      return el;
+    },
   };
+  modal.onOpen();
+  return { buttons, message, document };
+}
+
+test('subtitle confirmation keeps Cancel focused on the next frame after host autofocus', async (t) => {
+  const state = { transcriptDraft: 'edited' };
+  // Node has no paint loop. Run frame callbacks on the next turn.
+  const requestAnimationFrame = window.requestAnimationFrame?.bind(window) ?? setImmediate;
+  const nextFrame = new Promise((resolve) => {
+    t.mock.method(ConfirmModal.prototype, 'open', function () {
+      this.close = () => this.onClose();
+      const rendered = renderConfirmation(this);
+      // Obsidian can focus the first button after onOpen returns.
+      rendered.buttons[0].focus();
+      requestAnimationFrame(() => resolve(rendered));
+    });
+  });
+  const source = { name: 'new.txt', size: 3, read: async () => new TextEncoder().encode('new') };
+  const pending = loadSubtitleFile({ state, plugin: {} }, [source], null);
+  const { document, buttons } = await nextFrame;
+  const cancel = buttons.find((button) => button.text === '取消');
+  assert.ok(cancel);
+  assert.equal(document.activeElement, cancel);
+  document.activeElement.onclick();
+  await pending;
+  assert.equal(state.transcriptDraft, 'edited');
+});
+
+test('subtitle confirmation names Replace and focuses a neutral Cancel', async (t) => {
+  t.after(() => setInterfaceLanguage('zh'));
   let rendered;
   t.mock.method(ConfirmModal.prototype, 'open', function () {
-    rendered = render(this);
+    rendered = renderConfirmation(this);
     this.resolve(false);
   });
   const source = { name: 'new.txt', size: 3, read: async () => new TextEncoder().encode('new') };
@@ -198,12 +290,12 @@ test('subtitle confirmation names Replace and focuses a neutral Cancel', async (
     const state = { transcriptDraft: 'edited' };
     await loadSubtitleFile({ state, plugin: {} }, [source], null);
     assert.equal(rendered.message, message);
-    const [yes, no] = rendered.buttons;
+    const [no, yes] = rendered.buttons;
     assert.equal(yes.text, label);
     assert.equal(no.text, cancel);
     assert.notEqual(no.cls, 'mod-warning');
-    assert.ok(no.focused);
-    const original = render(new ConfirmModal({}, 'Title', 'Body', () => {}));
+    assert.equal(rendered.document.activeElement, no);
+    const original = renderConfirmation(new ConfirmModal({}, 'Title', 'Body', () => {}));
     assert.equal(original.buttons[0].text, lang === 'zh' ? '确认' : 'Confirm');
   }
 });

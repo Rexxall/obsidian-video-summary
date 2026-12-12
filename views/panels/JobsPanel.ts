@@ -279,13 +279,15 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
     }),
   );
 
-  const bar = card.createDiv({ cls: 'vs-progress' });
-  const fill = bar.createDiv({
-    cls: `vs-progress-fill${job.progress === undefined ? ' is-indeterminate' : ''}`,
-  });
-  if (job.progress !== undefined) fill.style.width = `${Math.round(job.progress * 100)}%`;
-
-  if (job.state === 'queued' && job.waitsForModel) renderModelWait(card, ctx, job);
+  if (job.state === 'queued' && job.waitsForModel) {
+    renderModelWait(card, ctx, job);
+  } else {
+    const bar = card.createDiv({ cls: 'vs-progress' });
+    const fill = bar.createDiv({
+      cls: `vs-progress-fill${job.progress === undefined ? ' is-indeterminate' : ''}`,
+    });
+    if (job.progress !== undefined) fill.style.width = `${Math.round(job.progress * 100)}%`;
+  }
 
   // Held for a backend that is off, though the extension could send this one with captions.
   if (

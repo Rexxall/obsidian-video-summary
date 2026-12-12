@@ -7001,12 +7001,13 @@ var ConfirmModal = class extends import_obsidian5.Modal {
     };
     const cancelBtn = buttonContainer.createEl(
       "button",
-      this.confirmText !== void 0 ? { text: tr("\u53D6\u6D88", "Cancel", "\u30AD\u30E3\u30F3\u30BB\u30EB") } : { text: tr("\u53D6\u6D88", "Cancel"), cls: "mod-warning" }
+      this.confirmText !== void 0 ? { text: tr("\u53D6\u6D88", "Cancel", "\u30AD\u30E3\u30F3\u30BB\u30EB"), cls: "vs-replace-cancel" } : { text: tr("\u53D6\u6D88", "Cancel"), cls: "mod-warning" }
     );
     cancelBtn.onclick = () => {
       this.settle(false);
       this.close();
     };
+    if (this.confirmText !== void 0) buttonContainer.prepend(cancelBtn);
     cancelBtn.focus();
   }
   onClose() {
@@ -17944,7 +17945,7 @@ function pasteTranscript(container, ctx, away) {
 }
 function renderModelWait(card, ctx, job) {
   const row = card.createDiv({
-    cls: "vs-job-hint vs-nobackend-row",
+    cls: "vs-nobackend-row",
     attr: { lang: interfaceLanguage() }
   });
   const ready = ctx.plugin.liteReady();
@@ -19874,12 +19875,15 @@ function renderActiveJob(container, ctx, job) {
       ctx.renderPanels();
     })
   );
-  const bar = card.createDiv({ cls: "vs-progress" });
-  const fill2 = bar.createDiv({
-    cls: `vs-progress-fill${job.progress === void 0 ? " is-indeterminate" : ""}`
-  });
-  if (job.progress !== void 0) fill2.style.width = `${Math.round(job.progress * 100)}%`;
-  if (job.state === "queued" && job.waitsForModel) renderModelWait(card, ctx, job);
+  if (job.state === "queued" && job.waitsForModel) {
+    renderModelWait(card, ctx, job);
+  } else {
+    const bar = card.createDiv({ cls: "vs-progress" });
+    const fill2 = bar.createDiv({
+      cls: `vs-progress-fill${job.progress === void 0 ? " is-indeterminate" : ""}`
+    });
+    if (job.progress !== void 0) fill2.style.width = `${Math.round(job.progress * 100)}%`;
+  }
   if (job.state === "queued" && !job.lite && ctx.plugin.jobs.isHeld() && linkWantsPageCapture(job.input, ctx.plugin.liteReady(), job.mode)) {
     card.createDiv({
       cls: "vs-job-hint",
