@@ -1069,3 +1069,18 @@ test('pending sends drop cached captions and frames when captions are off', asyn
     assert.doesNotMatch(payload, /private|transcript|frame_images/);
   }
 });
+
+test('a Bilibili address with a language prefix is still the same video', () => {
+  const { context } = loadBackground();
+  for (const prefix of ['', '/zh-Hans', '/en', '/zh-Hant']) {
+    const url = `https://www.bilibili.com${prefix}/video/BV1Jgf6YvE8e/?p=2&vd_source=x`;
+    assert.equal(context.bilibiliVideoId(url), 'BV1Jgf6YvE8e', url);
+    assert.equal(
+      context.VideoCaptureUtils.cleanVideoUrl(url, { keepTimestamp: false }),
+      'https://www.bilibili.com/video/BV1Jgf6YvE8e?p=2',
+      url,
+    );
+  }
+  assert.equal(context.bilibiliVideoId('https://www.bilibili.com/en/'), null);
+  assert.equal(context.bilibiliVideoId('https://space.bilibili.com/zh/video/'), null);
+});

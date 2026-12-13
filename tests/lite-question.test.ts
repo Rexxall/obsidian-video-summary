@@ -124,7 +124,10 @@ void test('with a question the note prompt is unchanged and the note opens with 
   assert.equal(stable(calls[0]), stable(before.calls[0]));
   assert.match(calls[1].messages[1].content, /^Question: What do buyers compare us with\?\n/);
   assert.equal(result.question, 'What do buyers compare us with?');
-  assert.equal(buildRichFrontmatterFields(result).video_question, 'What do buyers compare us with?');
+  assert.equal(
+    buildRichFrontmatterFields(result).video_question,
+    'What do buyers compare us with?',
+  );
   const note = result.note || '';
   assert.ok(note.endsWith(NOTE.note), 'the written note follows the block untouched');
   assert.equal(

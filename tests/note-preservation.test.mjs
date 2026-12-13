@@ -83,7 +83,10 @@ test('screen cleanup skips unresolved, mismatched and still-used frames', async 
     'Talk-画面-500.jpg': 'Notes/Plan.md',
   };
   const links = [...Object.keys(redirects), shared, repeated];
-  assert.deepEqual(await reread(links, { redirects, shared: [shared], body: `![[${repeated}]]` }), []);
+  assert.deepEqual(
+    await reread(links, { redirects, shared: [shared], body: `![[${repeated}]]` }),
+    [],
+  );
 });
 
 test('info-only keeps provided_transcript and the note body', async () => {

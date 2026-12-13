@@ -49,7 +49,10 @@ export function canonicalizeVideoUrl(url, opts = {}) {
     // Bilibili (handle ?bvid= watchlater links, keep part/timestamp on request)
     if (host.includes('bilibili.com')) {
       const bvid = u.searchParams.get('bvid');
-      let pathname = u.pathname.replace(/\/$/, '');
+      // Signed-out visitors get a language prefix (/zh-Hans/video/…); it is the same video.
+      let pathname = u.pathname
+        .replace(/\/$/, '')
+        .replace(/^\/[a-z]{2}(?:-[A-Za-z]{2,4})?(?=\/video\/)/, '');
       if (bvid && !/\/video\/BV/i.test(pathname)) pathname = `/video/${bvid}`;
       let out = u.origin + pathname;
       const parts = [];

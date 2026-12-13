@@ -705,7 +705,10 @@ function bilibiliVideoId(url) {
   try {
     const parsed = new URL(url);
     if (!/(^|\.)bilibili\.com$/.test(parsed.hostname)) return null;
-    const match = parsed.pathname.match(/^\/video\/(BV[0-9A-Za-z]+|av\d+)/);
+    const match = parsed.pathname.match(
+      // Signed-out visitors are redirected to /zh-Hans/video/…, /en/video/… and the like.
+      /^\/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?\/)?video\/(BV[0-9A-Za-z]+|av\d+)/,
+    );
     return match ? match[1] : null;
   } catch {
     return null;
