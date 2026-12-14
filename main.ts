@@ -2286,6 +2286,8 @@ export default class VideoSummaryPlugin extends Plugin {
         await this.saveSettings();
       }),
     );
+    // A step that failed beside a usable result: tell the user, keep the job going.
+    this.api.onNotice((message) => new Notice(message, 10000));
     this.api.setDebug(this.settings.enableDebugMode);
     this.api.setExpandShortLinks(this.settings.expandShortLinks !== false);
     this.api.setAnalysisDefaults({

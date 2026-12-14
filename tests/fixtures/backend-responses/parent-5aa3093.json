@@ -1,0 +1,210 @@
+{
+  "source": "Generated from the parent commit 5aa3093 (backend/workflows/video-summary.json) by running its nodes offline.",
+  "respondResult": {
+    "respondWith": "allIncomingItems",
+    "options": {}
+  },
+  "screened": {
+    "https://www.youtube.com/watch?v=abc123&t=5": {
+      "headers": {
+        "host": "127.0.0.1:5678"
+      },
+      "params": {},
+      "query": {},
+      "body": {
+        "name": "Note",
+        "metadata": {
+          "link": "https://www.youtube.com/watch?v=abc123",
+          "mode": "summary",
+          "language": "en"
+        },
+        "content": ""
+      },
+      "validated_video_url": "https://www.youtube.com/watch?v=abc123",
+      "video_platform": "youtube",
+      "video_url_token": "aHR0cHM6Ly93d3cueW91dHViZS5jb20vd2F0Y2g_dj1hYmMxMjM"
+    },
+    "https://youtu.be/abc12345": {
+      "headers": {
+        "host": "127.0.0.1:5678"
+      },
+      "params": {},
+      "query": {},
+      "body": {
+        "name": "Note",
+        "metadata": {
+          "link": "https://www.youtube.com/watch?v=abc12345",
+          "mode": "summary",
+          "language": "en"
+        },
+        "content": ""
+      },
+      "validated_video_url": "https://www.youtube.com/watch?v=abc12345",
+      "video_platform": "youtube",
+      "video_url_token": "aHR0cHM6Ly93d3cueW91dHViZS5jb20vd2F0Y2g_dj1hYmMxMjM0NQ"
+    },
+    "https://www.bilibili.com/video/BV1xx411c7mD?p=2": {
+      "headers": {
+        "host": "127.0.0.1:5678"
+      },
+      "params": {},
+      "query": {},
+      "body": {
+        "name": "Note",
+        "metadata": {
+          "link": "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+          "mode": "summary",
+          "language": "en"
+        },
+        "content": ""
+      },
+      "validated_video_url": "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+      "video_platform": "bilibili",
+      "video_url_token": "aHR0cHM6Ly93d3cuYmlsaWJpbGkuY29tL3ZpZGVvL0JWMXh4NDExYzdtRD9wPTI"
+    },
+    "https://b23.tv/AbC123": {
+      "headers": {
+        "host": "127.0.0.1:5678"
+      },
+      "params": {},
+      "query": {},
+      "body": {
+        "name": "Note",
+        "metadata": {
+          "link": "https://b23.tv/AbC123",
+          "mode": "summary",
+          "language": "en"
+        },
+        "content": ""
+      },
+      "validated_video_url": "https://b23.tv/AbC123",
+      "video_platform": "bilibili",
+      "video_url_token": "aHR0cHM6Ly9iMjMudHYvQWJDMTIz"
+    },
+    "https://v.douyin.com/iRNBho6u/": {
+      "headers": {
+        "host": "127.0.0.1:5678"
+      },
+      "params": {},
+      "query": {},
+      "body": {
+        "name": "Note",
+        "metadata": {
+          "link": "https://v.douyin.com/iRNBho6u",
+          "mode": "summary",
+          "language": "en"
+        },
+        "content": ""
+      },
+      "validated_video_url": "https://v.douyin.com/iRNBho6u",
+      "video_platform": "douyin",
+      "video_url_token": "aHR0cHM6Ly92LmRvdXlpbi5jb20vaVJOQmhvNnU"
+    },
+    "https://xhslink.com/o/AbCdEf12": {
+      "headers": {
+        "host": "127.0.0.1:5678"
+      },
+      "params": {},
+      "query": {},
+      "body": {
+        "name": "Note",
+        "metadata": {
+          "link": "https://xhslink.com/o/AbCdEf12",
+          "mode": "summary",
+          "language": "en"
+        },
+        "content": ""
+      },
+      "validated_video_url": "https://xhslink.com/o/AbCdEf12",
+      "video_platform": "xiaohongshu",
+      "video_url_token": "aHR0cHM6Ly94aHNsaW5rLmNvbS9vL0FiQ2RFZjEy"
+    }
+  },
+  "metadataStdout": "A title\nAn author\n12:34\nhttps://i.example/cover.jpg\nBiliBili\n",
+  "parsedMetadata": {
+    "https://www.youtube.com/watch?v=abc123&t=5": {
+      "video_title": "A title",
+      "video_author": "An author",
+      "video_duration": "12:34",
+      "video_cover": "https://i.example/cover.jpg",
+      "platform": "bilibili",
+      "link": "https://www.youtube.com/watch?v=abc123"
+    },
+    "https://youtu.be/abc12345": {
+      "video_title": "A title",
+      "video_author": "An author",
+      "video_duration": "12:34",
+      "video_cover": "https://i.example/cover.jpg",
+      "platform": "bilibili",
+      "link": "https://www.youtube.com/watch?v=abc12345"
+    },
+    "https://www.bilibili.com/video/BV1xx411c7mD?p=2": {
+      "video_title": "A title",
+      "video_author": "An author",
+      "video_duration": "12:34",
+      "video_cover": "https://i.example/cover.jpg",
+      "platform": "bilibili",
+      "link": "https://www.bilibili.com/video/BV1xx411c7mD?p=2"
+    },
+    "https://b23.tv/AbC123": {
+      "video_title": "A title",
+      "video_author": "An author",
+      "video_duration": "12:34",
+      "video_cover": "https://i.example/cover.jpg",
+      "platform": "bilibili",
+      "link": "https://b23.tv/AbC123"
+    },
+    "https://v.douyin.com/iRNBho6u/": {
+      "video_title": "A title",
+      "video_author": "An author",
+      "video_duration": "12:34",
+      "video_cover": "https://i.example/cover.jpg",
+      "platform": "bilibili",
+      "link": "https://v.douyin.com/iRNBho6u"
+    },
+    "https://xhslink.com/o/AbCdEf12": {
+      "video_title": "A title",
+      "video_author": "An author",
+      "video_duration": "12:34",
+      "video_cover": "https://i.example/cover.jpg",
+      "platform": "bilibili",
+      "link": "https://xhslink.com/o/AbCdEf12"
+    }
+  },
+  "errorInputs": {
+    "unavailable": {
+      "error": {
+        "message": "Command failed: node -e …\nERROR: [youtube] abc123: Video unavailable"
+      }
+    },
+    "stderrOnly": {
+      "stderr": "WARNING: slow\nERROR: [youtube] abc123: Private video"
+    },
+    "douyinLoginWall": {
+      "error": {
+        "message": "Command failed: node -e …\nyt-dlp failed with exit code 1: WARNING: [Douyin] minor\nERROR: [Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed"
+      }
+    },
+    "parseFailure": {
+      "parsing_error_details": "JSON解析失败: Unexpected token"
+    }
+  },
+  "errorItems": {
+    "unavailable": {
+      "error": "ERROR: [youtube] abc123: Video unavailable",
+      "video_transcript": ""
+    },
+    "stderrOnly": {
+      "error": "ERROR: [youtube] abc123: Private video",
+      "video_transcript": ""
+    },
+    "douyinLoginWall": {
+      "error": "ERROR: [Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed",
+      "video_transcript": ""
+    },
+    "parseFailure": {
+      "error": "JSON解析失败: Unexpected token",
+      "video_transcript": ""
+    }
+  }
+}

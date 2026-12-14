@@ -41,6 +41,12 @@ import { errorMessage } from '../utils/errors';
 import { asRecord, asText, isRecord, type JsonRecord } from '../utils/json';
 import { tr } from '../utils/i18n';
 import {
+  BackendRefusalError,
+  needsCookiesHint,
+  readRefusal,
+  refusalMessage,
+} from './BackendRefusal';
+import {
   type BackendDiagnosis,
   type WebhookAnswer,
   diagnoseBackend,
@@ -90,6 +96,40 @@ export function missingContent(result: ProcessingResult, mode: ProcessingMode): 
   return null;
 }
 
+/** A step that failed beside a usable result: its `error`, and the reason code a newer backend adds. */
+interface SideFailure {
+  error: string;
+  code?: string;
+  platform?: string;
+}
+
+/** An object in a reply array whose step failed (the same test the merged reply has always had). */
+function hasError(item: unknown): item is JsonRecord {
+  return isRecord(item) && Boolean(item.error);
+}
+
+const filled = (value: unknown): boolean => typeof value === 'string' && value.trim() !== '';
+
+/**
+ * Whether one reply object, on its own, carries what the mode is for, by the same rule as
+ * `missingContent`: a summary job needs a note, or a summary that is not the workflow's
+ * "Error: …" message; a transcript job needs transcript text or segments. Video details do not
+ * count, and info-only jobs never count, so their errors fail as before.
+ */
+function producesFor(mode: ProcessingMode, item: unknown): boolean {
+  if (!isRecord(item)) return false;
+  if (mode === 'summary') {
+    return filled(item.note) || (filled(item.summary) && !ERROR_SUMMARY.test(String(item.summary)));
+  }
+  if (mode === 'transcript-only') {
+    return (
+      filled(item.video_transcript) ||
+      (Array.isArray(item.video_segments) && item.video_segments.length > 0)
+    );
+  }
+  return false;
+}
+
 export class VideoSummaryAPI {
   private webhookUrl: string;
   private timeout: number;
@@ -131,6 +171,8 @@ export class VideoSummaryAPI {
   private webhookHistory: WebhookHistoryEntry[] = [];
   private webhookHistoryLimit = 50;
   private historyListener?: (history: WebhookHistoryEntry[]) => void;
+  /** Shows a message that does not stop the job (the plugin passes Obsidian's Notice). */
+  private noticeListener?: (message: string) => void;
   private controllers: Map<string, AbortController> = new Map();
   private controllerSequence = 0;
   constructor(
@@ -303,17 +345,16 @@ export class VideoSummaryAPI {
       );
 
       if (!response.ok) {
-        throw new Error(await this.formatHttpError(response));
+        throw await this.httpFailure(response);
       }
 
       const data = await this.readJsonResponse(response);
-      const result = this.withCacheFingerprint(
-        this.parseSummaryResponse(data, input),
-        cacheFingerprint,
-      );
+      const reply = this.parseSummaryReply(data, input, mode);
+      const result = this.withCacheFingerprint(reply.result, cacheFingerprint);
       // Title and author alone are not a result: fail the job so it can be retried, and cache nothing.
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
+      if (reply.sideFailure) this.reportSideFailure(reply.sideFailure, mode);
 
       this.recordWebhookResult(result, input, mode, language);
 
@@ -326,8 +367,8 @@ export class VideoSummaryAPI {
         timestamp: Date.now(),
       };
 
-      // 将结果存入缓存
-      if (useCache) {
+      // 将结果存入缓存；有一步失败的结果不缓存，下次再处理时后端还能补上
+      if (useCache && !reply.sideFailure) {
         await this.cacheManager.setByFingerprint(
           cacheFingerprint,
           result,
@@ -403,17 +444,16 @@ export class VideoSummaryAPI {
       );
 
       if (!response.ok) {
-        throw new Error(await this.formatHttpError(response));
+        throw await this.httpFailure(response);
       }
 
       const data = await this.readJsonResponse(response);
-      const result = this.withCacheFingerprint(
-        this.parseSummaryResponse(data, input),
-        cacheFingerprint,
-      );
+      const reply = this.parseSummaryReply(data, input, mode);
+      const result = this.withCacheFingerprint(reply.result, cacheFingerprint);
       // Title and author alone are not a result: fail the job so it can be retried, and cache nothing.
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
+      if (reply.sideFailure) this.reportSideFailure(reply.sideFailure, mode);
 
       this.recordWebhookResult(result, input, mode, language);
 
@@ -426,8 +466,8 @@ export class VideoSummaryAPI {
         timestamp: Date.now(),
       };
 
-      // 将结果存入缓存
-      if (useCache) {
+      // 将结果存入缓存；有一步失败的结果不缓存，下次再处理时后端还能补上
+      if (useCache && !reply.sideFailure) {
         await this.cacheManager.setByFingerprint(
           cacheFingerprint,
           result,
@@ -478,6 +518,31 @@ export class VideoSummaryAPI {
 
   onWebhookHistoryChange(listener: (history: WebhookHistoryEntry[]) => void) {
     this.historyListener = listener;
+  }
+
+  onNotice(listener: (message: string) => void) {
+    this.noticeListener = listener;
+  }
+
+  /** The result came back but a step beside it failed: say so without failing the job. */
+  private reportSideFailure(failure: SideFailure, mode: ProcessingMode) {
+    const detail =
+      failure.code === 'needs_cookies'
+        ? needsCookiesHint(failure.platform ?? '')
+        : this.formatUserFacingError(new Error(failure.error));
+    const message =
+      mode === 'transcript-only'
+        ? tr(
+            `文稿拿到了，但后端有一步没成功，标题、作者等视频信息可能不全。${detail}`,
+            `Got the transcript, but one backend step failed, so the title, author or other video details may be missing. ${detail}`,
+            `文字起こしは取得できましたが、バックエンドの処理が一部失敗したため、タイトルや投稿者などの動画情報が欠けているかもしれません。${detail}`,
+          )
+        : tr(
+            `总结拿到了，但后端有一步没成功，标题、作者等视频信息可能不全。${detail}`,
+            `Got the summary, but one backend step failed, so the title, author or other video details may be missing. ${detail}`,
+            `要約は取得できましたが、バックエンドの処理が一部失敗したため、タイトルや投稿者などの動画情報が欠けているかもしれません。${detail}`,
+          );
+    this.noticeListener?.(message);
   }
 
   // 取消指定笔记的请求。
@@ -864,6 +929,41 @@ export class VideoSummaryAPI {
   }
 
   private parseSummaryResponse(data: unknown, input: VideoInput = {}): ProcessingResult {
+    return this.parseSummaryReply(data, input).result;
+  }
+
+  /**
+   * The result in a reply, and the error of a step that failed beside it. The backend answers
+   * 200 with one object per step and puts a failed step's message in that object's `error`
+   * (backend/README.md); this used to fail the whole request even when the summary or
+   * transcript had come back. Now, only for an array and only when the mode is known, the reply
+   * is used if an item without an `error` carries what the mode needs (`producesFor`); the error
+   * items are left out of the merge and reported beside the result. Anything else fails as before.
+   */
+  private parseSummaryReply(
+    data: unknown,
+    input: VideoInput = {},
+    mode?: ProcessingMode,
+  ): { result: ProcessingResult; sideFailure?: SideFailure } {
+    let items: unknown = data;
+    let sideFailure: SideFailure | undefined;
+    if (Array.isArray(data) && mode) {
+      const failed = data.filter(hasError);
+      const kept = data.filter((item) => !hasError(item));
+      if (failed.length > 0 && kept.some((item) => producesFor(mode, item))) {
+        const first = failed[0];
+        sideFailure = {
+          error: asText(first.error) ?? JSON.stringify(first.error),
+          code: asText(first.error_code),
+          platform: asText(first.error_platform),
+        };
+        items = kept;
+      }
+    }
+    return { result: this.parseMergedReply(items, input), sideFailure };
+  }
+
+  private parseMergedReply(data: unknown, input: VideoInput): ProcessingResult {
     // n8n 可能返回数组，需要合并所有对象的数据
     const preserveKeys = new Set(['summary', 'note', 'video_transcript']);
     let merged: unknown = data;
@@ -1591,6 +1691,27 @@ export class VideoSummaryAPI {
     return parsed;
   }
 
+  /**
+   * The error for a reply that is not 2xx. A 4xx refusal with a reason code becomes a message for
+   * that code, or the backend's own text for a code this plugin does not know (which the
+   * text-matched hints in formatUserFacingError still read). Any other reply reads as before.
+   */
+  private async httpFailure(response: Response): Promise<Error> {
+    let text = '';
+    try {
+      text = await response.text();
+    } catch {
+      text = '';
+    }
+    const refusal = readRefusal(response.status, text);
+    if (refusal) {
+      const message = refusalMessage(refusal);
+      if (message) return new BackendRefusalError(message, refusal.code);
+      if (refusal.error) return new Error(this.redactWebhookSecret(refusal.error));
+    }
+    return new Error(await this.formatHttpError(response, text));
+  }
+
   private async formatHttpError(response: Response, bodyText?: string): Promise<string> {
     let text = bodyText;
     if (text === undefined) {
@@ -1608,6 +1729,7 @@ export class VideoSummaryAPI {
   }
 
   formatUserFacingError(error: unknown): string {
+    if (error instanceof BackendRefusalError) return error.message;
     const message = this.redactWebhookSecret(this.errorToString(error));
     const lower = message.toLowerCase();
 

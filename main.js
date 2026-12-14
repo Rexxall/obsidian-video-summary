@@ -307,9 +307,9 @@ var ArtifactStore = class {
     return migration.artifact;
   }
   async readJson(path) {
-    const text2 = await this.adapter.read(path);
+    const text3 = await this.adapter.read(path);
     try {
-      return JSON.parse(text2);
+      return JSON.parse(text3);
     } catch (error) {
       throw new ArtifactValidationError([
         {
@@ -661,10 +661,10 @@ function migrateV2ToV3(raw) {
     } : { schema_version: VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION }
   };
 }
-function parseCurrentArtifact(text2) {
+function parseCurrentArtifact(text3) {
   let parsed;
   try {
-    parsed = JSON.parse(text2);
+    parsed = JSON.parse(text3);
   } catch (error) {
     throw new ArtifactValidationError([
       {
@@ -1411,10 +1411,10 @@ var SUPPORTED_PLATFORMS = [
   "mp.weixin.qq.com"
 ];
 function hostIn(url, hosts) {
-  const text2 = url.trim();
+  const text3 = url.trim();
   let host = "";
   try {
-    host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text2) ? text2 : `https://${text2}`).hostname;
+    host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text3) ? text3 : `https://${text3}`).hostname;
   } catch {
     return false;
   }
@@ -1631,9 +1631,9 @@ var VideoUtils = class {
     if (status === "success") return true;
     if (status === "running" && this.hasGeneratedOutput(content)) return true;
     const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
-    const text2 = statusText.trim();
-    return !!text2 && ["video_summary_status", "status"].some(
-      (field) => this.readYamlScalar(fm, field).value === text2
+    const text3 = statusText.trim();
+    return !!text3 && ["video_summary_status", "status"].some(
+      (field) => this.readYamlScalar(fm, field).value === text3
     );
   }
   /**
@@ -2096,13 +2096,13 @@ function bodyVideoUrl(content) {
 // utils/fileTitle.ts
 var CJK = /[぀-ヿ㐀-鿿＀-￯]/;
 function fileTitle(title2) {
-  const cjkBefore = (text2, offset) => CJK.test(text2.slice(Math.max(0, offset - 1), offset));
+  const cjkBefore = (text3, offset) => CJK.test(text3.slice(Math.max(0, offset - 1), offset));
   return title2.replace(/(\d):(\d)/g, "$1-$2").replace(
     /\s*:\s*/g,
-    (match, offset, text2) => cjkBefore(text2, offset) ? "\uFF1A" : " - "
+    (match, offset, text3) => cjkBefore(text3, offset) ? "\uFF1A" : " - "
   ).replace(
     /\?/g,
-    (match, offset, text2) => cjkBefore(text2, offset) ? "\uFF1F" : ""
+    (match, offset, text3) => cjkBefore(text3, offset) ? "\uFF1F" : ""
   ).replace(/\s*[/\\|]\s*/g, " - ").replace(/["<>*]/g, "").replace(/\s{2,}/g, " ").replace(/^[\s.-]+|[\s.]+$/g, "").trim();
 }
 function bodyTitle(body) {
@@ -2769,9 +2769,9 @@ function scoreCandidate(type, evidence) {
   const reasons = [];
   let score = 0;
   for (const channel of ["title", "author", "transcript", "chapter"]) {
-    const text2 = channel === "chapter" ? evidence.chapterText : evidence[channel];
+    const text3 = channel === "chapter" ? evidence.chapterText : evidence[channel];
     const cues = rules[channel] || [];
-    const matches = cues.filter((item) => item.pattern.test(text2));
+    const matches = cues.filter((item) => item.pattern.test(text3));
     if (matches.length === 0) continue;
     const weights = CHANNEL_WEIGHTS[channel];
     const contribution = Math.min(weights.cap, matches.length * weights.perCue);
@@ -3017,10 +3017,10 @@ function signalLabel(signal) {
     chapter: "\u7AE0\u8282"
   }[signal];
 }
-function countMatches(text2, pattern) {
-  if (!text2) return 0;
+function countMatches(text3, pattern) {
+  if (!text3) return 0;
   const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
-  return Array.from(text2.matchAll(new RegExp(pattern.source, flags))).length;
+  return Array.from(text3.matchAll(new RegExp(pattern.source, flags))).length;
 }
 function hasValue(value) {
   return value !== void 0 && value !== null && (scalarText(value).trim() !== "" || typeof value === "object");
@@ -3142,13 +3142,13 @@ function normalizeSegments(rawSegments, transcript = "", sourceUrl = "", fallbac
   return parseTranscriptSegments(transcript, sourceUrl);
 }
 function parseTranscriptSegments(transcript, sourceUrl = "") {
-  const text2 = normalizeText2(transcript);
-  if (!text2) return [];
-  const cueSegments = parseCueTranscript(text2, sourceUrl);
+  const text3 = normalizeText2(transcript);
+  if (!text3) return [];
+  const cueSegments = parseCueTranscript(text3, sourceUrl);
   if (cueSegments.length > 0) return cueSegments;
-  const prefixed = parseTimestampPrefixedTranscript(text2, sourceUrl);
+  const prefixed = parseTimestampPrefixedTranscript(text3, sourceUrl);
   if (prefixed.length > 0) return prefixed;
-  return splitUntimedTranscript(text2).map((part, index) => ({
+  return splitUntimedTranscript(text3).map((part, index) => ({
     id: stableSegmentId(sourceUrl, null, part, index),
     start: null,
     text: part,
@@ -3156,9 +3156,9 @@ function parseTranscriptSegments(transcript, sourceUrl = "") {
     timing_quality: "none"
   }));
 }
-function stableSegmentId(sourceUrl, start, text2, fallbackIndex = 0) {
+function stableSegmentId(sourceUrl, start, text3, fallbackIndex = 0) {
   const timing = start === null ? `untimed-${fallbackIndex}` : start.toFixed(3);
-  return `vs-${stableHash(`${normalizeSource(sourceUrl)}|${timing}|${normalizeText2(text2)}`)}`;
+  return `vs-${stableHash(`${normalizeSource(sourceUrl)}|${timing}|${normalizeText2(text3)}`)}`;
 }
 function stableHash(value) {
   let hash = 2166136261;
@@ -3195,19 +3195,19 @@ function formatTimestamp(seconds) {
 }
 function normalizeSegment(raw, index, sourceUrl, fallbackQuality) {
   if (typeof raw === "string") {
-    const text3 = normalizeText2(raw);
-    if (!text3) return null;
+    const text4 = normalizeText2(raw);
+    if (!text4) return null;
     return {
-      id: stableSegmentId(sourceUrl, null, text3, index),
+      id: stableSegmentId(sourceUrl, null, text4, index),
       start: null,
-      text: text3,
+      text: text4,
       source: "speech",
       timing_quality: "none"
     };
   }
   if (!isRecord2(raw)) return null;
-  const text2 = readString2(raw, ["text", "transcript", "content", "quote"]);
-  if (!text2) return null;
+  const text3 = readString2(raw, ["text", "transcript", "content", "quote"]);
+  if (!text3) return null;
   const start = readNumber(raw, ["start", "start_seconds", "startTime", "offset"]);
   const end = readNumber(raw, ["end", "end_seconds", "endTime"]);
   const source = normalizeEvidenceSource(raw.source || raw.source_type || raw.kind, "speech");
@@ -3215,12 +3215,12 @@ function normalizeSegment(raw, index, sourceUrl, fallbackQuality) {
     raw.timing_quality,
     start === null ? "none" : fallbackQuality === "none" ? "estimated" : fallbackQuality
   );
-  const id = readString2(raw, ["id", "segment_id"]) || stableSegmentId(sourceUrl, start, text2, index);
+  const id = readString2(raw, ["id", "segment_id"]) || stableSegmentId(sourceUrl, start, text3, index);
   return {
     id: sanitizeId(id),
     start,
     end,
-    text: normalizeText2(text2),
+    text: normalizeText2(text3),
     speaker: readString2(raw, ["speaker", "speaker_name", "speaker_label"]),
     source,
     timing_quality: quality,
@@ -3230,8 +3230,8 @@ function normalizeSegment(raw, index, sourceUrl, fallbackQuality) {
     confidence: normalizeRatio(raw.confidence)
   };
 }
-function parseCueTranscript(text2, sourceUrl) {
-  const lines = text2.split("\n");
+function parseCueTranscript(text3, sourceUrl) {
+  const lines = text3.split("\n");
   const result = [];
   for (let index = 0; index < lines.length; index += 1) {
     const timing = parseTimingLine(lines[index]);
@@ -3260,9 +3260,9 @@ function parseCueTranscript(text2, sourceUrl) {
   }
   return dedupeRollingCues(result);
 }
-function parseTimestampPrefixedTranscript(text2, sourceUrl) {
+function parseTimestampPrefixedTranscript(text3, sourceUrl) {
   const result = [];
-  const expanded = text2.replace(/(\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?\])\s*/g, "\n$1 ");
+  const expanded = text3.replace(/(\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?\])\s*/g, "\n$1 ");
   for (const line of expanded.split("\n")) {
     const match = line.match(
       /^\s*(?:\[|\()?((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)(?:\]|\))?\s+(.+)$/
@@ -3604,12 +3604,12 @@ function dedupeRollingCues(segments) {
   }
   return result;
 }
-function splitUntimedTranscript(text2) {
-  const paragraphs = text2.split(/\n{2,}/).map(normalizeText2).filter(Boolean);
+function splitUntimedTranscript(text3) {
+  const paragraphs = text3.split(/\n{2,}/).map(normalizeText2).filter(Boolean);
   if (paragraphs.length > 1) return paragraphs;
-  const lines = text2.split("\n").map(normalizeText2).filter(Boolean);
+  const lines = text3.split("\n").map(normalizeText2).filter(Boolean);
   if (lines.length > 1) return lines;
-  return text2.split(/(?<=[。！？.!?])\s+/).reduce((chunks, sentence) => {
+  return text3.split(/(?<=[。！？.!?])\s+/).reduce((chunks, sentence) => {
     const current = chunks[chunks.length - 1];
     if (!current || current.length + sentence.length > 500) chunks.push(sentence);
     else chunks[chunks.length - 1] = `${current} ${sentence}`;
@@ -3737,14 +3737,14 @@ function sanitizeId(value) {
 // core/TranscriptQuote.ts
 var DEFAULT_QUOTE_TEMPLATE = "> {{text}} ({{link}})";
 function formatTranscriptQuote(template, source) {
-  const text2 = source.text.replace(/\s+/g, " ").trim();
+  const text3 = source.text.replace(/\s+/g, " ").trim();
   const time = formatTimestamp(source.start);
   const url = source.sourceUrl && buildTimestampUrl(source.sourceUrl, source.start) || "";
   const link = url ? `[${time}](${url})` : time;
   const noteTarget = (source.notePath || "").replace(/\.md$/i, "");
   const note = noteTarget ? `[[${noteTarget}|${source.title || noteTarget}]]` : "";
   const values = {
-    text: text2,
+    text: text3,
     time,
     url,
     link,
@@ -3843,13 +3843,13 @@ var NOTE_STYLE_LABELS = {
   }
 };
 function fillNoteStyle(style, values) {
-  let text2 = (style || "").trim();
-  if (!text2) return "";
+  let text3 = (style || "").trim();
+  if (!text3) return "";
   for (const [phrase, placeholder] of LEGACY_LABEL_PHRASES)
-    text2 = text2.split(phrase).join(placeholder);
+    text3 = text3.split(phrase).join(placeholder);
   const labels = NOTE_STYLE_LABELS[values.language || "zh"] || NOTE_STYLE_LABELS.zh;
   const clean2 = (value) => (value || "").replace(/[<>\n]/g, " ").trim();
-  return text2.replace(
+  return text3.replace(
     /\{\{(sticker_watch|sticker_skim|sticker_skip|summary_title|arrow_word|todo_title|quote_label)\}\}/g,
     (_m, key) => labels[key]
   ).replace(/\{\{channel\}\}/g, clean2(values.channel)).replace(/\{\{date\}\}/g, clean2(values.date)).replace(/\{\{duration\}\}/g, clean2(values.duration)).replace(/\{\{video_id\}\}/g, clean2(values.videoId));
@@ -3874,8 +3874,8 @@ function noteImagesFor(url, duration) {
 function youTubeVideoId(url) {
   return youTubeId(url);
 }
-function durationSeconds(text2) {
-  const parts3 = String(text2 || "").trim().split(":").map(Number);
+function durationSeconds(text3) {
+  const parts3 = String(text3 || "").trim().split(":").map(Number);
   if (parts3.length < 2 || parts3.length > 3 || parts3.some((n) => !Number.isFinite(n))) return 0;
   return parts3.reduce((total, n) => total * 60 + n, 0);
 }
@@ -3902,11 +3902,11 @@ function youTubeId(url) {
   }
 }
 function promptVersionFor(style) {
-  const text2 = (style || "").trim();
-  if (!text2) return NOTE_PROMPT_VERSION;
+  const text3 = (style || "").trim();
+  if (!text3) return NOTE_PROMPT_VERSION;
   let hash = 2166136261;
-  for (let i = 0; i < text2.length; i += 1) {
-    hash ^= text2.charCodeAt(i);
+  for (let i = 0; i < text3.length; i += 1) {
+    hash ^= text3.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   return `${NOTE_PROMPT_VERSION}+style-${(hash >>> 0).toString(16)}`;
@@ -4029,8 +4029,8 @@ var SHIPPED_PROMPT_DEFAULTS = {
 };
 
 // core/PromptVersions.ts
-function promptHash(text2) {
-  const s = text2.replace(/\r\n/g, "\n");
+function promptHash(text3) {
+  const s = text3.replace(/\r\n/g, "\n");
   let h1 = 3735928559, h2 = 1103547991;
   for (let i = 0; i < s.length; i++) {
     const ch = s.charCodeAt(i);
@@ -4043,10 +4043,10 @@ function promptHash(text2) {
 }
 function validBase(value) {
   if (!value || typeof value !== "object") return null;
-  const { hash, lang, text: text2 } = value;
-  if (typeof hash !== "string" || typeof text2 !== "string" || lang !== "zh" && lang !== "en")
+  const { hash, lang, text: text3 } = value;
+  if (typeof hash !== "string" || typeof text3 !== "string" || lang !== "zh" && lang !== "en")
     return null;
-  return { hash, lang, text: text2 };
+  return { hash, lang, text: text3 };
 }
 function resolvePrompt({
   stored,
@@ -4071,10 +4071,10 @@ function resolvePrompt({
   const status = promptHash(current) === base.hash ? "custom" : "updated";
   return { status, text: stored, current, lang: base.lang, base: base.text };
 }
-function baseOf(text2, lang) {
-  return { hash: promptHash(text2), lang, text: text2 };
+function baseOf(text3, lang) {
+  return { hash: promptHash(text3), lang, text: text3 };
 }
-var splitLines = (text2) => text2.replace(/\r\n/g, "\n").split("\n");
+var splitLines = (text3) => text3.replace(/\r\n/g, "\n").split("\n");
 function diffLines(a, b) {
   const x = splitLines(a), y = splitLines(b);
   const table = Array.from({ length: x.length + 1 }, () => new Uint32Array(y.length + 1));
@@ -4167,7 +4167,7 @@ function mergePrompts(base, mine, theirs, labels) {
   out.push(...baseLines.slice(cursor));
   return { text: out.join("\n"), conflicts };
 }
-var hasConflictMarks = (text2) => /^(<<<<<<< |=======$|>>>>>>> )/m.test(text2);
+var hasConflictMarks = (text3) => /^(<<<<<<< |=======$|>>>>>>> )/m.test(text3);
 
 // core/EditablePrompts.ts
 var EDITABLE_KEYS = ["noteStyle", "readerQuoteTemplate"];
@@ -4177,8 +4177,8 @@ var EDITABLE_DEFAULTS = {
 };
 var LANG = "en";
 var PRESET_FIRST_LINE = ITHACA_NOTE_STYLE.split("\n")[0];
-var isShipped = (key, text2) => {
-  const hash = promptHash(text2);
+var isShipped = (key, text3) => {
+  const hash = promptHash(text3);
   return hash === promptHash(EDITABLE_DEFAULTS[key]) || SHIPPED_PROMPT_DEFAULTS[key].includes(hash);
 };
 function dropEdit(settings, key) {
@@ -4229,23 +4229,23 @@ function editableState(settings, key) {
 function editableText(settings, key) {
   return editableState(settings, key).text;
 }
-function saveEditable(settings, key, text2, rebase = false) {
+function saveEditable(settings, key, text3, rebase = false) {
   const state = editableState(settings, key);
-  if (!text2.trim()) {
+  if (!text3.trim()) {
     if (key === "noteStyle") delete settings.noteStylePreset;
     dropEdit(settings, key);
     return;
   }
   if (key === "noteStyle" && settings.noteStylePreset !== "ithaca") {
-    settings.noteStyle = text2;
+    settings.noteStyle = text3;
     migrateEditablePrompts(settings);
     return;
   }
-  if (text2 === state.current) {
+  if (text3 === state.current) {
     dropEdit(settings, key);
     return;
   }
-  settings[key] = text2;
+  settings[key] = text3;
   const bases = settings.promptBases || (settings.promptBases = {});
   if (rebase || state.status === "default") bases[key] = baseOf(state.current, LANG);
 }
@@ -4479,8 +4479,8 @@ function secondsInLink(href) {
 // core/ScreenBlockMode.ts
 var SCREEN_BLOCK_MODES = ["row", "film", "open"];
 var screenBlockMode = (value) => SCREEN_BLOCK_MODES.includes(value) ? value : "row";
-function screenTextLines(text2) {
-  const trimmed = text2.replace(/^\s*\n|\n\s*$/g, "").trim();
+function screenTextLines(text3) {
+  const trimmed = text3.replace(/^\s*\n|\n\s*$/g, "").trim();
   return trimmed ? trimmed.split("\n").length : 0;
 }
 var screenTextLabel = (lines) => tr(`\u5C4F\u5E55\u6587\u5B57 ${lines} \u884C`, lines === 1 ? "Screen text, 1 line" : `Screen text, ${lines} lines`);
@@ -4634,10 +4634,10 @@ function cleanCaptureScaffold(body) {
   );
 }
 function transcriptFoldTitle(note) {
-  const text2 = (note || "").replace(/```[\s\S]*?```/g, "").replace(/<[^>]+>|\[![\w-]+\][+-]?|\]\([^)]*\)|https?:\/\/\S+|<!--[\s\S]*?-->/g, "");
-  const kana = (text2.match(/[\u3040-\u30ff]/g) || []).length;
-  const han = (text2.match(/[\u4e00-\u9fff]/g) || []).length;
-  const latin = (text2.match(/[A-Za-z]/g) || []).length;
+  const text3 = (note || "").replace(/```[\s\S]*?```/g, "").replace(/<[^>]+>|\[![\w-]+\][+-]?|\]\([^)]*\)|https?:\/\/\S+|<!--[\s\S]*?-->/g, "");
+  const kana = (text3.match(/[\u3040-\u30ff]/g) || []).length;
+  const han = (text3.match(/[\u4e00-\u9fff]/g) || []).length;
+  const latin = (text3.match(/[A-Za-z]/g) || []).length;
   if (latin && latin > (han + kana) * 4) return "Transcript";
   if (kana && kana * 10 >= han) return "\u6587\u5B57\u8D77\u3053\u3057";
   return "\u539F\u59CB\u6587\u7A3F";
@@ -4653,21 +4653,21 @@ function readTranscriptFold(content) {
     /<!-- video-summary-transcript:start -->\s*\n> \[!quote\]-[^\n]*\n([\s\S]*?)\n<!-- video-summary-transcript:end -->/
   );
   if (!match) return null;
-  const text2 = match[1].split("\n").map((line) => line.replace(/^> ?/, "")).join("\n").trim();
-  return text2 || null;
+  const text3 = match[1].split("\n").map((line) => line.replace(/^> ?/, "")).join("\n").trim();
+  return text3 || null;
 }
 function writeCleanVideoBody(body, result, updateSummary = true) {
-  const replace = (text2, kind, value) => {
+  const replace = (text3, kind, value) => {
     const start = `<!-- video-summary-${kind}:start -->`;
     const end = `<!-- video-summary-${kind}:end -->`;
     const regex = new RegExp(`${start}[\\s\\S]*?${end}`, "g");
     const block = value.trim() ? `${start}
 ${value.trim()}
 ${end}` : "";
-    if (regex.test(text2)) return text2.replace(regex, () => block);
-    return block ? `${text2.trimEnd()}
+    if (regex.test(text3)) return text3.replace(regex, () => block);
+    return block ? `${text3.trimEnd()}
 
-${block}`.trimStart() : text2;
+${block}`.trimStart() : text3;
   };
   let next = cleanCaptureScaffold(cleanVideoScaffold(body));
   next = replace(next, "evidence", "");
@@ -4814,12 +4814,12 @@ function readTextOutsideVault(path) {
     return null;
   }
 }
-function writeTextOutsideVault(dir, name, text2, mode = 420) {
+function writeTextOutsideVault(dir, name, text3, mode = 420) {
   const fs = desktopRequire("fs");
   if (!fs) throw new Error("No file access on this device");
   fs.mkdirSync(dir, { recursive: true });
   const target2 = joinPath(dir, name);
-  fs.writeFileSync(target2, text2, { mode });
+  fs.writeFileSync(target2, text3, { mode });
   fs.chmodSync(target2, mode);
 }
 function makeFolderOutsideVault(path) {
@@ -5593,9 +5593,9 @@ var OTHER_VIDEO_HOSTS = [
   "acfun.cn"
 ];
 function parseLink(url) {
-  const text2 = url.trim();
+  const text3 = url.trim();
   try {
-    return new URL(/^[a-z][a-z0-9+.-]*:/i.test(text2) ? text2 : `https://${text2}`);
+    return new URL(/^[a-z][a-z0-9+.-]*:/i.test(text3) ? text3 : `https://${text3}`);
   } catch {
     return null;
   }
@@ -5696,8 +5696,8 @@ function spokenSeconds(line) {
 function withoutChapterMark(line) {
   return line.match(CHAPTER)?.[1].trim() ?? line;
 }
-function looksLikePlayerTranscript(text2) {
-  const lines = text2.split("\n").map((line) => line.trim()).filter(Boolean);
+function looksLikePlayerTranscript(text3) {
+  const lines = text3.split("\n").map((line) => line.trim()).filter(Boolean);
   if (lines.length < 6) return false;
   let times = 0;
   let spoken = 0;
@@ -5708,8 +5708,8 @@ function looksLikePlayerTranscript(text2) {
   });
   return spoken >= 3 && spoken * 2 >= times && times / lines.length >= 0.2;
 }
-function tidyPlayerTranscript(text2) {
-  if (!looksLikePlayerTranscript(text2)) return text2;
+function tidyPlayerTranscript(text3) {
+  if (!looksLikePlayerTranscript(text3)) return text3;
   const out = [];
   const chapters = [];
   let preface = "";
@@ -5724,7 +5724,7 @@ function tidyPlayerTranscript(text2) {
     preface = "";
     joinable = true;
   };
-  for (const raw of text2.split("\n")) {
+  for (const raw of text3.split("\n")) {
     const line = raw.trim();
     if (!line) continue;
     if (TIME2.test(line)) {
@@ -5773,28 +5773,28 @@ function tidyPlayerTranscript(text2) {
 // core/InputParser.ts
 var MEDIA_EXTENSIONS = /\.(mp4|mkv|mov|avi|flv|webm|mp3|m4a|wav|aac|flac|ogg)$/i;
 function parseInput(raw, options = {}) {
-  const text2 = (raw || "").trim();
+  const text3 = (raw || "").trim();
   const transcript = (options.transcript || "").trim();
   const localFiles = splitLocalFiles(options.localFiles || "");
-  if (text2 && looksLikeJson(text2)) {
+  if (text3 && looksLikeJson(text3)) {
     return [
       {
         title: "Webhook JSON",
         input: {},
         source: "json",
-        rawJson: text2
+        rawJson: text3
       }
     ];
   }
-  const urls = extractUrls(text2, options.keepPartParam === true);
-  if (urls.length > 0 && !looksLikeLinkList(text2)) {
+  const urls = extractUrls(text3, options.keepPartParam === true);
+  if (urls.length > 0 && !looksLikeLinkList(text3)) {
     return [
       {
-        title: titleForTranscript(text2),
+        title: titleForTranscript(text3),
         input: buildInput({
-          transcript: transcript ? `${text2}
+          transcript: transcript ? `${text3}
 
-${transcript}` : text2,
+${transcript}` : text3,
           localFile: localFiles[0]
         }),
         source: "transcript"
@@ -5816,16 +5816,16 @@ ${transcript}` : text2,
       source: "local-file"
     }));
   }
-  if (text2 && (MEDIA_EXTENSIONS.test(text2) || isAbsoluteLocalPath(text2))) {
+  if (text3 && (MEDIA_EXTENSIONS.test(text3) || isAbsoluteLocalPath(text3))) {
     return [
       {
-        title: titleForLocalFile(text2),
-        input: buildInput({ transcript, localFile: text2 }),
+        title: titleForLocalFile(text3),
+        input: buildInput({ transcript, localFile: text3 }),
         source: "local-file"
       }
     ];
   }
-  const body = tidyPlayerTranscript(transcript || text2);
+  const body = tidyPlayerTranscript(transcript || text3);
   if (body) {
     return [
       {
@@ -5897,7 +5897,7 @@ function titleForLocalFile(path) {
   return `${tr("\u672C\u5730\u6587\u4EF6_", "Local file_", "\u30ED\u30FC\u30AB\u30EB\u30D5\u30A1\u30A4\u30EB_")}${fileName2}`;
 }
 var TIME_ONLY = /^\[?\(?\d{1,2}(?::\d{2}){1,2}\)?\]?\s*/;
-function titleForTranscript(text2) {
+function titleForTranscript(text3) {
   const now = /* @__PURE__ */ new Date();
   const stamp2 = [
     now.getFullYear(),
@@ -5908,7 +5908,7 @@ function titleForTranscript(text2) {
     String(now.getMinutes()).padStart(2, "0"),
     String(now.getSeconds()).padStart(2, "0")
   ].join("");
-  const firstLine = text2.split("\n").map((line) => proseOf(line.replace(/^#+\s*/, ""))).map((line) => withoutChapterMark(line.replace(TIME_ONLY, "").trim())).find((line) => line.length > 0) || "";
+  const firstLine = text3.split("\n").map((line) => proseOf(line.replace(/^#+\s*/, ""))).map((line) => withoutChapterMark(line.replace(TIME_ONLY, "").trim())).find((line) => line.length > 0) || "";
   const snippet = firstLine.substring(0, 12).replace(/[<>:"/\\|?*\s]/g, "_");
   if (snippet) return `${tr("\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057")}_${stamp2}_${snippet}`;
   return `${tr("\u6587\u7A3F\u5904\u7406", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057")}_${stamp2}`;
@@ -5925,18 +5925,18 @@ function buildInput(parts3) {
 function splitLocalFiles(value) {
   return value.split(",").map((item) => item.trim()).filter((item) => item.length > 0);
 }
-function looksLikeJson(text2) {
-  if (!/^[[{]/.test(text2)) return false;
+function looksLikeJson(text3) {
+  if (!/^[[{]/.test(text3)) return false;
   try {
-    JSON.parse(text2);
+    JSON.parse(text3);
     return true;
   } catch {
     return false;
   }
 }
-function extractUrls(text2, keepPartParam) {
-  if (!text2) return [];
-  const cleaned = findUrls(text2).map(
+function extractUrls(text3, keepPartParam) {
+  if (!text3) return [];
+  const cleaned = findUrls(text3).map(
     (url) => keepPartParam ? VideoUtils.cleanVideoUrlKeepP(url) : VideoUtils.cleanVideoUrl(url)
   ).filter((url) => url.length > 0);
   return Array.from(new Set(cleaned));
@@ -5944,9 +5944,9 @@ function extractUrls(text2, keepPartParam) {
 var MARKDOWN_LINK = /\[([^\]\n]*)\]\((https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)/g;
 var BARE_URL = /https?:\/\/[^\s"'<>]+/g;
 var TRAILING_PUNCTUATION = /[.,;:!?，。；：！？、】》」』'"]+$/;
-function findUrls(text2) {
+function findUrls(text3) {
   const found = [];
-  const masked = text2.replace(
+  const masked = text3.replace(
     MARKDOWN_LINK,
     (match, _label, url, offset) => {
       found.push({ index: offset, url });
@@ -5976,8 +5976,8 @@ function count(value, char) {
 var LINK_LIST_PROSE_BUDGET = 200;
 var LINK_LINE_NOTE_LIMIT = 80;
 var PLAIN_LINE_NOTE_LIMIT = 40;
-function looksLikeLinkList(text2) {
-  const lines = text2.split("\n").map((line) => line.trim()).filter(Boolean);
+function looksLikeLinkList(text3) {
+  const lines = text3.split("\n").map((line) => line.trim()).filter(Boolean);
   let total = 0;
   let linkLines = 0;
   let plainLines = 0;
@@ -7252,8 +7252,8 @@ var PlaylistProcessor = class _PlaylistProcessor {
   static isValidBvid(bvid) {
     return /^BV[a-zA-Z0-9]{10}$/.test(bvid);
   }
-  static extractBvIdsFromText(text2) {
-    const matches = text2.match(/BV[a-zA-Z0-9]{10}/g);
+  static extractBvIdsFromText(text3) {
+    const matches = text3.match(/BV[a-zA-Z0-9]{10}/g);
     return matches ? [...new Set(matches)] : [];
   }
   static generateVideoUrl(bvid) {
@@ -7456,9 +7456,9 @@ function boundedInteger(value, fallback, minimum, maximum) {
   if (!Number.isFinite(value)) return fallback;
   return Math.max(minimum, Math.min(maximum, Math.floor(value ?? fallback)));
 }
-function parseJson(text2, label) {
+function parseJson(text3, label) {
   try {
-    return JSON.parse(text2);
+    return JSON.parse(text3);
   } catch {
     throw new Error(`${label} \u8FD4\u56DE\u4E86\u65E0\u6548 JSON`);
   }
@@ -7551,8 +7551,8 @@ function extractAssignedJson(html, names) {
     if (index < 0) continue;
     const start = html.indexOf("{", index + name.length);
     if (start < 0) continue;
-    const text2 = balancedJsonObject(html, start);
-    if (text2) return parseJson(text2, name);
+    const text3 = balancedJsonObject(html, start);
+    if (text3) return parseJson(text3, name);
   }
   return void 0;
 }
@@ -7562,8 +7562,8 @@ function extractJsonAfterKey(html, key) {
   if (index < 0) return void 0;
   const start = html.indexOf("{", index + marker.length);
   if (start < 0) return void 0;
-  const text2 = balancedJsonObject(html, start);
-  return text2 ? parseJson(text2, key) : void 0;
+  const text3 = balancedJsonObject(html, start);
+  return text3 ? parseJson(text3, key) : void 0;
 }
 function captureJsonString(html, key) {
   const pattern = new RegExp(
@@ -7571,12 +7571,12 @@ function captureJsonString(html, key) {
   );
   return html.match(pattern)?.[1];
 }
-function balancedJsonObject(text2, start) {
+function balancedJsonObject(text3, start) {
   let depth = 0;
   let inString = false;
   let escaped = false;
-  for (let index = start; index < text2.length; index += 1) {
-    const character = text2[index];
+  for (let index = start; index < text3.length; index += 1) {
+    const character = text3[index];
     if (inString) {
       if (escaped) escaped = false;
       else if (character === "\\") escaped = true;
@@ -7590,7 +7590,7 @@ function balancedJsonObject(text2, start) {
     if (character === "{") depth += 1;
     else if (character === "}") {
       depth -= 1;
-      if (depth === 0) return text2.slice(start, index + 1);
+      if (depth === 0) return text3.slice(start, index + 1);
     }
   }
   return void 0;
@@ -7630,17 +7630,17 @@ function fire(handler) {
 }
 
 // utils/phrases.ts
-function keepTogetherParts(text2) {
+function keepTogetherParts(text3) {
   const parts3 = [];
   const pattern = /「[^「」]*」|“[^“”]*”/g;
   let last = 0;
-  for (const match of text2.matchAll(pattern)) {
+  for (const match of text3.matchAll(pattern)) {
     const start = match.index ?? 0;
-    if (start > last) parts3.push({ text: text2.slice(last, start), keep: false });
+    if (start > last) parts3.push({ text: text3.slice(last, start), keep: false });
     parts3.push({ text: match[0], keep: true });
     last = start + match[0].length;
   }
-  if (last < text2.length) parts3.push({ text: text2.slice(last), keep: false });
+  if (last < text3.length) parts3.push({ text: text3.slice(last), keep: false });
   return parts3;
 }
 
@@ -7932,8 +7932,8 @@ function emptyState(parent, icon, title2, hint, action, secondary) {
     }
   }
 }
-function appendPhrased(parent, text2) {
-  for (const part of keepTogetherParts(text2)) {
+function appendPhrased(parent, text3) {
+  for (const part of keepTogetherParts(text3)) {
     if (part.keep) parent.createSpan({ cls: "vs-keep", text: part.text });
     else parent.appendText(part.text);
   }
@@ -8768,9 +8768,9 @@ function progressRank(status) {
       return 0;
   }
 }
-function parseManifest(text2, path) {
+function parseManifest(text3, path) {
   try {
-    return JSON.parse(text2);
+    return JSON.parse(text3);
   } catch {
     throw new Error(`Invalid course manifest JSON: ${path}`);
   }
@@ -9380,7 +9380,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
         "YouTube \u306E\u518D\u751F\u30EA\u30B9\u30C8\u3068 Bilibili \u306E\u30B3\u30EC\u30AF\u30B7\u30E7\u30F3\u30FB\u304A\u6C17\u306B\u5165\u308A\u306B\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u3059\u3002\u8AAD\u307F\u8FBC\u307F\u3084\u53D6\u308A\u8FBC\u307F\u306B AI \u306F\u4F7F\u7528\u3057\u307E\u305B\u3093\u3002"
       )
     ).addText(
-      (text2) => text2.setPlaceholder(
+      (text3) => text3.setPlaceholder(
         tr(
           "YouTube \u64AD\u653E\u5217\u8868\u6216\u54D4\u54E9\u54D4\u54E9\u5408\u96C6/\u6536\u85CF\u5939\u94FE\u63A5",
           "YouTube playlist or Bilibili collection/favourites link",
@@ -10406,10 +10406,10 @@ function isBilibiliImage(url) {
   return BILIBILI_IMAGE.test(String(url || "").replace(/^http:\/\//, "https://"));
 }
 var MAX_FRAME_BYTES = 4 * 1024 * 1024;
-function parseFrameImages(text2) {
+function parseFrameImages(text3) {
   let list2;
   try {
-    list2 = JSON.parse(String(text2 || "[]"));
+    list2 = JSON.parse(String(text3 || "[]"));
   } catch {
     return [];
   }
@@ -10432,10 +10432,10 @@ function parseFrameImages(text2) {
   }
   return out;
 }
-function parseFrameFiles(text2) {
+function parseFrameFiles(text3) {
   let list2;
   try {
-    list2 = JSON.parse(String(text2 || "[]"));
+    list2 = JSON.parse(String(text3 || "[]"));
   } catch {
     return [];
   }
@@ -10444,10 +10444,10 @@ function parseFrameFiles(text2) {
     (item) => !!item && typeof item === "object" && typeof item.p === "string" && /\.jpg$/i.test(item.p) && !item.p.split("/").includes("..") && typeof item.t === "number"
   );
 }
-function parseSheetFrames(text2) {
+function parseSheetFrames(text3) {
   let list2;
   try {
-    list2 = JSON.parse(String(text2 || "[]"));
+    list2 = JSON.parse(String(text3 || "[]"));
   } catch {
     return [];
   }
@@ -12179,9 +12179,9 @@ var qrcode_default = qrcode;
 var stringToBytes = qrcode.stringToBytes;
 
 // views/qrCode.ts
-function drawQrCode(container, text2, size = 180) {
+function drawQrCode(container, text3, size = 180) {
   const qr = qrcode_default(0, "M");
-  qr.addData(text2);
+  qr.addData(text3);
   qr.make();
   const modules = qr.getModuleCount();
   const quiet = 4;
@@ -12212,13 +12212,13 @@ function drawQrCode(container, text2, size = 180) {
 
 // core/BackendSetup.ts
 function parseConnectionCode(raw, fallbackUrl) {
-  const text2 = raw.trim().replace(/^["'<]+|[">']+$/g, "");
-  if (/^[A-Za-z0-9_-]{24,128}$/.test(text2)) {
-    return { url: fallbackUrl, headerName: DEFAULT_WEBHOOK_AUTH_HEADER, secret: text2 };
+  const text3 = raw.trim().replace(/^["'<]+|[">']+$/g, "");
+  if (/^[A-Za-z0-9_-]{24,128}$/.test(text3)) {
+    return { url: fallbackUrl, headerName: DEFAULT_WEBHOOK_AUTH_HEADER, secret: text3 };
   }
   let parsed;
   try {
-    parsed = new URL(text2);
+    parsed = new URL(text3);
   } catch {
     return null;
   }
@@ -13375,6 +13375,145 @@ var SHA256_CONSTANTS = new Uint32Array([
   3329325298
 ]);
 
+// api/BackendRefusal.ts
+var BackendRefusalError = class extends Error {
+  constructor(message, code) {
+    super(message);
+    this.name = "BackendRefusalError";
+    this.code = code;
+  }
+};
+var text2 = (value) => typeof value === "string" ? value.trim() : "";
+function readRefusal(status, body) {
+  if (status < 400 || status > 499 || !body) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (!isRecord2(parsed) || parsed.ok !== false) return null;
+  const code = text2(parsed.code);
+  if (!code) return null;
+  return {
+    code,
+    error: text2(parsed.error),
+    host: text2(parsed.host),
+    platform: text2(parsed.platform)
+  };
+}
+function siteName(platform) {
+  switch (platform) {
+    case "bilibili":
+      return tr("B \u7AD9", "Bilibili", "bilibili");
+    case "youtube":
+      return "YouTube";
+    case "douyin":
+      return tr("\u6296\u97F3", "Douyin", "Douyin");
+    case "tiktok":
+      return "TikTok";
+    case "xiaohongshu":
+      return tr("\u5C0F\u7EA2\u4E66", "Xiaohongshu", "\u5C0F\u7D05\u66F8");
+    case "x":
+      return "X";
+    case "wechat":
+      return tr("\u516C\u4F17\u53F7", "WeChat", "WeChat");
+    default:
+      return platform;
+  }
+}
+function needsCookiesHint(platform) {
+  switch (platform) {
+    case "bilibili":
+      return tr(
+        "B \u7AD9\u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728\u8BBE\u7F6E\u7684\u201C\u54D4\u54E9\u54D4\u54E9\u767B\u5F55\u201D\u91CC\u70B9\u201C\u626B\u7801\u767B\u5F55\u201D\uFF0C\u7528\u624B\u673A\u5BA2\u6237\u7AEF\u626B\u7801\u540E\u518D\u91CD\u8BD5\u3002",
+        "Bilibili wants a signed-in viewer for this video. In settings, press Scan to log in under Bilibili login, scan it with the Bilibili app, then retry.",
+        "\u3053\u306E\u52D5\u753B\u306F bilibili \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002\u8A2D\u5B9A\u306E\u300CBilibili login\u300D\u3067\u300CScan to log in\u300D\u3092\u62BC\u3057\u3001bilibili \u30A2\u30D7\u30EA\u3067 QR \u30B3\u30FC\u30C9\u3092\u8AAD\u307F\u53D6\u3063\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
+      );
+    case "douyin":
+      return tr(
+        "\u6296\u97F3\u8981\u6C42\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728 Chrome \u91CC\u767B\u5F55 douyin.com\uFF0C\u7136\u540E\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8BBE\u7F6E\u91CC\u70B9\u201C\u6296\u97F3\u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002",
+        "Douyin wants a signed-in viewer for this video. Sign in at douyin.com in Chrome, press Douyin sign-in \xB7 Sync in the browser extension settings, then retry.",
+        "\u3053\u306E\u52D5\u753B\u306F Douyin \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002Chrome \u3067 douyin.com \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3001\u30D6\u30E9\u30A6\u30B6\u62E1\u5F35\u306E\u8A2D\u5B9A\u3067\u300CDouyin \u30ED\u30B0\u30A4\u30F3\u300D\u306E\u300C\u540C\u671F\u300D\u3092\u62BC\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
+      );
+    case "x":
+      return tr(
+        "X \u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728 Chrome \u91CC\u767B\u5F55 x.com\uFF0C\u7136\u540E\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8BBE\u7F6E\u91CC\u70B9\u201CX \u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002",
+        "X wants a signed-in viewer for this video. Sign in at x.com in Chrome, press X sign-in \xB7 Sync in the browser extension settings, then retry.",
+        "\u3053\u306E\u52D5\u753B\u306F X \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002Chrome \u3067 x.com \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3001\u30D6\u30E9\u30A6\u30B6\u62E1\u5F35\u306E\u8A2D\u5B9A\u3067\u300CX \u30ED\u30B0\u30A4\u30F3\u300D\u306E\u300C\u540C\u671F\u300D\u3092\u62BC\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
+      );
+  }
+  if (platform) {
+    const name = siteName(platform);
+    const file = `${platform}_cookies.txt`;
+    return tr(
+      `${name} \u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\uFF0C\u63D2\u4EF6\u6CA1\u6709\u5B83\u7684\u767B\u5F55\u540C\u6B65\u3002\u4ECE\u6D4F\u89C8\u5668\u5BFC\u51FA ${file}\uFF0C\u653E\u8FDB\u540E\u7AEF\u6587\u4EF6\u5939\u7684 cookies \u76EE\u5F55\uFF08\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 Cookies \u7BA1\u7406\uFF09\uFF0C\u518D\u91CD\u8BD5\u3002`,
+      `${name} wants a signed-in viewer for this video, and the plugin has no sign-in sync for it. Export ${file} from your browser into the cookies folder inside the backend folder (Settings \u2192 Advanced \u2192 Cookies), then retry.`,
+      `\u3053\u306E\u52D5\u753B\u306F ${name} \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u305A\u3001\u30D7\u30E9\u30B0\u30A4\u30F3\u306B\u306F\u305D\u306E\u30ED\u30B0\u30A4\u30F3\u540C\u671F\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u30D6\u30E9\u30A6\u30B6\u304B\u3089 ${file} \u3092\u66F8\u304D\u51FA\u3057\u3066\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u30D5\u30A9\u30EB\u30C0\u5185\u306E cookies \u30D5\u30A9\u30EB\u30C0\uFF08\u8A2D\u5B9A \u2192 Advanced \u2192 Cookies\uFF09\u306B\u7F6E\u304D\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002`
+    );
+  }
+  return tr(
+    "\u8FD9\u4E2A\u7F51\u7AD9\u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u4ECE\u6D4F\u89C8\u5668\u5BFC\u51FA\u5B83\u7684 cookies.txt\uFF0C\u653E\u8FDB\u540E\u7AEF\u6587\u4EF6\u5939\u7684 cookies \u76EE\u5F55\uFF08\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 Cookies \u7BA1\u7406\uFF09\uFF0C\u518D\u91CD\u8BD5\u3002",
+    "This site wants a signed-in viewer for this video. Export its cookies.txt from your browser into the cookies folder inside the backend folder (Settings \u2192 Advanced \u2192 Cookies), then retry.",
+    "\u3053\u306E\u52D5\u753B\u306F\u30B5\u30A4\u30C8\u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002\u30D6\u30E9\u30A6\u30B6\u304B\u3089 cookies.txt \u3092\u66F8\u304D\u51FA\u3057\u3066\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u30D5\u30A9\u30EB\u30C0\u5185\u306E cookies \u30D5\u30A9\u30EB\u30C0\uFF08\u8A2D\u5B9A \u2192 Advanced \u2192 Cookies\uFF09\u306B\u7F6E\u304D\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
+  );
+}
+function refusalMessage(refusal) {
+  switch (refusal.code) {
+    case "unsupported_link": {
+      if (refusal.platform) {
+        const name = siteName(refusal.platform);
+        if (refusal.platform === "x") {
+          return tr(
+            "\u8FD9\u4E2A X \u94FE\u63A5\u4E0D\u662F\u4E00\u6761\u5E16\u5B50\u3002\u6253\u5F00\u5E26\u89C6\u9891\u7684\u90A3\u6761\u5E16\u5B50\uFF0C\u590D\u5236\u5B83\u7684\u94FE\u63A5\uFF08\u5730\u5740\u91CC\u6709 /status/\uFF09\u518D\u8BD5\u3002",
+            "This X link is not a single post. Open the post with the video and copy its link (it has /status/ in it).",
+            "\u3053\u306E X \u306E\u30EA\u30F3\u30AF\u306F 1 \u4EF6\u306E\u30DD\u30B9\u30C8\u3092\u6307\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u52D5\u753B\u306E\u3042\u308B\u30DD\u30B9\u30C8\u3092\u958B\u3044\u3066\u3001\u305D\u306E\u30EA\u30F3\u30AF\uFF08/status/ \u3092\u542B\u3080\u3082\u306E\uFF09\u3092\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+          );
+        }
+        return tr(
+          `\u8FD9\u662F${name}\u7684\u94FE\u63A5\uFF0C\u4F46\u4E0D\u662F\u5355\u6761\u89C6\u9891\u7684\u9875\u9762\u3002\u6253\u5F00\u8981\u603B\u7ED3\u7684\u90A3\u6761\u89C6\u9891\uFF0C\u590D\u5236\u5B83\u7684\u94FE\u63A5\u518D\u8BD5\u3002`,
+          `This is a ${name} link, but not the page of one video. Open the video you want summarized and copy its link.`,
+          `${name} \u306E\u30EA\u30F3\u30AF\u3067\u3059\u304C\u3001\u52D5\u753B 1 \u672C\u306E\u30DA\u30FC\u30B8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u8981\u7D04\u3057\u305F\u3044\u52D5\u753B\u3092\u958B\u3044\u3066\u3001\u305D\u306E\u30DA\u30FC\u30B8\u306E\u30EA\u30F3\u30AF\u3092\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+        );
+      }
+      if (refusal.host) {
+        return tr(
+          `\u540E\u7AEF\u4E0D\u652F\u6301 ${refusal.host} \u7684\u94FE\u63A5\u3002\u80FD\u5904\u7406\u7684\u7F51\u7AD9\u89C1\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 \u5404\u5E73\u53F0\u8BF4\u660E\uFF1B\u8FD9\u6761\u53EF\u4EE5\u628A\u6587\u7A3F\u8D34\u8FDB\u4FA7\u680F\u3002`,
+          `Links from ${refusal.host} are not supported by the backend. Settings \u2192 Advanced \u2192 Platforms lists the sites it takes; for this one, paste the transcript into the side panel.`,
+          `${refusal.host} \u306E\u30EA\u30F3\u30AF\u306B\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u5BFE\u5FDC\u30B5\u30A4\u30C8\u306F\u8A2D\u5B9A \u2192 Advanced \u2192 Platforms \u306B\u3042\u308A\u307E\u3059\u3002\u3053\u306E\u52D5\u753B\u306F\u6587\u5B57\u8D77\u3053\u3057\u3092\u30B5\u30A4\u30C9\u30D1\u30CD\u30EB\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002`
+        );
+      }
+      return tr(
+        "\u540E\u7AEF\u4E0D\u652F\u6301\u8FD9\u4E2A\u94FE\u63A5\u3002\u80FD\u5904\u7406\u7684\u7F51\u7AD9\u89C1\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 \u5404\u5E73\u53F0\u8BF4\u660E\uFF1B\u8FD9\u6761\u53EF\u4EE5\u628A\u6587\u7A3F\u8D34\u8FDB\u4FA7\u680F\u3002",
+        "The backend does not take this link. Settings \u2192 Advanced \u2192 Platforms lists the sites it takes; for this one, paste the transcript into the side panel.",
+        "\u3053\u306E\u30EA\u30F3\u30AF\u306B\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u5BFE\u5FDC\u30B5\u30A4\u30C8\u306F\u8A2D\u5B9A \u2192 Advanced \u2192 Platforms \u306B\u3042\u308A\u307E\u3059\u3002\u3053\u306E\u52D5\u753B\u306F\u6587\u5B57\u8D77\u3053\u3057\u3092\u30B5\u30A4\u30C9\u30D1\u30CD\u30EB\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002"
+      );
+    }
+    case "invalid_link":
+      return tr(
+        "\u8FD9\u4E2A\u94FE\u63A5\u7684\u683C\u5F0F\u7528\u4E0D\u4E86\uFF1A\u8981\u4EE5 https:// \u5F00\u5934\uFF0C\u4E0D\u80FD\u5E26\u7AEF\u53E3\u53F7\u6216\u7528\u6237\u540D\u3002\u4ECE\u6D4F\u89C8\u5668\u5730\u5740\u680F\u91CD\u65B0\u590D\u5236\u5B8C\u6574\u94FE\u63A5\u518D\u8BD5\u3002",
+        "This link is not in a form the backend takes: it must start with https:// and have no port number or user name. Copy the full link again from the browser address bar.",
+        "\u3053\u306E\u30EA\u30F3\u30AF\u306F\u5F62\u5F0F\u304C\u5408\u308F\u305A\u4F7F\u3048\u307E\u305B\u3093\u3002https:// \u3067\u59CB\u307E\u308A\u3001\u30DD\u30FC\u30C8\u756A\u53F7\u3084\u30E6\u30FC\u30B6\u30FC\u540D\u3092\u542B\u307E\u306A\u3044\u30EA\u30F3\u30AF\u3092\u3001\u30D6\u30E9\u30A6\u30B6\u306E\u30A2\u30C9\u30EC\u30B9\u30D0\u30FC\u304B\u3089\u30B3\u30D4\u30FC\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+      );
+    case "short_link_failed":
+      return tr(
+        "\u77ED\u94FE\u6253\u4E0D\u5F00\uFF0C\u53EF\u80FD\u5DF2\u7ECF\u5931\u6548\u3002\u5728\u6D4F\u89C8\u5668\u91CC\u6253\u5F00\u5B83\uFF0C\u590D\u5236\u5730\u5740\u680F\u91CC\u7684\u5B8C\u6574\u94FE\u63A5\u518D\u8BD5\u3002",
+        "The short link did not lead to a video page; it may have expired. Open it in a browser and copy the full link from the address bar.",
+        "\u77ED\u7E2E\u30EA\u30F3\u30AF\u304B\u3089\u52D5\u753B\u30DA\u30FC\u30B8\u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u671F\u9650\u5207\u308C\u304B\u3082\u3057\u308C\u306A\u3044\u306E\u3067\u3001\u30D6\u30E9\u30A6\u30B6\u3067\u958B\u3044\u3066\u30A2\u30C9\u30EC\u30B9\u30D0\u30FC\u306E\u5B8C\u5168\u306A\u30EA\u30F3\u30AF\u3092\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+      );
+    case "needs_cookies":
+      return needsCookiesHint(refusal.platform);
+    case "missing_input":
+      return tr(
+        "\u8FD9\u6B21\u8BF7\u6C42\u91CC\u65E2\u6CA1\u6709\u94FE\u63A5\uFF0C\u4E5F\u6CA1\u6709\u6587\u7A3F\u3002\u5728\u7B14\u8BB0\u91CC\u653E\u4E0A\u89C6\u9891\u94FE\u63A5\u6216\u6587\u7A3F\uFF0C\u518D\u5904\u7406\u3002",
+        "The request had neither a link nor a transcript. Put a video link or a transcript in the note, then process it again.",
+        "\u30EA\u30F3\u30AF\u3082\u6587\u5B57\u8D77\u3053\u3057\u3082\u9001\u3089\u308C\u3066\u3044\u307E\u305B\u3093\u3002\u30CE\u30FC\u30C8\u306B\u52D5\u753B\u306E\u30EA\u30F3\u30AF\u304B\u6587\u5B57\u8D77\u3053\u3057\u3092\u5165\u308C\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u51E6\u7406\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+      );
+    default:
+      return null;
+  }
+}
+
 // core/BackendHealth.ts
 function diagnoseBackend(answer, serviceUp, checkedAt) {
   if (answer.timedOut) return { ok: false, fault: "timeout", checkedAt };
@@ -13565,6 +13704,20 @@ function missingContent(result, mode) {
   }
   return null;
 }
+function hasError(item) {
+  return isRecord2(item) && Boolean(item.error);
+}
+var filled = (value) => typeof value === "string" && value.trim() !== "";
+function producesFor(mode, item) {
+  if (!isRecord2(item)) return false;
+  if (mode === "summary") {
+    return filled(item.note) || filled(item.summary) && !ERROR_SUMMARY.test(String(item.summary));
+  }
+  if (mode === "transcript-only") {
+    return filled(item.video_transcript) || Array.isArray(item.video_segments) && item.video_segments.length > 0;
+  }
+  return false;
+}
 var _VideoSummaryAPI = class _VideoSummaryAPI {
   constructor(webhookUrl, vault, pluginDataPath, payloadKeys, webhookAuth, timeoutMinutes = 30) {
     this.debugMode = false;
@@ -13719,15 +13872,14 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         controller.signal
       );
       if (!response.ok) {
-        throw new Error(await this.formatHttpError(response));
+        throw await this.httpFailure(response);
       }
       const data = await this.readJsonResponse(response);
-      const result = this.withCacheFingerprint(
-        this.parseSummaryResponse(data, input),
-        cacheFingerprint
-      );
+      const reply = this.parseSummaryReply(data, input, mode);
+      const result = this.withCacheFingerprint(reply.result, cacheFingerprint);
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
+      if (reply.sideFailure) this.reportSideFailure(reply.sideFailure, mode);
       this.recordWebhookResult(result, input, mode, language2);
       this.lastWebhookResult = {
         result,
@@ -13736,7 +13888,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         language: language2,
         timestamp: Date.now()
       };
-      if (useCache) {
+      if (useCache && !reply.sideFailure) {
         await this.cacheManager.setByFingerprint(
           cacheFingerprint,
           result,
@@ -13792,15 +13944,14 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         controller.signal
       );
       if (!response.ok) {
-        throw new Error(await this.formatHttpError(response));
+        throw await this.httpFailure(response);
       }
       const data = await this.readJsonResponse(response);
-      const result = this.withCacheFingerprint(
-        this.parseSummaryResponse(data, input),
-        cacheFingerprint
-      );
+      const reply = this.parseSummaryReply(data, input, mode);
+      const result = this.withCacheFingerprint(reply.result, cacheFingerprint);
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
+      if (reply.sideFailure) this.reportSideFailure(reply.sideFailure, mode);
       this.recordWebhookResult(result, input, mode, language2);
       this.lastWebhookResult = {
         result,
@@ -13809,7 +13960,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         language: language2,
         timestamp: Date.now()
       };
-      if (useCache) {
+      if (useCache && !reply.sideFailure) {
         await this.cacheManager.setByFingerprint(
           cacheFingerprint,
           result,
@@ -13846,6 +13997,23 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   }
   onWebhookHistoryChange(listener) {
     this.historyListener = listener;
+  }
+  onNotice(listener) {
+    this.noticeListener = listener;
+  }
+  /** The result came back but a step beside it failed: say so without failing the job. */
+  reportSideFailure(failure, mode) {
+    const detail = failure.code === "needs_cookies" ? needsCookiesHint(failure.platform ?? "") : this.formatUserFacingError(new Error(failure.error));
+    const message = mode === "transcript-only" ? tr(
+      `\u6587\u7A3F\u62FF\u5230\u4E86\uFF0C\u4F46\u540E\u7AEF\u6709\u4E00\u6B65\u6CA1\u6210\u529F\uFF0C\u6807\u9898\u3001\u4F5C\u8005\u7B49\u89C6\u9891\u4FE1\u606F\u53EF\u80FD\u4E0D\u5168\u3002${detail}`,
+      `Got the transcript, but one backend step failed, so the title, author or other video details may be missing. ${detail}`,
+      `\u6587\u5B57\u8D77\u3053\u3057\u306F\u53D6\u5F97\u3067\u304D\u307E\u3057\u305F\u304C\u3001\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u51E6\u7406\u304C\u4E00\u90E8\u5931\u6557\u3057\u305F\u305F\u3081\u3001\u30BF\u30A4\u30C8\u30EB\u3084\u6295\u7A3F\u8005\u306A\u3069\u306E\u52D5\u753B\u60C5\u5831\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002${detail}`
+    ) : tr(
+      `\u603B\u7ED3\u62FF\u5230\u4E86\uFF0C\u4F46\u540E\u7AEF\u6709\u4E00\u6B65\u6CA1\u6210\u529F\uFF0C\u6807\u9898\u3001\u4F5C\u8005\u7B49\u89C6\u9891\u4FE1\u606F\u53EF\u80FD\u4E0D\u5168\u3002${detail}`,
+      `Got the summary, but one backend step failed, so the title, author or other video details may be missing. ${detail}`,
+      `\u8981\u7D04\u306F\u53D6\u5F97\u3067\u304D\u307E\u3057\u305F\u304C\u3001\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u51E6\u7406\u304C\u4E00\u90E8\u5931\u6557\u3057\u305F\u305F\u3081\u3001\u30BF\u30A4\u30C8\u30EB\u3084\u6295\u7A3F\u8005\u306A\u3069\u306E\u52D5\u753B\u60C5\u5831\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002${detail}`
+    );
+    this.noticeListener?.(message);
   }
   // 取消指定笔记的请求。
   async cancelByNoteName(noteName) {
@@ -14146,6 +14314,35 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     }
   }
   parseSummaryResponse(data, input = {}) {
+    return this.parseSummaryReply(data, input).result;
+  }
+  /**
+   * The result in a reply, and the error of a step that failed beside it. The backend answers
+   * 200 with one object per step and puts a failed step's message in that object's `error`
+   * (backend/README.md); this used to fail the whole request even when the summary or
+   * transcript had come back. Now, only for an array and only when the mode is known, the reply
+   * is used if an item without an `error` carries what the mode needs (`producesFor`); the error
+   * items are left out of the merge and reported beside the result. Anything else fails as before.
+   */
+  parseSummaryReply(data, input = {}, mode) {
+    let items = data;
+    let sideFailure;
+    if (Array.isArray(data) && mode) {
+      const failed = data.filter(hasError);
+      const kept = data.filter((item) => !hasError(item));
+      if (failed.length > 0 && kept.some((item) => producesFor(mode, item))) {
+        const first = failed[0];
+        sideFailure = {
+          error: asText(first.error) ?? JSON.stringify(first.error),
+          code: asText(first.error_code),
+          platform: asText(first.error_platform)
+        };
+        items = kept;
+      }
+    }
+    return { result: this.parseMergedReply(items, input), sideFailure };
+  }
+  parseMergedReply(data, input) {
     const preserveKeys = /* @__PURE__ */ new Set(["summary", "note", "video_transcript"]);
     let merged = data;
     if (Array.isArray(data)) {
@@ -14472,10 +14669,10 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         this.resolveTimeoutMs()
       );
       const durationMs = Date.now() - started;
-      const text2 = await response.text();
-      const snippet = this.redactWebhookSecret((text2 || "").slice(0, 180));
+      const text3 = await response.text();
+      const snippet = this.redactWebhookSecret((text3 || "").slice(0, 180));
       if (!response.ok) {
-        const error = await this.formatHttpError(response, text2);
+        const error = await this.formatHttpError(response, text3);
         return {
           success: false,
           durationMs,
@@ -14485,7 +14682,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
           hint: this.getConnectionHint(error)
         };
       }
-      if (!text2 || text2.trim() === "") {
+      if (!text3 || text3.trim() === "") {
         const error = tr("\u670D\u52A1\u5668\u8FD4\u56DE\u7A7A\u54CD\u5E94", "The server returned an empty response");
         return {
           success: false,
@@ -14495,9 +14692,9 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
           hint: this.getConnectionHint(error)
         };
       }
-      const parsed = this.tryParseJson(text2);
+      const parsed = this.tryParseJson(text3);
       if (!parsed) {
-        if (this.isConnectionTestSuccessText(text2)) {
+        if (this.isConnectionTestSuccessText(text3)) {
           return {
             success: true,
             durationMs,
@@ -14563,8 +14760,8 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
         JSON.stringify({ name: "test", metadata: deep ? { check: "deep" } : {}, content: "" }),
         deep ? 12e4 : 15e3
       );
-      const text2 = await response.text();
-      return { status: response.status, report: this.tryParseJson(text2) ?? void 0 };
+      const text3 = await response.text();
+      return { status: response.status, report: this.tryParseJson(text3) ?? void 0 };
     } catch (error) {
       return { error: this.redactWebhookSecret(this.errorToString(error)) };
     }
@@ -14647,15 +14844,15 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   buildConnectionTestPayload() {
     return this.buildPayload("test", {}, "transcript-only", "zh");
   }
-  tryParseJson(text2) {
+  tryParseJson(text3) {
     try {
-      return JSON.parse(text2);
+      return JSON.parse(text3);
     } catch {
       return null;
     }
   }
-  isConnectionTestSuccessText(text2) {
-    const normalized = text2.trim().toLowerCase();
+  isConnectionTestSuccessText(text3) {
+    const normalized = text3.trim().toLowerCase();
     return ["\u6D4B\u8BD5\u6210\u529F", "\u6D4B\u8BD5\u6210\u529F\uFF01", "ok", "success"].includes(normalized);
   }
   extractWorkflowHealthInfo(payload) {
@@ -14742,31 +14939,52 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     return values.length > 0 ? values.map((item) => item.trim()) : void 0;
   }
   async readJsonResponse(response) {
-    const text2 = await response.text();
-    if (!text2 || text2.trim() === "") {
+    const text3 = await response.text();
+    if (!text3 || text3.trim() === "") {
       throw new Error("\u670D\u52A1\u5668\u8FD4\u56DE\u7A7A\u54CD\u5E94");
     }
-    const parsed = this.tryParseJson(text2);
+    const parsed = this.tryParseJson(text3);
     if (!parsed) {
       throw new Error(
-        `\u670D\u52A1\u5668\u8FD4\u56DE\u7684\u4E0D\u662F JSON\u3002\u54CD\u5E94\u7247\u6BB5: ${this.redactWebhookSecret(this.truncateError(text2, 180))}`
+        `\u670D\u52A1\u5668\u8FD4\u56DE\u7684\u4E0D\u662F JSON\u3002\u54CD\u5E94\u7247\u6BB5: ${this.redactWebhookSecret(this.truncateError(text3, 180))}`
       );
     }
     return parsed;
   }
+  /**
+   * The error for a reply that is not 2xx. A 4xx refusal with a reason code becomes a message for
+   * that code, or the backend's own text for a code this plugin does not know (which the
+   * text-matched hints in formatUserFacingError still read). Any other reply reads as before.
+   */
+  async httpFailure(response) {
+    let text3 = "";
+    try {
+      text3 = await response.text();
+    } catch {
+      text3 = "";
+    }
+    const refusal = readRefusal(response.status, text3);
+    if (refusal) {
+      const message = refusalMessage(refusal);
+      if (message) return new BackendRefusalError(message, refusal.code);
+      if (refusal.error) return new Error(this.redactWebhookSecret(refusal.error));
+    }
+    return new Error(await this.formatHttpError(response, text3));
+  }
   async formatHttpError(response, bodyText) {
-    let text2 = bodyText;
-    if (text2 === void 0) {
+    let text3 = bodyText;
+    if (text3 === void 0) {
       try {
-        text2 = await response.text();
+        text3 = await response.text();
       } catch {
-        text2 = "";
+        text3 = "";
       }
     }
-    const snippet = text2 ? `\u3002\u54CD\u5E94\u7247\u6BB5: ${this.redactWebhookSecret(this.truncateError(text2, 180))}` : "";
+    const snippet = text3 ? `\u3002\u54CD\u5E94\u7247\u6BB5: ${this.redactWebhookSecret(this.truncateError(text3, 180))}` : "";
     return `HTTP ${response.status} ${response.statusText}${snippet}`;
   }
   formatUserFacingError(error) {
+    if (error instanceof BackendRefusalError) return error.message;
     const message = this.redactWebhookSecret(this.errorToString(error));
     const lower = message.toLowerCase();
     if (message.includes("\u8BF7\u6C42\u88AB\u53D6\u6D88")) {
@@ -15021,7 +15239,7 @@ var DROP = [
 ].join(", ");
 var CONTENT = ".entry-content, .post-content, .article-content, .post-body, .article-body, #js_content, .rich_media_content";
 var BLOCKS = "h1, h2, h3, h4, p, li, blockquote, pre, td";
-var clean = (text2) => (text2 || "").replace(/\s+/g, " ").trim();
+var clean = (text3) => (text3 || "").replace(/\s+/g, " ").trim();
 function extractArticle(doc) {
   const meta = (selector) => clean(doc.querySelector(selector)?.getAttribute("content"));
   const title2 = meta('meta[property="og:title"]') || meta('meta[name="twitter:title"]') || clean(doc.querySelector("h1")?.textContent) || clean(doc.title);
@@ -15047,13 +15265,13 @@ function extractArticle(doc) {
   root.querySelectorAll(BLOCKS).forEach((element) => {
     const outer = element.parentElement?.closest(BLOCKS);
     if (outer && root?.contains(outer)) return;
-    const text2 = clean(element.textContent);
-    if (!text2) return;
+    const text3 = clean(element.textContent);
+    if (!text3) return;
     const tag = element.tagName.toLowerCase();
-    if (/^h[1-4]$/.test(tag)) lines.push(`${"#".repeat(Number(tag[1]) + 1)} ${text2}`);
-    else if (tag === "li") lines.push(`- ${text2}`);
-    else if (tag === "blockquote") lines.push(`> ${text2}`);
-    else lines.push(text2);
+    if (/^h[1-4]$/.test(tag)) lines.push(`${"#".repeat(Number(tag[1]) + 1)} ${text3}`);
+    else if (tag === "li") lines.push(`- ${text3}`);
+    else if (tag === "blockquote") lines.push(`> ${text3}`);
+    else lines.push(text3);
   });
   return { title: title2, text: lines.join("\n\n") };
 }
@@ -15386,8 +15604,8 @@ function cliSpec(provider, o, exe) {
   const turns = o.messages.map((m) => {
     if (typeof m.content !== "string" && m.content.some((p) => p.type === "image"))
       throw new AiError(`${provider.name}: images are not supported here. Pick an API provider for image input.`, "bad-response", void 0, "images", provider.name);
-    const text2 = typeof m.content === "string" ? m.content : m.content.map((p) => p.type === "text" ? p.text : "").join("\n");
-    return o.messages.length > 1 ? `${m.role === "user" ? "User" : "Assistant"}: ${text2}` : text2;
+    const text3 = typeof m.content === "string" ? m.content : m.content.map((p) => p.type === "text" ? p.text : "").join("\n");
+    return o.messages.length > 1 ? `${m.role === "user" ? "User" : "Assistant"}: ${text3}` : text3;
   });
   const json = o.json ? "\n\nReply with a single JSON object and nothing else." : "";
   if (provider.localAgent === "claude") {
@@ -15632,9 +15850,9 @@ function nodeCliRunner(timeoutMs = 5 * 60 * 1e3) {
 }
 
 // vendor/rex-ai-kit/http.ts
-var parse = (text2) => {
+var parse = (text3) => {
   try {
-    return text2 ? JSON.parse(text2) : null;
+    return text3 ? JSON.parse(text3) : null;
   } catch {
     return null;
   }
@@ -15661,8 +15879,8 @@ function errorText(res) {
   if (typeof msg === "string" && msg.trim()) return redact(msg.trim()).slice(0, 300);
   return redact(res.text?.trim() ?? "").slice(0, 200);
 }
-function redact(text2, secrets = []) {
-  let out = text2;
+function redact(text3, secrets = []) {
+  let out = text3;
   for (const s of secrets) if (s && s.length >= 6) out = out.split(s).join("[key]");
   return out.replace(/Bearer\s+[A-Za-z0-9._-]+/g, "Bearer [key]").replace(/\bsk-[A-Za-z0-9_*-]{8,}/g, "[key]").replace(/\bAIza[A-Za-z0-9_-]{20,}/g, "[key]").replace(/([?&](?:key|api_key|token)=)[^&\s]+/gi, "$1[key]");
 }
@@ -15840,18 +16058,18 @@ var stopOf = (raw) => typeof raw === "string" ? STOP[raw] ?? raw : void 0;
 function parseResponse(provider, json) {
   switch (provider.protocol) {
     case "anthropic": {
-      const text2 = list(at(json, "content")).filter((b) => at(b, "type") === "text").map((b) => str(at(b, "text")) ?? "").join("");
+      const text3 = list(at(json, "content")).filter((b) => at(b, "type") === "text").map((b) => str(at(b, "text")) ?? "").join("");
       return {
-        text: text2,
+        text: text3,
         stop: stopOf(at(json, "stop_reason")),
         usage: { inputTokens: num(at(json, "usage", "input_tokens")), outputTokens: num(at(json, "usage", "output_tokens")), cachedTokens: num(at(json, "usage", "cache_read_input_tokens")) }
       };
     }
     case "gemini": {
       const cand = at(json, "candidates", 0);
-      const text2 = list(at(cand, "content", "parts")).filter((p) => typeof at(p, "text") === "string" && !at(p, "thought")).map((p) => str(at(p, "text")) ?? "").join("");
+      const text3 = list(at(cand, "content", "parts")).filter((p) => typeof at(p, "text") === "string" && !at(p, "thought")).map((p) => str(at(p, "text")) ?? "").join("");
       return {
-        text: text2,
+        text: text3,
         stop: stopOf(at(cand, "finishReason") ?? at(json, "promptFeedback", "blockReason")),
         usage: {
           inputTokens: num(at(json, "usageMetadata", "promptTokenCount")),
@@ -15865,9 +16083,9 @@ function parseResponse(provider, json) {
     default: {
       const choice = at(json, "choices", 0);
       const content = at(choice, "message", "content");
-      const text2 = typeof content === "string" ? content : list(content).map((c) => str(at(c, "text")) ?? "").join("");
+      const text3 = typeof content === "string" ? content : list(content).map((c) => str(at(c, "text")) ?? "").join("");
       return {
-        text: text2,
+        text: text3,
         stop: stopOf(at(choice, "finish_reason")),
         usage: {
           inputTokens: num(at(json, "usage", "prompt_tokens")),
@@ -15952,17 +16170,17 @@ async function completeOnce(provider, key, o, deps) {
     throw wrapNetwork(e, provider, o.signal);
   });
   if (res.status < 200 || res.status >= 300) {
-    const text3 = res.text ? await res.text().catch(() => "") : "";
+    const text4 = res.text ? await res.text().catch(() => "") : "";
     let json = null;
     try {
-      json = JSON.parse(text3);
+      json = JSON.parse(text4);
     } catch {
       json = null;
     }
-    throw toError({ status: res.status, text: text3, json }, provider.name);
+    throw toError({ status: res.status, text: text4, json }, provider.name);
   }
   const acc = { usage: {} };
-  let text2 = "";
+  let text3 = "";
   const events = provider.protocol === "ollama" ? ndjsonLines(res.chunks) : sseData(res.chunks);
   try {
     for await (const data of events) {
@@ -15975,14 +16193,14 @@ async function completeOnce(provider, key, o, deps) {
       }
       const piece = applyStreamEvent(provider, ev, acc);
       if (piece) {
-        text2 += piece;
+        text3 += piece;
         o.onText(piece);
       }
     }
   } catch (e) {
     throw e instanceof AiError ? e : wrapNetwork(e, provider, o.signal);
   }
-  return { text: text2, usage: acc.usage, stop: acc.stop };
+  return { text: text3, usage: acc.usage, stop: acc.stop };
 }
 function wrapNetwork(e, provider, signal) {
   if (signal?.aborted || e instanceof Error && e.name === "AbortError") return new AiError("Cancelled", "aborted");
@@ -16766,9 +16984,9 @@ function condenseMessages(part, index, total) {
     }
   ];
 }
-function parseCondensed(text2, known) {
+function parseCondensed(text3, known) {
   const out = [];
-  for (const line of text2.split("\n")) {
+  for (const line of text3.split("\n")) {
     const match = line.match(/\(([A-Za-z0-9_-]{4,})\)\s*(.+)$/);
     if (!match) continue;
     const source = known.get(match[1]);
@@ -16806,8 +17024,8 @@ function partialJsonString(buffer, key) {
   }
   return out;
 }
-function parseNoteJson(text2) {
-  const trimmed = text2.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+function parseNoteJson(text3) {
+  const trimmed = text3.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   const first = trimmed.indexOf("{");
   const last = trimmed.lastIndexOf("}");
   if (first < 0 || last <= first) throw new Error("\u56DE\u590D\u91CC\u6CA1\u6709 JSON");
@@ -16828,8 +17046,8 @@ async function generateNote(options) {
     const condensed = [];
     for (let i = 0; i < parts3.length; i += 1) {
       options.onProgress({ stage: `\u957F\u89C6\u9891\uFF0C\u5148\u538B\u7F29\u7B2C ${i + 1}/${parts3.length} \u6BB5` });
-      const text2 = await chat(condenseMessages(parts3[i], i, parts3.length), false, () => void 0);
-      const lines = parseCondensed(text2, known);
+      const text3 = await chat(condenseMessages(parts3[i], i, parts3.length), false, () => void 0);
+      const lines = parseCondensed(text3, known);
       condensed.push(...lines.length ? lines : parts3[i].slice(0, 20));
     }
     segments = condensed;
@@ -16915,9 +17133,9 @@ function unaskedText(count2, language2) {
 function stampOf(segment) {
   return segment.start === null ? "" : `[${clock2(segment.start)}] `;
 }
-function terms(text2) {
+function terms(text3) {
   const out = /* @__PURE__ */ new Set();
-  const lower = text2.toLowerCase();
+  const lower = text3.toLowerCase();
   for (const word of lower.match(/[\p{L}\p{N}]{3,}/gu) || []) {
     if (!/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) out.add(word);
   }
@@ -16996,8 +17214,8 @@ function questionMessages(question, segments, language2) {
     }
   ];
 }
-function plain(text2) {
-  return text2.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+function plain(text3) {
+  return text3.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 function findCue(quote, id, segments) {
   const needle = plain(quote);
@@ -17049,8 +17267,8 @@ function readQuestionReply(question, reply, segments) {
     unanswered: strOf(reply.unanswered)
   };
 }
-function parseJsonObject(text2) {
-  const trimmed = text2.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+function parseJsonObject(text3) {
+  const trimmed = text3.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   const first = trimmed.indexOf("{");
   const last = trimmed.lastIndexOf("}");
   if (first < 0 || last <= first) throw new Error("no JSON in the reply");
@@ -17116,8 +17334,8 @@ var LABELS2 = {
     failed: "\u4ECA\u56DE\u306F\u3053\u306E\u554F\u3044\u306B\u7B54\u3048\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30CE\u30FC\u30C8\u306E\u307B\u304B\u306E\u90E8\u5206\u306F\u305D\u306E\u307E\u307E\u66F8\u3051\u3066\u3044\u307E\u3059\u3002"
   }
 };
-function inline(text2) {
-  return text2.replace(/[\r\n]+/g, " ").replace(/^[>#]+\s*/, "");
+function inline(text3) {
+  return text3.replace(/[\r\n]+/g, " ").replace(/^[>#]+\s*/, "");
 }
 function renderQuestionBlock(result, language2) {
   const label = LABELS2[language2 === "en" || language2 === "ja" ? language2 : "zh"];
@@ -17487,11 +17705,11 @@ function decodeWith(label, bytes, fatal) {
 }
 function decodeSubtitleBytes(input) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  let text2 = null;
-  if (bytes[0] === 255 && bytes[1] === 254) text2 = decodeWith("utf-16le", bytes, false);
-  else if (bytes[0] === 254 && bytes[1] === 255) text2 = decodeWith("utf-16be", bytes, false);
-  text2 ?? (text2 = decodeWith("utf-8", bytes, true) ?? legacyText(decodeWith("shift_jis", bytes, true), decodeWith("gb18030", bytes, true), bytes) ?? decodeWith("gb18030", bytes, false) ?? decodeWith("utf-8", bytes, false) ?? "");
-  return normalizeSubtitleText(text2);
+  let text3 = null;
+  if (bytes[0] === 255 && bytes[1] === 254) text3 = decodeWith("utf-16le", bytes, false);
+  else if (bytes[0] === 254 && bytes[1] === 255) text3 = decodeWith("utf-16be", bytes, false);
+  text3 ?? (text3 = decodeWith("utf-8", bytes, true) ?? legacyText(decodeWith("shift_jis", bytes, true), decodeWith("gb18030", bytes, true), bytes) ?? decodeWith("gb18030", bytes, false) ?? decodeWith("utf-8", bytes, false) ?? "");
+  return normalizeSubtitleText(text3);
 }
 function legacyText(sjis, gb, bytes) {
   if (sjis === null) return gb;
@@ -17529,8 +17747,8 @@ function legacyScores(bytes) {
   }
   return { sjisScore, gbScore };
 }
-function normalizeSubtitleText(text2) {
-  const body = text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2;
+function normalizeSubtitleText(text3) {
+  const body = text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3;
   return body.split(String.fromCharCode(0)).join("").replace(/\r\n?/g, "\n");
 }
 var CLOCK = String.raw`(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?`;
@@ -17543,9 +17761,9 @@ function realClock(value) {
 function looksLikeCueStart(start, previous) {
   return /[,.]\d/.test(start) || previous === void 0 || !previous.trim() || /^\s*\d+\s*$/.test(previous);
 }
-function repairSubtitleCues(text2) {
+function repairSubtitleCues(text3) {
   const out = [];
-  for (const line of text2.split("\n")) {
+  for (const line of text3.split("\n")) {
     const match = line.match(TIMING_LINE);
     if (!match) {
       out.push(line);
@@ -17567,19 +17785,19 @@ function repairSubtitleCues(text2) {
   return out.join("\n");
 }
 function subtitleTranscript(name, input) {
-  const text2 = decodeSubtitleBytes(input);
-  return /\.(srt|vtt)$/i.test((name || "").trim()) ? repairSubtitleCues(text2) : text2;
+  const text3 = decodeSubtitleBytes(input);
+  return /\.(srt|vtt)$/i.test((name || "").trim()) ? repairSubtitleCues(text3) : text3;
 }
 var EDGE_LINES = 3;
 function wordLine(line) {
   return !!line && !/^\d+$/.test(line) && line !== "WEBVTT" && !TIMING_LINE.test(line);
 }
-function wordLinesFrom(text2, max, fromEnd) {
+function wordLinesFrom(text3, max, fromEnd) {
   const lines = [];
   if (!fromEnd) {
-    for (let at2 = 0; at2 <= text2.length; ) {
-      const end = text2.indexOf("\n", at2);
-      const line = text2.slice(at2, end < 0 ? text2.length : end).trim();
+    for (let at2 = 0; at2 <= text3.length; ) {
+      const end = text3.indexOf("\n", at2);
+      const line = text3.slice(at2, end < 0 ? text3.length : end).trim();
       if (wordLine(line)) {
         if (lines.length === max) return { lines, all: false };
         lines.push(line);
@@ -17589,9 +17807,9 @@ function wordLinesFrom(text2, max, fromEnd) {
     }
     return { lines, all: true };
   }
-  for (let end = text2.length; end > 0; ) {
-    const start = text2.lastIndexOf("\n", end - 1);
-    const line = text2.slice(start + 1, end).trim();
+  for (let end = text3.length; end > 0; ) {
+    const start = text3.lastIndexOf("\n", end - 1);
+    const line = text3.slice(start + 1, end).trim();
     if (wordLine(line)) {
       if (lines.length === max) return { lines, all: false };
       lines.unshift(line);
@@ -17671,13 +17889,13 @@ var OLD_BASES = {
 function migrateAiSlot(stored, keys) {
   const ai = stored.ai;
   if (ai && typeof ai.provider === "string" && ai.provider) return null;
-  const text2 = (value) => typeof value === "string" ? value.trim() : "";
-  const oldProvider = text2(stored.llmProvider) || "deepseek";
-  const oldModel = text2(stored.llmModel);
-  const oldKey = text2(stored.llmKeySecret);
+  const text3 = (value) => typeof value === "string" ? value.trim() : "";
+  const oldProvider = text3(stored.llmProvider) || "deepseek";
+  const oldModel = text3(stored.llmModel);
+  const oldKey = text3(stored.llmKeySecret);
   if (!oldKey && !oldModel && oldProvider === "deepseek") return firstKeyedSlot(keys);
   const slot = slotFromEndpoint({
-    url: oldProvider === "custom" ? text2(stored.llmBaseUrl) : OLD_BASES[oldProvider] || "",
+    url: oldProvider === "custom" ? text3(stored.llmBaseUrl) : OLD_BASES[oldProvider] || "",
     provider: oldProvider === "custom" ? void 0 : oldProvider,
     model: oldModel,
     secretName: oldKey
@@ -17821,8 +18039,8 @@ function renderNoBackendCard(container, ctx, away) {
   const done = () => ctx.plugin.jobs.setTurnedAway(null);
   noBackendActions(away, modelReady).forEach((action, index) => {
     const row = card.createDiv({ cls: "vs-nobackend-row" });
-    const text2 = rowText(action, away);
-    if (text2) appendPhrased(row.createDiv({ cls: "vs-nobackend-text" }), text2);
+    const text3 = rowText(action, away);
+    if (text3) appendPhrased(row.createDiv({ cls: "vs-nobackend-text" }), text3);
     const reopen = action === "extension" && away.extensionOpened && away.urls.length === 1;
     const button = row.createEl("button", {
       text: reopen ? tr("\u6253\u5F00\u89C6\u9891", "Open the video", "\u52D5\u753B\u3092\u958B\u304F") : buttonLabel(action),
@@ -18137,8 +18355,8 @@ async function locateContainer(run, port) {
   });
   return findContainerForPort(inspect.stdout, port);
 }
-function lastLine(text2) {
-  const lines = text2.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+function lastLine(text3) {
+  const lines = text3.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   return lines.length > 0 ? lines[lines.length - 1].slice(0, 200) : void 0;
 }
 async function launchBackend(deps) {
@@ -18756,21 +18974,21 @@ function renderQuestionField(box, ctx) {
   });
   return field;
 }
-function showQuestionNote(field, text2) {
+function showQuestionNote(field, text3) {
   const next = field.nextElementSibling;
   const current = next?.hasClass("vs-question-note") ? next : null;
-  if (!text2) {
+  if (!text3) {
     current?.remove();
     return;
   }
   if (current) {
-    current.setText(text2);
+    current.setText(text3);
     return;
   }
   const note = field.ownerDocument.createElement("div");
   note.addClass("vs-question-note");
   note.setAttr("role", "status");
-  note.setText(text2);
+  note.setText(text3);
   field.insertAdjacentElement("afterend", note);
 }
 function bindFileDrop(box, ctx, input) {
@@ -18870,13 +19088,13 @@ async function loadSubtitleFile(ctx, sources, view) {
     );
     return;
   }
-  let text2 = "";
+  let text3 = "";
   try {
-    text2 = subtitleTranscript(source.name, await source.read()).trim();
+    text3 = subtitleTranscript(source.name, await source.read()).trim();
   } catch (error) {
     console.warn("[Video Summary] \u8BFB\u53D6\u5B57\u5E55\u6587\u4EF6\u5931\u8D25", source.name, error);
   }
-  if (!text2) {
+  if (!text3) {
     new import_obsidian16.Notice(
       tr(
         `${source.name} \u662F\u7A7A\u7684\u6216\u8BFB\u4E0D\u51FA\u6765`,
@@ -18903,9 +19121,9 @@ async function loadSubtitleFile(ctx, sources, view) {
     });
     if (!replace || draft !== ctx.state.transcriptDraft) return;
   }
-  ctx.state.transcriptDraft = text2;
+  ctx.state.transcriptDraft = text3;
   ctx.state.transcriptFile = source.name;
-  ctx.state.transcriptFileText = text2;
+  ctx.state.transcriptFileText = text3;
   ctx.state.advancedOpen = true;
   ctx.state.pasteFromCard = true;
   ctx.renderAll();
@@ -18974,13 +19192,13 @@ function renderBackendLine(root, ctx) {
     );
     because.setText(reason ? `\xB7 ${reason}` : "");
     because.toggle(!!reason);
-    const text2 = reason ? `${word} \xB7 ${reason}` : word;
+    const text3 = reason ? `${word} \xB7 ${reason}` : word;
     status.setAttr(
       "aria-label",
       tr(
-        `${text2}\uFF0C\u6253\u5F00\u540E\u7AEF\u4F53\u68C0`,
-        `${text2}; open the backend check-up`,
-        `${text2}\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u8A3A\u65AD\u3092\u958B\u304F`
+        `${text3}\uFF0C\u6253\u5F00\u540E\u7AEF\u4F53\u68C0`,
+        `${text3}; open the backend check-up`,
+        `${text3}\u3002\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u8A3A\u65AD\u3092\u958B\u304F`
       )
     );
     start.toggle(
@@ -19621,7 +19839,7 @@ var SPEECH = /语音转写|speech.?to.?text|audio\/transcriptions|transcription 
 var NO_SUBTITLES = /无字幕|没有字幕|未找到字幕|字幕不可用|no subtitles?|no captions?|subtitles? not (?:found|available)|transcript (?:not available|unavailable)|没有文稿/;
 var BACKEND = /econnrefused|enotfound|failed to fetch|fetch failed|无法连接|连接失败|cannot reach the backend/;
 function diagnoseSource(error, options) {
-  const text2 = error.toLowerCase();
+  const text3 = error.toLowerCase();
   const speech = options.speechConfigured === void 0 ? "unknown" : options.speechConfigured ? "on" : "off";
   const diagnosis = (problem, subtitles, retryUseless) => ({
     problem,
@@ -19630,18 +19848,18 @@ function diagnoseSource(error, options) {
     retryUseless,
     canPaste: options.isLink && problem !== "backend"
   });
-  if (BACKEND.test(text2)) return diagnosis("backend", "unknown", false);
+  if (BACKEND.test(text3)) return diagnosis("backend", "unknown", false);
   if (!options.isLink) {
-    return SPEECH.test(text2) ? { ...diagnosis("speech-off", "unknown", true), speech: "off" } : null;
+    return SPEECH.test(text3) ? { ...diagnosis("speech-off", "unknown", true), speech: "off" } : null;
   }
-  if (BLOCKED.test(text2)) return diagnosis("blocked", "blocked", true);
-  if (RATE_LIMIT.test(text2)) return diagnosis("rate-limit", "rate-limit", false);
-  if (LOGIN.test(text2)) return diagnosis("login", "login", false);
-  if (BILIBILI_567.test(text2) && BILIBILI_URL.test(options.url ?? "")) {
+  if (BLOCKED.test(text3)) return diagnosis("blocked", "blocked", true);
+  if (RATE_LIMIT.test(text3)) return diagnosis("rate-limit", "rate-limit", false);
+  if (LOGIN.test(text3)) return diagnosis("login", "login", false);
+  if (BILIBILI_567.test(text3) && BILIBILI_URL.test(options.url ?? "")) {
     return diagnosis("login", "login", false);
   }
-  if (SPEECH.test(text2)) return { ...diagnosis("speech-off", "missing", true), speech: "off" };
-  if (NO_SUBTITLES.test(text2)) {
+  if (SPEECH.test(text3)) return { ...diagnosis("speech-off", "missing", true), speech: "off" };
+  if (NO_SUBTITLES.test(text3)) {
     return diagnosis(
       options.speechConfigured === false ? "speech-off" : "no-subtitles",
       "missing",
@@ -19657,14 +19875,14 @@ var import_obsidian17 = require("obsidian");
 // views/liveText.ts
 function readableLive(markdown) {
   return markdown.split("\n").map((line) => {
-    let text2 = line.replace(/^(\s*>)+\s?/, "");
-    text2 = text2.replace(/^\[![\w-]+\][-+]?\s*/, "");
-    text2 = text2.replace(/^#{1,6}\s+/, "");
-    if (/^\|?\s*:?-{3,}/.test(text2)) return null;
-    if (/^\|.*\|\s*$/.test(text2)) {
-      text2 = text2.replace(/^\||\|\s*$/g, "").split("|").map((cell) => cell.trim()).join(" \xB7 ");
+    let text3 = line.replace(/^(\s*>)+\s?/, "");
+    text3 = text3.replace(/^\[![\w-]+\][-+]?\s*/, "");
+    text3 = text3.replace(/^#{1,6}\s+/, "");
+    if (/^\|?\s*:?-{3,}/.test(text3)) return null;
+    if (/^\|.*\|\s*$/.test(text3)) {
+      text3 = text3.replace(/^\||\|\s*$/g, "").split("|").map((cell) => cell.trim()).join(" \xB7 ");
     }
-    return text2.replace(/==([^=]+)==/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1");
+    return text3.replace(/==([^=]+)==/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1");
   }).filter((line) => line !== null).join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
@@ -19918,14 +20136,14 @@ function renderActiveJob(container, ctx, job) {
   }
 }
 function followLiveText(container, ctx) {
-  const off = ctx.plugin.jobs.subscribeLive((id, text2) => {
+  const off = ctx.plugin.jobs.subscribeLive((id, text3) => {
     const live = Array.from(container.querySelectorAll(".vs-job-live")).find(
       (el) => el.dataset.job === id
     );
     const body = live?.querySelector(".vs-job-live-text");
     if (!live || !body) return;
     const atEnd = live.scrollHeight - live.scrollTop - live.clientHeight < 24;
-    body.setText(readableLive(text2));
+    body.setText(readableLive(text3));
     if (atEnd) live.scrollTop = live.scrollHeight;
   });
   ctx.registerPanelCleanup(off);
@@ -21179,7 +21397,7 @@ function quoteFor(ctx, job, sourceUrl, segment) {
     notePath: job.notePath
   });
 }
-function insertIntoRecentNote(ctx, text2) {
+function insertIntoRecentNote(ctx, text3) {
   const { workspace } = ctx.plugin.app;
   const view = workspace.getMostRecentLeaf(workspace.rootSplit)?.view;
   if (!(view instanceof import_obsidian19.MarkdownView)) {
@@ -21192,7 +21410,7 @@ function insertIntoRecentNote(ctx, text2) {
     );
     return;
   }
-  view.editor.replaceSelection(`${text2}
+  view.editor.replaceSelection(`${text3}
 `);
   new import_obsidian19.Notice(
     tr(
@@ -22494,12 +22712,12 @@ function renderPreview(body, ctx, job, persisted = false) {
   if (persisted && !result.note && !result.summary) {
     const card = body.createDiv({ cls: "vs-write-card" });
     (0, import_obsidian21.setIcon)(card.createDiv({ cls: "vs-write-icon" }), "file-text");
-    const text2 = card.createDiv({ cls: "vs-write-text" });
-    text2.createDiv({
+    const text3 = card.createDiv({ cls: "vs-write-text" });
+    text3.createDiv({
       text: tr("\u6B63\u6587\u5728\u7B14\u8BB0\u91CC", "The body is in the note", "\u672C\u6587\u306F\u30CE\u30FC\u30C8\u306B\u3042\u308A\u307E\u3059")
     });
     if (result.video_transcript) {
-      text2.createDiv({
+      text3.createDiv({
         text: tr(
           `\u8FD9\u91CC\u5B58\u7740\u65F6\u95F4\u8F74\u548C\u6587\u7A3F\uFF08${result.video_transcript.length.toLocaleString()} \u5B57\uFF09`,
           `Kept here: the timeline and transcript (${result.video_transcript.length.toLocaleString()} characters)`,
@@ -22675,12 +22893,12 @@ function renderLogs(container, job) {
     line.createSpan({ text: entry.text, cls: "vs-log-text" });
   });
 }
-function renderText(container, text2, empty) {
-  if (!text2) {
+function renderText(container, text3, empty) {
+  if (!text3) {
     container.createDiv({ text: empty, cls: "vs-hint" });
     return;
   }
-  container.createEl("pre", { text: text2.slice(0, 2e4), cls: "vs-pre" });
+  container.createEl("pre", { text: text3.slice(0, 2e4), cls: "vs-pre" });
 }
 function isCookieError(error) {
   return /cookie|登录|login|403|需要验证/i.test(error);
@@ -22819,8 +23037,8 @@ var VideoSummaryView = class extends import_obsidian22.ItemView {
     this.renderAll();
   }
   /** 把一批链接放进添加框，由用户选模式后再点开始。 */
-  prefillInput(text2) {
-    this.state.inputDraft = text2;
+  prefillInput(text3) {
+    this.state.inputDraft = text3;
     this.state.detail = null;
     this.renderAll();
   }
@@ -23219,13 +23437,13 @@ function defaultsForSource(defaults, isArticle, articleTags) {
   return tags.length ? [...rest, { key: "tags", values: tags, list: true }] : rest;
 }
 function isArticleNote(frontmatter) {
-  const filled = (value) => typeof value === "string" && value.trim() !== "";
+  const filled2 = (value) => typeof value === "string" && value.trim() !== "";
   if (frontmatter.source_type === "article") return true;
-  return !filled(frontmatter.link) && !filled(frontmatter.local_file);
+  return !filled2(frontmatter.link) && !filled2(frontmatter.local_file);
 }
-function parseDefaultProperties(text2) {
+function parseDefaultProperties(text3) {
   const byKey = /* @__PURE__ */ new Map();
-  for (const rawLine of (text2 || "").split("\n")) {
+  for (const rawLine of (text3 || "").split("\n")) {
     const line = rawLine.trim();
     if (!line || line.startsWith("#")) continue;
     const colon = line.indexOf(":");
@@ -23247,12 +23465,12 @@ function parseDefaultProperties(text2) {
 }
 function fill(value, values) {
   let missing = false;
-  const filled = value.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_match, name) => {
-    const text2 = (values[name] || "").replace(/\s+/g, " ").trim();
-    if (!text2) missing = true;
-    return text2;
+  const filled2 = value.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_match, name) => {
+    const text3 = (values[name] || "").replace(/\s+/g, " ").trim();
+    if (!text3) missing = true;
+    return text3;
   });
-  return missing ? "" : filled.trim();
+  return missing ? "" : filled2.trim();
 }
 function applyDefaultProperties(fm, rawDefaults, values = {}) {
   let changed = false;
@@ -23306,9 +23524,9 @@ var RESERVED_SUCCESS_TEXT = /* @__PURE__ */ new Set([
   "\u975E\u89C6\u9891\u7B14\u8BB0"
 ]);
 function normalizeSuccessStatusText(value, fallback = "success") {
-  const text2 = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
-  if (!text2) return fallback;
-  return RESERVED_SUCCESS_TEXT.has(text2.toLowerCase()) ? fallback : text2;
+  const text3 = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+  if (!text3) return fallback;
+  return RESERVED_SUCCESS_TEXT.has(text3.toLowerCase()) ? fallback : text3;
 }
 var MIRRORED_STATUS = /* @__PURE__ */ new Set([
   "pending",
@@ -23329,10 +23547,10 @@ var MIRRORED_STATUS = /* @__PURE__ */ new Set([
 ]);
 function shouldMirrorStatus(value, successText) {
   if (Array.isArray(value)) return false;
-  const text2 = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
-  if (text2 === "") return true;
-  if (successText && text2 === successText.trim()) return true;
-  return MIRRORED_STATUS.has(text2.toLowerCase());
+  const text3 = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+  if (text3 === "") return true;
+  if (successText && text3 === successText.trim()) return true;
+  return MIRRORED_STATUS.has(text3.toLowerCase());
 }
 function writePluginStatus(fm, state, displayText, successText) {
   const mirror = shouldMirrorStatus(fm.status, successText);
@@ -23357,8 +23575,8 @@ var DONE_STATUS = "\u2705";
 var GENERATED_BLOCK = /<!-- video-summary-generated:start -->([\s\S]*?)<!-- video-summary-generated:end -->/;
 var SPAN = /<span class="(ih-[^"]*)">(.*?)<\/span>/g;
 var sameClass = (a, b) => a.trim().split(/\s+/).sort().join(" ") === b.trim().split(/\s+/).sort().join(" ");
-function findMark(text2, cls) {
-  for (const match of text2.matchAll(SPAN)) if (sameClass(match[1], cls)) return match[2];
+function findMark(text3, cls) {
+  for (const match of text3.matchAll(SPAN)) if (sameClass(match[1], cls)) return match[2];
   return void 0;
 }
 function readExistingMarks(body) {
@@ -23401,19 +23619,19 @@ function replaceFirst(markdown, find, wrap) {
   let done = false;
   return editableParts(markdown).map((part, index) => {
     if (done || index % 2 === 1) return part;
-    return part.replace(find, (match, text2) => {
+    return part.replace(find, (match, text3) => {
       if (done) return match;
       done = true;
-      return wrap(text2);
+      return wrap(text3);
     });
   }).join("");
 }
-var circle = (text2) => `<span class="${CIRCLE_CLASS}">${text2}</span>`;
+var circle = (text3) => `<span class="${CIRCLE_CLASS}">${text3}</span>`;
 function circleFirstHighlight(markdown) {
   return replaceFirst(markdown, /==([^=\n]+?)==/, circle);
 }
-function circleText(markdown, text2) {
-  const words = text2.trim();
+function circleText(markdown, text3) {
+  const words = text3.trim();
   if (!words) return markdown;
   const escaped = words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const highlighted = replaceFirst(markdown, new RegExp(`==(${escaped})==`), circle);
@@ -23428,8 +23646,8 @@ function addDoneStamp(fm) {
   if ("cssclass" in fm && !("cssclasses" in fm)) delete fm.cssclass;
   fm.cssclasses = [...list2, DONE_STAMP_CLASS];
 }
-function escapeHtml(text2) {
-  return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function escapeHtml(text3) {
+  return text3.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 // utils/wikiLinks.ts
@@ -23437,8 +23655,8 @@ function unlinkMissingNotes(markdown, exists) {
   if (!markdown || !markdown.includes("[[")) return markdown;
   return markdown.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, index) => index % 2 === 1 ? part : unlinkPart(part, exists)).join("");
 }
-function unlinkPart(text2, exists) {
-  return text2.replace(
+function unlinkPart(text3, exists) {
+  return text3.replace(
     /(!?)\[\[([^\]|\n]+?)(?:\|([^\]\n]*))?\]\]/g,
     (match, bang, target2, shown) => {
       if (bang) return match;
@@ -23994,13 +24212,13 @@ var SaveCheckError = class extends Error {
     this.name = "SaveCheckError";
   }
 };
-async function writeJsonChecked(adapter, path, text2) {
+async function writeJsonChecked(adapter, path, text3) {
   const tmp = `${path}.tmp`;
-  await adapter.write(tmp, text2);
-  if (await adapter.read(tmp) !== text2) throw new SaveCheckError(tmp);
+  await adapter.write(tmp, text3);
+  if (await adapter.read(tmp) !== text3) throw new SaveCheckError(tmp);
   if (await adapter.exists(path)) await adapter.remove(path);
   await adapter.rename(tmp, path);
-  if (await adapter.read(path) !== text2) throw new SaveCheckError(path);
+  if (await adapter.read(path) !== text3) throw new SaveCheckError(path);
 }
 function sameJson(raw, expected) {
   try {
@@ -24238,10 +24456,10 @@ var JobStore = class {
     Object.assign(job, patch);
     this.emit();
   }
-  log(id, text2) {
+  log(id, text3) {
     const job = this.get(id);
     if (!job) return;
-    job.logs.push({ time: Date.now(), text: text2 });
+    job.logs.push({ time: Date.now(), text: text3 });
     if (job.logs.length > 200) job.logs.shift();
     this.emit();
   }
@@ -24283,9 +24501,9 @@ var JobStore = class {
    */
   retryWithTranscript(id, transcript, route) {
     const job = this.get(id);
-    const text2 = transcript.trim();
-    if (!job || !text2) return;
-    job.input = transcriptRetryInput(job.input, text2);
+    const text3 = transcript.trim();
+    if (!job || !text3) return;
+    job.input = transcriptRetryInput(job.input, text3);
     const next = route?.(job);
     if (next) {
       job.lite = next.lite;
@@ -24328,8 +24546,8 @@ var JobStore = class {
         if (progress.progress !== void 0) job.progress = progress.progress;
         if (progress.liveText !== void 0) job.liveText = progress.liveText;
         if (textOnly) {
-          const text2 = job.liveText || "";
-          this.liveListeners.forEach((listener) => listener(job.id, text2));
+          const text3 = job.liveText || "";
+          this.liveListeners.forEach((listener) => listener(job.id, text3));
           return;
         }
         if (progress.message) this.log(job.id, progress.message);
@@ -24413,11 +24631,11 @@ function kitChat(client, slot, lang) {
 
 // core/VideoOEmbed.ts
 function isPlaceholderTitle(title2, url) {
-  const text2 = (title2 || "").trim();
-  if (!text2) return true;
+  const text3 = (title2 || "").trim();
+  if (!text3) return true;
   if (!url) return false;
   const id = youTubeVideoId(url);
-  return text2 === titleForUrl(url) || !!id && text2.includes(id);
+  return text3 === titleForUrl(url) || !!id && text3.includes(id);
 }
 async function youTubeOEmbed(url, get) {
   const id = youTubeVideoId(url);
@@ -24427,10 +24645,10 @@ async function youTubeOEmbed(url, get) {
   )}`;
   try {
     const json = await get(endpoint);
-    const text2 = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
+    const text3 = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
     const info = {};
-    const title2 = text2(json?.title);
-    const author = text2(json?.author_name);
+    const title2 = text3(json?.title);
+    const author = text3(json?.author_name);
     if (title2) info.title = title2;
     if (author) info.author = author;
     return info;
@@ -24666,7 +24884,7 @@ function calculateLocalSignals(input) {
   const texts = input.segments.map(
     (segment) => normalizeText3(segment.text).slice(0, ATTENTION_ENGINE_POLICY.limits.maxSegmentCharacters)
   );
-  const totalUnits = texts.reduce((sum, text2) => sum + contentUnits(text2), 0);
+  const totalUnits = texts.reduce((sum, text3) => sum + contentUnits(text3), 0);
   const repetitionRatio = input.repetitionRatio ?? estimateRepetition(texts);
   const evidenceCoverage = input.evidenceCoverage ?? deriveEvidenceCoverage(input);
   const timingCoverage = deriveTimingCoverage(input.segments, input.durationSeconds);
@@ -24728,10 +24946,10 @@ function calculateLocalSignals(input) {
 function calculateActionability(input, texts, supportedClaims) {
   const totalWeight = Math.max(
     1,
-    texts.reduce((sum, text2) => sum + Math.max(1, contentUnits(text2)), 0)
+    texts.reduce((sum, text3) => sum + Math.max(1, contentUnits(text3)), 0)
   );
   const actionableWeight = texts.reduce(
-    (sum, text2) => sum + (hasAnyPattern(text2, ACTION_PATTERNS) ? Math.max(1, contentUnits(text2)) : 0),
+    (sum, text3) => sum + (hasAnyPattern(text3, ACTION_PATTERNS) ? Math.max(1, contentUnits(text3)) : 0),
     0
   );
   const actionableClaimRatio = supportedClaims.length > 0 ? supportedClaims.filter((claim) => hasAnyPattern(claim.claim, ACTION_PATTERNS)).length / supportedClaims.length : void 0;
@@ -25085,21 +25303,21 @@ function mergedDuration(ranges) {
   }
   return total + end - start;
 }
-function contentUnits(text2) {
-  const latinWords = text2.match(/[\p{L}\p{N}]+/gu) || [];
-  const cjkCharacters = text2.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || [];
+function contentUnits(text3) {
+  const latinWords = text3.match(/[\p{L}\p{N}]+/gu) || [];
+  const cjkCharacters = text3.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || [];
   const nonCjkWords = latinWords.filter(
     (word) => !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)
   );
   return nonCjkWords.length * 2 + cjkCharacters.length;
 }
-function lexicalTokens(text2) {
-  return normalizeSearchText(text2).match(
+function lexicalTokens(text3) {
+  return normalizeSearchText(text3).match(
     /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}]+/gu
   ) || [];
 }
-function hasAnyPattern(text2, patterns) {
-  return patterns.some((pattern) => pattern.test(text2));
+function hasAnyPattern(text3, patterns) {
+  return patterns.some((pattern) => pattern.test(text3));
 }
 function normalizeText3(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
@@ -25698,12 +25916,12 @@ function parseClock2(value) {
   if (parts3.length > 3 || parts3.some((part) => !/^\d+(?:\.\d+)?$/.test(part))) return null;
   return parts3.reduce((total, part) => total * 60 + Number(part), 0);
 }
-function firstJsonObject(text2) {
-  const start = text2.indexOf("{");
-  const end = text2.lastIndexOf("}");
+function firstJsonObject(text3) {
+  const start = text3.indexOf("{");
+  const end = text3.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
   try {
-    return JSON.parse(text2.slice(start, end + 1));
+    return JSON.parse(text3.slice(start, end + 1));
   } catch {
     return null;
   }
@@ -25778,8 +25996,8 @@ function parseFrameChoices(reply) {
   }
   return choices;
 }
-function fence(text2) {
-  const longest = Math.max(2, ...(text2.match(/`+/g) ?? []).map((run) => run.length));
+function fence(text3) {
+  const longest = Math.max(2, ...(text3.match(/`+/g) ?? []).map((run) => run.length));
   return "`".repeat(longest + 1);
 }
 function renderVisualSection(moments, sourceUrl, model) {
@@ -25853,16 +26071,16 @@ function screenNotesFor(moments) {
 }
 var fileName = (path) => path.split("/").pop() || path;
 var linkTarget = (path) => encodeURI(path).replace(/\(/g, "%28").replace(/\)/g, "%29");
-function timesIn(text2) {
+function timesIn(text3) {
   const times = [];
-  for (const match of text2.matchAll(CLOCK2)) {
+  for (const match of text3.matchAll(CLOCK2)) {
     const seconds = parseClock2(match[0]);
     if (seconds !== null) times.push(seconds);
   }
   return times;
 }
-function fence2(text2) {
-  const longest = Math.max(2, ...(text2.match(/`+/g) ?? []).map((run) => run.length));
+function fence2(text3) {
+  const longest = Math.max(2, ...(text3.match(/`+/g) ?? []).map((run) => run.length));
   return "`".repeat(longest + 1);
 }
 function screenBlock(moment, sourceUrl) {
@@ -26035,8 +26253,8 @@ function linkedFromElsewhere(resolvedLinks, path, except) {
     ([source, targets]) => source !== except && (targets[path] ?? 0) > 0
   );
 }
-function decodeEscapes(text2) {
-  return text2.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+function decodeEscapes(text3) {
+  return text3.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
     try {
       return decodeURIComponent(run);
     } catch {
@@ -26044,31 +26262,31 @@ function decodeEscapes(text2) {
     }
   });
 }
-function unescapeMarkdown(text2) {
-  return text2.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+function unescapeMarkdown(text3) {
+  return text3.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 }
-function mentionsName(text2, name) {
-  return text2.includes(name) || decodeEscapes(text2).includes(name) || decodeEscapes(unescapeMarkdown(text2)).includes(name);
+function mentionsName(text3, name) {
+  return text3.includes(name) || decodeEscapes(text3).includes(name) || decodeEscapes(unescapeMarkdown(text3)).includes(name);
 }
-function linkTargets(text2) {
+function linkTargets(text3) {
   const targets = [];
   const add = (raw) => {
     const target2 = decodeEscapes(unescapeMarkdown(raw.trim().replace(/^<|>$/g, ""))).split("#")[0].trim();
     if (target2) targets.push(target2);
   };
-  for (const match of text2.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]);
-  for (const match of text2.matchAll(/^ {0,3}\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)/gm)) add(match[1]);
-  for (let at2 = text2.indexOf("]("); at2 >= 0; at2 = text2.indexOf("](", at2 + 2)) {
+  for (const match of text3.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) add(match[1]);
+  for (const match of text3.matchAll(/^ {0,3}\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)/gm)) add(match[1]);
+  for (let at2 = text3.indexOf("]("); at2 >= 0; at2 = text3.indexOf("](", at2 + 2)) {
     let index = at2 + 2;
-    if (text2[index] === "<") {
-      const end = text2.indexOf(">", index);
-      if (end > index) add(text2.slice(index + 1, end));
+    if (text3[index] === "<") {
+      const end = text3.indexOf(">", index);
+      if (end > index) add(text3.slice(index + 1, end));
       continue;
     }
     let depth = 0;
     let target2 = "";
-    for (; index < text2.length; index += 1) {
-      const char = text2[index];
+    for (; index < text3.length; index += 1) {
+      const char = text3[index];
       if (char === "\n" || depth === 0 && /\s/.test(char)) break;
       if (char === "(") depth += 1;
       if (char === ")") {
@@ -26241,7 +26459,7 @@ var VisualReader = class {
    */
   async stillUsed(target2, note, noteText) {
     const { vault, metadataCache } = this.deps.app;
-    const shows = (text2, sourcePath) => mentionsName(text2, target2.name) && linkTargets(text2).some(
+    const shows = (text3, sourcePath) => mentionsName(text3, target2.name) && linkTargets(text3).some(
       (link) => metadataCache.getFirstLinkpathDest(link, sourcePath)?.path === target2.path
     );
     if (shows(noteText, note.path)) return true;
@@ -27271,13 +27489,13 @@ ${buildInsertionContent(result)}`
             const reply = await (0, import_obsidian26.requestUrl)({ url, method: "GET", throw: false });
             if (reply.status >= 400 || !reply.text) return;
             const doc = new DOMParser().parseFromString(reply.text, "text/html");
-            const { title: title2, text: text2 } = extractArticle(doc);
+            const { title: title2, text: text3 } = extractArticle(doc);
             if (detectPlatform2(url) === "wechat" && wechatVideoKind(reply.text) === "upload") {
               if (title2) draft.title = title2;
               return;
             }
-            if (text2.length < MIN_ARTICLE_CHARS) return;
-            draft.input = { ...draft.input, transcript: text2, article: true };
+            if (text3.length < MIN_ARTICLE_CHARS) return;
+            draft.input = { ...draft.input, transcript: text3, article: true };
             if (title2) draft.title = title2;
             draft.platform = "web";
           } catch (error) {
@@ -27328,10 +27546,10 @@ ${buildInsertionContent(result)}`
         fm = void 0;
       }
     }
-    const text2 = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
+    const text3 = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
     const url = job.input?.url || job.input?.sourceUrl;
-    let title2 = text2(fm?.video_title) || job.title;
-    let author = text2(fm?.video_author);
+    let title2 = text3(fm?.video_title) || job.title;
+    let author = text3(fm?.video_author);
     if (isPlaceholderTitle(title2, url) || !author) {
       const info = await youTubeOEmbed(url, async (endpoint) => {
         const response = await (0, import_obsidian26.requestUrl)({ url: endpoint, throw: false });
@@ -27343,10 +27561,10 @@ ${buildInsertionContent(result)}`
     return {
       title: title2,
       author,
-      duration: text2(fm?.video_duration),
-      cover: text2(fm?.video_cover),
-      frames: text2(fm?.video_frames),
-      frameFiles: text2(fm?.video_frame_files)
+      duration: text3(fm?.video_duration),
+      cover: text3(fm?.video_cover),
+      frames: text3(fm?.video_frames),
+      frameFiles: text3(fm?.video_frame_files)
     };
   }
   /** Light tier: the job's transcript, then the person's model, streamed. */
@@ -28156,7 +28374,7 @@ function folderOwnedByPlugin(folder) {
   return folder.hasInstallScript && composeWritable(folder.compose);
 }
 function composeEdited(current, next) {
-  const plain3 = (text2) => text2.replace(/(video-summary-backend:)\d+\.\d+\.\d+(?=})/g, "$1VERSION").replace(/\r\n/g, "\n").trim();
+  const plain3 = (text3) => text3.replace(/(video-summary-backend:)\d+\.\d+\.\d+(?=})/g, "$1VERSION").replace(/\r\n/g, "\n").trim();
   return plain3(current) !== plain3(next);
 }
 function managedCompose(pluginVersion) {
@@ -28222,26 +28440,26 @@ function setEnvValue(envText, key, value) {
   return lines.join("\n");
 }
 function planEnv(existing, wanted) {
-  let text2 = existing ?? [
+  let text3 = existing ?? [
     "# Video Summary backend. Written by the plugin; the model and keys are set in",
     "# Obsidian \u2192 Settings \u2192 Video Summary, not here.",
     ""
   ].join("\n");
-  let token = readEnvValue(text2, "VS_WEBHOOK_TOKEN");
+  let token = readEnvValue(text3, "VS_WEBHOOK_TOKEN");
   if (!/^[A-Za-z0-9_-]{24,128}$/.test(token)) {
     token = newToken();
-    text2 = setEnvValue(text2, "VS_WEBHOOK_TOKEN", token);
+    text3 = setEnvValue(text3, "VS_WEBHOOK_TOKEN", token);
   }
-  let port = Number(readEnvValue(text2, "VS_PORT"));
+  let port = Number(readEnvValue(text3, "VS_PORT"));
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     port = wanted.port;
-    text2 = setEnvValue(text2, "VS_PORT", String(port));
+    text3 = setEnvValue(text3, "VS_PORT", String(port));
   }
-  if (existing === null) text2 = setEnvValue(text2, "TZ", wanted.timeZone);
-  if (wanted.image && readEnvValue(text2, "VS_IMAGE") !== wanted.image) {
-    text2 = setEnvValue(text2, "VS_IMAGE", wanted.image);
+  if (existing === null) text3 = setEnvValue(text3, "TZ", wanted.timeZone);
+  if (wanted.image && readEnvValue(text3, "VS_IMAGE") !== wanted.image) {
+    text3 = setEnvValue(text3, "VS_IMAGE", wanted.image);
   }
-  return { text: text2.endsWith("\n") ? text2 : `${text2}
+  return { text: text3.endsWith("\n") ? text3 : `${text3}
 `, token, port };
 }
 function connectionFor(port, token) {
@@ -28273,7 +28491,7 @@ function installScript(options) {
     done: "The backend is running. Go back to Obsidian; it carries on by itself. You can close this window.",
     failed: "It did not start. Docker gave the reason above."
   };
-  const quote = (text2) => `'${text2.replace(/'/g, `'\\''`)}'`;
+  const quote = (text3) => `'${text3.replace(/'/g, `'\\''`)}'`;
   return `#!/bin/bash
 # Written by the Video Summary plugin. Safe to delete; the plugin writes it again when needed.
 cd "$(dirname "$0")" || exit 1
@@ -29035,8 +29253,8 @@ function fillProviders(d, s, lang, filter) {
 function statusLabel(s, k) {
   return k === "ok" ? s.ok : k === "missing" ? s.missing : k === "invalid" ? s.invalid : k === "error" ? s.error : k === "busy" ? s.checking : "";
 }
-function linkTo(parent, href, text2) {
-  parent.createEl("a", { cls: "rak-link", text: text2, href, attr: { target: "_blank", rel: "noopener" } });
+function linkTo(parent, href, text3) {
+  parent.createEl("a", { cls: "rak-link", text: text3, href, attr: { target: "_blank", rel: "noopener" } });
 }
 
 // views/BackendSettings.ts
@@ -29638,15 +29856,15 @@ function targetForLine(lines, line) {
     const close = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
     if (close > 0 && line <= close) return "properties";
   }
-  const text2 = lines[line] ?? "";
-  if (text2.trimStart().startsWith(">")) {
+  const text3 = lines[line] ?? "";
+  if (text3.trimStart().startsWith(">")) {
     for (let i = line; i >= 0 && (lines[i] ?? "").trimStart().startsWith(">"); i--) {
       const head = CALLOUT_HEAD.exec((lines[i] ?? "").trimStart());
       if (head) return head[1].toLowerCase() === "screen" ? "screen" : "style";
     }
     return "quote";
   }
-  if (TIMESTAMP_LINK.test(text2)) return "timestamp";
+  if (TIMESTAMP_LINK.test(text3)) return "timestamp";
   return "style";
 }
 
@@ -30326,8 +30544,8 @@ async function applyReviewedRelationSuggestion(store, suggestion, confirmed) {
 }
 function recordsForArtifact(artifact) {
   const output = [];
-  const push = (type, id, text2, segment, keyframe, claimReviewState) => {
-    const boundedText = cleanText2(text2).slice(0, CROSS_MODAL_MEMORY_LIMITS.textCharactersPerRecord);
+  const push = (type, id, text3, segment, keyframe, claimReviewState) => {
+    const boundedText = cleanText2(text3).slice(0, CROSS_MODAL_MEMORY_LIMITS.textCharactersPerRecord);
     if (!boundedText) return;
     const timestamp = segment?.start ?? null;
     const recordId = `${artifact.artifact_id}:${type}:${id || output.length}`;
@@ -30508,8 +30726,8 @@ function matchesFilters(record, filters) {
   }
   return true;
 }
-function makeSnippet(text2, normalizedQuery, queryTokens) {
-  const normalizedText = normalizeSearchText2(text2);
+function makeSnippet(text3, normalizedQuery, queryTokens) {
+  const normalizedText = normalizeSearchText2(text3);
   let matchIndex = normalizedText.indexOf(normalizedQuery);
   if (matchIndex < 0) {
     for (const token of queryTokens) {
@@ -30517,16 +30735,16 @@ function makeSnippet(text2, normalizedQuery, queryTokens) {
       if (matchIndex >= 0) break;
     }
   }
-  if (text2.length <= 360 || matchIndex < 0) return text2;
+  if (text3.length <= 360 || matchIndex < 0) return text3;
   const start = Math.max(0, matchIndex - 120);
-  const end = Math.min(text2.length, start + 360);
-  return `${start > 0 ? "\u2026" : ""}${text2.slice(start, end)}${end < text2.length ? "\u2026" : ""}`;
+  const end = Math.min(text3.length, start + 360);
+  return `${start > 0 ? "\u2026" : ""}${text3.slice(start, end)}${end < text3.length ? "\u2026" : ""}`;
 }
-function highlightRanges(text2, normalizedQuery, queryTokens) {
-  const { normalized, origin } = normalizeWithOrigin(text2);
+function highlightRanges(text3, normalizedQuery, queryTokens) {
+  const { normalized, origin } = normalizeWithOrigin(text3);
   const toText = (start, end) => {
     const last = origin[end - 1];
-    return { start: origin[start], end: last + ((text2.codePointAt(last) ?? 0) > 65535 ? 2 : 1) };
+    return { start: origin[start], end: last + ((text3.codePointAt(last) ?? 0) > 65535 ? 2 : 1) };
   };
   const needles = normalized.includes(normalizedQuery) ? [normalizedQuery] : Array.from(queryTokens).sort((left, right) => right.length - left.length);
   const ranges = [];
@@ -30541,11 +30759,11 @@ function highlightRanges(text2, normalizedQuery, queryTokens) {
   });
   return mergeRanges(ranges.sort((left, right) => left.start - right.start));
 }
-function normalizeWithOrigin(text2) {
+function normalizeWithOrigin(text3) {
   let normalized = "";
   const origin = [];
   let offset = 0;
-  for (const char of text2) {
+  for (const char of text3) {
     const folded = char.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, " ").replace(/\s+/g, " ");
     for (const out of folded) {
       if (out === " " && (normalized === "" || normalized.endsWith(" "))) continue;
@@ -31285,19 +31503,19 @@ function labeledSelect(container, label, values, labelOf = (value) => value) {
   });
   return select;
 }
-function renderHighlightedText(element, text2, rawRanges) {
+function renderHighlightedText(element, text3, rawRanges) {
   const ranges = rawRanges.map((range) => ({
-    start: Math.max(0, Math.min(text2.length, range.start)),
-    end: Math.max(0, Math.min(text2.length, range.end))
+    start: Math.max(0, Math.min(text3.length, range.start)),
+    end: Math.max(0, Math.min(text3.length, range.end))
   })).filter((range) => range.end > range.start).sort((left, right) => left.start - right.start);
   let cursor = 0;
   ranges.forEach((range) => {
-    if (range.start > cursor) element.appendText(text2.slice(cursor, range.start));
+    if (range.start > cursor) element.appendText(text3.slice(cursor, range.start));
     const mark = element.createEl("mark");
-    mark.setText(text2.slice(range.start, range.end));
+    mark.setText(text3.slice(range.start, range.end));
     cursor = Math.max(cursor, range.end);
   });
-  if (cursor < text2.length) element.appendText(text2.slice(cursor));
+  if (cursor < text3.length) element.appendText(text3.slice(cursor));
 }
 function relationLabel2(relation) {
   const labels = {
@@ -33016,9 +33234,9 @@ function watchSettingGroups(root) {
 
 // core/LegacyData.ts
 var LEGACY_PLUGIN_IDS = ["video-summary-plugin"];
-function salvageSettingsJson(text2) {
+function salvageSettingsJson(text3) {
   try {
-    const parsed = JSON.parse(text2);
+    const parsed = JSON.parse(text3);
     if (isRecord2(parsed)) {
       return {
         settings: parsed,
@@ -33030,7 +33248,7 @@ function salvageSettingsJson(text2) {
   } catch {
   }
   const settings = {};
-  for (const match of text2.matchAll(/^ {2}"([A-Za-z_][\w]*)":\s*(.+?),?\s*$/gm)) {
+  for (const match of text3.matchAll(/^ {2}"([A-Za-z_][\w]*)":\s*(.+?),?\s*$/gm)) {
     const [, key, raw] = match;
     if (key in settings) continue;
     try {
@@ -33043,7 +33261,7 @@ function salvageSettingsJson(text2) {
   }
   const history = [];
   const webhookHistory = [];
-  for (const object of outermostObjects(text2)) {
+  for (const object of outermostObjects(text3)) {
     if (isHistoryEntry(object)) history.push(object);
     else if (isWebhookEntry(object)) webhookHistory.push(object);
   }
@@ -33096,16 +33314,16 @@ function dedupeHistory(list2) {
 function dedupeWebhook(list2) {
   return addMissing([], [list2], webhookKey);
 }
-function outermostObjects(text2) {
+function outermostObjects(text3) {
   const found = [];
   let index = 0;
-  while (index < text2.length) {
-    const start = text2.indexOf("{", index);
+  while (index < text3.length) {
+    const start = text3.indexOf("{", index);
     if (start < 0) break;
-    const end = matchingBrace(text2, start);
+    const end = matchingBrace(text3, start);
     if (end > start) {
       try {
-        const parsed = JSON.parse(text2.slice(start, end + 1));
+        const parsed = JSON.parse(text3.slice(start, end + 1));
         if (isRecord2(parsed) && (isHistoryEntry(parsed) || isWebhookEntry(parsed))) {
           found.push(parsed);
           index = end + 1;
@@ -33118,11 +33336,11 @@ function outermostObjects(text2) {
   }
   return found;
 }
-function matchingBrace(text2, start) {
+function matchingBrace(text3, start) {
   let depth = 0;
   let inString = false;
-  for (let i = start; i < text2.length; i++) {
-    const ch = text2[i];
+  for (let i = start; i < text3.length; i++) {
+    const ch = text3[i];
     if (inString) {
       if (ch === "\\") i++;
       else if (ch === '"') inString = false;
@@ -35054,6 +35272,7 @@ Suggestion: ${result.hint}`) : "";
         await this.saveSettings();
       })
     );
+    this.api.onNotice((message) => new import_obsidian35.Notice(message, 1e4));
     this.api.setDebug(this.settings.enableDebugMode);
     this.api.setExpandShortLinks(this.settings.expandShortLinks !== false);
     this.api.setAnalysisDefaults({
@@ -36194,9 +36413,9 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
       obsidianVersion: import_obsidian35.apiVersion,
       os: platformName(import_obsidian35.Platform)
     };
-    const link = (text2, kind) => {
+    const link = (text3, kind) => {
       const button = row.createEl("button", {
-        text: text2,
+        text: text3,
         cls: "vs-feedback-link",
         attr: { type: "button" }
       });
@@ -36291,9 +36510,9 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
   /** 页头：标题 + 版本副行 + 后端状态（点一下测试连接） */
   renderSettingsHeader(containerEl) {
     const header = containerEl.createDiv({ cls: "vs-settings-header" });
-    const text2 = header.createDiv({ cls: "vs-settings-heading" });
-    text2.createDiv({ text: tr("\u89C6\u9891\u603B\u7ED3", "Video summary"), cls: "vs-settings-title" });
-    text2.createDiv({ text: `v${this.plugin.manifest.version}`, cls: "vs-settings-sub" });
+    const text3 = header.createDiv({ cls: "vs-settings-heading" });
+    text3.createDiv({ text: tr("\u89C6\u9891\u603B\u7ED3", "Video summary"), cls: "vs-settings-title" });
+    text3.createDiv({ text: `v${this.plugin.manifest.version}`, cls: "vs-settings-sub" });
     const pill = header.createEl("button", {
       cls: "vs-settings-pill",
       attr: { type: "button", "aria-label": tr("\u6253\u5F00\u540E\u7AEF\u4F53\u68C0", "Open the backend check-up") }
@@ -36401,15 +36620,15 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
         "\u542F\u52A8\u811A\u672C\u7684\u6700\u540E\u4E00\u884C\uFF0C\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F\u3002\u8FDE\u63A5\u7801\u76F8\u5F53\u4E8E\u53E3\u4EE4\uFF0C\u4E0D\u8981\u53D1\u7ED9\u522B\u4EBA\u3002",
         "The last line of the start script, already on your clipboard. It works like a password; keep it to yourself."
       )
-    ).addText((text2) => {
-      codeInput = text2.inputEl;
-      text2.inputEl.type = "password";
-      text2.setPlaceholder(
+    ).addText((text3) => {
+      codeInput = text3.inputEl;
+      text3.inputEl.type = "password";
+      text3.setPlaceholder(
         tr("\u7C98\u8D34\u542F\u52A8\u811A\u672C\u7ED9\u7684\u8FDE\u63A5\u7801", "Paste the connection code from the start script")
       );
-      text2.inputEl.addEventListener("keydown", (event) => {
+      text3.inputEl.addEventListener("keydown", (event) => {
         if (event.isComposing || event.keyCode === 229) return;
-        if (event.key === "Enter") fire(() => applyCode(text2.getValue()))();
+        if (event.key === "Enter") fire(() => applyCode(text3.getValue()))();
       });
     }).addButton(
       (button) => button.setButtonText(tr("\u4ECE\u526A\u8D34\u677F\u7C98\u8D34", "Paste from clipboard")).setCta().onClick(async () => {
@@ -36763,11 +36982,11 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
         await restart();
       })
     );
-    new import_obsidian35.Setting(containerEl).setName(tr("\u7AEF\u53E3", "Port")).addText((text2) => {
-      text2.inputEl.type = "number";
-      text2.setValue(String(plugin.settings.extensionBridgePort));
-      text2.inputEl.addEventListener("change", async () => {
-        const port = Number(text2.getValue());
+    new import_obsidian35.Setting(containerEl).setName(tr("\u7AEF\u53E3", "Port")).addText((text3) => {
+      text3.inputEl.type = "number";
+      text3.setValue(String(plugin.settings.extensionBridgePort));
+      text3.inputEl.addEventListener("change", async () => {
+        const port = Number(text3.getValue());
         if (!Number.isInteger(port) || port < 1024 || port > 65535) return;
         plugin.settings.extensionBridgePort = port;
         await restart();
@@ -36790,7 +37009,7 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
         "The folder with compose.yaml. When Start backend finds no existing container, it runs docker compose up here."
       )
     ).addText(
-      (text2) => text2.setPlaceholder("/path/to/video-summary-backend").setValue(this.plugin.settings.backendDirPath || "").onChange(async (value) => {
+      (text3) => text3.setPlaceholder("/path/to/video-summary-backend").setValue(this.plugin.settings.backendDirPath || "").onChange(async (value) => {
         this.plugin.settings.backendDirPath = value.trim();
         await this.plugin.saveSettings();
       })
@@ -36801,13 +37020,13 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
         "Leave empty for the official image. When the download does not work, enter the same image on a mirror; it applies at the next install or update."
       )
     ).addText(
-      (text2) => text2.setPlaceholder(`ghcr.io/rexxall/video-summary-backend:${this.plugin.manifest.version}`).setValue(this.plugin.settings.backendImage || "").onChange(async (value) => {
+      (text3) => text3.setPlaceholder(`ghcr.io/rexxall/video-summary-backend:${this.plugin.manifest.version}`).setValue(this.plugin.settings.backendImage || "").onChange(async (value) => {
         this.plugin.settings.backendImage = value.trim();
         await this.plugin.saveSettings();
       })
     );
     new import_obsidian35.Setting(section3).setName(tr("Cookies \u76EE\u5F55", "Cookies folder")).addText(
-      (text2) => text2.setPlaceholder("/path/to/video-summary-backend/cookies").setValue(this.plugin.settings.cookiesDirPath || "").onChange(async (value) => {
+      (text3) => text3.setPlaceholder("/path/to/video-summary-backend/cookies").setValue(this.plugin.settings.cookiesDirPath || "").onChange(async (value) => {
         this.plugin.settings.cookiesDirPath = value.trim();
         await this.plugin.saveSettings();
       })
@@ -37292,13 +37511,13 @@ Suggestion: ${res.hint}`) : "";
         "Folder for new video notes, relative to the vault; ., .. and absolute paths are not allowed."
       )
     ).addText(
-      (text2) => text2.setPlaceholder(tr("\u4F8B\u5982: Videos/2024", "For example Videos/2024")).setValue(this.plugin.settings.outputFolder).onChange(async (value) => {
+      (text3) => text3.setPlaceholder(tr("\u4F8B\u5982: Videos/2024", "For example Videos/2024")).setValue(this.plugin.settings.outputFolder).onChange(async (value) => {
         try {
           const normalized = normalizeVideoSummaryBaseFolder(value.trim());
           this.plugin.settings.outputFolder = normalized;
           await this.plugin.saveSettings();
         } catch {
-          text2.setValue(this.plugin.settings.outputFolder);
+          text3.setValue(this.plugin.settings.outputFolder);
           new import_obsidian35.Notice(
             tr(
               "\u8F93\u51FA\u6587\u4EF6\u5939\u5FC5\u987B\u662F\u5E93\u5185\u7684\u5B89\u5168\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u4E0D\u80FD\u5305\u542B . \u6216 ..\u3002",
@@ -37349,7 +37568,7 @@ Suggestion: ${res.hint}`) : "";
         "Added to each video note's cssclasses so a CSS snippet in your vault can style it; the plugin ships no style for it. Leave empty to add none."
       )
     ).addText(
-      (text2) => text2.setPlaceholder(tr("\u4F8B\u5982 video-note", "For example video-note")).setValue(this.plugin.settings.noteCssClass ?? "").onChange(async (value) => {
+      (text3) => text3.setPlaceholder(tr("\u4F8B\u5982 video-note", "For example video-note")).setValue(this.plugin.settings.noteCssClass ?? "").onChange(async (value) => {
         this.plugin.settings.noteCssClass = value.trim();
         await this.plugin.saveSettings();
       })
@@ -37373,7 +37592,7 @@ Suggestion: ${res.hint}`) : "";
         "Pasted articles and transcripts (no video link) get these tags instead of the tags in the default properties. Separate several with commas; leave empty for none."
       )
     ).addText(
-      (text2) => text2.setPlaceholder("type/article").setValue(this.plugin.settings.articleTags ?? "").onChange(async (value) => {
+      (text3) => text3.setPlaceholder("type/article").setValue(this.plugin.settings.articleTags ?? "").onChange(async (value) => {
         this.plugin.settings.articleTags = value.trim();
         await this.plugin.saveSettings();
       })
@@ -37494,12 +37713,12 @@ Suggestion: ${res.hint}`) : "";
         "\u5728\u9605\u8BFB\u5668\u91CC\u53F3\u952E\u4E00\u6BB5\u6587\u7A3F\u201C\u590D\u5236\u5F15\u7528\u201D\u201C\u63D2\u5165\u5230\u7B14\u8BB0\u201D\u6216\u628A\u5B83\u62D6\u8FDB\u7B14\u8BB0\u65F6\u4F7F\u7528\u3002\u53EF\u7528 {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}\uFF0C\\n \u8868\u793A\u6362\u884C\u3002",
         "Used when you right-click a transcript line in Reader to copy a quote or insert it into a note, or drag it into a note. Available: {{text}} {{time}} {{link}} {{url}} {{speaker}} {{title}} {{note}}; \\n is a line break."
       )
-    ).addText((text2) => {
-      text2.setPlaceholder(DEFAULT_QUOTE_TEMPLATE).setValue(quoteState.text).onChange(async (value) => {
+    ).addText((text3) => {
+      text3.setPlaceholder(DEFAULT_QUOTE_TEMPLATE).setValue(quoteState.text).onChange(async (value) => {
         saveEditable(this.plugin.settings, "readerQuoteTemplate", value.trim());
         await this.plugin.editablePromptsChanged();
       });
-      text2.inputEl.addEventListener("blur", () => {
+      text3.inputEl.addEventListener("blur", () => {
         if (editableState(this.plugin.settings, "readerQuoteTemplate").status !== quoteState.status)
           this.redraw();
       });
@@ -37613,7 +37832,7 @@ Suggestion: ${res.hint}`) : "";
         `Written to status after a note is processed. The plugin keeps its own state in video_summary_status, so this can be your vault's "to review" mark, such as \u274C.`
       )
     ).addText(
-      (text2) => text2.setPlaceholder(tr("\u4F8B\u5982 success", "For example success")).setValue(this.plugin.settings.successStatusValue ?? "success").onChange(async (value) => {
+      (text3) => text3.setPlaceholder(tr("\u4F8B\u5982 success", "For example success")).setValue(this.plugin.settings.successStatusValue ?? "success").onChange(async (value) => {
         const normalized = normalizeSuccessStatusValue(value);
         if (normalized !== value.trim()) {
           new import_obsidian35.Notice(
@@ -37644,7 +37863,7 @@ Suggestion: ${res.hint}`) : "";
     const keys = this.plugin.settings.payloadKeys;
     const createKeySetting = (name, key) => {
       new import_obsidian35.Setting(section3).setName(name).addText(
-        (text2) => text2.setPlaceholder(DEFAULT_SETTINGS.payloadKeys[key]).setValue(keys[key]).onChange(async (value) => {
+        (text3) => text3.setPlaceholder(DEFAULT_SETTINGS.payloadKeys[key]).setValue(keys[key]).onChange(async (value) => {
           keys[key] = value.trim() || DEFAULT_SETTINGS.payloadKeys[key];
           this.plugin.api.setPayloadKeys(keys);
           await this.plugin.saveSettings();
