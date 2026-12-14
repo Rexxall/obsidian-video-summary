@@ -4,9 +4,9 @@ import { VideoSummaryAPI } from '../api/VideoSummaryAPI';
 import { useFetchTransport } from './fetch-transport';
 
 // The backend answers a link it cannot take with 400/422 and one JSON object (see
-// tests/link-gate.test.mjs for how the workflow builds it). The plugin as it ships today, and
-// so every older one, reads any non-2xx answer through formatHttpError; this checks the
-// message it shows is the backend's reason, not a crash or a bare status.
+// tests/link-gate.test.mjs for how the workflow builds it). This checks the plugin turns each
+// of those answers into a message a person can act on, not a crash or a bare status; the
+// wording per reason code is covered in tests/backend-refusals.test.ts.
 useFetchTransport();
 
 class MemoryAdapter {
@@ -54,9 +54,8 @@ void test('an unsupported link shows the backend reason and the host', async () 
     '{"ok":false,"code":"unsupported_link","error":"Video URL hostname is not allowed: www.example.com","host":"www.example.com"}',
     'https://www.example.com/watch?v=1',
   );
-  assert.match(message, /HTTP 422/);
-  assert.match(message, /unsupported_link/);
-  assert.match(message, /Video URL hostname is not allowed: www\.example\.com/);
+  assert.doesNotMatch(message, /HTTP 422/);
+  assert.match(message, /www\.example\.com/);
 });
 
 void test('a single-post check on X keeps its friendly message', async () => {
@@ -85,12 +84,13 @@ void test('missing input and a blank link show the backend reason', async () => 
     '{"ok":false,"code":"missing_input","error":"Send metadata.link, metadata.provided_transcript, metadata.local_file or metadata.output"}',
     'https://www.youtube.com/watch?v=abc123',
   );
-  assert.match(missing, /HTTP 400/);
-  assert.match(missing, /missing_input/);
+  assert.doesNotMatch(missing, /HTTP 400/);
+  assert.ok(missing.trim().length > 0);
   const blank = await messageFor(
     400,
     '{"ok":false,"code":"invalid_link","error":"metadata.link must be a non-empty string when it is sent"}',
     'https://www.youtube.com/watch?v=abc123',
   );
-  assert.match(blank, /invalid_link/);
+  assert.doesNotMatch(blank, /HTTP 400/);
+  assert.match(blank, /https:\/\//);
 });
