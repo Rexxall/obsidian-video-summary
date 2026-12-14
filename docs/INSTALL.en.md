@@ -53,7 +53,8 @@ folder and a mirror for the image are under **Advanced**.
 ## With the start script (Windows, Linux, or by choice)
 
 A backend installed this way is adopted by the plugin as it is; its connection code keeps working.
-On macOS the connection-code steps are under **Settings → Video Summary → Advanced**.
+On macOS and Linux the connection-code steps are under **Settings → Video Summary → Advanced**;
+on Windows they are under **Connection**.
 
 ### 1. Plugin and Docker
 
@@ -128,9 +129,10 @@ under **Connection**) runs the same check. Common cases: Docker not
 running (open it, rerun the script); the image download is slow or blocked (the script builds the
 image locally instead, about 10 minutes; in mainland China set `VS_MIRROR=cn` in `.env` to build
 with local mirrors right away); port 5678 taken (the script picks the next free port, the code
-already has it); "not ready" right after start (wait a minute); wrong key (`./vs-backend.sh keys`);
-YouTube blocked on your network (set `VS_HTTP_PROXY`). The backend listens only on `127.0.0.1`; see
-[backend/SECURITY.md](../backend/SECURITY.md) before exposing it anywhere else.
+already has it); "not ready" right after start (wait a minute); key rejected (enter it again in
+**API key** under **Model**, or in **Speech-to-text key**; for a backend installed with the start
+script, run `./vs-backend.sh keys`); YouTube blocked on your network (set `VS_HTTP_PROXY`). The
+backend listens only on `127.0.0.1`; see [backend/SECURITY.md](../backend/SECURITY.md) before exposing it anywhere else.
 
 To see which step failed, open the address in the connection code (by default
 <http://127.0.0.1:5678>) in a browser; the first visit creates an n8n account that stays on your

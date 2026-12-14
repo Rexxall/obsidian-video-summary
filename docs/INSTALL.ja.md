@@ -21,7 +21,7 @@ macOS でのみ検証しています。Windows と Linux は下の起動スク�
 
 ## 起動スクリプトを使う場合（Windows、Linux、または好みで）
 
-この方法で入れたバックエンドは、プラグインがそのまま引き継ぎます。接続コードは引き続き有効です。macOS では接続コードの手順は **Settings → Video Summary → Advanced** にあります。
+この方法で入れたバックエンドは、プラグインがそのまま引き継ぎます。接続コードは引き続き有効です。接続コードの手順は、macOS と Linux では **Settings → Video Summary → Advanced**、Windows では **Connection** にあります。
 
 ### 1. プラグインと Docker
 
