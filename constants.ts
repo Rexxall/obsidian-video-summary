@@ -8,6 +8,7 @@ export const SHORT_LINK_HOSTS = [
   'vm.tiktok.com',
   'vt.tiktok.com',
   'xhslink.com',
+  'xhslink.cn',
   'xhs.cn',
 ];
 

@@ -6,7 +6,7 @@ const HOSTS: Array<[string, string[]]> = [
   ['youtube', ['youtube.com', 'youtu.be']],
   ['douyin', ['douyin.com', 'iesdouyin.com']],
   ['tiktok', ['tiktok.com']],
-  ['xiaohongshu', ['xiaohongshu.com', 'xhslink.com', 'xhs.cn']],
+  ['xiaohongshu', ['xiaohongshu.com', 'xhslink.com', 'xhslink.cn', 'xhs.cn']],
   // Matched on the host: 'x.com' and 't.co' sit inside many other addresses.
   ['x', ['x.com', 'twitter.com', 't.co']],
   ['wechat', ['mp.weixin.qq.com']],

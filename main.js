@@ -1403,6 +1403,7 @@ var SUPPORTED_PLATFORMS = [
   "vt.tiktok.com",
   "xiaohongshu.com",
   "xhslink.com",
+  "xhslink.cn",
   "xhs.cn",
   "x.com",
   "twitter.com",
@@ -5311,6 +5312,7 @@ var SHORT_LINK_HOSTS = [
   "vm.tiktok.com",
   "vt.tiktok.com",
   "xhslink.com",
+  "xhslink.cn",
   "xhs.cn"
 ];
 var DEFAULT_HISTORY_LIMIT = 300;
@@ -5563,7 +5565,7 @@ var HOSTS = [
   ["youtube", ["youtube.com", "youtu.be"]],
   ["douyin", ["douyin.com", "iesdouyin.com"]],
   ["tiktok", ["tiktok.com"]],
-  ["xiaohongshu", ["xiaohongshu.com", "xhslink.com", "xhs.cn"]],
+  ["xiaohongshu", ["xiaohongshu.com", "xhslink.com", "xhslink.cn", "xhs.cn"]],
   // Matched on the host: 'x.com' and 't.co' sit inside many other addresses.
   ["x", ["x.com", "twitter.com", "t.co"]],
   ["wechat", ["mp.weixin.qq.com"]]

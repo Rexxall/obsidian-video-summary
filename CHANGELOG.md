@@ -54,6 +54,7 @@ All notable changes to this project are documented here.
 - **If a model becomes unavailable**, waiting jobs check again. **Start processing** tells you if the job could not start.
 - **Browser extension 0.11.0.** A pending Obsidian link opens only on its original video and part, ignoring timestamps and tracking tags. Links from a page scan can still go from any tab.
 - **Bilibili pages with a language in the address** (`/zh-Hans/video/…`, `/en/video/…`, which signed-out visitors get) are recognised as videos by the extension's main button and shortcut, their subtitles are read, and the link saved is the plain `/video/…` one.
+- **Xiaohongshu share links on `xhslink.cn`** are recognised as Xiaohongshu and expanded to the final link before sending, the same as `xhslink.com` ones.
 - **Turning off captions before a retry** leaves out cached captions, frames and covers.
 - **A failed job with no captions and no speech key** points to the speech-to-text key in the plugin's settings (SiliconFlow, balance above 0); `./vs-backend.sh keys` is named only for a backend set up with the start script.
 

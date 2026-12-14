@@ -25,6 +25,7 @@ const SUPPORTED_PLATFORMS = [
   'vt.tiktok.com',
   'xiaohongshu.com',
   'xhslink.com',
+  'xhslink.cn',
   'xhs.cn',
   'x.com',
   'twitter.com',
@@ -50,7 +51,7 @@ const PLATFORM_HOSTS = {
   bilibili: ['bilibili.com', 'b23.tv'],
   douyin: ['douyin.com', 'v.douyin.com', 'iesdouyin.com'],
   tiktok: ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'],
-  xiaohongshu: ['xiaohongshu.com', 'xhslink.com', 'xhs.cn'],
+  xiaohongshu: ['xiaohongshu.com', 'xhslink.com', 'xhslink.cn', 'xhs.cn'],
   x: ['x.com', 'twitter.com', 't.co'],
   wechat: ['mp.weixin.qq.com'],
 };

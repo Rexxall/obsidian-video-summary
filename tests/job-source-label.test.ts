@@ -1,8 +1,9 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { entrySourceLabel, jobSourceLabel } from '../core/Platform';
+import { detectPlatform, entrySourceLabel, jobSourceLabel } from '../core/Platform';
 import { setInterfaceLanguage } from '../utils/i18n';
+import { UrlResolver } from '../utils/UrlResolver';
 
 void test('a pasted transcript reads as a transcript, not a link', () => {
   assert.equal(jobSourceLabel({ input: { transcript: 'hello' } }), '文稿');
@@ -32,4 +33,12 @@ void test('the library labels a note the same way as its job', () => {
   assert.equal(entrySourceLabel({ localFile: true }), '本地文件');
   assert.equal(entrySourceLabel({ link: 'https://youtu.be/x', platform: 'youtube' }), 'YouTube');
   assert.equal(entrySourceLabel({ link: 'https://example.com/a' }), '链接');
+});
+
+void test('both Xiaohongshu share-link domains are recognised and expanded', () => {
+  for (const url of ['https://xhslink.cn/o/AbCdEf12', 'https://xhslink.com/o/AbCdEf12']) {
+    assert.equal(detectPlatform(url), 'xiaohongshu');
+    assert.equal(UrlResolver.isShortLink(url), true);
+  }
+  assert.equal(UrlResolver.isShortLink('https://notxhslink.cn/o/AbCdEf12'), false);
 });
