@@ -13,17 +13,48 @@ export interface BackendRefusal {
   platform: string;
 }
 
-/** The message is already the one to show; error formatting passes it through untouched. */
+/**
+ * A refusal, kept as its own type up to the caller: the message is already the one to show
+ * (error formatting passes it through), and retrying cannot change the answer, so retry logic
+ * never repeats it whatever words the message holds.
+ */
 export class BackendRefusalError extends Error {
   readonly code: string;
-  constructor(message: string, code: string) {
+  readonly status: number;
+  constructor(message: string, code: string, status: number) {
     super(message);
     this.name = 'BackendRefusalError';
     this.code = code;
+    this.status = status;
   }
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+/** The platforms the backend names; any other value is treated as no platform. */
+const KNOWN_PLATFORMS = new Set([
+  'youtube',
+  'bilibili',
+  'douyin',
+  'tiktok',
+  'xiaohongshu',
+  'x',
+  'wechat',
+]);
+
+export function knownPlatform(value: unknown): string {
+  const platform = text(value);
+  return KNOWN_PLATFORMS.has(platform) ? platform : '';
+}
+
+/** A host name of at most 100 characters made of DNS labels; anything else is treated as none. */
+const HOST_NAME =
+  /^(?=.{1,100}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+
+function hostName(value: unknown): string {
+  const host = text(value);
+  return HOST_NAME.test(host) ? host : '';
+}
 
 /** The refusal in a 4xx body, or null when the body is not one (then nothing changes). */
 export function readRefusal(status: number, body: string): BackendRefusal | null {
@@ -40,8 +71,8 @@ export function readRefusal(status: number, body: string): BackendRefusal | null
   return {
     code,
     error: text(parsed.error),
-    host: text(parsed.host),
-    platform: text(parsed.platform),
+    host: hostName(parsed.host),
+    platform: knownPlatform(parsed.platform),
   };
 }
 
@@ -71,7 +102,8 @@ function siteName(platform: string): string {
  * Douyin and X have a sync button in the browser extension; the others have neither, so the
  * cookies folder (Settings → Advanced → Cookies) is the way.
  */
-export function needsCookiesHint(platform: string): string {
+export function needsCookiesHint(value: string): string {
+  const platform = knownPlatform(value);
   switch (platform) {
     case 'bilibili':
       return tr(
@@ -92,7 +124,8 @@ export function needsCookiesHint(platform: string): string {
         'この動画は X にログインしないと見られません。Chrome で x.com にログインし、ブラウザ拡張の設定で「X ログイン」の「同期」を押してから、もう一度お試しください。',
       );
   }
-  if (platform) {
+  // The backend keeps a cookies file for these three (backend/workflows/video-summary.json).
+  if (platform === 'youtube' || platform === 'tiktok' || platform === 'xiaohongshu') {
     const name = siteName(platform);
     const file = `${platform}_cookies.txt`;
     return tr(
@@ -163,4 +196,20 @@ export function refusalMessage(refusal: BackendRefusal): string | null {
     default:
       return null;
   }
+}
+
+/**
+ * What the connection test says about a refusal, or null for a code this plugin does not know.
+ * The test request carries no link or transcript on purpose; `missing_input` means the workflow
+ * treated it as a normal job instead of taking its test branch.
+ */
+export function connectionRefusalMessage(refusal: BackendRefusal): string | null {
+  if (refusal.code === 'missing_input') {
+    return tr(
+      '后端把连接测试当成了普通处理，要链接或文稿，说明工作流没有走到测试分支。在 n8n 里重新导入或更新到插件仓库里最新的工作流，再测一次。',
+      'The backend treated the connection test as a normal job and asked for a link or a transcript, so the workflow did not take its test branch. In n8n, import or update to the latest workflow from the plugin repository, then test again.',
+      'バックエンドが接続テストを通常の処理として扱い、リンクか文字起こしを求めました。ワークフローがテスト用の分岐に進んでいないので、n8n でプラグインのリポジトリにある最新のワークフローを読み込み直すか更新してから、もう一度テストしてください。',
+    );
+  }
+  return refusalMessage(refusal);
 }

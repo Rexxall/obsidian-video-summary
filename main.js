@@ -6612,6 +6612,175 @@ function withoutGuessedTimes(result) {
   return result.transcript_untimed && result.note ? { ...result, note: dropTimestamps(result.note) } : result;
 }
 
+// api/BackendRefusal.ts
+var BackendRefusalError = class extends Error {
+  constructor(message, code, status) {
+    super(message);
+    this.name = "BackendRefusalError";
+    this.code = code;
+    this.status = status;
+  }
+};
+var text = (value) => typeof value === "string" ? value.trim() : "";
+var KNOWN_PLATFORMS = /* @__PURE__ */ new Set([
+  "youtube",
+  "bilibili",
+  "douyin",
+  "tiktok",
+  "xiaohongshu",
+  "x",
+  "wechat"
+]);
+function knownPlatform(value) {
+  const platform = text(value);
+  return KNOWN_PLATFORMS.has(platform) ? platform : "";
+}
+var HOST_NAME = /^(?=.{1,100}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+function hostName(value) {
+  const host = text(value);
+  return HOST_NAME.test(host) ? host : "";
+}
+function readRefusal(status, body) {
+  if (status < 400 || status > 499 || !body) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (!isRecord2(parsed) || parsed.ok !== false) return null;
+  const code = text(parsed.code);
+  if (!code) return null;
+  return {
+    code,
+    error: text(parsed.error),
+    host: hostName(parsed.host),
+    platform: knownPlatform(parsed.platform)
+  };
+}
+function siteName(platform) {
+  switch (platform) {
+    case "bilibili":
+      return tr("B \u7AD9", "Bilibili", "bilibili");
+    case "youtube":
+      return "YouTube";
+    case "douyin":
+      return tr("\u6296\u97F3", "Douyin", "Douyin");
+    case "tiktok":
+      return "TikTok";
+    case "xiaohongshu":
+      return tr("\u5C0F\u7EA2\u4E66", "Xiaohongshu", "\u5C0F\u7D05\u66F8");
+    case "x":
+      return "X";
+    case "wechat":
+      return tr("\u516C\u4F17\u53F7", "WeChat", "WeChat");
+    default:
+      return platform;
+  }
+}
+function needsCookiesHint(value) {
+  const platform = knownPlatform(value);
+  switch (platform) {
+    case "bilibili":
+      return tr(
+        "B \u7AD9\u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728\u8BBE\u7F6E\u7684\u201C\u54D4\u54E9\u54D4\u54E9\u767B\u5F55\u201D\u91CC\u70B9\u201C\u626B\u7801\u767B\u5F55\u201D\uFF0C\u7528\u624B\u673A\u5BA2\u6237\u7AEF\u626B\u7801\u540E\u518D\u91CD\u8BD5\u3002",
+        "Bilibili wants a signed-in viewer for this video. In settings, press Scan to log in under Bilibili login, scan it with the Bilibili app, then retry.",
+        "\u3053\u306E\u52D5\u753B\u306F bilibili \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002\u8A2D\u5B9A\u306E\u300CBilibili login\u300D\u3067\u300CScan to log in\u300D\u3092\u62BC\u3057\u3001bilibili \u30A2\u30D7\u30EA\u3067 QR \u30B3\u30FC\u30C9\u3092\u8AAD\u307F\u53D6\u3063\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
+      );
+    case "douyin":
+      return tr(
+        "\u6296\u97F3\u8981\u6C42\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728 Chrome \u91CC\u767B\u5F55 douyin.com\uFF0C\u7136\u540E\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8BBE\u7F6E\u91CC\u70B9\u201C\u6296\u97F3\u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002",
+        "Douyin wants a signed-in viewer for this video. Sign in at douyin.com in Chrome, press Douyin sign-in \xB7 Sync in the browser extension settings, then retry.",
+        "\u3053\u306E\u52D5\u753B\u306F Douyin \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002Chrome \u3067 douyin.com \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3001\u30D6\u30E9\u30A6\u30B6\u62E1\u5F35\u306E\u8A2D\u5B9A\u3067\u300CDouyin \u30ED\u30B0\u30A4\u30F3\u300D\u306E\u300C\u540C\u671F\u300D\u3092\u62BC\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
+      );
+    case "x":
+      return tr(
+        "X \u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728 Chrome \u91CC\u767B\u5F55 x.com\uFF0C\u7136\u540E\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8BBE\u7F6E\u91CC\u70B9\u201CX \u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002",
+        "X wants a signed-in viewer for this video. Sign in at x.com in Chrome, press X sign-in \xB7 Sync in the browser extension settings, then retry.",
+        "\u3053\u306E\u52D5\u753B\u306F X \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002Chrome \u3067 x.com \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3001\u30D6\u30E9\u30A6\u30B6\u62E1\u5F35\u306E\u8A2D\u5B9A\u3067\u300CX \u30ED\u30B0\u30A4\u30F3\u300D\u306E\u300C\u540C\u671F\u300D\u3092\u62BC\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
+      );
+  }
+  if (platform === "youtube" || platform === "tiktok" || platform === "xiaohongshu") {
+    const name = siteName(platform);
+    const file = `${platform}_cookies.txt`;
+    return tr(
+      `${name} \u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\uFF0C\u63D2\u4EF6\u6CA1\u6709\u5B83\u7684\u767B\u5F55\u540C\u6B65\u3002\u4ECE\u6D4F\u89C8\u5668\u5BFC\u51FA ${file}\uFF0C\u653E\u8FDB\u540E\u7AEF\u6587\u4EF6\u5939\u7684 cookies \u76EE\u5F55\uFF08\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 Cookies \u7BA1\u7406\uFF09\uFF0C\u518D\u91CD\u8BD5\u3002`,
+      `${name} wants a signed-in viewer for this video, and the plugin has no sign-in sync for it. Export ${file} from your browser into the cookies folder inside the backend folder (Settings \u2192 Advanced \u2192 Cookies), then retry.`,
+      `\u3053\u306E\u52D5\u753B\u306F ${name} \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u305A\u3001\u30D7\u30E9\u30B0\u30A4\u30F3\u306B\u306F\u305D\u306E\u30ED\u30B0\u30A4\u30F3\u540C\u671F\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u30D6\u30E9\u30A6\u30B6\u304B\u3089 ${file} \u3092\u66F8\u304D\u51FA\u3057\u3066\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u30D5\u30A9\u30EB\u30C0\u5185\u306E cookies \u30D5\u30A9\u30EB\u30C0\uFF08\u8A2D\u5B9A \u2192 Advanced \u2192 Cookies\uFF09\u306B\u7F6E\u304D\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002`
+    );
+  }
+  return tr(
+    "\u8FD9\u4E2A\u7F51\u7AD9\u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u4ECE\u6D4F\u89C8\u5668\u5BFC\u51FA\u5B83\u7684 cookies.txt\uFF0C\u653E\u8FDB\u540E\u7AEF\u6587\u4EF6\u5939\u7684 cookies \u76EE\u5F55\uFF08\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 Cookies \u7BA1\u7406\uFF09\uFF0C\u518D\u91CD\u8BD5\u3002",
+    "This site wants a signed-in viewer for this video. Export its cookies.txt from your browser into the cookies folder inside the backend folder (Settings \u2192 Advanced \u2192 Cookies), then retry.",
+    "\u3053\u306E\u52D5\u753B\u306F\u30B5\u30A4\u30C8\u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002\u30D6\u30E9\u30A6\u30B6\u304B\u3089 cookies.txt \u3092\u66F8\u304D\u51FA\u3057\u3066\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u30D5\u30A9\u30EB\u30C0\u5185\u306E cookies \u30D5\u30A9\u30EB\u30C0\uFF08\u8A2D\u5B9A \u2192 Advanced \u2192 Cookies\uFF09\u306B\u7F6E\u304D\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
+  );
+}
+function refusalMessage(refusal) {
+  switch (refusal.code) {
+    case "unsupported_link": {
+      if (refusal.platform) {
+        const name = siteName(refusal.platform);
+        if (refusal.platform === "x") {
+          return tr(
+            "\u8FD9\u4E2A X \u94FE\u63A5\u4E0D\u662F\u4E00\u6761\u5E16\u5B50\u3002\u6253\u5F00\u5E26\u89C6\u9891\u7684\u90A3\u6761\u5E16\u5B50\uFF0C\u590D\u5236\u5B83\u7684\u94FE\u63A5\uFF08\u5730\u5740\u91CC\u6709 /status/\uFF09\u518D\u8BD5\u3002",
+            "This X link is not a single post. Open the post with the video and copy its link (it has /status/ in it).",
+            "\u3053\u306E X \u306E\u30EA\u30F3\u30AF\u306F 1 \u4EF6\u306E\u30DD\u30B9\u30C8\u3092\u6307\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u52D5\u753B\u306E\u3042\u308B\u30DD\u30B9\u30C8\u3092\u958B\u3044\u3066\u3001\u305D\u306E\u30EA\u30F3\u30AF\uFF08/status/ \u3092\u542B\u3080\u3082\u306E\uFF09\u3092\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+          );
+        }
+        return tr(
+          `\u8FD9\u662F${name}\u7684\u94FE\u63A5\uFF0C\u4F46\u4E0D\u662F\u5355\u6761\u89C6\u9891\u7684\u9875\u9762\u3002\u6253\u5F00\u8981\u603B\u7ED3\u7684\u90A3\u6761\u89C6\u9891\uFF0C\u590D\u5236\u5B83\u7684\u94FE\u63A5\u518D\u8BD5\u3002`,
+          `This is a ${name} link, but not the page of one video. Open the video you want summarized and copy its link.`,
+          `${name} \u306E\u30EA\u30F3\u30AF\u3067\u3059\u304C\u3001\u52D5\u753B 1 \u672C\u306E\u30DA\u30FC\u30B8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u8981\u7D04\u3057\u305F\u3044\u52D5\u753B\u3092\u958B\u3044\u3066\u3001\u305D\u306E\u30DA\u30FC\u30B8\u306E\u30EA\u30F3\u30AF\u3092\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
+        );
+      }
+      if (refusal.host) {
+        return tr(
+          `\u540E\u7AEF\u4E0D\u652F\u6301 ${refusal.host} \u7684\u94FE\u63A5\u3002\u80FD\u5904\u7406\u7684\u7F51\u7AD9\u89C1\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 \u5404\u5E73\u53F0\u8BF4\u660E\uFF1B\u8FD9\u6761\u53EF\u4EE5\u628A\u6587\u7A3F\u8D34\u8FDB\u4FA7\u680F\u3002`,
+          `Links from ${refusal.host} are not supported by the backend. Settings \u2192 Advanced \u2192 Platforms lists the sites it takes; for this one, paste the transcript into the side panel.`,
+          `${refusal.host} \u306E\u30EA\u30F3\u30AF\u306B\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u5BFE\u5FDC\u30B5\u30A4\u30C8\u306F\u8A2D\u5B9A \u2192 Advanced \u2192 Platforms \u306B\u3042\u308A\u307E\u3059\u3002\u3053\u306E\u52D5\u753B\u306F\u6587\u5B57\u8D77\u3053\u3057\u3092\u30B5\u30A4\u30C9\u30D1\u30CD\u30EB\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002`
+        );
+      }
+      return tr(
+        "\u540E\u7AEF\u4E0D\u652F\u6301\u8FD9\u4E2A\u94FE\u63A5\u3002\u80FD\u5904\u7406\u7684\u7F51\u7AD9\u89C1\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 \u5404\u5E73\u53F0\u8BF4\u660E\uFF1B\u8FD9\u6761\u53EF\u4EE5\u628A\u6587\u7A3F\u8D34\u8FDB\u4FA7\u680F\u3002",
+        "The backend does not take this link. Settings \u2192 Advanced \u2192 Platforms lists the sites it takes; for this one, paste the transcript into the side panel.",
+        "\u3053\u306E\u30EA\u30F3\u30AF\u306B\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u5BFE\u5FDC\u30B5\u30A4\u30C8\u306F\u8A2D\u5B9A \u2192 Advanced \u2192 Platforms \u306B\u3042\u308A\u307E\u3059\u3002\u3053\u306E\u52D5\u753B\u306F\u6587\u5B57\u8D77\u3053\u3057\u3092\u30B5\u30A4\u30C9\u30D1\u30CD\u30EB\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002"
+      );
+    }
+    case "invalid_link":
+      return tr(
+        "\u8FD9\u4E2A\u94FE\u63A5\u7684\u683C\u5F0F\u7528\u4E0D\u4E86\uFF1A\u8981\u4EE5 https:// \u5F00\u5934\uFF0C\u4E0D\u80FD\u5E26\u7AEF\u53E3\u53F7\u6216\u7528\u6237\u540D\u3002\u4ECE\u6D4F\u89C8\u5668\u5730\u5740\u680F\u91CD\u65B0\u590D\u5236\u5B8C\u6574\u94FE\u63A5\u518D\u8BD5\u3002",
+        "This link is not in a form the backend takes: it must start with https:// and have no port number or user name. Copy the full link again from the browser address bar.",
+        "\u3053\u306E\u30EA\u30F3\u30AF\u306F\u5F62\u5F0F\u304C\u5408\u308F\u305A\u4F7F\u3048\u307E\u305B\u3093\u3002https:// \u3067\u59CB\u307E\u308A\u3001\u30DD\u30FC\u30C8\u756A\u53F7\u3084\u30E6\u30FC\u30B6\u30FC\u540D\u3092\u542B\u307E\u306A\u3044\u30EA\u30F3\u30AF\u3092\u3001\u30D6\u30E9\u30A6\u30B6\u306E\u30A2\u30C9\u30EC\u30B9\u30D0\u30FC\u304B\u3089\u30B3\u30D4\u30FC\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+      );
+    case "short_link_failed":
+      return tr(
+        "\u77ED\u94FE\u6253\u4E0D\u5F00\uFF0C\u53EF\u80FD\u5DF2\u7ECF\u5931\u6548\u3002\u5728\u6D4F\u89C8\u5668\u91CC\u6253\u5F00\u5B83\uFF0C\u590D\u5236\u5730\u5740\u680F\u91CC\u7684\u5B8C\u6574\u94FE\u63A5\u518D\u8BD5\u3002",
+        "The short link did not lead to a video page; it may have expired. Open it in a browser and copy the full link from the address bar.",
+        "\u77ED\u7E2E\u30EA\u30F3\u30AF\u304B\u3089\u52D5\u753B\u30DA\u30FC\u30B8\u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u671F\u9650\u5207\u308C\u304B\u3082\u3057\u308C\u306A\u3044\u306E\u3067\u3001\u30D6\u30E9\u30A6\u30B6\u3067\u958B\u3044\u3066\u30A2\u30C9\u30EC\u30B9\u30D0\u30FC\u306E\u5B8C\u5168\u306A\u30EA\u30F3\u30AF\u3092\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+      );
+    case "needs_cookies":
+      return needsCookiesHint(refusal.platform);
+    case "missing_input":
+      return tr(
+        "\u8FD9\u6B21\u8BF7\u6C42\u91CC\u65E2\u6CA1\u6709\u94FE\u63A5\uFF0C\u4E5F\u6CA1\u6709\u6587\u7A3F\u3002\u5728\u7B14\u8BB0\u91CC\u653E\u4E0A\u89C6\u9891\u94FE\u63A5\u6216\u6587\u7A3F\uFF0C\u518D\u5904\u7406\u3002",
+        "The request had neither a link nor a transcript. Put a video link or a transcript in the note, then process it again.",
+        "\u30EA\u30F3\u30AF\u3082\u6587\u5B57\u8D77\u3053\u3057\u3082\u9001\u3089\u308C\u3066\u3044\u307E\u305B\u3093\u3002\u30CE\u30FC\u30C8\u306B\u52D5\u753B\u306E\u30EA\u30F3\u30AF\u304B\u6587\u5B57\u8D77\u3053\u3057\u3092\u5165\u308C\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u51E6\u7406\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+      );
+    default:
+      return null;
+  }
+}
+function connectionRefusalMessage(refusal) {
+  if (refusal.code === "missing_input") {
+    return tr(
+      "\u540E\u7AEF\u628A\u8FDE\u63A5\u6D4B\u8BD5\u5F53\u6210\u4E86\u666E\u901A\u5904\u7406\uFF0C\u8981\u94FE\u63A5\u6216\u6587\u7A3F\uFF0C\u8BF4\u660E\u5DE5\u4F5C\u6D41\u6CA1\u6709\u8D70\u5230\u6D4B\u8BD5\u5206\u652F\u3002\u5728 n8n \u91CC\u91CD\u65B0\u5BFC\u5165\u6216\u66F4\u65B0\u5230\u63D2\u4EF6\u4ED3\u5E93\u91CC\u6700\u65B0\u7684\u5DE5\u4F5C\u6D41\uFF0C\u518D\u6D4B\u4E00\u6B21\u3002",
+      "The backend treated the connection test as a normal job and asked for a link or a transcript, so the workflow did not take its test branch. In n8n, import or update to the latest workflow from the plugin repository, then test again.",
+      "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u63A5\u7D9A\u30C6\u30B9\u30C8\u3092\u901A\u5E38\u306E\u51E6\u7406\u3068\u3057\u3066\u6271\u3044\u3001\u30EA\u30F3\u30AF\u304B\u6587\u5B57\u8D77\u3053\u3057\u3092\u6C42\u3081\u307E\u3057\u305F\u3002\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u304C\u30C6\u30B9\u30C8\u7528\u306E\u5206\u5C90\u306B\u9032\u3093\u3067\u3044\u306A\u3044\u306E\u3067\u3001n8n \u3067\u30D7\u30E9\u30B0\u30A4\u30F3\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306B\u3042\u308B\u6700\u65B0\u306E\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u3092\u8AAD\u307F\u8FBC\u307F\u76F4\u3059\u304B\u66F4\u65B0\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u30C6\u30B9\u30C8\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+    );
+  }
+  return refusalMessage(refusal);
+}
+
 // utils/RetryUtils.ts
 var RetryUtils = class {
   /**
@@ -6629,7 +6798,7 @@ var RetryUtils = class {
         return await operation();
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
-        if (attempt === maxRetries) {
+        if (attempt === maxRetries || lastError instanceof BackendRefusalError) {
           throw lastError;
         }
         if (onRetry) {
@@ -6646,6 +6815,7 @@ var RetryUtils = class {
    * @returns 是否应该重试
    */
   static shouldRetry(error) {
+    if (error instanceof BackendRefusalError) return false;
     const message = error.message.toLowerCase();
     if (message.includes("network") || message.includes("timeout") || message.includes("connection") || message.includes("fetch")) {
       return true;
@@ -12259,7 +12429,7 @@ function pendingAfter(ids) {
     (id) => step(id, "pending", tr("\u7B49\u4E0A\u4E00\u6B65\u901A\u8FC7\u540E\u518D\u68C0\u67E5\u3002", "Checked once the step above passes."))
   );
 }
-function text(value) {
+function text2(value) {
   return typeof value === "string" ? value : "";
 }
 function serviceFailure(error, host, keyName, modelName) {
@@ -12299,8 +12469,8 @@ function serviceFailure(error, host, keyName, modelName) {
   );
 }
 function serviceStep(id, part, deep, keyName, modelName, missingState, missingWhy) {
-  const model = text(part.model) || tr("\u672A\u77E5\u6A21\u578B", "unknown model");
-  const host = text(part.host) || tr("\u670D\u52A1\u5546", "the provider");
+  const model = text2(part.model) || tr("\u672A\u77E5\u6A21\u578B", "unknown model");
+  const host = text2(part.host) || tr("\u670D\u52A1\u5546", "the provider");
   if (part.configured !== true) {
     return step(
       id,
@@ -12330,7 +12500,7 @@ function serviceStep(id, part, deep, keyName, modelName, missingState, missingWh
       id,
       "missing",
       tr(`${model} @ ${host}\uFF1A\u8C03\u7528\u5931\u8D25\u3002`, `${model} @ ${host}: the call failed.`),
-      serviceFailure(text(part.error), host, keyName, modelName)
+      serviceFailure(text2(part.error), host, keyName, modelName)
     );
   }
   if (part.modelListed === false) {
@@ -12442,7 +12612,7 @@ function interpretSetupCheck(input) {
     step("connect", "ready", tr("\u540E\u7AEF\u5728\u8FD0\u884C\u3002", "The backend is running.")),
     step("token", "ready", tr("\u8FDE\u63A5\u7801\u6B63\u786E\u3002", "The connection code is right."))
   ];
-  const version = text(workflow.version);
+  const version = text2(workflow.version);
   if (!backend) {
     steps.push(
       step(
@@ -12476,8 +12646,8 @@ function interpretSetupCheck(input) {
     )
   );
   const tools = isRecord2(backend.tools) ? backend.tools : {};
-  const ytDlp = text(tools.ytDlp);
-  const ffmpeg = text(tools.ffmpeg);
+  const ytDlp = text2(tools.ytDlp);
+  const ffmpeg = text2(tools.ffmpeg);
   steps.push(
     ytDlp && ffmpeg ? step("tools", "ready", `yt-dlp ${ytDlp}\uFF0Cffmpeg ${ffmpeg}`) : step(
       "tools",
@@ -12517,7 +12687,7 @@ function interpretSetupCheck(input) {
   );
   const vision = isRecord2(backend.vision) ? backend.vision : {};
   steps.push(
-    vision.configured === true ? step("vision", "ready", `${text(vision.model)} @ ${text(vision.host)}`) : step(
+    vision.configured === true ? step("vision", "ready", `${text2(vision.model)} @ ${text2(vision.host)}`) : step(
       "vision",
       "warning",
       tr(
@@ -12560,7 +12730,7 @@ function interpretSetupCheck(input) {
 }
 function reportedChatModel(report) {
   if (!isRecord2(report) || !isRecord2(report.backend) || !isRecord2(report.backend.chat)) return "";
-  return text(report.backend.chat.model);
+  return text2(report.backend.chat.model);
 }
 
 // utils/CacheManager.ts
@@ -13375,145 +13545,6 @@ var SHA256_CONSTANTS = new Uint32Array([
   3329325298
 ]);
 
-// api/BackendRefusal.ts
-var BackendRefusalError = class extends Error {
-  constructor(message, code) {
-    super(message);
-    this.name = "BackendRefusalError";
-    this.code = code;
-  }
-};
-var text2 = (value) => typeof value === "string" ? value.trim() : "";
-function readRefusal(status, body) {
-  if (status < 400 || status > 499 || !body) return null;
-  let parsed;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return null;
-  }
-  if (!isRecord2(parsed) || parsed.ok !== false) return null;
-  const code = text2(parsed.code);
-  if (!code) return null;
-  return {
-    code,
-    error: text2(parsed.error),
-    host: text2(parsed.host),
-    platform: text2(parsed.platform)
-  };
-}
-function siteName(platform) {
-  switch (platform) {
-    case "bilibili":
-      return tr("B \u7AD9", "Bilibili", "bilibili");
-    case "youtube":
-      return "YouTube";
-    case "douyin":
-      return tr("\u6296\u97F3", "Douyin", "Douyin");
-    case "tiktok":
-      return "TikTok";
-    case "xiaohongshu":
-      return tr("\u5C0F\u7EA2\u4E66", "Xiaohongshu", "\u5C0F\u7D05\u66F8");
-    case "x":
-      return "X";
-    case "wechat":
-      return tr("\u516C\u4F17\u53F7", "WeChat", "WeChat");
-    default:
-      return platform;
-  }
-}
-function needsCookiesHint(platform) {
-  switch (platform) {
-    case "bilibili":
-      return tr(
-        "B \u7AD9\u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728\u8BBE\u7F6E\u7684\u201C\u54D4\u54E9\u54D4\u54E9\u767B\u5F55\u201D\u91CC\u70B9\u201C\u626B\u7801\u767B\u5F55\u201D\uFF0C\u7528\u624B\u673A\u5BA2\u6237\u7AEF\u626B\u7801\u540E\u518D\u91CD\u8BD5\u3002",
-        "Bilibili wants a signed-in viewer for this video. In settings, press Scan to log in under Bilibili login, scan it with the Bilibili app, then retry.",
-        "\u3053\u306E\u52D5\u753B\u306F bilibili \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002\u8A2D\u5B9A\u306E\u300CBilibili login\u300D\u3067\u300CScan to log in\u300D\u3092\u62BC\u3057\u3001bilibili \u30A2\u30D7\u30EA\u3067 QR \u30B3\u30FC\u30C9\u3092\u8AAD\u307F\u53D6\u3063\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
-      );
-    case "douyin":
-      return tr(
-        "\u6296\u97F3\u8981\u6C42\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728 Chrome \u91CC\u767B\u5F55 douyin.com\uFF0C\u7136\u540E\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8BBE\u7F6E\u91CC\u70B9\u201C\u6296\u97F3\u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002",
-        "Douyin wants a signed-in viewer for this video. Sign in at douyin.com in Chrome, press Douyin sign-in \xB7 Sync in the browser extension settings, then retry.",
-        "\u3053\u306E\u52D5\u753B\u306F Douyin \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002Chrome \u3067 douyin.com \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3001\u30D6\u30E9\u30A6\u30B6\u62E1\u5F35\u306E\u8A2D\u5B9A\u3067\u300CDouyin \u30ED\u30B0\u30A4\u30F3\u300D\u306E\u300C\u540C\u671F\u300D\u3092\u62BC\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
-      );
-    case "x":
-      return tr(
-        "X \u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u5728 Chrome \u91CC\u767B\u5F55 x.com\uFF0C\u7136\u540E\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8BBE\u7F6E\u91CC\u70B9\u201CX \u767B\u5F55 \xB7 \u540C\u6B65\u201D\uFF0C\u518D\u91CD\u8BD5\u3002",
-        "X wants a signed-in viewer for this video. Sign in at x.com in Chrome, press X sign-in \xB7 Sync in the browser extension settings, then retry.",
-        "\u3053\u306E\u52D5\u753B\u306F X \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002Chrome \u3067 x.com \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3001\u30D6\u30E9\u30A6\u30B6\u62E1\u5F35\u306E\u8A2D\u5B9A\u3067\u300CX \u30ED\u30B0\u30A4\u30F3\u300D\u306E\u300C\u540C\u671F\u300D\u3092\u62BC\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
-      );
-  }
-  if (platform) {
-    const name = siteName(platform);
-    const file = `${platform}_cookies.txt`;
-    return tr(
-      `${name} \u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\uFF0C\u63D2\u4EF6\u6CA1\u6709\u5B83\u7684\u767B\u5F55\u540C\u6B65\u3002\u4ECE\u6D4F\u89C8\u5668\u5BFC\u51FA ${file}\uFF0C\u653E\u8FDB\u540E\u7AEF\u6587\u4EF6\u5939\u7684 cookies \u76EE\u5F55\uFF08\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 Cookies \u7BA1\u7406\uFF09\uFF0C\u518D\u91CD\u8BD5\u3002`,
-      `${name} wants a signed-in viewer for this video, and the plugin has no sign-in sync for it. Export ${file} from your browser into the cookies folder inside the backend folder (Settings \u2192 Advanced \u2192 Cookies), then retry.`,
-      `\u3053\u306E\u52D5\u753B\u306F ${name} \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u305A\u3001\u30D7\u30E9\u30B0\u30A4\u30F3\u306B\u306F\u305D\u306E\u30ED\u30B0\u30A4\u30F3\u540C\u671F\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u30D6\u30E9\u30A6\u30B6\u304B\u3089 ${file} \u3092\u66F8\u304D\u51FA\u3057\u3066\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u30D5\u30A9\u30EB\u30C0\u5185\u306E cookies \u30D5\u30A9\u30EB\u30C0\uFF08\u8A2D\u5B9A \u2192 Advanced \u2192 Cookies\uFF09\u306B\u7F6E\u304D\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002`
-    );
-  }
-  return tr(
-    "\u8FD9\u4E2A\u7F51\u7AD9\u8981\u767B\u5F55\u540E\u624D\u7ED9\u8FD9\u6761\u89C6\u9891\u3002\u4ECE\u6D4F\u89C8\u5668\u5BFC\u51FA\u5B83\u7684 cookies.txt\uFF0C\u653E\u8FDB\u540E\u7AEF\u6587\u4EF6\u5939\u7684 cookies \u76EE\u5F55\uFF08\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 Cookies \u7BA1\u7406\uFF09\uFF0C\u518D\u91CD\u8BD5\u3002",
-    "This site wants a signed-in viewer for this video. Export its cookies.txt from your browser into the cookies folder inside the backend folder (Settings \u2192 Advanced \u2192 Cookies), then retry.",
-    "\u3053\u306E\u52D5\u753B\u306F\u30B5\u30A4\u30C8\u306B\u30ED\u30B0\u30A4\u30F3\u3057\u306A\u3044\u3068\u898B\u3089\u308C\u307E\u305B\u3093\u3002\u30D6\u30E9\u30A6\u30B6\u304B\u3089 cookies.txt \u3092\u66F8\u304D\u51FA\u3057\u3066\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u30D5\u30A9\u30EB\u30C0\u5185\u306E cookies \u30D5\u30A9\u30EB\u30C0\uFF08\u8A2D\u5B9A \u2192 Advanced \u2192 Cookies\uFF09\u306B\u7F6E\u304D\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002"
-  );
-}
-function refusalMessage(refusal) {
-  switch (refusal.code) {
-    case "unsupported_link": {
-      if (refusal.platform) {
-        const name = siteName(refusal.platform);
-        if (refusal.platform === "x") {
-          return tr(
-            "\u8FD9\u4E2A X \u94FE\u63A5\u4E0D\u662F\u4E00\u6761\u5E16\u5B50\u3002\u6253\u5F00\u5E26\u89C6\u9891\u7684\u90A3\u6761\u5E16\u5B50\uFF0C\u590D\u5236\u5B83\u7684\u94FE\u63A5\uFF08\u5730\u5740\u91CC\u6709 /status/\uFF09\u518D\u8BD5\u3002",
-            "This X link is not a single post. Open the post with the video and copy its link (it has /status/ in it).",
-            "\u3053\u306E X \u306E\u30EA\u30F3\u30AF\u306F 1 \u4EF6\u306E\u30DD\u30B9\u30C8\u3092\u6307\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u52D5\u753B\u306E\u3042\u308B\u30DD\u30B9\u30C8\u3092\u958B\u3044\u3066\u3001\u305D\u306E\u30EA\u30F3\u30AF\uFF08/status/ \u3092\u542B\u3080\u3082\u306E\uFF09\u3092\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
-          );
-        }
-        return tr(
-          `\u8FD9\u662F${name}\u7684\u94FE\u63A5\uFF0C\u4F46\u4E0D\u662F\u5355\u6761\u89C6\u9891\u7684\u9875\u9762\u3002\u6253\u5F00\u8981\u603B\u7ED3\u7684\u90A3\u6761\u89C6\u9891\uFF0C\u590D\u5236\u5B83\u7684\u94FE\u63A5\u518D\u8BD5\u3002`,
-          `This is a ${name} link, but not the page of one video. Open the video you want summarized and copy its link.`,
-          `${name} \u306E\u30EA\u30F3\u30AF\u3067\u3059\u304C\u3001\u52D5\u753B 1 \u672C\u306E\u30DA\u30FC\u30B8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u8981\u7D04\u3057\u305F\u3044\u52D5\u753B\u3092\u958B\u3044\u3066\u3001\u305D\u306E\u30DA\u30FC\u30B8\u306E\u30EA\u30F3\u30AF\u3092\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-        );
-      }
-      if (refusal.host) {
-        return tr(
-          `\u540E\u7AEF\u4E0D\u652F\u6301 ${refusal.host} \u7684\u94FE\u63A5\u3002\u80FD\u5904\u7406\u7684\u7F51\u7AD9\u89C1\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 \u5404\u5E73\u53F0\u8BF4\u660E\uFF1B\u8FD9\u6761\u53EF\u4EE5\u628A\u6587\u7A3F\u8D34\u8FDB\u4FA7\u680F\u3002`,
-          `Links from ${refusal.host} are not supported by the backend. Settings \u2192 Advanced \u2192 Platforms lists the sites it takes; for this one, paste the transcript into the side panel.`,
-          `${refusal.host} \u306E\u30EA\u30F3\u30AF\u306B\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u5BFE\u5FDC\u30B5\u30A4\u30C8\u306F\u8A2D\u5B9A \u2192 Advanced \u2192 Platforms \u306B\u3042\u308A\u307E\u3059\u3002\u3053\u306E\u52D5\u753B\u306F\u6587\u5B57\u8D77\u3053\u3057\u3092\u30B5\u30A4\u30C9\u30D1\u30CD\u30EB\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002`
-        );
-      }
-      return tr(
-        "\u540E\u7AEF\u4E0D\u652F\u6301\u8FD9\u4E2A\u94FE\u63A5\u3002\u80FD\u5904\u7406\u7684\u7F51\u7AD9\u89C1\u8BBE\u7F6E \u2192 \u9AD8\u7EA7 \u2192 \u5404\u5E73\u53F0\u8BF4\u660E\uFF1B\u8FD9\u6761\u53EF\u4EE5\u628A\u6587\u7A3F\u8D34\u8FDB\u4FA7\u680F\u3002",
-        "The backend does not take this link. Settings \u2192 Advanced \u2192 Platforms lists the sites it takes; for this one, paste the transcript into the side panel.",
-        "\u3053\u306E\u30EA\u30F3\u30AF\u306B\u306F\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u304C\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u5BFE\u5FDC\u30B5\u30A4\u30C8\u306F\u8A2D\u5B9A \u2192 Advanced \u2192 Platforms \u306B\u3042\u308A\u307E\u3059\u3002\u3053\u306E\u52D5\u753B\u306F\u6587\u5B57\u8D77\u3053\u3057\u3092\u30B5\u30A4\u30C9\u30D1\u30CD\u30EB\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002"
-      );
-    }
-    case "invalid_link":
-      return tr(
-        "\u8FD9\u4E2A\u94FE\u63A5\u7684\u683C\u5F0F\u7528\u4E0D\u4E86\uFF1A\u8981\u4EE5 https:// \u5F00\u5934\uFF0C\u4E0D\u80FD\u5E26\u7AEF\u53E3\u53F7\u6216\u7528\u6237\u540D\u3002\u4ECE\u6D4F\u89C8\u5668\u5730\u5740\u680F\u91CD\u65B0\u590D\u5236\u5B8C\u6574\u94FE\u63A5\u518D\u8BD5\u3002",
-        "This link is not in a form the backend takes: it must start with https:// and have no port number or user name. Copy the full link again from the browser address bar.",
-        "\u3053\u306E\u30EA\u30F3\u30AF\u306F\u5F62\u5F0F\u304C\u5408\u308F\u305A\u4F7F\u3048\u307E\u305B\u3093\u3002https:// \u3067\u59CB\u307E\u308A\u3001\u30DD\u30FC\u30C8\u756A\u53F7\u3084\u30E6\u30FC\u30B6\u30FC\u540D\u3092\u542B\u307E\u306A\u3044\u30EA\u30F3\u30AF\u3092\u3001\u30D6\u30E9\u30A6\u30B6\u306E\u30A2\u30C9\u30EC\u30B9\u30D0\u30FC\u304B\u3089\u30B3\u30D4\u30FC\u3057\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
-      );
-    case "short_link_failed":
-      return tr(
-        "\u77ED\u94FE\u6253\u4E0D\u5F00\uFF0C\u53EF\u80FD\u5DF2\u7ECF\u5931\u6548\u3002\u5728\u6D4F\u89C8\u5668\u91CC\u6253\u5F00\u5B83\uFF0C\u590D\u5236\u5730\u5740\u680F\u91CC\u7684\u5B8C\u6574\u94FE\u63A5\u518D\u8BD5\u3002",
-        "The short link did not lead to a video page; it may have expired. Open it in a browser and copy the full link from the address bar.",
-        "\u77ED\u7E2E\u30EA\u30F3\u30AF\u304B\u3089\u52D5\u753B\u30DA\u30FC\u30B8\u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u671F\u9650\u5207\u308C\u304B\u3082\u3057\u308C\u306A\u3044\u306E\u3067\u3001\u30D6\u30E9\u30A6\u30B6\u3067\u958B\u3044\u3066\u30A2\u30C9\u30EC\u30B9\u30D0\u30FC\u306E\u5B8C\u5168\u306A\u30EA\u30F3\u30AF\u3092\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
-      );
-    case "needs_cookies":
-      return needsCookiesHint(refusal.platform);
-    case "missing_input":
-      return tr(
-        "\u8FD9\u6B21\u8BF7\u6C42\u91CC\u65E2\u6CA1\u6709\u94FE\u63A5\uFF0C\u4E5F\u6CA1\u6709\u6587\u7A3F\u3002\u5728\u7B14\u8BB0\u91CC\u653E\u4E0A\u89C6\u9891\u94FE\u63A5\u6216\u6587\u7A3F\uFF0C\u518D\u5904\u7406\u3002",
-        "The request had neither a link nor a transcript. Put a video link or a transcript in the note, then process it again.",
-        "\u30EA\u30F3\u30AF\u3082\u6587\u5B57\u8D77\u3053\u3057\u3082\u9001\u3089\u308C\u3066\u3044\u307E\u305B\u3093\u3002\u30CE\u30FC\u30C8\u306B\u52D5\u753B\u306E\u30EA\u30F3\u30AF\u304B\u6587\u5B57\u8D77\u3053\u3057\u3092\u5165\u308C\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u51E6\u7406\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
-      );
-    default:
-      return null;
-  }
-}
-
 // core/BackendHealth.ts
 function diagnoseBackend(answer, serviceUp, checkedAt) {
   if (answer.timedOut) return { ok: false, fault: "timeout", checkedAt };
@@ -13704,14 +13735,29 @@ function missingContent(result, mode) {
   }
   return null;
 }
-function hasError(item) {
-  return isRecord2(item) && Boolean(item.error);
-}
 var filled = (value) => typeof value === "string" && value.trim() !== "";
+var blank = (value) => value === void 0 || value === null || value === "";
+var DETAILS_FAILURE = "\u65E0\u6CD5\u8BFB\u53D6\u89C6\u9891\u5143\u6570\u636E";
+var DETAILS_FAILURE_KEYS = /* @__PURE__ */ new Set([
+  "error",
+  "link",
+  "video_author",
+  "video_title",
+  "video_duration"
+]);
+function isDetailsFailure(item) {
+  if (item.error !== DETAILS_FAILURE || typeof item.link !== "string") return false;
+  return Object.entries(item).every(
+    ([key, value]) => DETAILS_FAILURE_KEYS.has(key) && (key === "error" || key === "link" || blank(value))
+  );
+}
+function carriesContent(item) {
+  return filled(item.summary) || filled(item.note) || filled(item.video_transcript) || Array.isArray(item.video_segments) && item.video_segments.length > 0;
+}
 function producesFor(mode, item) {
-  if (!isRecord2(item)) return false;
   if (mode === "summary") {
-    return filled(item.note) || filled(item.summary) && !ERROR_SUMMARY.test(String(item.summary));
+    if (filled(item.summary) && ERROR_SUMMARY.test(String(item.summary))) return false;
+    return filled(item.note) || filled(item.summary);
   }
   if (mode === "transcript-only") {
     return filled(item.video_transcript) || Array.isArray(item.video_segments) && item.video_segments.length > 0;
@@ -13879,7 +13925,9 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       const result = this.withCacheFingerprint(reply.result, cacheFingerprint);
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
-      if (reply.sideFailure) this.reportSideFailure(reply.sideFailure, mode);
+      if (reply.sideFailure) {
+        await this.reportSideFailure(mode, cacheFingerprint);
+      }
       this.recordWebhookResult(result, input, mode, language2);
       this.lastWebhookResult = {
         result,
@@ -13902,6 +13950,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
           timedOut ? `\u8BF7\u6C42\u8D85\u65F6\uFF08\u8D85\u8FC7 ${Math.round(requestTimeoutMs / 6e4)} \u5206\u949F\u672A\u54CD\u5E94\uFF09` : "\u8BF7\u6C42\u88AB\u53D6\u6D88"
         );
       }
+      if (error instanceof BackendRefusalError) throw error;
       throw new Error(this.formatUserFacingError(error));
     } finally {
       window.clearTimeout(timeoutId);
@@ -13951,7 +14000,9 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       const result = this.withCacheFingerprint(reply.result, cacheFingerprint);
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
-      if (reply.sideFailure) this.reportSideFailure(reply.sideFailure, mode);
+      if (reply.sideFailure) {
+        await this.reportSideFailure(mode, cacheFingerprint);
+      }
       this.recordWebhookResult(result, input, mode, language2);
       this.lastWebhookResult = {
         result,
@@ -13974,6 +14025,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
           timedOut ? `\u8BF7\u6C42\u8D85\u65F6\uFF08\u8D85\u8FC7 ${Math.round(requestTimeoutMs / 6e4)} \u5206\u949F\u672A\u54CD\u5E94\uFF09` : "\u8BF7\u6C42\u88AB\u53D6\u6D88"
         );
       }
+      if (error instanceof BackendRefusalError) throw error;
       throw new Error(this.formatUserFacingError(error));
     } finally {
       window.clearTimeout(timeoutId);
@@ -14001,19 +14053,34 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   onNotice(listener) {
     this.noticeListener = listener;
   }
-  /** The result came back but a step beside it failed: say so without failing the job. */
-  reportSideFailure(failure, mode) {
-    const detail = failure.code === "needs_cookies" ? needsCookiesHint(failure.platform ?? "") : this.formatUserFacingError(new Error(failure.error));
+  /**
+   * The result came back but the video-details step failed: say so without failing the job, and
+   * drop any older cached result for the same request, which would otherwise be served next time
+   * instead of asking the backend again. Nothing here sends a request.
+   */
+  async reportSideFailure(mode, fingerprint) {
     const message = mode === "transcript-only" ? tr(
-      `\u6587\u7A3F\u62FF\u5230\u4E86\uFF0C\u4F46\u540E\u7AEF\u6709\u4E00\u6B65\u6CA1\u6210\u529F\uFF0C\u6807\u9898\u3001\u4F5C\u8005\u7B49\u89C6\u9891\u4FE1\u606F\u53EF\u80FD\u4E0D\u5168\u3002${detail}`,
-      `Got the transcript, but one backend step failed, so the title, author or other video details may be missing. ${detail}`,
-      `\u6587\u5B57\u8D77\u3053\u3057\u306F\u53D6\u5F97\u3067\u304D\u307E\u3057\u305F\u304C\u3001\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u51E6\u7406\u304C\u4E00\u90E8\u5931\u6557\u3057\u305F\u305F\u3081\u3001\u30BF\u30A4\u30C8\u30EB\u3084\u6295\u7A3F\u8005\u306A\u3069\u306E\u52D5\u753B\u60C5\u5831\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002${detail}`
+      "\u6587\u7A3F\u62FF\u5230\u4E86\uFF0C\u4F46\u540E\u7AEF\u6CA1\u8BFB\u5230\u8FD9\u6761\u89C6\u9891\u7684\u4FE1\u606F\uFF0C\u6807\u9898\u3001\u4F5C\u8005\u3001\u65F6\u957F\u53EF\u80FD\u4E0D\u5168\u3002",
+      "Got the transcript, but the backend could not read the video details, so the title, author or length may be missing.",
+      "\u6587\u5B57\u8D77\u3053\u3057\u306F\u53D6\u5F97\u3067\u304D\u307E\u3057\u305F\u304C\u3001\u52D5\u753B\u306E\u60C5\u5831\u3092\u8AAD\u307F\u53D6\u308C\u306A\u304B\u3063\u305F\u305F\u3081\u3001\u30BF\u30A4\u30C8\u30EB\u30FB\u6295\u7A3F\u8005\u30FB\u9577\u3055\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002"
     ) : tr(
-      `\u603B\u7ED3\u62FF\u5230\u4E86\uFF0C\u4F46\u540E\u7AEF\u6709\u4E00\u6B65\u6CA1\u6210\u529F\uFF0C\u6807\u9898\u3001\u4F5C\u8005\u7B49\u89C6\u9891\u4FE1\u606F\u53EF\u80FD\u4E0D\u5168\u3002${detail}`,
-      `Got the summary, but one backend step failed, so the title, author or other video details may be missing. ${detail}`,
-      `\u8981\u7D04\u306F\u53D6\u5F97\u3067\u304D\u307E\u3057\u305F\u304C\u3001\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u51E6\u7406\u304C\u4E00\u90E8\u5931\u6557\u3057\u305F\u305F\u3081\u3001\u30BF\u30A4\u30C8\u30EB\u3084\u6295\u7A3F\u8005\u306A\u3069\u306E\u52D5\u753B\u60C5\u5831\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002${detail}`
+      "\u603B\u7ED3\u62FF\u5230\u4E86\uFF0C\u4F46\u540E\u7AEF\u6CA1\u8BFB\u5230\u8FD9\u6761\u89C6\u9891\u7684\u4FE1\u606F\uFF0C\u6807\u9898\u3001\u4F5C\u8005\u3001\u65F6\u957F\u53EF\u80FD\u4E0D\u5168\u3002",
+      "Got the summary, but the backend could not read the video details, so the title, author or length may be missing.",
+      "\u8981\u7D04\u306F\u53D6\u5F97\u3067\u304D\u307E\u3057\u305F\u304C\u3001\u52D5\u753B\u306E\u60C5\u5831\u3092\u8AAD\u307F\u53D6\u308C\u306A\u304B\u3063\u305F\u305F\u3081\u3001\u30BF\u30A4\u30C8\u30EB\u30FB\u6295\u7A3F\u8005\u30FB\u9577\u3055\u304C\u6B20\u3051\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002"
     );
-    this.noticeListener?.(message);
+    this.noticeListener?.(this.redactForUser(message));
+    try {
+      await this.cacheManager.removeByFingerprint(fingerprint);
+    } catch (error) {
+      console.warn("[VideoSummaryAPI] \u6E05\u9664\u65E7\u7F13\u5B58\u5931\u8D25", error);
+    }
+  }
+  /** Final pass over a message built from backend values: the webhook secret, in any case, goes. */
+  redactForUser(value) {
+    const secret = this.webhookAuth.secret;
+    if (!secret) return value;
+    const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return this.redactWebhookSecret(value).replace(new RegExp(escaped, "gi"), "[REDACTED]");
   }
   // 取消指定笔记的请求。
   async cancelByNoteName(noteName) {
@@ -14317,30 +14384,47 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     return this.parseSummaryReply(data, input).result;
   }
   /**
-   * The result in a reply, and the error of a step that failed beside it. The backend answers
-   * 200 with one object per step and puts a failed step's message in that object's `error`
-   * (backend/README.md); this used to fail the whole request even when the summary or
-   * transcript had come back. Now, only for an array and only when the mode is known, the reply
-   * is used if an item without an `error` carries what the mode needs (`producesFor`); the error
-   * items are left out of the merge and reported beside the result. Anything else fails as before.
+   * The result in a reply, and the error of a side step that failed beside it. The backend
+   * answers 200 with one object per step and puts a failed step's message in that object's
+   * `error` (backend/README.md); any error used to fail the whole request, even when only the
+   * video details were missing. That still holds unless `sideStepReply` accepts the reply.
    */
   parseSummaryReply(data, input = {}, mode) {
-    let items = data;
-    let sideFailure;
-    if (Array.isArray(data) && mode) {
-      const failed = data.filter(hasError);
-      const kept = data.filter((item) => !hasError(item));
-      if (failed.length > 0 && kept.some((item) => producesFor(mode, item))) {
-        const first = failed[0];
-        sideFailure = {
-          error: asText(first.error) ?? JSON.stringify(first.error),
-          code: asText(first.error_code),
-          platform: asText(first.error_platform)
-        };
-        items = kept;
-      }
+    const accepted = mode ? this.sideStepReply(data, mode) : null;
+    if (accepted) {
+      return {
+        result: this.parseMergedReply(accepted.items, input),
+        sideFailure: accepted.failure
+      };
     }
-    return { result: this.parseMergedReply(items, input), sideFailure };
+    return { result: this.parseMergedReply(data, input) };
+  }
+  /**
+   * A reply array whose only failures are the video-details step (`isDetailsFailure`), and in
+   * which exactly one object carries content and that object is what the mode needs. Each
+   * object is unwrapped first (data/result/output/response, as unwrapResponsePayload does), and
+   * an error on the wrapper or inside it counts. Returns the objects to merge: the content
+   * object, the details-only objects, and from each failed item its link; null otherwise, so
+   * anything uncertain fails as before.
+   */
+  sideStepReply(data, mode) {
+    if (!Array.isArray(data) || !data.every(isRecord2)) return null;
+    const entries2 = data.map((outer) => {
+      const unwrapped = this.unwrapResponsePayload(outer);
+      const inner = isRecord2(unwrapped) ? unwrapped : outer;
+      return { outer, inner, failed: Boolean(outer.error) || Boolean(inner.error) };
+    });
+    const failed = entries2.filter((entry) => entry.failed);
+    if (failed.length === 0) return null;
+    if (!failed.every((entry) => entry.inner === entry.outer && isDetailsFailure(entry.outer))) {
+      return null;
+    }
+    const content = entries2.filter((entry) => !entry.failed && carriesContent(entry.inner));
+    if (content.length !== 1 || !producesFor(mode, content[0].inner)) return null;
+    const items = entries2.map(
+      (entry) => entry.failed ? filled(entry.outer.link) ? { link: entry.outer.link } : {} : entry.inner
+    );
+    return { items, failure: { error: DETAILS_FAILURE } };
   }
   parseMergedReply(data, input) {
     const preserveKeys = /* @__PURE__ */ new Set(["summary", "note", "video_transcript"]);
@@ -14362,9 +14446,11 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       }
       merged = combined;
     }
+    const outerError = isRecord2(merged) ? merged.error : void 0;
     const unwrapped = this.unwrapResponsePayload(merged);
-    if (isRecord2(unwrapped) && unwrapped.error) {
-      throw new Error(asText(unwrapped.error) ?? JSON.stringify(unwrapped.error));
+    const replyError = isRecord2(unwrapped) && unwrapped.error || outerError;
+    if (replyError) {
+      throw new Error(asText(replyError) ?? JSON.stringify(replyError));
     }
     if (!isRecord2(unwrapped)) {
       throw new Error("\u670D\u52A1\u5668\u8FD4\u56DE\u65E0\u6548\u7684\u6570\u636E\u683C\u5F0F");
@@ -14671,6 +14757,16 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       const durationMs = Date.now() - started;
       const text3 = await response.text();
       const snippet = this.redactWebhookSecret((text3 || "").slice(0, 180));
+      const refusal = response.ok ? null : readRefusal(response.status, text3);
+      const refusalText = refusal ? connectionRefusalMessage(refusal) ?? (refusal.error ? this.formatUserFacingError(new Error(refusal.error)) : "") : "";
+      if (refusalText) {
+        return {
+          success: false,
+          durationMs,
+          status: response.status,
+          error: this.redactForUser(refusalText)
+        };
+      }
       if (!response.ok) {
         const error = await this.formatHttpError(response, text3);
         return {
@@ -14965,9 +15061,10 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     }
     const refusal = readRefusal(response.status, text3);
     if (refusal) {
-      const message = refusalMessage(refusal);
-      if (message) return new BackendRefusalError(message, refusal.code);
-      if (refusal.error) return new Error(this.redactWebhookSecret(refusal.error));
+      const message = refusalMessage(refusal) ?? (refusal.error ? this.formatUserFacingError(new Error(refusal.error)) : "");
+      if (message) {
+        return new BackendRefusalError(this.redactForUser(message), refusal.code, response.status);
+      }
     }
     return new Error(await this.formatHttpError(response, text3));
   }
@@ -33195,6 +33292,26 @@ function platformName(flags) {
   return "";
 }
 
+// core/MergedTranscript.ts
+function mergedTranscriptPart(localFile, result, index, total) {
+  const text3 = (result.video_transcript || "").trim();
+  if (!text3) {
+    throw new Error(
+      tr(
+        `\u7B2C ${index + 1}/${total} \u4E2A\u6587\u4EF6\uFF08${localFile}\uFF09\u6CA1\u53D6\u5230\u53EF\u4EE5\u5408\u5E76\u7684\u6587\u7A3F\uFF0C\u5408\u5E76\u603B\u7ED3\u5DF2\u505C\u6B62\u3002\u5355\u72EC\u5904\u7406\u8FD9\u4E2A\u6587\u4EF6\uFF0C\u6216\u8005\u5148\u628A\u5B83\u7684\u6587\u7A3F\u8D34\u8FDB\u7B14\u8BB0\u3002`,
+        `File ${index + 1}/${total} (${localFile}) gave no transcript text to merge, so the combined summary stopped. Process that file on its own, or paste its transcript into the note first.`,
+        `${total} \u4EF6\u4E2D ${index + 1} \u4EF6\u76EE\u306E\u30D5\u30A1\u30A4\u30EB\uFF08${localFile}\uFF09\u304B\u3089\u7D50\u5408\u3067\u304D\u308B\u6587\u5B57\u8D77\u3053\u3057\u304C\u5F97\u3089\u308C\u306A\u304B\u3063\u305F\u305F\u3081\u3001\u307E\u3068\u3081\u3066\u306E\u8981\u7D04\u3092\u6B62\u3081\u307E\u3057\u305F\u3002\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u5358\u72EC\u3067\u51E6\u7406\u3059\u308B\u304B\u3001\u5148\u306B\u6587\u5B57\u8D77\u3053\u3057\u3092\u30CE\u30FC\u30C8\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002`
+      )
+    );
+  }
+  return `
+
+=== FILE START: ${localFile} ===
+${result.video_transcript}
+=== FILE END ===
+`;
+}
+
 // utils/settingGroups.ts
 function markSettingGroups(root) {
   root.parentElement?.toggleClass("ap-settings-host", root.parentElement.hasClass("setting-items"));
@@ -34326,14 +34443,12 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
               // 不使用缓存
               this.settings.quickTranscriptOptions.timeoutMinutes
             );
-            if (extractResult.video_transcript) {
-              combinedTranscript += `
-
-=== FILE START: ${localFile} ===
-${extractResult.video_transcript}
-=== FILE END ===
-`;
-            }
+            combinedTranscript += mergedTranscriptPart(
+              localFile,
+              extractResult,
+              i,
+              localFiles.length
+            );
           }
           if (!combinedTranscript) {
             throw new Error("\u672A\u80FD\u4ECE\u6587\u4EF6\u4E2D\u63D0\u53D6\u5230\u4EFB\u4F55\u5185\u5BB9");

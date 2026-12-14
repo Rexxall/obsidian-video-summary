@@ -1,3 +1,5 @@
+import { BackendRefusalError } from '../api/BackendRefusal';
+
 /**
  * 重试工具类
  * 提供通用的重试功能
@@ -25,8 +27,8 @@ export class RetryUtils {
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
 
-        // 如果是最后一次尝试，抛出错误
-        if (attempt === maxRetries) {
+        // 如果是最后一次尝试，或后端明确拒绝（重试也一样），抛出错误
+        if (attempt === maxRetries || lastError instanceof BackendRefusalError) {
           throw lastError;
         }
 
@@ -50,6 +52,8 @@ export class RetryUtils {
    * @returns 是否应该重试
    */
   static shouldRetry(error: Error): boolean {
+    // 后端按原因码拒绝（4xx）：同样的请求只会得到同样的回答，不看文案里有什么字
+    if (error instanceof BackendRefusalError) return false;
     const message = error.message.toLowerCase();
 
     // 网络相关错误

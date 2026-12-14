@@ -145,6 +145,7 @@ import { syncCourseIndexAtomic } from './core/CourseIndexWriter';
 import { Modal } from 'obsidian';
 import { ReconnectRecordModal } from './modals/ReconnectRecordModal';
 import { feedbackUrl, platformName, type FeedbackKind } from './utils/feedback';
+import { mergedTranscriptPart } from './core/MergedTranscript';
 
 import { fire } from './utils/fire';
 import { errorMessage } from './utils/errors';
@@ -1157,9 +1158,12 @@ export default class VideoSummaryPlugin extends Plugin {
               this.settings.quickTranscriptOptions.timeoutMinutes,
             );
 
-            if (extractResult.video_transcript) {
-              combinedTranscript += `\n\n=== FILE START: ${localFile} ===\n${extractResult.video_transcript}\n=== FILE END ===\n`;
-            }
+            combinedTranscript += mergedTranscriptPart(
+              localFile,
+              extractResult,
+              i,
+              localFiles.length,
+            );
           }
 
           if (!combinedTranscript) {
