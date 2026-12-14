@@ -72,9 +72,25 @@ void test('a single-post check on X keeps its friendly message', async () => {
 void test('needs_cookies for Douyin still turns into the sign-in hint', async () => {
   const message = await messageFor(
     422,
-    '{"ok":false,"code":"needs_cookies","error":"[Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed","platform":"douyin"}',
+    '{"ok":false,"code":"needs_cookies","error":"ERROR: [Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed","platform":"douyin"}',
     'https://www.douyin.com/video/7311234567890123456',
   );
   assert.match(message, /douyin\.com/i);
   assert.match(message, /Sync|同步/);
+});
+
+void test('missing input and a blank link show the backend reason', async () => {
+  const missing = await messageFor(
+    400,
+    '{"ok":false,"code":"missing_input","error":"Send metadata.link, metadata.provided_transcript, metadata.local_file or metadata.output"}',
+    'https://www.youtube.com/watch?v=abc123',
+  );
+  assert.match(missing, /HTTP 400/);
+  assert.match(missing, /missing_input/);
+  const blank = await messageFor(
+    400,
+    '{"ok":false,"code":"invalid_link","error":"metadata.link must be a non-empty string when it is sent"}',
+    'https://www.youtube.com/watch?v=abc123',
+  );
+  assert.match(blank, /invalid_link/);
 });

@@ -248,7 +248,7 @@ test('incoming video URLs require HTTPS and an exact supported hostname', () => 
     );
   }
 
-  // Short links are not passed on as they are: CMD: Expand Short Link opens them first.
+  // Short links keep their validated fields and are also marked for CMD: Expand Short Link.
   for (const link of [
     'https://b23.tv/example',
     'https://v.douyin.com/example/',
@@ -257,8 +257,8 @@ test('incoming video URLs require HTTPS and an exact supported hostname', () => 
   ]) {
     const item = screen(link);
     assert.equal(item.link_error, undefined, link);
-    assert.equal(item.validated_video_url, undefined, link);
-    assert.match(item.link_expansion_token, /^[A-Za-z0-9_-]+$/, link);
+    assert.equal(item.validated_video_url, link.replace(/\/$/, ''), link);
+    assert.equal(item.link_expansion_token, item.video_url_token, link);
   }
 
   for (const link of [

@@ -11,18 +11,28 @@ import {
   SHORT_LINK_PROGRAM,
   VIDEO_HOST_GROUPS,
   VIDEO_SHORT_LINK_HOSTS,
+  createGuardedHttp,
   createGuardedLookup,
   createRedirectRequest,
   expandShortLink,
+  failureDetail,
   isPrivateAddress,
   needsCookiesMessage,
   runValidateVideoUrlNode,
+  shapeResultResponse,
   upgradeWorkflow,
   validateWorkflow,
 } from '../tools/upgrade-workflow-v3.mjs';
 import { COOKIE_PLATFORMS } from '../tools/backend-workflow.mjs';
 
 const workflow = upgradeWorkflow(JSON.parse(readFileSync(DEFAULT_WORKFLOW_PATH, 'utf8')));
+/** What the parent commit (5aa3093) answered; see the file's `source`. */
+const parent = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/backend-responses/parent-5aa3093.json', import.meta.url),
+    'utf8',
+  ),
+);
 const node = (name) => {
   const found = workflow.nodes.find((candidate) => candidate.name === name);
   assert.ok(found, `Missing node: ${name}`);
@@ -32,9 +42,7 @@ const targets = (from, kind = 'main') =>
   (workflow.connections[from]?.[kind] || []).map((branch) =>
     (branch || []).map((edge) => edge.node),
   );
-
-const screen = (link) =>
-  runValidateVideoUrlNode({ all: () => [{ json: { body: { metadata: { link } } } }] })[0].json;
+const plain = (value) => JSON.parse(JSON.stringify(value));
 
 /** Run a Code node the way n8n's task runner does: no URL global, `$` with all()/first(). */
 function runCode(name, inputItems, contexts = {}) {
@@ -50,9 +58,17 @@ function runCode(name, inputItems, contexts = {}) {
     `(function ($input) {\n${node(name).parameters.jsCode}\n})`,
     sandbox,
   );
-  // Plain objects from this realm, so deepEqual compares values only.
-  return JSON.parse(JSON.stringify(run({ all: () => inputItems })));
+  return plain(run({ all: () => plain(inputItems) }));
 }
+
+const screenItem = (json) => runCode('Code: Validate Video URL', [{ json }])[0].json;
+const request = (metadata, extra = {}) => ({
+  headers: { host: '127.0.0.1:5678' },
+  params: {},
+  query: {},
+  body: { name: 'Note', metadata, content: '', ...extra },
+});
+const screen = (link) => screenItem(request({ link, mode: 'summary', language: 'en' }));
 
 /** Evaluate a `={{ … }}` parameter with n8n's $json / $input stand-ins. */
 function evaluate(expression, { json = {}, items = [] } = {}) {
@@ -63,12 +79,24 @@ function evaluate(expression, { json = {}, items = [] } = {}) {
     $input: { all: () => items.map((item) => ({ json: item })) },
     JSON,
     String,
+    Number,
+    Array,
+    Object,
   });
+}
+
+function setNodeOutput(name, json) {
+  return Object.fromEntries(
+    node(name).parameters.assignments.assignments.map((assignment) => [
+      assignment.name,
+      evaluate(assignment.value, { json }),
+    ]),
+  );
 }
 
 /* ------------------------------------------------------------------ the link gate */
 
-test('a link the backend cannot take is marked for a 4xx answer, not thrown', () => {
+test('an unsupported or malformed link gets link_error and a 4xx status instead of throwing', () => {
   const unsupported = screen('https://www.example.com/watch?v=1');
   assert.deepEqual(unsupported.link_error, {
     ok: false,
@@ -95,54 +123,100 @@ test('a link the backend cannot take is marked for a 4xx answer, not thrown', ()
     assert.equal(result.link_error.code, 'invalid_link', link);
     assert.equal(result.link_error_status, 400, link);
   }
-
-  const accepted = screen('https://www.youtube.com/watch?v=abc123');
-  assert.equal(accepted.link_error, undefined);
-  assert.equal(accepted.validated_video_url, 'https://www.youtube.com/watch?v=abc123');
 });
 
-test('short links wait for expansion instead of being passed on as they are', () => {
-  for (const link of [
-    'https://b23.tv/AbC123',
-    'https://v.douyin.com/iRNBho6u/',
-    'https://xhslink.com/o/AbCdEf12',
-    'https://xhslink.cn/o/AbCdEf12',
+test('blank, non-string and missing input answer 400 before the router; requests the plugin sends pass', () => {
+  for (const link of ['', '   ', null, 42, ['https://youtu.be/abc12345'], { toString: null }]) {
+    const result = screenItem(request({ link, provided_transcript: 'words' }));
+    assert.equal(result.link_error?.code, 'invalid_link', JSON.stringify(link));
+    assert.equal(result.link_error_status, 400);
+  }
+
+  for (const body of [{ name: 'n', metadata: {} }, { name: 'n' }, {}]) {
+    const result = screenItem({ headers: {}, body });
+    assert.deepEqual(result.link_error, {
+      ok: false,
+      code: 'missing_input',
+      error:
+        'Send metadata.link, metadata.provided_transcript, metadata.local_file or metadata.output',
+    });
+    assert.equal(result.link_error_status, 400);
+  }
+
+  // The shapes VideoSummaryAPI.buildPayload and the cookie sync send today.
+  for (const body of [
+    { name: 'test', metadata: { mode: 'transcript-only', language: 'zh', ai: 'm' }, content: '' },
+    { name: 'save-cookies', metadata: { platform: 'douyin', cookies: '# Netscape' }, content: '' },
+    { name: 'n', metadata: { mode: 'summary', provided_transcript: '[00:01] hi' }, content: '' },
+    { name: 'n', metadata: { mode: 'summary', local_file: 'talk.mp3' }, content: '' },
+    { name: 'n', metadata: { mode: 'summary', output: '{"summary":"s"}' }, content: '' },
+    {
+      name: 'n',
+      metadata: { mode: 'info-only', info_only: true, link: 'https://youtu.be/abc12345' },
+    },
   ]) {
-    const result = screen(link);
-    assert.equal(result.link_error, undefined, link);
-    assert.equal(result.validated_video_url, undefined, link);
-    assert.equal(result.video_url_token, undefined, link);
-    assert.equal(
-      Buffer.from(result.link_expansion_token, 'base64url').toString('utf8'),
-      link.replace(/\/$/, ''),
-    );
+    const result = screenItem({ headers: {}, body });
+    assert.equal(result.link_error, undefined, JSON.stringify(body));
+  }
+});
+
+test('the screened request matches the parent commit field for field, short links included', () => {
+  for (const [link, before] of Object.entries(parent.screened)) {
+    const after = screenItem(plain(request({ link, mode: 'summary', language: 'en' })));
+    const { link_expansion_token: token, ...rest } = after;
+    assert.deepEqual(rest, before, link);
+    if (VIDEO_SHORT_LINK_HOSTS.includes(new URL(before.validated_video_url).hostname)) {
+      assert.equal(token, before.video_url_token, link);
+    } else {
+      assert.equal(token, undefined, link);
+    }
   }
   assert.equal(screen('https://xhslink.cn/o/AbCdEf12').video_platform, 'xiaohongshu');
 });
 
-test('every copy of the host lists knows xhslink.cn, and the gate agrees with the expander', () => {
-  assert.ok(VIDEO_HOST_GROUPS.xiaohongshu.includes('xhslink.cn'));
+test('every inline host list equals VIDEO_HOST_GROUPS and VIDEO_SHORT_LINK_HOSTS exactly', () => {
+  const groups = (code) => {
+    const match = code.match(/const hostGroups = (\{[\s\S]*?\n\s*\});/);
+    assert.ok(match, 'hostGroups not found');
+    const value = vm.runInNewContext(`(${match[1]})`, { Set });
+    return Object.fromEntries(
+      Object.entries(value).map(([key, hosts]) => [key, [...hosts].sort()]),
+    );
+  };
+  const shorts = (code) => {
+    const match = code.match(/const (?:redirectHosts|shortHosts) = new Set\((\[[\s\S]*?\])\);/);
+    assert.ok(match, 'short-host set not found');
+    return vm.runInNewContext(match[1]).sort();
+  };
+  const expectedGroups = Object.fromEntries(
+    Object.entries(VIDEO_HOST_GROUPS).map(([key, hosts]) => [key, [...hosts].sort()]),
+  );
+  const expectedShorts = [...VIDEO_SHORT_LINK_HOSTS].sort();
+  const copies = {
+    'Code: Validate Video URL': node('Code: Validate Video URL').parameters.jsCode,
+    'Code: Check Expanded Link': node('Code: Check Expanded Link').parameters.jsCode,
+    'Code: Detect Platform & Prepare Download': node('Code: Detect Platform & Prepare Download')
+      .parameters.jsCode,
+    'media runner': MEDIA_RUNNER_PROGRAM,
+  };
+  for (const [name, source] of Object.entries(copies)) {
+    // Prepare Download carries the media runner as a one-line string literal; its lists are
+    // checked as the media runner.
+    const code = source.replace(/const mediaRunnerProgram = ".*";/, '');
+    assert.deepEqual(plain(groups(code)), expectedGroups, name);
+    assert.deepEqual(plain(shorts(code)), expectedShorts, name);
+  }
+  const settings = JSON.parse(SHORT_LINK_PROGRAM.match(/\((\{"allowedHosts"[^}]*\})\)/)[1]);
+  assert.deepEqual(
+    [...settings.allowedHosts].sort(),
+    Object.values(VIDEO_HOST_GROUPS).flat().sort(),
+  );
+  assert.deepEqual([...settings.shortHosts].sort(), expectedShorts);
   assert.ok(VIDEO_SHORT_LINK_HOSTS.includes('xhslink.cn'));
   assert.ok(COOKIE_PLATFORMS.xiaohongshu.includes('xhslink.cn'));
-  for (const name of ['Code: Validate Video URL', 'Code: Detect Platform & Prepare Download']) {
-    assert.match(node(name).parameters.jsCode, /'xhslink\.cn'/, name);
-  }
-  assert.match(MEDIA_RUNNER_PROGRAM, /'xhslink\.cn'/);
-  for (const host of VIDEO_SHORT_LINK_HOSTS) {
-    assert.ok(screen(`https://${host}/AbC123`).link_expansion_token, host);
-  }
-  for (const [platform, hosts] of Object.entries(VIDEO_HOST_GROUPS)) {
-    for (const host of hosts) {
-      const result = screen(`https://${host}/x`);
-      assert.ok(
-        !result.link_error || result.link_error.platform === platform,
-        `${host}: ${JSON.stringify(result.link_error)}`,
-      );
-    }
-  }
 });
 
-test('the gate routes rejected links to their own answer and short links to the expander', () => {
+test('Switch: Link Check sends rejected links to Respond: Link Error and short links to the expander', () => {
   assert.deepEqual(validateWorkflow(workflow), []);
   assert.deepEqual(targets('Webhook'), [['Code: Validate Video URL']]);
   assert.deepEqual(targets('Code: Validate Video URL'), [['Switch: Link Check']]);
@@ -169,7 +243,7 @@ test('the gate routes rejected links to their own answer and short links to the 
   assert.equal(evaluate(left(0), { json: { body: { name: 'test' } } }), '');
 });
 
-test('a rejected link answers with its status code and ok:false, code and error', () => {
+test('Respond: Link Error answers link_error_status with the link_error object as its body', () => {
   const respond = node('Respond: Link Error');
   assert.equal(respond.type, 'n8n-nodes-base.respondToWebhook');
   assert.equal(respond.parameters.respondWith, 'json');
@@ -179,8 +253,10 @@ test('a rejected link answers with its status code and ok:false, code and error'
     evaluate(respond.parameters.responseBody, { json }),
     '{"ok":false,"code":"unsupported_link","error":"Video URL hostname is not allowed: www.example.com","host":"www.example.com"}',
   );
-  const invalid = screen('not a link');
-  assert.equal(evaluate(respond.parameters.options.responseCode, { json: invalid }), 400);
+  assert.equal(
+    evaluate(respond.parameters.options.responseCode, { json: screen('not a link') }),
+    400,
+  );
 });
 
 test('the expand command carries only the token and a fixed program', () => {
@@ -197,23 +273,23 @@ test('the expand command carries only the token and a fixed program', () => {
 /* ------------------------------------------------------------- after the expansion */
 
 function checkExpanded(stdoutOrJson, link = 'https://v.douyin.com/iRNBho6u/') {
-  const source = runValidateVideoUrlNode({
-    all: () => [
-      { json: { headers: {}, body: { name: 'n', metadata: { link, mode: 'summary' } } } },
-    ],
-  });
+  const source = runCode('Code: Validate Video URL', [
+    { json: request({ link, mode: 'summary', language: 'en' }) },
+  ]);
   const item =
     typeof stdoutOrJson === 'string'
       ? { exitCode: 0, stderr: '', stdout: stdoutOrJson }
       : stdoutOrJson;
-  const [result] = runCode('Code: Check Expanded Link', [{ json: item }], {
-    'Code: Validate Video URL': source,
-  });
-  return result;
+  return {
+    source: source[0].json,
+    result: runCode('Code: Check Expanded Link', [{ json: item }], {
+      'Code: Validate Video URL': source,
+    })[0],
+  };
 }
 
-test('an expanded link is checked again and carried on as the validated link', () => {
-  const result = checkExpanded(
+test('Code: Check Expanded Link adds the checked target as resolved_* and keeps the request fields', () => {
+  const { source, result } = checkExpanded(
     JSON.stringify({
       ok: true,
       url: 'https://www.iesdouyin.com/share/video/7311234567890123456/?region=CN&mid=1',
@@ -221,17 +297,12 @@ test('an expanded link is checked again and carried on as the validated link', (
   );
   assert.deepEqual(result.pairedItem, { item: 0 });
   const { json } = result;
-  assert.equal(json.link_error, undefined);
-  assert.equal(json.link_expansion_token, undefined);
-  assert.equal(json.validated_video_url, 'https://www.douyin.com/video/7311234567890123456');
-  assert.equal(json.body.metadata.link, json.validated_video_url);
-  assert.equal(json.body.metadata.mode, 'summary');
-  assert.equal(json.video_platform, 'douyin');
-  assert.equal(
-    Buffer.from(json.video_url_token, 'base64url').toString('utf8'),
-    json.validated_video_url,
-  );
-  assert.equal(json.expanded_from, 'https://v.douyin.com/iRNBho6u');
+  const { link_expansion_token: _token, ...before } = source;
+  const { resolved_video_url: resolved, resolved_video_url_token: resolvedToken, ...kept } = json;
+  assert.deepEqual(kept, before, 'request fields are what the parent commit sent on');
+  assert.equal(json.body.metadata.link, 'https://v.douyin.com/iRNBho6u');
+  assert.equal(resolved, 'https://www.douyin.com/video/7311234567890123456');
+  assert.equal(Buffer.from(resolvedToken, 'base64url').toString('utf8'), resolved);
 
   const xhs = checkExpanded(
     JSON.stringify({
@@ -239,14 +310,36 @@ test('an expanded link is checked again and carried on as the validated link', (
       url: 'https://www.xiaohongshu.com/discovery/item/64abcdef0123456789abcdef?xsec_token=x',
     }),
     'https://xhslink.cn/o/AbCdEf12',
-  ).json;
+  ).result.json;
   assert.equal(
-    xhs.validated_video_url,
+    xhs.resolved_video_url,
     'https://www.xiaohongshu.com/explore/64abcdef0123456789abcdef',
   );
+
+  // Downstream reads the resolved address for the download and the metadata.
+  assert.match(
+    node('Set: Video Link from Input').parameters.assignments.assignments[0].value,
+    /resolved_video_url/,
+  );
+  const metadataCommand = evaluate(node('CMD: Get Video Metadata').parameters.command, {
+    json: { ...json, video_platform: 'douyin' },
+  });
+  assert.ok(metadataCommand.endsWith(` ${resolvedToken} douyin`));
 });
 
-test('an expansion that fails is answered with its reason, never with the short link', () => {
+test('the metadata link in a success answer is the parent commit link, not the expanded one', () => {
+  for (const [link, before] of Object.entries(parent.parsedMetadata)) {
+    const screened = runCode('Code: Validate Video URL', [
+      { json: request({ link, mode: 'summary', language: 'en' }) },
+    ]);
+    const [after] = runCode('Code: Parse Metadata', [{ json: { stdout: parent.metadataStdout } }], {
+      'Code: Validate Video URL': screened,
+    });
+    assert.deepEqual(after.json, before, link);
+  }
+});
+
+test('an expansion that fails, lands elsewhere or stays short is answered with its reason', () => {
   const failed = checkExpanded(
     JSON.stringify({
       ok: false,
@@ -254,7 +347,7 @@ test('an expansion that fails is answered with its reason, never with the short 
       error: 'Short link did not redirect (HTTP 404)',
       host: 'v.douyin.com',
     }),
-  ).json;
+  ).result.json;
   assert.deepEqual(failed.link_error, {
     ok: false,
     code: 'short_link_failed',
@@ -263,20 +356,28 @@ test('an expansion that fails is answered with its reason, never with the short 
   });
   assert.equal(failed.link_error_status, 422);
   assert.equal(failed.validated_video_url, undefined);
+  assert.equal(failed.resolved_video_url, undefined);
 
-  const crashed = checkExpanded({ error: { message: 'Command failed\nspawn E2BIG' } }).json;
+  const crashed = checkExpanded({ error: { message: 'Command failed\nspawn E2BIG' } }).result.json;
   assert.equal(crashed.link_error.code, 'short_link_failed');
   assert.match(crashed.link_error.error, /spawn E2BIG/);
 
   const elsewhere = checkExpanded(
     JSON.stringify({ ok: true, url: 'https://www.douyin.com/user/someone' }),
-  ).json;
+  ).result.json;
   assert.equal(elsewhere.link_error.code, 'unsupported_link');
 
-  const stillShort = checkExpanded(JSON.stringify({ ok: true, url: 'https://b23.tv/again' })).json;
+  const otherPlatform = checkExpanded(
+    JSON.stringify({ ok: true, url: 'https://www.youtube.com/watch?v=abc123' }),
+  ).result.json;
+  assert.equal(otherPlatform.link_error.code, 'unsupported_link');
+
+  const stillShort = checkExpanded(JSON.stringify({ ok: true, url: 'https://v.douyin.com/again' }))
+    .result.json;
   assert.equal(stillShort.link_error.code, 'short_link_failed');
 
-  const unknownCode = checkExpanded(JSON.stringify({ ok: false, code: 'x'.repeat(40) })).json;
+  const unknownCode = checkExpanded(JSON.stringify({ ok: false, code: 'x'.repeat(40) })).result
+    .json;
   assert.equal(unknownCode.link_error.code, 'short_link_failed');
 });
 
@@ -321,27 +422,41 @@ test('short links follow redirects across supported hosts to the final page', as
   });
   assert.deepEqual(calls, ['https://b23.tv/AbC123']);
 
-  // A relative hop and an http:// hop on an allowed host are followed over HTTPS.
   const chain = await expand('https://xhslink.cn/o/AbCdEf12', {
     'https://xhslink.cn/o/AbCdEf12': { status: 301, location: '/o/Next' },
-    'https://xhslink.cn/o/Next': {
-      status: 307,
-      location: 'http://xhslink.com/a/Final',
-    },
+    'https://xhslink.cn/o/Next': { status: 307, location: 'http://xhslink.com/a/Final' },
     'https://xhslink.com/a/Final': {
-      status: 302,
+      status: 308,
       location: 'https://www.xiaohongshu.com/discovery/item/64abcdef0123456789abcdef',
     },
   });
   assert.equal(chain.result.ok, true);
-  assert.equal(
-    chain.result.url,
-    'https://www.xiaohongshu.com/discovery/item/64abcdef0123456789abcdef',
-  );
   assert.equal(chain.calls.length, 3);
 });
 
-test('the expander never leaves the allowed hosts, public web and five hops', async () => {
+test('only 301, 302, 303, 307 and 308 are followed; other 3xx answers short_link_failed', async () => {
+  for (const status of [300, 304, 305, 306, 399]) {
+    const { result } = await expand('https://b23.tv/AbC123', {
+      'https://b23.tv/AbC123': {
+        status,
+        location: 'https://www.bilibili.com/video/BV1xx411c7mD',
+      },
+    });
+    assert.equal(result.ok, false, String(status));
+    assert.equal(result.code, 'short_link_failed', String(status));
+  }
+  for (const status of [301, 302, 303, 307, 308]) {
+    const { result } = await expand('https://b23.tv/AbC123', {
+      'https://b23.tv/AbC123': {
+        status,
+        location: 'https://www.bilibili.com/video/BV1xx411c7mD',
+      },
+    });
+    assert.equal(result.ok, true, String(status));
+  }
+});
+
+test('the expander never requests a host outside the lists, a non-web scheme or a sixth hop', async () => {
   for (const location of [
     'https://evil.example/steal',
     'https://127.0.0.1/admin',
@@ -362,7 +477,6 @@ test('the expander never leaves the allowed hosts, public web and five hops', as
     assert.deepEqual(calls, ['https://b23.tv/AbC123'], `${location} was not requested`);
   }
 
-  // Not a short link at all: nothing is requested.
   for (const start of [
     'https://www.example.com/x',
     'http://b23.tv/AbC123',
@@ -382,7 +496,6 @@ test('the expander never leaves the allowed hosts, public web and five hops', as
     };
   }
   const looped = await expand('https://b23.tv/hop0', loop);
-  assert.equal(looped.result.ok, false);
   assert.equal(looped.result.code, 'short_link_failed');
   assert.match(looped.result.error, /too many redirects/i);
   assert.equal(looped.calls.length, 5);
@@ -404,7 +517,7 @@ test('the expander never leaves the allowed hosts, public web and five hops', as
   assert.match(offline.result.error, /ENOTFOUND/);
 });
 
-test('private and special addresses are refused when a short-link host is resolved', async () => {
+test('isPrivateAddress parses addresses and refuses every special-purpose range, in any spelling', () => {
   for (const address of [
     '127.0.0.1',
     '10.1.2.3',
@@ -413,22 +526,53 @@ test('private and special addresses are refused when a short-link host is resolv
     '169.254.169.254',
     '100.64.0.1',
     '0.0.0.0',
-    '224.0.0.1',
+    '192.0.0.8',
+    '192.0.2.1',
+    '198.18.0.1',
+    '198.51.100.1',
     '203.0.113.9',
+    '224.0.0.1',
+    '240.0.0.1',
+    '255.255.255.255',
     '::1',
     '::',
+    '0:0:0:0:0:0:0:1',
+    '0000:0000:0000:0000:0000:0000:0000:0001',
+    '[::1]',
+    'fe80::1%en0',
     'fd00::1',
+    'fc00::1',
     'fe80::1',
+    'fec0::1',
+    'ff02::1',
     '::ffff:192.168.1.1',
     '::ffff:7f00:1',
+    '0:0:0:0:0:ffff:7f00:1',
+    '::ffff:127.0.0.1',
+    '::127.0.0.1',
+    '64:ff9b::7f00:1',
+    '64:ff9b:1::1',
+    '100::1',
+    '2001::1',
+    '2001:2::1',
+    '2001:db8::1',
+    '2002:c0a8:101::1',
+    '3fff::1',
+    '5f00::1',
+    '4000::1',
     'not-an-address',
+    '1.2.3',
+    '1.2.3.256',
+    '1::2::3',
   ]) {
     assert.equal(isPrivateAddress(address), true, address);
   }
-  for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700::1111']) {
+  for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700::1111', '2a00:1450:4001:80b::200e']) {
     assert.equal(isPrivateAddress(address), false, address);
   }
+});
 
+test('createGuardedLookup refuses a name with any private address and returns all when asked', async () => {
   const resolveTo = (addresses) => (_host, _options, callback) =>
     callback(
       null,
@@ -441,7 +585,8 @@ test('private and special addresses are refused when a short-link host is resolv
       ),
     );
   await assert.rejects(lookup(['8.8.8.8', '10.0.0.1'], {}), /private/);
-  await assert.rejects(lookup([], {}), /private|no address/i);
+  await assert.rejects(lookup(['8.8.8.8', '0:0:0:0:0:ffff:7f00:1'], {}), /private/);
+  await assert.rejects(lookup([], {}), /no public address/i);
   assert.deepEqual(await lookup(['8.8.8.8'], {}), { address: '8.8.8.8', family: 4 });
   assert.deepEqual(await lookup(['8.8.8.8', '2606:4700::1111'], { all: true }), {
     address: [
@@ -452,53 +597,147 @@ test('private and special addresses are refused when a short-link host is resolv
   });
 });
 
-test('the real request reads one redirect through the guarded lookup and gives up on time', async () => {
+/** A local HTTP server and a stand-in DNS that points every name at it. */
+async function withServer(handler, run) {
   const seen = [];
   const server = http.createServer((request, response) => {
     seen.push({ host: request.headers.host, url: request.url, method: request.method });
-    if (request.url === '/slow') return; // never answers
-    response.writeHead(302, { location: 'https://www.bilibili.com/video/BV1xx411c7mD' });
-    response.end('moved');
+    handler(request, response);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const lookups = [];
-  // Stands in for DNS: every name points at the local test server.
   const lookup = (hostname, options, callback) => {
     lookups.push(hostname);
     if (options && options.all) callback(null, [{ address: '127.0.0.1', family: 4 }]);
     else callback(null, '127.0.0.1', 4);
   };
   try {
-    const request = createRedirectRequest({ transport: http, lookup, port, timeoutMs: 500 });
-    const answer = await request('https://b23.tv/AbC123?x=1');
-    assert.deepEqual(answer, {
-      status: 302,
-      location: 'https://www.bilibili.com/video/BV1xx411c7mD',
-    });
-    assert.deepEqual(lookups, ['b23.tv']);
-    assert.equal(seen[0].url, '/AbC123?x=1');
-    assert.equal(seen[0].method, 'GET');
-    assert.match(seen[0].host, /^b23\.tv/);
-
-    const started = Date.now();
-    await assert.rejects(request('https://b23.tv/slow'), /timed out/);
-    assert.ok(Date.now() - started < 3000);
-
-    // The production lookup refuses the local server before any connection is made.
-    const guarded = createRedirectRequest({
-      transport: http,
-      lookup: createGuardedLookup(lookup),
-      port,
-      timeoutMs: 500,
-    });
-    const before = seen.length;
-    await assert.rejects(guarded('https://b23.tv/AbC123'), /private/);
-    assert.equal(seen.length, before);
+    await run({ port, lookup, seen, lookups });
   } finally {
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
   }
+}
+
+test('createRedirectRequest reads one redirect through the given lookup and gives up on time', async () => {
+  await withServer(
+    (request, response) => {
+      if (request.url === '/slow') return;
+      response.writeHead(302, { location: 'https://www.bilibili.com/video/BV1xx411c7mD' });
+      response.end('moved');
+    },
+    async ({ port, lookup, seen, lookups }) => {
+      const requestRedirect = createRedirectRequest({
+        transport: http,
+        lookup,
+        port,
+        timeoutMs: 500,
+      });
+      assert.deepEqual(await requestRedirect('https://b23.tv/AbC123?x=1'), {
+        status: 302,
+        location: 'https://www.bilibili.com/video/BV1xx411c7mD',
+      });
+      assert.deepEqual(lookups, ['b23.tv']);
+      assert.equal(seen[0].url, '/AbC123?x=1');
+      assert.match(seen[0].host, /^b23\.tv/);
+
+      const started = Date.now();
+      await assert.rejects(requestRedirect('https://b23.tv/slow'), /timed out/);
+      assert.ok(Date.now() - started < 3000);
+
+      const guarded = createRedirectRequest({
+        transport: http,
+        lookup: createGuardedLookup(lookup),
+        port,
+        timeoutMs: 500,
+      });
+      const before = seen.length;
+      await assert.rejects(guarded('https://b23.tv/AbC123'), /private/);
+      assert.equal(seen.length, before, 'no connection was made');
+    },
+  );
+});
+
+test('createGuardedHttp follows only allowed hosts hop by hop and checks each address it connects to', async () => {
+  await withServer(
+    (request, response) => {
+      const routes = {
+        '/start': [302, 'https://www.tiktok.com/@a/video/1234567890'],
+        '/@a/video/1234567890': [200, null],
+        '/away': [302, 'https://evil.example/x'],
+        '/scheme': [302, 'file:///etc/passwd'],
+        '/notmod': [304, 'https://www.tiktok.com/@a/video/1234567890'],
+        '/loop': [302, 'https://www.tiktok.com/loop'],
+      };
+      const [status, location] = routes[request.url] || [404, null];
+      response.writeHead(status, location ? { location } : { 'content-type': 'text/plain' });
+      response.end(status === 200 ? 'page body' : '');
+    },
+    async ({ port, lookup, seen, lookups }) => {
+      const tiktok = (host) => /(^|\.)tiktok\.com$/.test(host);
+      const net = createGuardedHttp({ transport: http, lookup, port });
+      const page = await net.get('https://www.tiktok.com/start', {
+        allowed: tiktok,
+        timeoutMs: 1000,
+        maxHops: 3,
+      });
+      assert.equal(page.status, 200);
+      assert.equal(page.ok, true);
+      assert.equal(page.url, 'https://www.tiktok.com/@a/video/1234567890');
+      assert.equal(page.headers.get('content-type'), 'text/plain');
+      assert.equal(await page.text(), 'page body');
+      assert.deepEqual(lookups, ['www.tiktok.com', 'www.tiktok.com']);
+
+      const before = seen.length;
+      await assert.rejects(
+        net.get('https://www.tiktok.com/away', { allowed: tiktok, timeoutMs: 1000, maxHops: 3 }),
+        /not allowed: evil\.example/,
+      );
+      await assert.rejects(
+        net.get('https://www.tiktok.com/scheme', { allowed: tiktok, timeoutMs: 1000, maxHops: 3 }),
+        /plain HTTPS/,
+      );
+      assert.equal(seen.length, before + 2, 'the redirect targets were never requested');
+
+      const notModified = await net.get('https://www.tiktok.com/notmod', {
+        allowed: tiktok,
+        timeoutMs: 1000,
+        maxHops: 3,
+      });
+      assert.equal(notModified.status, 304, '304 is returned, not followed');
+
+      await assert.rejects(
+        net.get('https://www.tiktok.com/loop', { allowed: tiktok, timeoutMs: 1000, maxHops: 2 }),
+        /redirect limit/,
+      );
+      await assert.rejects(
+        net.get('https://evil.example/', { allowed: tiktok, timeoutMs: 1000, maxHops: 2 }),
+        /not allowed/,
+      );
+
+      const guarded = createGuardedHttp({
+        transport: http,
+        lookup: createGuardedLookup(lookup),
+        port,
+      });
+      const count = seen.length;
+      await assert.rejects(
+        guarded.get('https://www.tiktok.com/start', { allowed: tiktok, timeoutMs: 1000 }),
+        /private/,
+      );
+      assert.equal(seen.length, count);
+    },
+  );
+});
+
+test('the media runner makes no request of its own: every fetch goes through the guarded client', () => {
+  assert.doesNotMatch(MEDIA_RUNNER_PROGRAM, /\bfetch\(/);
+  assert.doesNotMatch(MEDIA_RUNNER_PROGRAM, /assertPublicHost/);
+  for (const name of ['createGuardedHttp', 'createGuardedLookup', 'isPrivateAddress']) {
+    assert.equal(MEDIA_RUNNER_PROGRAM.split(`function ${name}(`).length - 1, 1, name);
+  }
+  assert.doesNotThrow(() => new vm.Script(MEDIA_RUNNER_PROGRAM));
 });
 
 test('the packaged expander program answers JSON and refuses non-short links offline', () => {
@@ -522,83 +761,109 @@ test('the packaged expander program answers JSON and refuses non-short links off
 
 /* ----------------------------------------------------------------- needs_cookies */
 
-test('a login wall with no saved cookies is named needs_cookies; with cookies it is not', () => {
+test('needs_cookies is read from the final ERROR line only, never from warnings, 5xx or timeouts', () => {
   const douyin = [
     'WARNING: [Douyin] something minor',
     'ERROR: [Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed',
   ].join('\n');
   assert.equal(
     needsCookiesMessage(douyin, 'douyin', false),
-    'VS_NEEDS_COOKIES:douyin [Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed',
+    'VS_NEEDS_COOKIES:douyin ERROR: [Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed',
   );
   assert.equal(needsCookiesMessage(douyin, 'douyin', true), '');
+  assert.equal(needsCookiesMessage(douyin, 'wechat', false), '');
   assert.match(
     needsCookiesMessage(
       "ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.",
       'youtube',
       false,
     ),
-    /^VS_NEEDS_COOKIES:youtube \[youtube\] abc: Sign in to confirm/,
+    /^VS_NEEDS_COOKIES:youtube ERROR: \[youtube\] abc: Sign in to confirm/,
   );
-  assert.equal(
-    needsCookiesMessage('ERROR: [youtube] abc: Video unavailable', 'youtube', false),
-    '',
-  );
-  assert.equal(needsCookiesMessage(douyin, 'wechat', false), '');
-  assert.match(MEDIA_RUNNER_PROGRAM, /VS_NEEDS_COOKIES/);
+  for (const stderr of [
+    'WARNING: Use --cookies-from-browser or --cookies for authentication.\nERROR: unable to download video data: HTTP Error 503: Service Unavailable',
+    'ERROR: [youtube] abc: Sign in to confirm. HTTP Error 502: Bad Gateway',
+    'ERROR: [douyin] 1: Read timed out. Fresh cookies are needed',
+    'WARNING: Fresh cookies (not necessarily logged in) are needed',
+    'ERROR: [youtube] abc: Video unavailable',
+  ]) {
+    assert.equal(needsCookiesMessage(stderr, 'youtube', false), '', stderr);
+  }
+  const long = `${'WARNING: chatter\n'.repeat(400)}ERROR: [Douyin] 1: Fresh cookies (not necessarily logged in) are needed`;
+  assert.ok(long.length > 4000);
+  assert.match(needsCookiesMessage(failureDetail(long, ''), 'douyin', false), /^VS_NEEDS_COOKIES/);
 });
 
-test('needs_cookies answers 422 with one error object; other results keep their old body', () => {
-  const errorNode = node('Set: Error Transcript');
-  const assignments = Object.fromEntries(
-    errorNode.parameters.assignments.assignments.map((assignment) => [
-      assignment.name,
-      assignment.value,
-    ]),
+test('failureDetail keeps the end of stderr, where yt-dlp prints the fatal error', () => {
+  const text = `${'x'.repeat(5000)}\nERROR: the real reason`;
+  const detail = failureDetail(text, '');
+  assert.ok(detail.length <= 4000);
+  assert.ok(detail.endsWith('ERROR: the real reason'));
+  assert.equal(failureDetail('', ' out '), 'out');
+  assert.match(MEDIA_RUNNER_PROGRAM, /failureDetail\(result\.stderr, result\.stdout\)/);
+});
+
+test('Set: Error Transcript and Respond: Result answer ordinary errors exactly as the parent commit', () => {
+  assert.deepEqual(
+    node('Set: Error Transcript').parameters.assignments.assignments.map(({ name }) => name),
+    ['error', 'video_transcript'],
   );
-  const failure = {
+  const respond = node('Respond: Result').parameters;
+  const answer = (items) => ({
+    status: evaluate(respond.options.responseCode, { items }),
+    body: evaluate(respond.responseBody, { items }),
+  });
+  for (const [key, input] of Object.entries(parent.errorInputs)) {
+    if (key === 'douyinLoginWall') continue;
+    const item = setNodeOutput('Set: Error Transcript', input);
+    assert.deepEqual(item, parent.errorItems[key], key);
+    assert.deepEqual(answer([item]), {
+      status: 200,
+      body: JSON.stringify([parent.errorItems[key]]),
+    });
+  }
+  const success = [
+    { summary: 'S', note: 'N', video_transcript: '[00:01] x', video_segments: [] },
+    parent.parsedMetadata['https://b23.tv/AbC123'],
+  ];
+  assert.deepEqual(answer(success), { status: 200, body: JSON.stringify(success) });
+  assert.deepEqual(answer([]), { status: 200, body: '[]' });
+});
+
+test('needs_cookies is a 422 only when nothing else came back; a summary keeps the 200 array', () => {
+  const wall = setNodeOutput('Set: Error Transcript', {
     error: {
       message:
-        'Command failed: node -e …\nVS_NEEDS_COOKIES:douyin [Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed',
+        'Command failed: node -e …\nVS_NEEDS_COOKIES:douyin ERROR: [Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed',
     },
+  });
+  const respond = node('Respond: Result').parameters;
+  const answer = (items) => ({
+    status: evaluate(respond.options.responseCode, { items }),
+    body: evaluate(respond.responseBody, { items }),
+  });
+
+  assert.deepEqual(answer([wall]), {
+    status: 422,
+    body: '{"ok":false,"code":"needs_cookies","error":"ERROR: [Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed","platform":"douyin"}',
+  });
+
+  // The parent commit's item for the same failure, plus the two classification fields.
+  const classified = {
+    ...parent.errorItems.douyinLoginWall,
+    error_code: 'needs_cookies',
+    error_platform: 'douyin',
   };
-  const errorItem = Object.fromEntries(
-    Object.entries(assignments).map(([name, value]) => [name, evaluate(value, { json: failure })]),
-  );
-  assert.equal(
-    errorItem.error,
-    '[Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed',
-  );
-  assert.equal(errorItem.error_code, 'needs_cookies');
-  assert.equal(errorItem.error_platform, 'douyin');
+  const summary = { summary: 'S', note: 'N', video_transcript: '[00:01] x' };
+  assert.deepEqual(answer([summary, wall]), {
+    status: 200,
+    body: JSON.stringify([summary, classified]),
+  });
+  const transcriptOnly = { video_transcript: '[00:01] pasted', video_segments: [] };
+  assert.equal(answer([transcriptOnly, wall]).status, 200);
 
-  const plain = Object.fromEntries(
-    Object.entries(assignments).map(([name, value]) => [
-      name,
-      evaluate(value, { json: { stderr: 'ERROR: [youtube] x: Video unavailable' } }),
-    ]),
-  );
-  assert.equal(plain.error, 'ERROR: [youtube] x: Video unavailable');
-  assert.equal(plain.error_code, '');
-
-  const respond = node('Respond: Result');
-  assert.equal(respond.parameters.respondWith, 'json');
-  const code = respond.parameters.options.responseCode;
-  const body = respond.parameters.responseBody;
-
-  assert.equal(evaluate(code, { items: [errorItem] }), 422);
-  assert.equal(
-    evaluate(body, { items: [errorItem] }),
-    '{"ok":false,"code":"needs_cookies","error":"[Douyin] 7311234567890123456: Fresh cookies (not necessarily logged in) are needed","platform":"douyin"}',
-  );
-
-  // Success and ordinary errors: 200 and the same array allIncomingItems sent before.
-  const success = [
-    { summary: 'S', note: 'N', video_transcript: '[00:01] x' },
-    { video_title: 'T', platform: 'youtube', link: 'https://www.youtube.com/watch?v=abc123' },
-  ];
-  assert.equal(evaluate(code, { items: success }), 200);
-  assert.equal(evaluate(body, { items: success }), JSON.stringify(success));
-  assert.equal(evaluate(code, { items: [plain] }), 200);
-  assert.equal(evaluate(body, { items: [plain] }), JSON.stringify([plain]));
+  assert.deepEqual(shapeResultResponse([summary]), {
+    status: 200,
+    body: JSON.stringify([summary]),
+  });
 });

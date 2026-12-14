@@ -76,7 +76,7 @@ function shellQuote(value) {
 
 function buildMetadataCommandExpression() {
   const prefix = `node -e ${shellQuote(MEDIA_RUNNER_PROGRAM)} metadata `;
-  return `={{ (() => { const token = String($json.video_url_token || ""); const platform = String($json.video_platform || ""); if (!/^[A-Za-z0-9_-]{1,4096}$/.test(token) || !/^(youtube|bilibili|douyin|tiktok|xiaohongshu|x|wechat)$/.test(platform)) { throw new Error("Validated video URL token is missing or invalid"); } return ${JSON.stringify(prefix)} + token + " " + platform; })() }}`;
+  return `={{ (() => { const token = String($json.resolved_video_url_token || $json.video_url_token || ""); const platform = String($json.video_platform || ""); if (!/^[A-Za-z0-9_-]{1,4096}$/.test(token) || !/^(youtube|bilibili|douyin|tiktok|xiaohongshu|x|wechat)$/.test(platform)) { throw new Error("Validated video URL token is missing or invalid"); } return ${JSON.stringify(prefix)} + token + " " + platform; })() }}`;
 }
 
 function ensureVideoValidationNode(workflow) {
@@ -235,42 +235,80 @@ function applyLinkGate(workflow) {
   workflow.connections[LINK_GATE.expanded] = { main: [edge(LINK_GATE.check)] };
 }
 
-/** `error` without the runner's marker, as one line. */
-const ERROR_LINE =
-  "String($json.error?.message || $json.error || $json.stderr || $json.parsing_error_details || 'Video processing failed').trim().split(/\\r?\\n/).filter(Boolean).pop() || 'Video processing failed'";
-
 /**
- * A login wall with no cookies (VS_NEEDS_COOKIES from the media runner) answers 422 with one
- * object; every other result keeps the body allIncomingItems sent: the items' JSON as an array.
+ * Shape the webhook answer from the items that reach Respond: Result. Copied as source into
+ * that node's expressions, so it uses nothing outside itself.
+ *
+ * An error item whose text starts with VS_NEEDS_COOKIES (a login wall and no cookies, from the
+ * media runner) is answered with a 422 and one object, but only when nothing else came back:
+ * no summary, note, transcript or segments. Otherwise the answer is the 200 array the workflow
+ * always sent; a classified error item in it loses the prefix and gains error_code and
+ * error_platform. Every other item is passed on untouched.
  */
-function applyResultResponse(workflow) {
-  const errorNode = getNode(workflow, 'Set: Error Transcript');
-  upsertAssignment(errorNode, {
+export function shapeResultResponse(items) {
+  const marker = /^VS_NEEDS_COOKIES:([a-z]+) /;
+  const filled = (value) => typeof value === 'string' && value.trim() !== '';
+  let wall = null;
+  const shaped = items.map((json) => {
+    const match = json && typeof json.error === 'string' ? json.error.match(marker) : null;
+    if (!match) return json;
+    const classified = {
+      ...json,
+      error: json.error.slice(match[0].length),
+      error_code: 'needs_cookies',
+      error_platform: match[1],
+    };
+    wall = wall || classified;
+    return classified;
+  });
+  const produced = shaped.some(
+    (json) =>
+      json &&
+      (filled(json.summary) ||
+        filled(json.note) ||
+        filled(json.video_transcript) ||
+        (Array.isArray(json.video_segments) && json.video_segments.length > 0)),
+  );
+  if (wall && !produced) {
+    return {
+      status: 422,
+      body: JSON.stringify({
+        ok: false,
+        code: 'needs_cookies',
+        error: wall.error,
+        platform: wall.error_platform,
+      }),
+    };
+  }
+  return { status: 200, body: JSON.stringify(shaped) };
+}
+
+/** The error line as the parent commit's Set: Error Transcript wrote it; kept as is. */
+const ERROR_TRANSCRIPT_ASSIGNMENTS = [
+  {
     id: 'f880959c-7970-484b-9ebc-91bf0404f4fd',
     name: 'error',
-    value: `={{ (${ERROR_LINE}).replace(/^VS_NEEDS_COOKIES:[a-z]+ /, '') }}`,
+    value:
+      "={{ String($json.error?.message || $json.error || $json.stderr || $json.parsing_error_details || 'Video processing failed').trim().split(/\\r?\\n/).filter(Boolean).pop() || 'Video processing failed' }}",
     type: 'string',
-  });
-  upsertAssignment(errorNode, {
-    id: 'vs-error-code',
-    name: 'error_code',
-    value: `={{ /^VS_NEEDS_COOKIES:[a-z]+ /.test(${ERROR_LINE}) ? 'needs_cookies' : '' }}`,
+  },
+  {
+    id: '9d7a4476-c6e1-485a-b8c4-951bc6e02d36',
+    name: 'video_transcript',
+    value: "={{ $json.video_transcript || '' }}",
     type: 'string',
-  });
-  upsertAssignment(errorNode, {
-    id: 'vs-error-platform',
-    name: 'error_platform',
-    value: `={{ ((${ERROR_LINE}).match(/^VS_NEEDS_COOKIES:([a-z]+) /) || [])[1] || '' }}`,
-    type: 'string',
-  });
+  },
+];
 
-  const respond = getNode(workflow, 'Respond: Result');
-  const failed =
-    '$input.all().map((item) => item.json).find((json) => json.error_code === "needs_cookies")';
-  respond.parameters = {
+function applyResultResponse(workflow) {
+  getNode(workflow, 'Set: Error Transcript').parameters.assignments.assignments = structuredClone(
+    ERROR_TRANSCRIPT_ASSIGNMENTS,
+  );
+  const shape = `(${shapeResultResponse.toString()})($input.all().map((item) => item.json))`;
+  getNode(workflow, 'Respond: Result').parameters = {
     respondWith: 'json',
-    responseBody: `={{ (() => { const failed = ${failed}; return JSON.stringify(failed ? { ok: false, code: "needs_cookies", error: failed.error, platform: failed.error_platform } : $input.all().map((item) => item.json)); })() }}`,
-    options: { responseCode: `={{ ${failed} ? 422 : 200 }}` },
+    responseBody: `={{ ${shape}.body }}`,
+    options: { responseCode: `={{ ${shape}.status }}` },
   };
 }
 
@@ -452,6 +490,7 @@ export function runValidateVideoUrlNode($input, $) {
 
   // Reason codes are part of the public webhook contract (backend/README.md).
   const linkErrorStatus = {
+    missing_input: 400,
     invalid_link: 400,
     unsupported_link: 422,
     short_link_failed: 422,
@@ -543,9 +582,7 @@ export function runValidateVideoUrlNode($input, $) {
     return items.map((item, index) => {
       const source = sources[index] || sources[0];
       const json = JSON.parse(JSON.stringify(source.json));
-      const shortLink = Buffer.from(String(json.link_expansion_token || ''), 'base64url').toString(
-        'utf8',
-      );
+      const shortLink = String(json.validated_video_url || '');
       delete json.link_expansion_token;
       const shortHost = (() => {
         try {
@@ -592,8 +629,17 @@ export function runValidateVideoUrlNode($input, $) {
             host: validated.hostname,
           });
         }
-        accept(json, validated);
-        json.expanded_from = shortLink;
+        if (validated.platform !== json.video_platform) {
+          throw linkError(
+            'unsupported_link',
+            `Short link leads to another site: ${validated.hostname}`,
+            { host: validated.hostname, platform: validated.platform },
+          );
+        }
+        // The request fields keep the link as sent (as before short links were opened here);
+        // downloads and metadata read the resolved address.
+        json.resolved_video_url = validated.url;
+        json.resolved_video_url_token = Buffer.from(validated.url, 'utf8').toString('base64url');
       } catch (error) {
         reject(json, error);
       }
@@ -601,22 +647,53 @@ export function runValidateVideoUrlNode($input, $) {
     });
   }
 
+  const filled = (value) => typeof value === 'string' && value.trim() !== '';
   for (const item of items) {
-    const metadata = item.json?.body?.metadata;
-    const rawLink = metadata?.link;
-    if (rawLink === undefined || rawLink === null || String(rawLink) === '') continue;
+    const body = item.json?.body;
+    const metadata =
+      body && typeof body === 'object' && body.metadata && typeof body.metadata === 'object'
+        ? body.metadata
+        : null;
+    const hasLink = Boolean(metadata) && Object.prototype.hasOwnProperty.call(metadata, 'link');
+
+    // The same routes Switch: Input Type knows: the health check and cookie upload (by name),
+    // a local file, a finished note, a pasted transcript, a link.
+    const managed = body && (body.name === 'test' || body.name === 'save-cookies');
+    if (
+      !managed &&
+      !hasLink &&
+      !(
+        metadata &&
+        (filled(metadata.local_file) ||
+          filled(metadata.output) ||
+          filled(metadata.provided_transcript))
+      )
+    ) {
+      reject(
+        item.json,
+        linkError(
+          'missing_input',
+          'Send metadata.link, metadata.provided_transcript, metadata.local_file or metadata.output',
+        ),
+      );
+      continue;
+    }
+    if (!hasLink) continue;
+    if (!filled(metadata.link)) {
+      reject(
+        item.json,
+        linkError('invalid_link', 'metadata.link must be a non-empty string when it is sent'),
+      );
+      continue;
+    }
 
     try {
-      const validated = validateVideoUrl(rawLink);
+      const validated = validateVideoUrl(metadata.link);
+      accept(item.json, validated);
       if (redirectHosts.has(validated.hostname)) {
         // Opened by CMD: Expand Short Link, then checked again by Code: Check Expanded Link.
-        delete item.json.validated_video_url;
-        delete item.json.video_url_token;
-        item.json.video_platform = validated.platform;
-        item.json.link_expansion_token = Buffer.from(validated.url, 'utf8').toString('base64url');
-        continue;
+        item.json.link_expansion_token = item.json.video_url_token;
       }
-      accept(item.json, validated);
     } catch (error) {
       reject(item.json, error);
     }
@@ -630,33 +707,49 @@ export function runValidateVideoUrlNode($input, $) {
  * only dynamic URL input is a base64url token. The child validates it again and
  * invokes yt-dlp with an argument array (never a constructed shell fragment).
  */
+/** The end of a failed command's output (yt-dlp prints its fatal error last), up to 4000 chars. */
+export function failureDetail(stderr, stdout) {
+  const text = String(stderr || stdout || '').trim();
+  return text.length > 4000 ? text.slice(-4000).replace(/^[^\n]*\n/, '') : text;
+}
+
 /**
  * The line to report when yt-dlp stopped at a login wall and the backend holds no cookies
- * for that platform, or '' otherwise. `Set: Error Transcript` turns the VS_NEEDS_COOKIES
- * prefix into error_code "needs_cookies", and `Respond: Result` answers it with a 422.
- * Embedded in the media runner as its argument, so it must not use anything outside itself.
+ * for that platform, or '' otherwise. Only the final fatal error (the last line that starts
+ * with "ERROR:") is read: warnings that mention cookies, server errors (HTTP 5xx) and network
+ * timeouts are not login walls. Respond: Result turns the VS_NEEDS_COOKIES prefix into
+ * code "needs_cookies". Embedded in the media runner, so it uses nothing outside itself.
  */
 export function needsCookiesMessage(detail, platform, hasCookies) {
   const cookiePlatforms = ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'x'];
   if (hasCookies || !cookiePlatforms.includes(platform)) return '';
-  const text = String(detail || '');
+  const fatal =
+    String(detail || '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => /^ERROR:/.test(line))
+      .pop() || '';
+  if (!fatal) return '';
   const loginWall =
     /fresh cookies|--cookies-from-browser or --cookies|cookies (?:are|is) (?:needed|required)|sign in to confirm|log ?in required|requires? (?:authentication|login|logging in)|only available (?:for|to) registered users|account cookies/i;
-  if (!loginWall.test(text)) return '';
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const line =
-    [...lines].reverse().find((candidate) => /^ERROR:/.test(candidate)) ||
-    lines[lines.length - 1] ||
-    '';
-  return `VS_NEEDS_COOKIES:${platform} ${line.replace(/^ERROR:\s*/, '').slice(0, 300)}`;
+  const notLogin =
+    /HTTP Error 5\d\d|\b5\d\d (?:Server Error|Internal|Bad Gateway|Service Unavailable|Gateway)|timed? ?out|timeout|temporar(?:y|ily)|connection (?:reset|refused|aborted)|network is unreachable|getaddrinfo|name resolution|ssl|certificate/i;
+  if (!loginWall.test(fatal) || notLogin.test(fatal)) return '';
+  return `VS_NEEDS_COOKIES:${platform} ${fatal.slice(0, 300)}`;
 }
 
-async function mediaCommandRunner(needsCookiesMessage) {
+async function mediaCommandRunner() {
   const fs = await import('node:fs');
   const { spawnSync } = await import('node:child_process');
+  const https = await import('node:https');
+  const dns = await import('node:dns');
+  // Every request this program makes itself goes through the guarded client: plain HTTPS,
+  // an allowed host per call, each redirect checked, and a public address bound to the socket.
+  const net = createGuardedHttp({
+    transport: https,
+    lookup: createGuardedLookup(dns.lookup),
+    port: 443,
+  });
 
   const action = process.argv[1];
   const token = process.argv[2];
@@ -867,24 +960,16 @@ async function mediaCommandRunner(needsCookiesMessage) {
       // Canonical links are already final. Following them can loop: Bilibili redirects
       // /video/BV… to /video/BV…/, which canonicalisation turns back into the first URL.
       if (!shortHosts.has(current.hostname)) return current.url;
-      const response = await fetch(current.url, {
-        method: 'GET',
-        headers: {
-          'user-agent': 'Mozilla/5.0',
-          range: 'bytes=0-0',
-        },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(15000),
+      const response = await net.once(current.url, {
+        headers: { 'user-agent': 'Mozilla/5.0', range: 'bytes=0-0' },
+        timeoutMs: 15000,
       });
-      if (response.body) await response.body.cancel().catch(() => {});
+      response.destroy();
 
-      if (response.status < 300 || response.status >= 400) {
-        if (shortHosts.has(current.hostname)) {
-          throw new Error('Video short link did not resolve to a canonical platform URL');
-        }
-        return current.url;
+      if (![301, 302, 303, 307, 308].includes(response.statusCode)) {
+        throw new Error('Video short link did not resolve to a canonical platform URL');
       }
-      const location = response.headers.get('location');
+      const location = response.headers.location;
       if (!location) throw new Error('Short-link redirect did not include a location');
       current = validateVideoUrl(new URL(location, current.url).toString(), platform);
     }
@@ -900,9 +985,7 @@ async function mediaCommandRunner(needsCookiesMessage) {
     });
     if (result.error) throw result.error;
     if (result.status !== 0 && !options.allowFailure) {
-      const detail = String(result.stderr || result.stdout || '')
-        .trim()
-        .slice(0, 4000);
+      const detail = failureDetail(result.stderr, result.stdout);
       if (binary === 'yt-dlp' && activePlatform) {
         const cookiePath = cookiePaths[activePlatform];
         const hasCookies =
@@ -947,13 +1030,14 @@ async function mediaCommandRunner(needsCookiesMessage) {
     if (!match) throw new Error('Bilibili video id not found after restricted redirect resolution');
     const bvid = match[0];
     const endpoint = `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`;
-    const response = await fetch(endpoint, {
+    const response = await net.get(endpoint, {
+      allowed: (host) => host === 'api.bilibili.com',
       headers: {
         'user-agent': 'Mozilla/5.0',
         referer: 'https://www.bilibili.com/',
       },
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
+      timeoutMs: 15000,
+      maxHops: 0,
     });
     if (!response.ok) throw new Error(`Bilibili metadata HTTP ${response.status}`);
     const payload = await response.json();
@@ -1043,15 +1127,20 @@ async function mediaCommandRunner(needsCookiesMessage) {
   // is the original (translations only come next to one); with several, the audio is transcribed.
   async function tiktokCaptionInfo(link) {
     try {
-      const response = await fetch(link, {
+      const response = await net.get(link, {
+        allowed: (host) => /(^|\.)tiktok\.com$/.test(host),
         headers: {
           'user-agent':
             'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36',
         },
-        signal: AbortSignal.timeout(20000),
+        timeoutMs: 20000,
+        maxHops: 5,
       });
-      if (!response.ok || !/(^|\.)tiktok\.com$/.test(new URL(response.url).hostname)) return null;
-      const html = (await response.text()).slice(0, 4 * 1024 * 1024);
+      if (!response.ok) {
+        response.cancel();
+        return null;
+      }
+      const html = await response.text(4 * 1024 * 1024);
       const match = html.match(
         /<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/,
       );
@@ -1142,62 +1231,14 @@ async function mediaCommandRunner(needsCookiesMessage) {
   const BROWSER_AGENT =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0 Safari/537.36';
 
-  function isPrivateAddress(address) {
-    const value = String(address).toLowerCase();
-    if (value.includes(':')) {
-      if (value.startsWith('::ffff:')) return isPrivateAddress(value.slice(7));
-      return (
-        value === '::' ||
-        value === '::1' ||
-        /^f[cd]/.test(value) ||
-        /^fe[89ab]/.test(value) ||
-        value.startsWith('ff')
-      );
-    }
-    const [a, b] = value.split('.').map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    );
-  }
-
-  async function assertPublicHost(hostname) {
-    const dns = await import('node:dns');
-    const records = await dns.promises.lookup(hostname, { all: true });
-    if (records.length === 0 || records.some((record) => isPrivateAddress(record.address))) {
-      throw new Error(`WeChat address resolves to a private network: ${hostname}`);
-    }
-  }
-
+  // WeChat pages and media through the guarded client; redirects are checked hop by hop.
   async function guardedFetch(target, allowed, timeout) {
-    let current = target;
-    for (let hop = 0; hop < 4; hop += 1) {
-      const parsed = new URL(current);
-      const host = parsed.hostname.toLowerCase();
-      if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
-        throw new Error('WeChat address must be plain HTTPS');
-      }
-      if (!allowed(host)) throw new Error(`WeChat address host is not allowed: ${host}`);
-      await assertPublicHost(host);
-      const response = await fetch(parsed.toString(), {
-        headers: { 'user-agent': BROWSER_AGENT, referer: 'https://mp.weixin.qq.com/' },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(timeout),
-      });
-      if (response.status < 300 || response.status >= 400) return response;
-      if (response.body) await response.body.cancel().catch(() => {});
-      const location = response.headers.get('location');
-      if (!location) throw new Error('WeChat redirect did not include a location');
-      current = new URL(location, parsed).toString();
-    }
-    throw new Error('WeChat redirect limit exceeded');
+    return net.get(target, {
+      allowed,
+      headers: { 'user-agent': BROWSER_AGENT, referer: 'https://mp.weixin.qq.com/' },
+      timeoutMs: timeout,
+      maxHops: 3,
+    });
   }
 
   function decodeWechat(value) {
@@ -1214,7 +1255,7 @@ async function mediaCommandRunner(needsCookiesMessage) {
   async function wechatPage(link) {
     const response = await guardedFetch(link, (host) => WECHAT_PAGE_HOSTS.has(host), 30000);
     if (!response.ok) throw new Error(`WeChat article HTTP ${response.status}`);
-    const html = (await response.text()).slice(0, 12 * 1024 * 1024);
+    const html = await response.text(12 * 1024 * 1024);
     if (/环境异常|完成验证后即可继续访问|wappoc_appmsgcaptcha/.test(html)) {
       throw new Error('WECHAT_VERIFY: WeChat asked for a verification before showing the article');
     }
@@ -1524,7 +1565,12 @@ async function mediaCommandRunner(needsCookiesMessage) {
   process.stdout.write(fs.readFileSync(subtitlePath, 'utf8'));
 }
 
-const MEDIA_RUNNER_PROGRAM = `(${mediaCommandRunner.toString()})(${needsCookiesMessage.toString()}).catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });`;
+const MEDIA_RUNNER_PROGRAM = `(async () => {
+${guardedNetworkSource()}
+${failureDetail.toString()}
+${needsCookiesMessage.toString()}
+await (${mediaCommandRunner.toString()})();
+})().catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });`;
 
 /**
  * Hosts the backend takes, per platform, and the short-link hosts among them. The Code nodes
@@ -1577,57 +1623,110 @@ const SHORT_LINK_MAX_HOPS = 5;
 const SHORT_LINK_TIMEOUT_MS = 8000;
 
 /*
- * Short-link expansion (CMD: Expand Short Link). The functions below are copied as source
- * into SHORT_LINK_PROGRAM, so each one uses only its arguments and Node built-ins.
+ * Guarded network access, shared by CMD: Expand Short Link (SHORT_LINK_PROGRAM) and the media
+ * runner (MEDIA_RUNNER_PROGRAM). The functions below are copied as source into both programs,
+ * so each one uses only its arguments, other functions of this block and Node built-ins.
+ * yt-dlp and ffmpeg run as their own processes and are not covered by this.
  */
 
-/** True for loopback, private, link-local, CGNAT, multicast and other non-public addresses. */
+/**
+ * True unless the address is global unicast: parsed to bytes, then checked against the IANA
+ * IPv4 and IPv6 special-purpose registries (loopback, private, link-local, CGNAT, documentation,
+ * benchmarking, NAT64, 6to4, Teredo, multicast, reserved). Anything unparsable counts as private.
+ */
 export function isPrivateAddress(address) {
-  const value = String(address || '')
-    .toLowerCase()
-    .replace(/^\[|\]$/g, '');
-  if (value.includes(':')) {
-    const mapped = value.match(/^::ffff:(?:0:)?(.+)$/);
-    if (mapped) {
-      const rest = mapped[1];
-      if (rest.includes('.')) return isPrivateAddress(rest);
-      const parts = rest.split(':');
-      if (parts.length === 2 && parts.every((part) => /^[0-9a-f]{1,4}$/.test(part))) {
-        const high = parseInt(parts[0], 16);
-        const low = parseInt(parts[1], 16);
-        return isPrivateAddress(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
-      }
-      return true;
-    }
-    return (
-      value === '::' ||
-      value === '::1' ||
-      /^f[cd]/.test(value) ||
-      /^fe[89ab]/.test(value) ||
-      value.startsWith('ff') ||
-      value.startsWith('64:ff9b:') ||
-      value.startsWith('2001:db8') ||
-      !/^[0-9a-f:.]+$/.test(value)
-    );
+  function parseIPv4(text) {
+    const parts = text.split('.');
+    if (parts.length !== 4) return null;
+    const bytes = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : 256));
+    return bytes.every((byte) => byte <= 255) ? bytes : null;
   }
-  const match = value.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!match) return true;
-  const [a, b, c] = match.slice(1).map(Number);
-  if ([a, b, c, Number(match[4])].some((part) => part > 255)) return true;
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
-    (a === 192 && b === 168) ||
-    (a === 198 && (b === 18 || b === 19)) ||
-    (a === 198 && b === 51 && c === 100) ||
-    (a === 203 && b === 0 && c === 113) ||
-    a >= 224
-  );
+  function parseIPv6(input) {
+    let text = input;
+    const lastColon = text.lastIndexOf(':');
+    if (text.indexOf('.', lastColon) !== -1) {
+      const v4 = parseIPv4(text.slice(lastColon + 1));
+      if (!v4) return null;
+      const high = ((v4[0] << 8) | v4[1]).toString(16);
+      const low = ((v4[2] << 8) | v4[3]).toString(16);
+      text = `${text.slice(0, lastColon + 1)}${high}:${low}`;
+    }
+    const halves = text.split('::');
+    if (halves.length > 2) return null;
+    const words = (part) => (part === '' ? [] : part.split(':'));
+    const left = words(halves[0]);
+    const right = halves.length === 2 ? words(halves[1]) : [];
+    if ([...left, ...right].some((word) => !/^[0-9a-f]{1,4}$/.test(word))) return null;
+    const known = left.length + right.length;
+    if (halves.length === 1 ? known !== 8 : known > 7) return null;
+    const groups = [
+      ...left,
+      ...(halves.length === 2 ? new Array(8 - known).fill('0') : []),
+      ...right,
+    ].map((word) => parseInt(word, 16));
+    const bytes = [];
+    for (const group of groups) bytes.push(group >> 8, group & 255);
+    return bytes;
+  }
+  function inRange(bytes, prefix, length) {
+    for (let bit = 0; bit < length; bit += 1) {
+      const index = bit >> 3;
+      const mask = 0x80 >> (bit & 7);
+      if ((bytes[index] & mask) !== (prefix[index] & mask)) return false;
+    }
+    return true;
+  }
+  const v4Special = [
+    ['0.0.0.0', 8],
+    ['10.0.0.0', 8],
+    ['100.64.0.0', 10],
+    ['127.0.0.0', 8],
+    ['169.254.0.0', 16],
+    ['172.16.0.0', 12],
+    ['192.0.0.0', 24],
+    ['192.0.2.0', 24],
+    ['192.31.196.0', 24],
+    ['192.52.193.0', 24],
+    ['192.88.99.0', 24],
+    ['192.168.0.0', 16],
+    ['192.175.48.0', 24],
+    ['198.18.0.0', 15],
+    ['198.51.100.0', 24],
+    ['203.0.113.0', 24],
+    ['224.0.0.0', 4],
+    ['240.0.0.0', 4],
+  ];
+  function privateV4(bytes) {
+    return v4Special.some(([prefix, length]) => inRange(bytes, parseIPv4(prefix), length));
+  }
+  const v6Special = [
+    ['::', 96],
+    ['::ffff:0:0', 96],
+    ['64:ff9b::', 96],
+    ['64:ff9b:1::', 48],
+    ['100::', 64],
+    ['2001::', 23],
+    ['2001:db8::', 32],
+    ['2002::', 16],
+    ['3fff::', 20],
+    ['5f00::', 16],
+  ];
+
+  const text = String(address || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/%.*$/, '');
+  if (!text.includes(':')) {
+    const v4 = parseIPv4(text);
+    return v4 ? privateV4(v4) : true;
+  }
+  const v6 = parseIPv6(text);
+  if (!v6) return true;
+  if (inRange(v6, parseIPv6('::ffff:0:0'), 96)) return privateV4(v6.slice(12));
+  // Only global unicast (2000::/3) can be public; ULA, link-local, multicast and the rest are not.
+  if (!inRange(v6, parseIPv6('2000::'), 3)) return true;
+  return v6Special.some(([prefix, length]) => inRange(v6, parseIPv6(prefix), length));
 }
 
 /**
@@ -1648,7 +1747,7 @@ export function createGuardedLookup(dnsLookup) {
           : [];
       if (list.length === 0 || list.some((entry) => isPrivateAddress(entry.address))) {
         const refused = new Error(
-          `Short-link host has no public address or resolves to a private network: ${hostname}`,
+          `Host has no public address or resolves to a private network: ${hostname}`,
         );
         refused.code = 'EPRIVATEADDRESS';
         return done(refused);
@@ -1660,64 +1759,153 @@ export function createGuardedLookup(dnsLookup) {
 }
 
 /**
- * One GET without following redirects; resolves to { status, location }. `transport` is
- * node:https in the backend; tests pass node:http, a local port and a stand-in lookup.
+ * GET over `transport` (node:https in the backend; tests pass node:http, a local port and a
+ * stand-in lookup). Every connection resolves its name through `lookup` and opens a fresh
+ * socket (agent: false), so a checked address is the address connected to.
+ *
+ * once(href) answers the first response as is. get(href, { allowed }) follows 301, 302, 303,
+ * 307 and 308 itself, at most maxHops times, and refuses before connecting any address that is
+ * not plain HTTPS on the default port or whose host `allowed` rejects. It answers a small
+ * fetch-like object: status, ok, url, headers.get(), body (a stream), text(), json(), cancel().
  */
-export function createRedirectRequest({ transport, lookup, port, timeoutMs }) {
-  return function requestRedirect(href) {
+export function createGuardedHttp({ transport, lookup, port }) {
+  const followed = new Set([301, 302, 303, 307, 308]);
+
+  function once(href, { headers = {}, timeoutMs = 15000 } = {}) {
     return new Promise((resolve, reject) => {
       const target = new URL(href);
       let settled = false;
-      let request = null;
-      const finish = (error, value) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (error) reject(error);
-        else resolve(value);
-        if (request) request.destroy();
+      let response = null;
+      const fail = (error) => {
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
+        request.destroy(error);
+        if (response) response.destroy(error);
       };
       const timer = setTimeout(
-        () => finish(new Error(`Short link timed out after ${timeoutMs} ms`)),
+        () => fail(new Error(`Request timed out after ${timeoutMs} ms`)),
         timeoutMs,
       );
-      request = transport.request(
+      const request = transport.request(
         {
           hostname: target.hostname,
           port,
           path: `${target.pathname}${target.search}`,
           method: 'GET',
-          headers: {
-            'user-agent':
-              'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0 Safari/537.36',
-            accept: 'text/html,*/*;q=0.8',
-            range: 'bytes=0-0',
-          },
+          headers: { 'accept-encoding': 'identity', ...headers },
           servername: target.hostname,
           lookup,
           agent: false,
         },
-        (response) => {
-          const location = response.headers.location;
-          finish(null, {
-            status: response.statusCode,
-            location: Array.isArray(location) ? location[0] || '' : location || '',
-          });
-          response.resume();
+        (incoming) => {
+          response = incoming;
+          settled = true;
+          incoming.on('close', () => clearTimeout(timer));
+          incoming.on('error', () => clearTimeout(timer));
+          resolve(incoming);
         },
       );
-      request.on('error', (error) => finish(error));
+      request.on('error', (error) => {
+        clearTimeout(timer);
+        fail(error);
+      });
       request.end();
     });
+  }
+
+  function checkTarget(target, allowed) {
+    const host = target.hostname.toLowerCase();
+    if (target.protocol !== 'https:' || target.username || target.password || target.port) {
+      throw new Error(`Address must be plain HTTPS: ${target.protocol}//${host}`);
+    }
+    if (!allowed(host)) throw new Error(`Address host is not allowed: ${host}`);
+  }
+
+  function wrap(incoming, url) {
+    const status = incoming.statusCode;
+    return {
+      status,
+      ok: status >= 200 && status < 300,
+      url,
+      headers: {
+        get(name) {
+          const value = incoming.headers[String(name).toLowerCase()];
+          return value === undefined ? null : Array.isArray(value) ? value.join(', ') : value;
+        },
+      },
+      body: incoming,
+      async text(maxBytes = 16 * 1024 * 1024) {
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of incoming) {
+          size += chunk.length;
+          chunks.push(chunk);
+          if (size >= maxBytes) {
+            incoming.destroy();
+            break;
+          }
+        }
+        return Buffer.concat(chunks).subarray(0, maxBytes).toString('utf8');
+      },
+      async json() {
+        return JSON.parse(await this.text());
+      },
+      cancel() {
+        incoming.destroy();
+      },
+    };
+  }
+
+  async function get(href, { allowed, headers, timeoutMs, maxHops = 5 }) {
+    let current = new URL(href);
+    for (let hop = 0; ; hop += 1) {
+      checkTarget(current, allowed);
+      const incoming = await once(current.toString(), { headers, timeoutMs });
+      const location = incoming.headers.location;
+      if (!followed.has(incoming.statusCode) || !location) {
+        return wrap(incoming, current.toString());
+      }
+      incoming.destroy();
+      if (hop >= maxHops) throw new Error('Address redirect limit exceeded');
+      current = new URL(String(location), current);
+    }
+  }
+
+  return { once, get };
+}
+
+/** One GET without following redirects; resolves to { status, location }. */
+export function createRedirectRequest({ transport, lookup, port, timeoutMs }) {
+  const client = createGuardedHttp({ transport, lookup, port });
+  return async function requestRedirect(href) {
+    const response = await client.once(href, {
+      timeoutMs,
+      headers: {
+        'user-agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0 Safari/537.36',
+        accept: 'text/html,*/*;q=0.8',
+        range: 'bytes=0-0',
+      },
+    });
+    const location = response.headers.location;
+    response.destroy();
+    return {
+      status: response.statusCode,
+      location: Array.isArray(location) ? location[0] || '' : location || '',
+    };
   };
 }
 
 /**
  * Follow a short link to the page it stands for. Only short-link hosts are requested; each
- * redirect must name an allowed host on plain http(s) (followed over https), at most
- * `maxHops` requests. The final address still has to pass Code: Check Expanded Link.
+ * redirect (301, 302, 303, 307 or 308) must name an allowed host on plain http(s) (followed over
+ * https), at most `maxHops` requests. The final address still has to pass Code: Check Expanded
+ * Link.
  */
 export async function expandShortLink(start, { request, allowedHosts, shortHosts, maxHops }) {
+  const followed = new Set([301, 302, 303, 307, 308]);
   const fail = (code, error, host) => ({ ok: false, code, error, host: host || '' });
   let current;
   try {
@@ -1752,7 +1940,7 @@ export async function expandShortLink(start, { request, allowedHosts, shortHosts
       );
     }
     const status = Number(answer && answer.status);
-    if (!(status >= 300 && status < 400) || !answer.location) {
+    if (!followed.has(status) || !answer.location) {
       return fail('short_link_failed', `Short link did not redirect (HTTP ${status || 0})`, host);
     }
     let next;
@@ -1785,10 +1973,22 @@ export async function expandShortLink(start, { request, allowedHosts, shortHosts
   return { ok: true, url: current.toString() };
 }
 
-async function shortLinkMain(helpers) {
+/** Source of the guarded-network functions, for the programs that run in the container. */
+function guardedNetworkSource() {
+  return [
+    isPrivateAddress,
+    createGuardedLookup,
+    createGuardedHttp,
+    createRedirectRequest,
+    expandShortLink,
+  ]
+    .map((fn) => fn.toString())
+    .join('\n');
+}
+
+async function shortLinkMain(settings) {
   const https = await import('node:https');
   const dns = await import('node:dns');
-  const { createGuardedLookup, createRedirectRequest, expandShortLink, settings } = helpers;
   const token = String(process.argv[1] || '');
   let answer;
   try {
@@ -1816,17 +2016,13 @@ async function shortLinkMain(helpers) {
 }
 
 const SHORT_LINK_PROGRAM = `(async () => {
-${[isPrivateAddress, createGuardedLookup, createRedirectRequest, expandShortLink]
-  .map((fn) => fn.toString())
-  .join('\n')}
-await (${shortLinkMain.toString()})({ createGuardedLookup, createRedirectRequest, expandShortLink, settings: ${JSON.stringify(
-  {
-    allowedHosts: Object.values(VIDEO_HOST_GROUPS).flat(),
-    shortHosts: VIDEO_SHORT_LINK_HOSTS,
-    maxHops: SHORT_LINK_MAX_HOPS,
-    timeoutMs: SHORT_LINK_TIMEOUT_MS,
-  },
-)} });
+${guardedNetworkSource()}
+await (${shortLinkMain.toString()})(${JSON.stringify({
+  allowedHosts: Object.values(VIDEO_HOST_GROUPS).flat(),
+  shortHosts: VIDEO_SHORT_LINK_HOSTS,
+  maxHops: SHORT_LINK_MAX_HOPS,
+  timeoutMs: SHORT_LINK_TIMEOUT_MS,
+})});
 })().catch((error) => { process.stdout.write(JSON.stringify({ ok: false, code: 'short_link_failed', error: String((error && error.message) || error).slice(0, 300) }) + '\\n'); });`;
 
 /**
@@ -2461,7 +2657,7 @@ export function upgradeWorkflow(workflow) {
     (assignment) => assignment.name === 'video_link',
   );
   if (!videoLinkAssignment) throw new Error('Video link assignment is missing');
-  videoLinkAssignment.value = '={{ $json.validated_video_url }}';
+  videoLinkAssignment.value = '={{ $json.resolved_video_url || $json.validated_video_url }}';
 
   getNode(upgraded, 'Code: Detect Platform & Prepare Download').parameters.jsCode =
     buildPrepareDownloadCode();
@@ -2469,15 +2665,15 @@ export function upgradeWorkflow(workflow) {
     buildMetadataCommandExpression();
 
   const parseMetadata = getNode(upgraded, 'Code: Parse Metadata');
-  // Switch: Input Type sees the link after any short-link expansion, and runs once.
+  // The answer's `link` is the link as sent (canonicalised), as before short links were opened.
   parseMetadata.parameters.jsCode = parseMetadata.parameters.jsCode
     .replace(
       "const link = $('Webhook').item.json.body.metadata.link;",
-      "const link = $('Switch: Input Type').item.json.validated_video_url;",
+      "const link = $('Code: Validate Video URL').item.json.validated_video_url;",
     )
     .replace(
-      "const link = $('Code: Validate Video URL').item.json.validated_video_url;",
       "const link = $('Switch: Input Type').item.json.validated_video_url;",
+      "const link = $('Code: Validate Video URL').item.json.validated_video_url;",
     );
 
   const localAudioPath = getNode(upgraded, 'Set: Local Audio File Path');
