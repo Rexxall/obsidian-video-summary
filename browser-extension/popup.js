@@ -291,10 +291,14 @@ function renderHistory() {
     const row = document.createElement('div');
     row.className = 'row two';
     // Status leads the meta line in its colour; the reason for a failure is in the tooltip.
-    const tone = { error: 'error', 'needs-review': 'warning' }[item.status] || '';
+    const tone =
+      { error: 'error', 'needs-review': 'warning', requested: 'warning' }[item.status] || '';
     const statusText =
-      { error: t('statusFailed'), 'needs-review': t('statusReview') }[item.status] ||
-      t('statusDone');
+      {
+        error: t('statusFailed'),
+        'needs-review': t('statusReview'),
+        requested: t('statusRequested'),
+      }[item.status] || t('statusDone');
     const rest = [
       item.operation ? labelOperation(item.operation) : '',
       item.jobStatus ? t('jobStatus', item.jobStatus) : '',
@@ -435,7 +439,9 @@ async function sendItems(items, operation) {
 function reportResults(results) {
   const ok = results.filter((result) => result.status === 'success').length;
   const needsReview = results.filter((result) => result.status === 'needs-review').length;
-  const failed = results.length - ok - needsReview;
+  // Handed to Obsidian through a tab of its own: asked for, not confirmed.
+  const requested = results.filter((result) => result.status === 'requested').length;
+  const failed = results.length - ok - needsReview - requested;
   if (failed) {
     const firstError =
       results.find((result) => result.status === 'error')?.error || t('unknownReason');
@@ -444,6 +450,8 @@ function reportResults(results) {
     const firstReview =
       results.find((result) => result.status === 'needs-review')?.error || t('needsReviewDefault');
     setStatus(t('resultReview', ok, needsReview, firstReview), 'warning');
+  } else if (requested) {
+    setStatus(t('resultRequested', requested), 'warning');
   } else {
     setStatus(t('resultDone', ok), 'success');
   }

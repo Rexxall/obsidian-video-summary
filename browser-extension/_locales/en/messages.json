@@ -367,6 +367,12 @@
   "resultReview": {
     "message": "$1 done, $2 to check: $3"
   },
+  "resultRequested": {
+    "message": "Asked Obsidian to open $1. Check that it arrived."
+  },
+  "statusRequested": {
+    "message": "Requested"
+  },
   "resultDone": {
     "message": "Done: $1."
   },
@@ -431,7 +437,7 @@
     "message": "Return to the original video page and save again to retry."
   },
   "errNoTabForObsidian": {
-    "message": "Could not open Obsidian from this window. Switch to a browser tab and try again."
+    "message": "Obsidian cannot be opened from this page. Go to a web page and try again."
   },
   "errBridgeCode": {
     "message": "The Obsidian pairing code does not match. Copy it again from Video Summary settings in Obsidian."

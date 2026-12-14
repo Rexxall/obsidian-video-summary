@@ -411,6 +411,11 @@ async function readPlayerCaptions(videoId) {
     text = await fetchText(asLoaded.toString());
   }
   switchOff();
+  // YouTube also changes videos without a reload: text read for another video is dropped.
+  const now = player.getPlayerResponse ? player.getPlayerResponse() : null;
+  if (now && now.videoDetails && now.videoDetails.videoId !== videoId) {
+    return { ok: false, reason: 'moved', ms: Date.now() - started };
+  }
   const details = response.videoDetails || {};
   return text
     ? {
@@ -445,36 +450,71 @@ function youTubeVideoId(url) {
  * track's JSON. Runs in the page, so the page's own sign-in is used and nothing else is sent.
  * The cues come back in YouTube's json3 shape, so one formatter serves both.
  */
-async function readBilibiliSubtitles(wantStills = false) {
+async function readBilibiliSubtitles(wantStills = false, expected = null) {
   const started = Date.now();
+  // Which video and part the address shows now. A missing ?p= is part 1.
+  const here = () => {
+    const id = (String(location.pathname || '').match(/\/video\/(BV[0-9A-Za-z]+|av\d+)/i) || [])[1];
+    return {
+      id: id && /^av/i.test(id) ? id.toLowerCase() : id || '',
+      part: Number(new URLSearchParams(location.search).get('p')) || 1,
+    };
+  };
+  const at = here();
+  const moved = { ok: false, reason: 'moved' };
+  // The video being saved, as it was when saved: another one in this tab now gets nothing.
+  if (!at.id || (expected && (expected.id !== at.id || expected.part !== at.part))) return moved;
+  const stillHere = () => {
+    const now = here();
+    return now.id === at.id && now.part === at.part;
+  };
+  // Bilibili answers HTTP 200 with a code: -412 and -352 are its rate limit and risk check,
+  // and asking again only makes them last longer.
+  const refused = (code) => {
+    if (code === -412 || code === -352) return 'rate-limited';
+    if (code === -101) return 'signed-out';
+    if ([-403, -404, 62002, 62004, 62012].includes(code)) return 'unavailable';
+    return 'failed';
+  };
+  const ask = async (url) => {
+    let reply;
+    try {
+      reply = await fetch(url, { credentials: 'include' });
+    } catch {
+      return { error: 'failed' };
+    }
+    if (reply.status === 412) return { error: 'rate-limited' };
+    if (!reply.ok) return { error: 'failed' };
+    let body;
+    try {
+      body = await reply.json();
+    } catch {
+      return { error: 'failed' };
+    }
+    if (!body || body.code !== 0) return { error: refused(body && body.code) };
+    return { data: body.data || {} };
+  };
   const state = window.__INITIAL_STATE__ || {};
   // __INITIAL_STATE__ describes the video the page first loaded. Clicking another video
   // changes the address without a reload and leaves it on the old one, so the video in the
   // address is looked up when the two differ.
-  const wanted =
-    (String(location.pathname || '').match(/\/video\/(BV[0-9A-Za-z]+|av\d+)/i) || [])[1] || '';
-  const isWanted = (data) =>
-    !!data &&
-    (/^av/i.test(wanted) ? `av${data.aid}` === wanted.toLowerCase() : data.bvid === wanted);
+  const isHere = (data) =>
+    !!data && (/^av/.test(at.id) ? `av${data.aid}` === at.id : data.bvid === at.id);
   let video = state.videoData || {};
-  const loaded = !wanted || isWanted(video);
-  if (!loaded) {
-    try {
-      const query = /^av/i.test(wanted) ? `aid=${wanted.slice(2)}` : `bvid=${wanted}`;
-      const reply = await fetch(`https://api.bilibili.com/x/web-interface/view?${query}`, {
-        credentials: 'include',
-      });
-      const data = (await reply.json())?.data;
-      video = isWanted(data) ? data : {};
-    } catch {
-      video = {};
-    }
+  if (!isHere(video)) {
+    const query = /^av/.test(at.id) ? `aid=${at.id.slice(2)}` : `bvid=${at.id}`;
+    const answer = await ask(`https://api.bilibili.com/x/web-interface/view?${query}`);
+    if (answer.error) return { ok: false, reason: answer.error };
+    if (!stillHere()) return moved;
+    if (!isHere(answer.data)) return { ok: false, reason: 'no-player' };
+    video = answer.data;
   }
   const pages = Array.isArray(video.pages) ? video.pages : [];
-  const part =
-    Number(new URLSearchParams(location.search).get('p')) || (loaded && Number(state.p)) || 1;
-  const page = pages.find((item) => item.page === part) || pages[0] || {};
-  const cid = page.cid || video.cid;
+  // The part in the address, never an older one from the page's state; a part the video does
+  // not list gets no subtitles rather than another part's.
+  const page = pages.length ? pages.find((item) => item.page === at.part) : at.part === 1 && {};
+  if (!page) return { ok: false, reason: 'no-part' };
+  const cid = page.cid || (pages.length ? 0 : video.cid);
   if (!video.bvid || !cid) return { ok: false, reason: 'no-player' };
   const duration = Number(page.duration || video.duration) || 0;
   const machine = (track) => String(track.lan || '').startsWith('ai-');
@@ -483,22 +523,14 @@ async function readBilibiliSubtitles(wantStills = false) {
   let body = [];
   let track = null;
   for (let attempt = 0; attempt < 3 && body.length === 0; attempt += 1) {
-    let info;
-    try {
-      const reply = await fetch(
-        `https://api.bilibili.com/x/player/wbi/v2?bvid=${encodeURIComponent(video.bvid)}&cid=${encodeURIComponent(cid)}`,
-        { credentials: 'include' },
-      );
-      info = await reply.json();
-    } catch {
-      return { ok: false, reason: 'failed' };
-    }
-    const tracks = (info && info.data && info.data.subtitle && info.data.subtitle.subtitles) || [];
+    const answer = await ask(
+      `https://api.bilibili.com/x/player/wbi/v2?bvid=${encodeURIComponent(video.bvid)}&cid=${encodeURIComponent(cid)}`,
+    );
+    if (answer.error) return { ok: false, reason: answer.error };
+    const info = answer.data;
+    const tracks = (info.subtitle && info.subtitle.subtitles) || [];
     if (tracks.length === 0) {
-      return {
-        ok: false,
-        reason: info && info.data && info.data.login_mid ? 'no-captions' : 'signed-out',
-      };
+      return { ok: false, reason: info.login_mid ? 'no-captions' : 'signed-out' };
     }
     // Subtitles a person uploaded first, then the AI ones recognised from the audio
     // (ai_type 0), not the AI translations.
@@ -519,6 +551,7 @@ async function readBilibiliSubtitles(wantStills = false) {
     if (duration && last > duration + 15) body = [];
   }
   if (body.length === 0) return { ok: false, reason: 'empty' };
+  if (!stillHere()) return moved;
   const events = body.map((cue) => ({
     tStartMs: Math.round(Number(cue.from) * 1000),
     dDurationMs: Math.round((Number(cue.to) - Number(cue.from)) * 1000),
@@ -706,6 +739,8 @@ async function readBilibiliSubtitles(wantStills = false) {
     }
     return out;
   }
+  // Frames take seconds: a video changed meanwhile makes all of this the wrong one's.
+  if (!stillHere()) return moved;
   let cover = String(video.pic || '');
   if (cover.startsWith('//')) cover = `https:${cover}`;
   if (cover.startsWith('http:')) cover = `https:${cover.slice(5)}`;
@@ -738,13 +773,13 @@ function bilibiliVideoId(url) {
 }
 
 /** The transcript of the Bilibili video in this tab; '' when there is none. */
-async function getBilibiliTranscript(tab, wantStills = false) {
+async function getBilibiliTranscript(tab, wantStills = false, expected = null) {
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       world: 'MAIN',
       func: readBilibiliSubtitles,
-      args: [wantStills],
+      args: [wantStills, expected],
     });
     const result = results && results[0] ? results[0].result : null;
     if (!result || !result.ok) return { transcript: '', reason: result?.reason || 'failed' };
@@ -772,16 +807,38 @@ async function getBilibiliTranscript(tab, wantStills = false) {
  * The transcript of the video in this tab (YouTube or Bilibili); '' when there is none.
  * Bilibili frames at full size are taken only when they can travel: background sending.
  */
-async function getPageTranscript(tab, settings = {}) {
+/**
+ * The video and part a saved address stands for, as the Bilibili reader compares them: a
+ * missing ?p= is part 1.
+ */
+function bilibiliIdentity(url) {
+  const id = bilibiliVideoId(url);
+  if (!id) return null;
+  let part = 1;
+  try {
+    part = Number(new URL(url).searchParams.get('p')) || 1;
+  } catch {
+    part = 1;
+  }
+  return { id: /^av/i.test(id) ? id.toLowerCase() : id, part };
+}
+
+/**
+ * `forUrl`: the address of the video being saved. Its captions are read only while the tab
+ * still shows that video; one the tab moved on to is not read for it.
+ */
+async function getPageTranscript(tab, settings = {}, forUrl = '') {
   const wantStills =
     settings.sendInBackground === true && !!U.parseBridgeCode(settings.obsidianBridge);
-  if (tab?.id && bilibiliVideoId(tab.url || '')) return getBilibiliTranscript(tab, wantStills);
-  return getYouTubeTranscript(tab);
+  const url = forUrl || tab?.url || '';
+  if (tab?.id && bilibiliVideoId(url))
+    return getBilibiliTranscript(tab, wantStills, bilibiliIdentity(url));
+  return getYouTubeTranscript(tab, url);
 }
 
 /** The transcript of the YouTube video in this tab, from its player; '' when there is none. */
-async function getYouTubeTranscript(tab) {
-  const videoId = youTubeVideoId(tab?.url || '');
+async function getYouTubeTranscript(tab, forUrl = '') {
+  const videoId = youTubeVideoId(forUrl || tab?.url || '');
   if (!tab?.id || !videoId) return { transcript: '', reason: 'not-youtube' };
   try {
     const results = await chrome.scripting.executeScript({
@@ -901,11 +958,28 @@ async function showToast(tabId, message) {
   }
 }
 
-async function openObsidianUri(uri, sourceTabUrl) {
+/** How long a hand-off tab may stay open before it is closed (Chrome closes it itself once
+ * Obsidian has taken the link). */
+const HANDOFF_TAB_MS = 3000;
+
+/**
+ * Opens an obsidian:// link: 'opened' when it was clicked in the page in front, 'requested'
+ * when it went through a hand-off tab, where nothing confirms that Obsidian took it.
+ * `handoffTab`: only the popup's lists (queue, page scan) may use one.
+ */
+async function openObsidianUri(uri, sourceTabUrl, { handoffTab = false } = {}) {
   const tab = await getCurrentTab();
   const wrongPage = () =>
     new Error(
       t('errPendingPage', [], 'Return to the original video page and save again to retry.'),
+    );
+  const cannotOpen = () =>
+    new Error(
+      t(
+        'errNoTabForObsidian',
+        [],
+        'Obsidian cannot be opened from this page. Go to a web page and try again.',
+      ),
     );
   const expected = sourceTabUrl && U.cleanVideoUrl(sourceTabUrl, { keepTimestamp: false });
   if (expected) {
@@ -916,31 +990,33 @@ async function openObsidianUri(uri, sourceTabUrl) {
       target: { tabId: tab.id },
       files: ['vendor/shared.global.js', 'utils.js'],
     });
+    if (!(await clickLinkInTab(tab.id, uri, expected))) throw wrongPage();
+    return 'opened';
   }
-  const cannotOpen = () =>
-    new Error(
-      t(
-        'errNoTabForObsidian',
-        [],
-        'Could not open Obsidian from this window. Switch to a browser tab and try again.',
-      ),
-    );
-  if (!tab?.id) throw cannotOpen();
-  if (!expected) {
-    // A queued or scanned video does not depend on the page in front. Pages no extension may
-    // script (about:blank, chrome://, the Web Store, PDFs, tabs without activeTab) cannot take
-    // the link click, so hand the link to the tab as a navigation: Chrome passes the
-    // obsidian:// scheme to the app and the page stays where it is.
+  let clicked = false;
+  if (tab?.id) {
     try {
-      if (!(await clickLinkInTab(tab.id, uri, null))) throw new Error('no result');
+      clicked = await clickLinkInTab(tab.id, uri, null);
     } catch {
-      await chrome.tabs.update(tab.id, { url: uri }).catch(() => {
-        throw cannotOpen();
-      });
+      // Pages no extension may script: about:blank, chrome://, the Web Store, PDFs, and tabs
+      // the extension was not invoked on.
     }
-    return;
   }
-  if (!(await clickLinkInTab(tab.id, uri, expected))) throw wrongPage();
+  if (clicked) return 'opened';
+  if (!handoffTab) throw cannotOpen();
+  // A queued video does not depend on the page in front. The page the person is using is
+  // left alone: a background tab of the extension's own takes the link.
+  let opened = null;
+  try {
+    opened = await chrome.tabs.create({ url: uri, active: false });
+  } catch {
+    opened = null;
+  }
+  if (!opened?.id) throw cannotOpen();
+  setTimeout(() => {
+    chrome.tabs.remove(opened.id).catch(() => undefined);
+  }, HANDOFF_TAB_MS);
+  return 'requested';
 }
 
 /** Click a link in the tab's page; false if the page is no longer the expected video. */
@@ -1075,7 +1151,14 @@ async function sendToPluginInBackground(settings, item, { process }) {
   return 'sent';
 }
 
-async function transferOne(rawItem, operation, settings, sourceTabUrl) {
+/** 'requested': the link went to a hand-off tab; nothing confirms that Obsidian took it. */
+async function linkSent(operation, item, how) {
+  const status = how === 'requested' ? 'requested' : 'success';
+  await addHistory({ operation, title: item.title, url: item.url, status });
+  return { operation, status, title: item.title };
+}
+
+async function transferOne(rawItem, operation, settings, sourceTabUrl, open = {}) {
   const item = normalizeCaptureItem(rawItem);
   if (settings.sendCaptions === false) {
     item.transcript = '';
@@ -1097,16 +1180,12 @@ async function transferOne(rawItem, operation, settings, sourceTabUrl) {
   if (operation === 'create-pending-note') {
     if (!settings.vaultName) throw vaultRequired(bridge === 'closed');
     const uri = U.buildObsidianNewUri(settings.vaultName, settings.folder, item, settings);
-    await openObsidianUri(uri, sourceTabUrl);
-    await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
-    return { operation, status: 'success', title: item.title };
+    return linkSent(operation, item, await openObsidianUri(uri, sourceTabUrl, open));
   }
   if (operation === 'process-via-plugin') {
     if (!settings.vaultName) throw vaultRequired(bridge === 'closed');
     const uri = U.buildObsidianProcessUri(settings.vaultName, item, settings);
-    await openObsidianUri(uri, sourceTabUrl);
-    await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
-    return { operation, status: 'success', title: item.title };
+    return linkSent(operation, item, await openObsidianUri(uri, sourceTabUrl, open));
   }
 
   if (operation === 'create-pending-rest') {
@@ -1122,9 +1201,7 @@ async function transferOne(rawItem, operation, settings, sourceTabUrl) {
       );
     }
     const uri = U.buildObsidianAppendUri(settings.vaultName, settings.appendPath, item);
-    await openObsidianUri(uri, sourceTabUrl);
-    await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
-    return { operation, status: 'success', title: item.title };
+    return linkSent(operation, item, await openObsidianUri(uri, sourceTabUrl, open));
   }
 
   if (operation === 'send-to-n8n') {
@@ -1182,7 +1259,7 @@ async function syncCookies(platform) {
   return { count: Number(body?.cookies) || cookies.length };
 }
 
-async function transferMany(items, operation, sourceTabUrl) {
+async function transferMany(items, operation, sourceTabUrl, open = {}) {
   const settings = await getSettings();
   const results = [];
   const waiting = [];
@@ -1198,13 +1275,13 @@ async function transferMany(items, operation, sourceTabUrl) {
       ) {
         const tab = await getCurrentTab();
         if (tab?.url && tab.url === item.sourceTabUrl) {
-          const captions = await getPageTranscript(tab, settings);
+          const captions = await getPageTranscript(tab, settings, item.url);
           if (captions.transcript) {
             item = { ...item, transcript: captions.transcript, ...captions.video };
           }
         }
       }
-      const result = await transferOne(item, operation, settings, sourceTabUrl);
+      const result = await transferOne(item, operation, settings, sourceTabUrl, open);
       if (result.status === 'success') await forgetPending(item?.url);
       results.push(result);
     } catch (error) {
@@ -1478,7 +1555,7 @@ async function captionsInBackgroundTab(url, settings, access) {
     // The player may still be starting: a page without one yet is asked again.
     let captions = { transcript: '', reason: 'failed' };
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      captions = await getPageTranscript({ ...opened, url }, settings);
+      captions = await getPageTranscript({ ...opened, url }, settings, url);
       if (captions.transcript || !['no-player', 'failed'].includes(captions.reason)) break;
       await sleep(1500);
     }
@@ -1517,7 +1594,7 @@ async function runQuickAction(tab, info, access = Promise.resolve(false)) {
     if (captions.transcript)
       Object.assign(capture, { transcript: captions.transcript }, captions.video);
   } else if (wantCaptions) {
-    const captions = await getPageTranscript(tab, settings);
+    const captions = await getPageTranscript(tab, settings, capture.url);
     if (captions.transcript)
       Object.assign(capture, { transcript: captions.transcript }, captions.video);
   }
@@ -1701,7 +1778,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'TRANSFER_ITEMS':
         sendResponse({
           ok: true,
-          results: await transferMany(message.items || [], message.operation),
+          // From the popup's lists: a page in front that cannot take the link is not needed.
+          results: await transferMany(message.items || [], message.operation, undefined, {
+            handoffTab: true,
+          }),
         });
         return;
       case 'QUEUE_ADD':

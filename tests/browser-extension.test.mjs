@@ -13,6 +13,7 @@ function loadBackground({
   executeScript,
   tabs,
   openPopup,
+  timers,
 } = {}) {
   const listeners = {};
   const area = (store) => ({
@@ -34,6 +35,7 @@ function loadBackground({
     console,
     URL,
     fetch: fetchImpl,
+    setTimeout: timers ? (fn) => timers.push(fn) : setTimeout,
     chrome: {
       storage: { sync: area(sync), local: area(local) },
       runtime: {
@@ -454,7 +456,7 @@ test('Bilibili subtitles come from the signed player API, and a track longer tha
     }));
   const context = vm.createContext({
     URLSearchParams,
-    location: { search: '?p=2' },
+    location: { pathname: '/video/BV1Jgf6YvE8e/', search: '?p=2' },
     window: {
       __INITIAL_STATE__: {
         videoData: {
@@ -494,7 +496,10 @@ test('Bilibili subtitles come from the signed player API, and a track longer tha
       }
       if (String(url).includes('/x/player/')) {
         return {
+          ok: true,
+          status: 200,
           json: async () => ({
+            code: 0,
             data: {
               login_mid: 1,
               subtitle: {
@@ -602,7 +607,7 @@ test('when Obsidian does not answer, the capture falls back to the obsidian:// l
   });
   // The test browser has no tab to open the link from: reaching that step is the fallback.
   assert.notEqual(response.results[0].background, true);
-  assert.match(response.results[0].error, /Switch to a browser tab/);
+  assert.match(response.results[0].error, /Go to a web page/);
 });
 
 test('a right-clicked thumbnail sends the video it links to, not the page', async () => {
@@ -728,7 +733,7 @@ test('without a vault name the send waits and goes as soon as the name is saved'
   const sent = await send({ type: 'SEND_PENDING' });
   // The test browser has no tab to open the link from: reaching that step is the send.
   assert.equal(sent.results.length, 1);
-  assert.match(sent.results[0].error, /Switch to a browser tab/);
+  assert.match(sent.results[0].error, /Go to a web page/);
   assert.notEqual(sent.results[0].needsVault, true);
   // That send failed, so the video keeps waiting with what was read, for the next try.
   assert.equal(local.pending_send.items.length, 1);
@@ -1085,38 +1090,74 @@ test('a Bilibili address with a language prefix is still the same video', () => 
   assert.equal(context.bilibiliVideoId('https://space.bilibili.com/zh/video/'), null);
 });
 
-test('queued videos still reach Obsidian when the front tab cannot be scripted', async () => {
+/** A front tab the extension may not script, as about:blank and chrome:// pages are. */
+function unscriptableFront(front, extra = {}) {
+  const calls = { create: [], update: [], remove: [] };
+  const timers = [];
+  const loaded = loadBackground({
+    sync: { vaultName: 'V', appendPath: 'Lists/Watch.md', sendInBackground: false },
+    tabs: {
+      query: async () => [{ id: 7, url: front }],
+      create: async (props) => {
+        calls.create.push(props);
+        return { id: 99 };
+      },
+      update: async (...args) => calls.update.push(args),
+      remove: async (id) => calls.remove.push(id),
+    },
+    executeScript: async () => {
+      throw new Error('Cannot access a chrome:// URL');
+    },
+    timers,
+    ...extra,
+  });
+  return { ...loaded, calls, timers };
+}
+
+test('a queue send behind an unscriptable page asks a background tab of its own to open Obsidian', async () => {
+  const items = [{ url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Queued' }];
   for (const front of ['about:blank', 'chrome://newtab/', undefined]) {
-    const updates = [];
-    const { send } = loadBackground({
-      sync: { vaultName: 'V', appendPath: 'Lists/Watch.md', sendInBackground: false },
-      tabs: {
-        query: async () => [{ id: 7, url: front }],
-        update: async (tabId, props) => {
-          updates.push({ tabId, ...props });
-          return {};
-        },
-      },
-      executeScript: async () => {
-        throw new Error('Cannot access a chrome:// URL');
-      },
-    });
-    const items = [{ url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Queued' }];
     for (const operation of ['create-pending-note', 'process-via-plugin', 'append-link']) {
-      updates.length = 0;
+      const { send, calls, timers } = unscriptableFront(front);
       const [result] = (await send({ type: 'TRANSFER_ITEMS', items, operation })).results;
-      assert.equal(result.status, 'success', `${front} ${operation}: ${result.error}`);
-      assert.equal(updates.length, 1);
-      assert.equal(updates[0].tabId, 7);
-      assert.match(updates[0].url, /^obsidian:\/\/.*abcdefghijk/);
+      // Handed over, not confirmed: the popup says it was asked for.
+      assert.equal(result.status, 'requested', `${front} ${operation}: ${result.error}`);
+      // The page in front is never navigated; the hand-off tab opens behind it.
+      assert.equal(calls.update.length, 0);
+      assert.equal(calls.create.length, 1);
+      assert.equal(calls.create[0].active, false);
+      assert.match(calls.create[0].url, /^obsidian:\/\/.*abcdefghijk/);
+      // …and is closed afterwards, if Chrome has not closed it already.
+      assert.equal(timers.length, 1);
+      timers[0]();
+      assert.deepEqual(calls.remove, [99]);
     }
   }
+});
+
+test('the shortcut and waiting sends never use a hand-off tab', async () => {
+  const url = 'https://www.youtube.com/watch?v=abcdefghijk';
+  const { send, calls, context } = unscriptableFront('chrome://newtab/', {
+    local: {
+      pending_send: {
+        operation: 'process-via-plugin',
+        items: [{ url, source: 'page-scan' }],
+        at: Date.now(),
+      },
+    },
+  });
+  const [pending] = (await send({ type: 'SEND_PENDING' })).results;
+  assert.equal(pending.status, 'error');
+  assert.match(pending.error, /Go to a web page/);
+  await assert.rejects(context.runQuickAction({ id: 7, url: 'chrome://newtab/' }), /web page/);
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.update.length, 0);
 });
 
 test('a queued video with nowhere to open Obsidian gets a readable error', async () => {
   const { send } = loadBackground({
     sync: { vaultName: 'V', sendInBackground: false },
-    tabs: { query: async () => [] },
+    tabs: { query: async () => [], create: async () => ({}) },
   });
   const [result] = (
     await send({
@@ -1126,12 +1167,12 @@ test('a queued video with nowhere to open Obsidian gets a readable error', async
     })
   ).results;
   assert.equal(result.status, 'error');
-  assert.match(result.error, /Switch to a browser tab/);
+  assert.match(result.error, /Go to a web page/);
 });
 
 test('the video page check never falls back to opening the link elsewhere', async () => {
   const url = 'https://www.youtube.com/watch?v=abcdefghijk';
-  const updates = [];
+  const opened = [];
   const { send } = loadBackground({
     sync: { vaultName: 'V', sendInBackground: false },
     local: {
@@ -1143,12 +1184,13 @@ test('the video page check never falls back to opening the link elsewhere', asyn
     },
     tabs: {
       query: async () => [{ id: 1, url }],
-      update: async (...args) => updates.push(args),
+      update: async (...args) => opened.push(args),
+      create: async (...args) => opened.push(args),
     },
     executeScript: async ({ files }) => (files ? [] : [{ result: false }]),
   });
   assert.match((await send({ type: 'SEND_PENDING' })).results[0].error, /video page/i);
-  assert.equal(updates.length, 0);
+  assert.equal(opened.length, 0);
 });
 
 test('after clicking to another Bilibili video, subtitles are read for the new one', async () => {
@@ -1177,11 +1219,14 @@ test('after clicking to another Bilibili video, subtitles are read for the new o
         asked.push(String(url));
         if (String(url).includes('/x/web-interface/view')) {
           if (!viewData) throw new TypeError('Failed to fetch');
-          return { json: async () => ({ code: 0, data: viewData }) };
+          return { ok: true, status: 200, json: async () => ({ code: 0, data: viewData }) };
         }
         if (String(url).includes('/x/player/wbi/v2')) {
           return {
+            ok: true,
+            status: 200,
             json: async () => ({
+              code: 0,
               data: { login_mid: 1, subtitle: { subtitles: [{ lan: 'zh', subtitle_url: '//s' }] } },
             }),
           };
@@ -1212,7 +1257,7 @@ test('after clicking to another Bilibili video, subtitles are read for the new o
 
   // Without the new video's details nothing is read, rather than the old video's subtitles.
   const offline = read(null);
-  assert.equal((await offline.result).reason, 'no-player');
+  assert.equal((await offline.result).reason, 'failed');
   assert.ok(offline.asked.every((url) => !url.includes('/x/player/')));
 });
 
@@ -1220,4 +1265,179 @@ test('the English Bilibili site suffix is taken off titles too', () => {
   const U = loadUtils();
   assert.equal(U.cleanTitle('[Cover] Cat Addiction PV_Bilibili'), '[Cover] Cat Addiction PV');
   assert.equal(U.cleanTitle('猫中毒_哔哩哔哩_bilibili'), '猫中毒');
+});
+
+/**
+ * The Bilibili reader in a page whose address the test moves. `answer(url)` gives the reply to
+ * each request; it may return a promise the test holds back.
+ */
+function bilibiliReader({ pathname, search = '', state = {}, answer }) {
+  const source = readFileSync(new URL('background.js', dir), 'utf8');
+  const start = source.indexOf('async function readBilibiliSubtitles');
+  const end = source.indexOf('function bilibiliVideoId');
+  const asked = [];
+  const location = { pathname, search };
+  const json = (body, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  });
+  const context = vm.createContext({
+    URLSearchParams,
+    location,
+    window: { __INITIAL_STATE__: state },
+    fetch: async (url) => {
+      asked.push(String(url));
+      return answer(String(url), json);
+    },
+  });
+  vm.runInContext(`${source.slice(start, end)}; this.read = readBilibiliSubtitles;`, context);
+  return { asked, location, read: (expected) => context.read(false, expected) };
+}
+
+const twoParts = {
+  bvid: 'BV1two11111',
+  aid: 1,
+  owner: { name: 'up' },
+  pages: [
+    { page: 1, cid: 101, duration: 60 },
+    { page: 2, cid: 102, duration: 60 },
+  ],
+};
+const subtitleAnswer = (url, json) => {
+  if (url.includes('/x/player/wbi/v2'))
+    return json({
+      code: 0,
+      data: { login_mid: 1, subtitle: { subtitles: [{ lan: 'zh', subtitle_url: '//s' }] } },
+    });
+  if (url.includes('/x/player/videoshot')) return json({});
+  return json({ body: [{ from: 0, to: 5, content: 'words' }] });
+};
+
+test('a Bilibili tab that moved on before reading gets no subtitles for the saved video', async () => {
+  // Saved on BV1two11111 part 2; by the time the reader runs the tab shows another video.
+  const { asked, read } = bilibiliReader({
+    pathname: '/video/BV1other1111/',
+    state: { videoData: { ...twoParts, bvid: 'BV1other1111' } },
+    answer: subtitleAnswer,
+  });
+  assert.equal((await read({ id: 'BV1two11111', part: 2 })).reason, 'moved');
+  assert.equal(asked.length, 0);
+});
+
+test('a Bilibili tab that moves on while the video is looked up drops the answer', async () => {
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { asked, location, read } = bilibiliReader({
+    pathname: '/zh-Hans/video/BV1two11111/',
+    search: '?p=2',
+    state: { videoData: { bvid: 'BV1first111', pages: [{ page: 1, cid: 9 }] } },
+    answer: (url, json) =>
+      url.includes('/x/web-interface/view')
+        ? held.then(() => json({ code: 0, data: twoParts }))
+        : subtitleAnswer(url, json),
+  });
+  const reading = read({ id: 'BV1two11111', part: 2 });
+  // The person clicks to another video while the lookup is out.
+  location.pathname = '/zh-Hans/video/BV1third111/';
+  location.search = '';
+  release();
+  assert.equal((await reading).reason, 'moved');
+  assert.ok(asked.every((url) => !url.includes('/x/player/')));
+});
+
+test('a Bilibili part change while the subtitles load drops them', async () => {
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { location, read } = bilibiliReader({
+    pathname: '/video/BV1two11111/',
+    search: '?p=2',
+    state: { videoData: twoParts },
+    answer: (url, json) =>
+      url.includes('/x/player/wbi/v2')
+        ? held.then(() => subtitleAnswer(url, json))
+        : subtitleAnswer(url, json),
+  });
+  const reading = read({ id: 'BV1two11111', part: 2 });
+  await new Promise((resolve) => setImmediate(resolve));
+  location.search = '';
+  release();
+  assert.equal((await reading).reason, 'moved');
+});
+
+test('Bilibili part 1 without ?p= is part 1, and a part the video lacks gets nothing', async () => {
+  // The page was opened on part 2, then moved in place to part 1, whose address has no ?p=.
+  const back = bilibiliReader({
+    pathname: '/video/BV1two11111/',
+    state: { p: 2, videoData: twoParts },
+    answer: subtitleAnswer,
+  });
+  assert.equal((await back.read({ id: 'BV1two11111', part: 1 })).ok, true);
+  assert.ok(back.asked.some((url) => url.includes('cid=101')));
+  assert.ok(back.asked.every((url) => !url.includes('cid=102')));
+
+  const missing = bilibiliReader({
+    pathname: '/video/BV1two11111/',
+    search: '?p=3',
+    state: { videoData: twoParts },
+    answer: subtitleAnswer,
+  });
+  assert.equal((await missing.read({ id: 'BV1two11111', part: 3 })).reason, 'no-part');
+  assert.equal(missing.asked.length, 0);
+});
+
+test('Bilibili refusals are told apart and a rate limit is not asked again', async () => {
+  const cases = [
+    { view: { code: -412 }, reason: 'rate-limited' },
+    { view: { code: -352 }, reason: 'rate-limited' },
+    { view: { code: -404 }, reason: 'unavailable' },
+    { viewStatus: 412, reason: 'rate-limited' },
+    { player: { code: -412 }, reason: 'rate-limited' },
+    { player: { code: -101 }, reason: 'signed-out' },
+    { player: { code: 62002 }, reason: 'unavailable' },
+  ];
+  for (const c of cases) {
+    const { asked, read } = bilibiliReader({
+      pathname: '/video/BV1two11111/',
+      state: c.player ? { videoData: twoParts } : { videoData: { bvid: 'BV1first111' } },
+      answer: (url, json) => {
+        if (url.includes('/x/web-interface/view'))
+          return json(c.view || { code: 0, data: twoParts }, c.viewStatus || 200);
+        if (url.includes('/x/player/wbi/v2')) return json(c.player);
+        return subtitleAnswer(url, json);
+      },
+    });
+    const result = await read({ id: 'BV1two11111', part: 1 });
+    assert.equal(result.reason, c.reason, JSON.stringify(c));
+    // One request to the API that refused, none after it.
+    assert.equal(asked.length, 1, JSON.stringify({ c, asked }));
+  }
+});
+
+test('the caption reader is told which video is being saved, not only the tab', async () => {
+  const seen = [];
+  const { context } = loadBackground({
+    executeScript: async ({ args }) => {
+      seen.push(args);
+      return [{ result: { ok: false, reason: 'moved' } }];
+    },
+  });
+  const tab = { id: 1, url: 'https://www.bilibili.com/video/BV1other1111/' };
+  const result = await context.getPageTranscript(
+    tab,
+    {},
+    'https://www.bilibili.com/en/video/BV1two11111/?p=2&t=5',
+  );
+  assert.equal(result.reason, 'moved');
+  assert.deepEqual(JSON.parse(JSON.stringify(seen[0][1])), { id: 'BV1two11111', part: 2 });
+  await context.getPageTranscript(
+    { id: 1, url: 'https://www.youtube.com/watch?v=zzzzzzzzzzz' },
+    {},
+    'https://www.youtube.com/watch?v=abcdefghijk',
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(seen[1])), ['abcdefghijk']);
 });

@@ -367,6 +367,12 @@
   "resultReview": {
     "message": "完了 $1 件、要確認 $2 件：$3"
   },
+  "resultRequested": {
+    "message": "Obsidian に $1 件を開くよう依頼しました。届いたか確認してください。"
+  },
+  "statusRequested": {
+    "message": "依頼済み"
+  },
   "resultDone": {
     "message": "$1 件完了。"
   },
@@ -431,7 +437,7 @@
     "message": "元の動画ページに戻り、もう一度保存して再送してください。"
   },
   "errNoTabForObsidian": {
-    "message": "このウィンドウから Obsidian を開けませんでした。ブラウザのタブに切り替えてから、もう一度お試しください。"
+    "message": "このページからは Obsidian を開けません。Web ページに切り替えてから、もう一度お試しください。"
   },
   "errBridgeCode": {
     "message": "Obsidian のペアリングコードが一致しません。Obsidian の Video Summary 設定からもう一度コピーしてください。"
