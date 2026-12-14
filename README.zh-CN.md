@@ -44,13 +44,23 @@
 
 截图和动图是英文界面。Obsidian 设为中文时，插件界面也是中文。
 
-## 让你的 AI agent 调用
+## 其余内容
+
+<details>
+<summary><b>让你的 AI agent 调用</b></summary>
 
 [`skills/video-summary/`](skills/video-summary/) 是给 agent 使用本插件的说明。
 把整个文件夹复制到 Claude Code 的 `~/.claude/skills/` 或 Codex 的 `~/.codex/skills/`。
 在 Obsidian 桌面版的「设置 → 常规」中启用「命令行界面」。
 
-## 其余内容
+</details>
+
+<details>
+<summary><b>遇到问题？</b></summary>
+
+遇到问题？先看安装教程的 [排错](INSTALL.md#排错)，或者在插件设置页最下面点 **报告问题**。
+
+</details>
 
 <details>
 <summary><b>Windows 和 Linux：用启动脚本</b></summary>

@@ -42,13 +42,23 @@ The backend fetches subtitles and audio itself, transcribes speech and reads fil
 
 **Needs** Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END -->+ on desktop. **Costs** nothing for the plugin and the backend; the model provider bills you. Full guide: [English](docs/INSTALL.en.md) · [中文](INSTALL.md) · [日本語](docs/INSTALL.ja.md).
 
-## Use it from your AI agent
+## Everything else
+
+<details>
+<summary><b>Use it from your AI agent</b></summary>
 
 [`skills/video-summary/`](skills/video-summary/) contains instructions for using this plugin from an agent.
 Copy the whole folder into `~/.claude/skills/` for Claude Code or `~/.codex/skills/` for Codex.
 In Obsidian desktop, enable **Settings → General → Command line interface**.
 
-## Everything else
+</details>
+
+<details>
+<summary><b>Something not working?</b></summary>
+
+Something not working? See [Troubleshooting](docs/INSTALL.en.md#troubleshooting) in the install guide, or use **Report a problem** at the end of the plugin's settings.
+
+</details>
 
 <details>
 <summary><b>Windows and Linux: the start script</b></summary>
