@@ -92,7 +92,7 @@ export const COOKIE_PLATFORMS = {
   youtube: ['youtube.com', 'google.com', 'youtu.be'],
   douyin: ['douyin.com', 'iesdouyin.com', 'amemv.com'],
   tiktok: ['tiktok.com'],
-  xiaohongshu: ['xiaohongshu.com', 'xhslink.com', 'xhscdn.com'],
+  xiaohongshu: ['xiaohongshu.com', 'xhslink.com', 'xhslink.cn', 'xhscdn.com'],
   x: ['x.com', 'twitter.com'],
 };
 

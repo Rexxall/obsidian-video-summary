@@ -115,6 +115,165 @@ function ensureVideoValidationNode(workflow) {
   }
 }
 
+const LINK_GATE = {
+  validate: 'Code: Validate Video URL',
+  check: 'Switch: Link Check',
+  expand: 'CMD: Expand Short Link',
+  expanded: 'Code: Check Expanded Link',
+  reject: 'Respond: Link Error',
+  router: 'Switch: Input Type',
+};
+
+function linkGateRule(outputKey, leftValue) {
+  return {
+    conditions: {
+      options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
+      conditions: [
+        {
+          id: `link-gate-${outputKey.toLowerCase().replace(/[^a-z]+/g, '-')}`,
+          leftValue,
+          rightValue: '',
+          operator: { type: 'string', operation: 'notEmpty', singleValue: true },
+        },
+      ],
+      combinator: 'and',
+    },
+    renameOutput: true,
+    outputKey,
+  };
+}
+
+function putNode(workflow, node) {
+  const index = workflow.nodes.findIndex((candidate) => candidate.name === node.name);
+  if (index >= 0) {
+    workflow.nodes[index] = { ...node, id: workflow.nodes[index].id || node.id };
+  } else {
+    workflow.nodes.push(node);
+  }
+}
+
+function buildExpandCommandExpression() {
+  const prefix = `node -e ${shellQuote(SHORT_LINK_PROGRAM)} `;
+  return `={{ (() => { const token = String($json.link_expansion_token || ""); if (!/^[A-Za-z0-9_-]{1,4096}$/.test(token)) { throw new Error("Short-link token is missing or invalid"); } return ${JSON.stringify(prefix)} + token; })() }}`;
+}
+
+/**
+ * Webhook → Code: Validate Video URL → Switch: Link Check, which sends a rejected link to
+ * Respond: Link Error (400/422 with ok:false and a code), a short link through
+ * CMD: Expand Short Link and Code: Check Expanded Link back to itself, and anything else on
+ * to Switch: Input Type.
+ */
+function applyLinkGate(workflow) {
+  putNode(workflow, {
+    parameters: {
+      rules: {
+        values: [
+          linkGateRule(
+            'Rejected',
+            '={{ $json.link_error ? String($json.link_error.code || "") : "" }}',
+          ),
+          linkGateRule('Short link', '={{ String($json.link_expansion_token || "") }}'),
+        ],
+      },
+      options: { fallbackOutput: 'extra', renameFallbackOutput: 'Accepted' },
+    },
+    id: '7c1f0d52-6a3e-4b8e-9f41-2d5b8e0c1a01',
+    name: LINK_GATE.check,
+    type: 'n8n-nodes-base.switch',
+    typeVersion: 3.2,
+    position: [0, 0],
+  });
+  putNode(workflow, {
+    parameters: { command: buildExpandCommandExpression() },
+    id: '7c1f0d52-6a3e-4b8e-9f41-2d5b8e0c1a02',
+    name: LINK_GATE.expand,
+    type: 'n8n-nodes-base.executeCommand',
+    typeVersion: 1,
+    position: [0, 0],
+    onError: 'continueRegularOutput',
+    notesInFlow: true,
+    notes:
+      'Opens b23.tv, v.douyin.com, xhslink and other short links: at most 5 redirects, each to a supported site on a public address.',
+  });
+  const expandedCode = functionBody(runValidateVideoUrlNode).replace(
+    "const linkRole = 'screen';",
+    "const linkRole = 'expanded';",
+  );
+  if (!expandedCode.includes("const linkRole = 'expanded';")) {
+    throw new Error('Could not build Code: Check Expanded Link');
+  }
+  putNode(workflow, {
+    parameters: { jsCode: `${URL_GLOBAL_LINE}\n${expandedCode}` },
+    id: '7c1f0d52-6a3e-4b8e-9f41-2d5b8e0c1a03',
+    name: LINK_GATE.expanded,
+    type: 'n8n-nodes-base.code',
+    typeVersion: 2,
+    position: [0, 0],
+    notesInFlow: true,
+    notes:
+      'Checks the address a short link led to with the same rules as Code: Validate Video URL.',
+  });
+  putNode(workflow, {
+    parameters: {
+      respondWith: 'json',
+      responseBody: '={{ JSON.stringify($json.link_error) }}',
+      options: { responseCode: '={{ Number($json.link_error_status) || 422 }}' },
+    },
+    id: '7c1f0d52-6a3e-4b8e-9f41-2d5b8e0c1a04',
+    name: LINK_GATE.reject,
+    type: 'n8n-nodes-base.respondToWebhook',
+    typeVersion: 1.2,
+    position: [0, 0],
+  });
+
+  const edge = (node) => [{ node, type: 'main', index: 0 }];
+  workflow.connections[LINK_GATE.validate] = { main: [edge(LINK_GATE.check)] };
+  workflow.connections[LINK_GATE.check] = {
+    main: [edge(LINK_GATE.reject), edge(LINK_GATE.expand), edge(LINK_GATE.router)],
+  };
+  workflow.connections[LINK_GATE.expand] = { main: [edge(LINK_GATE.expanded)] };
+  workflow.connections[LINK_GATE.expanded] = { main: [edge(LINK_GATE.check)] };
+}
+
+/** `error` without the runner's marker, as one line. */
+const ERROR_LINE =
+  "String($json.error?.message || $json.error || $json.stderr || $json.parsing_error_details || 'Video processing failed').trim().split(/\\r?\\n/).filter(Boolean).pop() || 'Video processing failed'";
+
+/**
+ * A login wall with no cookies (VS_NEEDS_COOKIES from the media runner) answers 422 with one
+ * object; every other result keeps the body allIncomingItems sent: the items' JSON as an array.
+ */
+function applyResultResponse(workflow) {
+  const errorNode = getNode(workflow, 'Set: Error Transcript');
+  upsertAssignment(errorNode, {
+    id: 'f880959c-7970-484b-9ebc-91bf0404f4fd',
+    name: 'error',
+    value: `={{ (${ERROR_LINE}).replace(/^VS_NEEDS_COOKIES:[a-z]+ /, '') }}`,
+    type: 'string',
+  });
+  upsertAssignment(errorNode, {
+    id: 'vs-error-code',
+    name: 'error_code',
+    value: `={{ /^VS_NEEDS_COOKIES:[a-z]+ /.test(${ERROR_LINE}) ? 'needs_cookies' : '' }}`,
+    type: 'string',
+  });
+  upsertAssignment(errorNode, {
+    id: 'vs-error-platform',
+    name: 'error_platform',
+    value: `={{ ((${ERROR_LINE}).match(/^VS_NEEDS_COOKIES:([a-z]+) /) || [])[1] || '' }}`,
+    type: 'string',
+  });
+
+  const respond = getNode(workflow, 'Respond: Result');
+  const failed =
+    '$input.all().map((item) => item.json).find((json) => json.error_code === "needs_cookies")';
+  respond.parameters = {
+    respondWith: 'json',
+    responseBody: `={{ (() => { const failed = ${failed}; return JSON.stringify(failed ? { ok: false, code: "needs_cookies", error: failed.error, platform: failed.error_platform } : $input.all().map((item) => item.json)); })() }}`,
+    options: { responseCode: `={{ ${failed} ? 422 : 200 }}` },
+  };
+}
+
 function stableSegmentId(start, end, text) {
   const startMs = Math.round(start * 1000);
   const input = `${startMs}|${Math.round(end * 1000)}|${text}`;
@@ -130,9 +289,16 @@ function stableSegmentId(start, end, text) {
  * Validate all incoming link requests before they can reach an Execute Command
  * node. The normalized URL and an opaque base64url token are carried forward;
  * raw webhook input is never interpolated into a shell command.
+ *
+ * The same body runs twice: as `Code: Validate Video URL` right after the webhook, and as
+ * `Code: Check Expanded Link` after `CMD: Expand Short Link` (linkRole is swapped to
+ * 'expanded' for that copy). A link that cannot be used is not thrown: it gets `link_error`
+ * (the 4xx answer body) and `link_error_status`, and `Switch: Link Check` sends it to
+ * `Respond: Link Error`. A short link gets `link_expansion_token` and goes to the expander.
  */
-export function runValidateVideoUrlNode($input) {
+export function runValidateVideoUrlNode($input, $) {
   const items = $input.all();
+  const linkRole = 'screen';
 
   // VIDEO_URL_SECURITY_V2
   const hostGroups = {
@@ -163,6 +329,8 @@ export function runValidateVideoUrlNode($input) {
       'www.xiaohongshu.com',
       'xhslink.com',
       'www.xhslink.com',
+      'xhslink.cn',
+      'www.xhslink.cn',
       'xhs.cn',
       'www.xhs.cn',
     ]),
@@ -185,6 +353,8 @@ export function runValidateVideoUrlNode($input) {
     'vt.tiktok.com',
     'xhslink.com',
     'www.xhslink.com',
+    'xhslink.cn',
+    'www.xhslink.cn',
     'xhs.cn',
     'www.xhs.cn',
     't.co',
@@ -228,7 +398,8 @@ export function runValidateVideoUrlNode($input) {
     }
 
     if (platform === 'douyin') {
-      const match = parsed.pathname.match(/^\/video\/(\d{8,32})(?:\/|$)/);
+      // v.douyin.com short links land on www.iesdouyin.com/share/video/<id>/.
+      const match = parsed.pathname.match(/^\/(?:share\/)?video\/(\d{8,32})(?:\/|$)/);
       if (!match) throw new Error('Douyin URL must use a video id path');
       return `https://www.douyin.com/video/${match[1]}`;
     }
@@ -279,6 +450,21 @@ export function runValidateVideoUrlNode($input) {
     throw new Error('Unsupported video platform');
   }
 
+  // Reason codes are part of the public webhook contract (backend/README.md).
+  const linkErrorStatus = {
+    invalid_link: 400,
+    unsupported_link: 422,
+    short_link_failed: 422,
+  };
+
+  function linkError(code, message, details = {}) {
+    const error = new Error(message);
+    error.linkCode = code;
+    error.host = details.host || '';
+    error.platform = details.platform || '';
+    return error;
+  }
+
   function validateVideoUrl(value) {
     const raw = String(value ?? '');
     if (
@@ -286,27 +472,133 @@ export function runValidateVideoUrlNode($input) {
       raw.length > 2048 ||
       [...raw].some((ch) => ch.charCodeAt(0) <= 0x20 || ch.charCodeAt(0) === 0x7f)
     ) {
-      throw new Error('Video URL is empty, too long, or contains control characters');
+      throw linkError(
+        'invalid_link',
+        'Video URL is empty, too long, or contains control characters',
+      );
     }
 
     let parsed;
     try {
       parsed = new URL(raw);
     } catch (_error) {
-      throw new Error('Video URL is invalid');
-    }
-
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
-      throw new Error('Video URL must use HTTPS without credentials or a custom port');
+      throw linkError('invalid_link', 'Video URL is invalid');
     }
 
     const hostname = parsed.hostname.toLowerCase();
-    const platform = Object.entries(hostGroups).find(([, hosts]) => hosts.has(hostname))?.[0];
-    if (!platform) {
-      throw new Error(`Video URL hostname is not allowed: ${hostname || '(empty)'}`);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
+      throw linkError(
+        'invalid_link',
+        'Video URL must use HTTPS without credentials or a custom port',
+        { host: hostname },
+      );
     }
 
-    return { url: canonicalizePlatformUrl(parsed, platform, hostname), platform };
+    const platform = Object.entries(hostGroups).find(([, hosts]) => hosts.has(hostname))?.[0];
+    if (!platform) {
+      throw linkError(
+        'unsupported_link',
+        `Video URL hostname is not allowed: ${hostname || '(empty)'}`,
+        { host: hostname },
+      );
+    }
+
+    try {
+      return { url: canonicalizePlatformUrl(parsed, platform, hostname), platform, hostname };
+    } catch (error) {
+      throw linkError('unsupported_link', error instanceof Error ? error.message : String(error), {
+        host: hostname,
+        platform,
+      });
+    }
+  }
+
+  function reject(json, error) {
+    const code = linkErrorStatus[error.linkCode] ? error.linkCode : 'short_link_failed';
+    const answer = {
+      ok: false,
+      code,
+      error: String(error.message || 'Video URL could not be used').slice(0, 300),
+    };
+    if (error.host) answer.host = String(error.host).slice(0, 253);
+    if (error.platform) answer.platform = error.platform;
+    delete json.validated_video_url;
+    delete json.video_url_token;
+    delete json.link_expansion_token;
+    json.link_error = answer;
+    json.link_error_status = linkErrorStatus[code];
+  }
+
+  function accept(json, validated) {
+    json.body.metadata.link = validated.url;
+    json.validated_video_url = validated.url;
+    json.video_platform = validated.platform;
+    json.video_url_token = Buffer.from(validated.url, 'utf8').toString('base64url');
+  }
+
+  if (linkRole === 'expanded') {
+    // Input: what CMD: Expand Short Link printed (or its error). The request itself is the
+    // item that went into the expander, read back from the first copy of this node.
+    const sources = $('Code: Validate Video URL').all();
+    return items.map((item, index) => {
+      const source = sources[index] || sources[0];
+      const json = JSON.parse(JSON.stringify(source.json));
+      const shortLink = Buffer.from(String(json.link_expansion_token || ''), 'base64url').toString(
+        'utf8',
+      );
+      delete json.link_expansion_token;
+      const shortHost = (() => {
+        try {
+          return new URL(shortLink).hostname;
+        } catch (_error) {
+          return '';
+        }
+      })();
+
+      let answer = null;
+      try {
+        answer = JSON.parse(
+          String(item.json?.stdout || '')
+            .trim()
+            .split(/\r?\n/)
+            .pop(),
+        );
+      } catch (_error) {
+        answer = null;
+      }
+
+      try {
+        if (!answer || typeof answer !== 'object') {
+          const detail =
+            String(item.json?.error?.message || item.json?.error || item.json?.stderr || '')
+              .trim()
+              .split(/\r?\n/)
+              .filter(Boolean)
+              .pop() || 'the expander gave no answer';
+          throw linkError('short_link_failed', `Short link could not be opened: ${detail}`, {
+            host: shortHost,
+          });
+        }
+        if (answer.ok !== true) {
+          throw linkError(
+            String(answer.code || ''),
+            String(answer.error || 'Short link could not be opened'),
+            { host: String(answer.host || shortHost) },
+          );
+        }
+        const validated = validateVideoUrl(answer.url);
+        if (redirectHosts.has(validated.hostname)) {
+          throw linkError('short_link_failed', 'Short link did not reach a video page', {
+            host: validated.hostname,
+          });
+        }
+        accept(json, validated);
+        json.expanded_from = shortLink;
+      } catch (error) {
+        reject(json, error);
+      }
+      return { json, pairedItem: { item: index } };
+    });
   }
 
   for (const item of items) {
@@ -314,11 +606,20 @@ export function runValidateVideoUrlNode($input) {
     const rawLink = metadata?.link;
     if (rawLink === undefined || rawLink === null || String(rawLink) === '') continue;
 
-    const validated = validateVideoUrl(rawLink);
-    item.json.body.metadata.link = validated.url;
-    item.json.validated_video_url = validated.url;
-    item.json.video_platform = validated.platform;
-    item.json.video_url_token = Buffer.from(validated.url, 'utf8').toString('base64url');
+    try {
+      const validated = validateVideoUrl(rawLink);
+      if (redirectHosts.has(validated.hostname)) {
+        // Opened by CMD: Expand Short Link, then checked again by Code: Check Expanded Link.
+        delete item.json.validated_video_url;
+        delete item.json.video_url_token;
+        item.json.video_platform = validated.platform;
+        item.json.link_expansion_token = Buffer.from(validated.url, 'utf8').toString('base64url');
+        continue;
+      }
+      accept(item.json, validated);
+    } catch (error) {
+      reject(item.json, error);
+    }
   }
 
   return items;
@@ -329,7 +630,31 @@ export function runValidateVideoUrlNode($input) {
  * only dynamic URL input is a base64url token. The child validates it again and
  * invokes yt-dlp with an argument array (never a constructed shell fragment).
  */
-async function mediaCommandRunner() {
+/**
+ * The line to report when yt-dlp stopped at a login wall and the backend holds no cookies
+ * for that platform, or '' otherwise. `Set: Error Transcript` turns the VS_NEEDS_COOKIES
+ * prefix into error_code "needs_cookies", and `Respond: Result` answers it with a 422.
+ * Embedded in the media runner as its argument, so it must not use anything outside itself.
+ */
+export function needsCookiesMessage(detail, platform, hasCookies) {
+  const cookiePlatforms = ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'x'];
+  if (hasCookies || !cookiePlatforms.includes(platform)) return '';
+  const text = String(detail || '');
+  const loginWall =
+    /fresh cookies|--cookies-from-browser or --cookies|cookies (?:are|is) (?:needed|required)|sign in to confirm|log ?in required|requires? (?:authentication|login|logging in)|only available (?:for|to) registered users|account cookies/i;
+  if (!loginWall.test(text)) return '';
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const line =
+    [...lines].reverse().find((candidate) => /^ERROR:/.test(candidate)) ||
+    lines[lines.length - 1] ||
+    '';
+  return `VS_NEEDS_COOKIES:${platform} ${line.replace(/^ERROR:\s*/, '').slice(0, 300)}`;
+}
+
+async function mediaCommandRunner(needsCookiesMessage) {
   const fs = await import('node:fs');
   const { spawnSync } = await import('node:child_process');
 
@@ -366,6 +691,8 @@ async function mediaCommandRunner() {
       'www.xiaohongshu.com',
       'xhslink.com',
       'www.xhslink.com',
+      'xhslink.cn',
+      'www.xhslink.cn',
       'xhs.cn',
       'www.xhs.cn',
     ]),
@@ -388,10 +715,13 @@ async function mediaCommandRunner() {
     'vt.tiktok.com',
     'xhslink.com',
     'www.xhslink.com',
+    'xhslink.cn',
+    'www.xhslink.cn',
     'xhs.cn',
     'www.xhs.cn',
     't.co',
   ]);
+  let activePlatform = '';
   const cookiePaths = {
     youtube: '/home/node/cookies/youtube_cookies.txt',
     bilibili: '/home/node/cookies/bilibili_cookies.txt',
@@ -439,7 +769,8 @@ async function mediaCommandRunner() {
     }
 
     if (platform === 'douyin') {
-      const match = parsed.pathname.match(/^\/video\/(\d{8,32})(?:\/|$)/);
+      // v.douyin.com short links land on www.iesdouyin.com/share/video/<id>/.
+      const match = parsed.pathname.match(/^\/(?:share\/)?video\/(\d{8,32})(?:\/|$)/);
       if (!match) throw new Error('Douyin URL must use a video id path');
       return `https://www.douyin.com/video/${match[1]}`;
     }
@@ -572,6 +903,13 @@ async function mediaCommandRunner() {
       const detail = String(result.stderr || result.stdout || '')
         .trim()
         .slice(0, 4000);
+      if (binary === 'yt-dlp' && activePlatform) {
+        const cookiePath = cookiePaths[activePlatform];
+        const hasCookies =
+          Boolean(cookiePath) && fs.existsSync(cookiePath) && fs.statSync(cookiePath).size > 0;
+        const loginWall = needsCookiesMessage(detail, activePlatform, hasCookies);
+        if (loginWall) throw new Error(loginWall);
+      }
       throw new Error(`${binary} failed with exit code ${result.status}: ${detail}`);
     }
     return result;
@@ -1032,6 +1370,7 @@ async function mediaCommandRunner() {
 
   const decoded = decodeToken(token);
   const validated = validateVideoUrl(decoded, claimedPlatform);
+  activePlatform = validated.platform;
   const link = await resolveRestrictedRedirects(validated.url, validated.platform);
   const commonArgs = [
     '--ignore-config',
@@ -1185,7 +1524,310 @@ async function mediaCommandRunner() {
   process.stdout.write(fs.readFileSync(subtitlePath, 'utf8'));
 }
 
-const MEDIA_RUNNER_PROGRAM = `(${mediaCommandRunner.toString()})().catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });`;
+const MEDIA_RUNNER_PROGRAM = `(${mediaCommandRunner.toString()})(${needsCookiesMessage.toString()}).catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });`;
+
+/**
+ * Hosts the backend takes, per platform, and the short-link hosts among them. The Code nodes
+ * and the media runner keep their own copies (n8n copies each function body into its node);
+ * tests/link-gate.test.mjs checks those copies agree with these lists.
+ */
+export const VIDEO_HOST_GROUPS = {
+  youtube: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'],
+  bilibili: ['bilibili.com', 'www.bilibili.com', 'm.bilibili.com', 'b23.tv'],
+  douyin: ['douyin.com', 'www.douyin.com', 'v.douyin.com', 'iesdouyin.com', 'www.iesdouyin.com'],
+  tiktok: ['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'],
+  xiaohongshu: [
+    'xiaohongshu.com',
+    'www.xiaohongshu.com',
+    'xhslink.com',
+    'www.xhslink.com',
+    'xhslink.cn',
+    'www.xhslink.cn',
+    'xhs.cn',
+    'www.xhs.cn',
+  ],
+  x: [
+    'x.com',
+    'www.x.com',
+    'mobile.x.com',
+    'twitter.com',
+    'www.twitter.com',
+    'mobile.twitter.com',
+    'm.twitter.com',
+    't.co',
+  ],
+  wechat: ['mp.weixin.qq.com'],
+};
+
+export const VIDEO_SHORT_LINK_HOSTS = [
+  'b23.tv',
+  'v.douyin.com',
+  'vm.tiktok.com',
+  'vt.tiktok.com',
+  'xhslink.com',
+  'www.xhslink.com',
+  'xhslink.cn',
+  'www.xhslink.cn',
+  'xhs.cn',
+  'www.xhs.cn',
+  't.co',
+];
+
+const SHORT_LINK_MAX_HOPS = 5;
+const SHORT_LINK_TIMEOUT_MS = 8000;
+
+/*
+ * Short-link expansion (CMD: Expand Short Link). The functions below are copied as source
+ * into SHORT_LINK_PROGRAM, so each one uses only its arguments and Node built-ins.
+ */
+
+/** True for loopback, private, link-local, CGNAT, multicast and other non-public addresses. */
+export function isPrivateAddress(address) {
+  const value = String(address || '')
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
+  if (value.includes(':')) {
+    const mapped = value.match(/^::ffff:(?:0:)?(.+)$/);
+    if (mapped) {
+      const rest = mapped[1];
+      if (rest.includes('.')) return isPrivateAddress(rest);
+      const parts = rest.split(':');
+      if (parts.length === 2 && parts.every((part) => /^[0-9a-f]{1,4}$/.test(part))) {
+        const high = parseInt(parts[0], 16);
+        const low = parseInt(parts[1], 16);
+        return isPrivateAddress(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+      }
+      return true;
+    }
+    return (
+      value === '::' ||
+      value === '::1' ||
+      /^f[cd]/.test(value) ||
+      /^fe[89ab]/.test(value) ||
+      value.startsWith('ff') ||
+      value.startsWith('64:ff9b:') ||
+      value.startsWith('2001:db8') ||
+      !/^[0-9a-f:.]+$/.test(value)
+    );
+  }
+  const match = value.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!match) return true;
+  const [a, b, c] = match.slice(1).map(Number);
+  if ([a, b, c, Number(match[4])].some((part) => part > 255)) return true;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224
+  );
+}
+
+/**
+ * Wrap a dns.lookup-shaped function so a name that resolves to any non-public address fails
+ * before a connection is opened. It is passed to the request itself (not checked beforehand),
+ * so the address that is connected to is the one that was checked.
+ */
+export function createGuardedLookup(dnsLookup) {
+  return function guardedLookup(hostname, options, callback) {
+    const done = typeof options === 'function' ? options : callback;
+    const settings = typeof options === 'object' && options ? options : {};
+    dnsLookup(hostname, { ...settings, all: true }, (error, addresses) => {
+      if (error) return done(error);
+      const list = Array.isArray(addresses)
+        ? addresses
+        : addresses
+          ? [{ address: addresses, family: String(addresses).includes(':') ? 6 : 4 }]
+          : [];
+      if (list.length === 0 || list.some((entry) => isPrivateAddress(entry.address))) {
+        const refused = new Error(
+          `Short-link host has no public address or resolves to a private network: ${hostname}`,
+        );
+        refused.code = 'EPRIVATEADDRESS';
+        return done(refused);
+      }
+      if (settings.all) return done(null, list);
+      return done(null, list[0].address, list[0].family);
+    });
+  };
+}
+
+/**
+ * One GET without following redirects; resolves to { status, location }. `transport` is
+ * node:https in the backend; tests pass node:http, a local port and a stand-in lookup.
+ */
+export function createRedirectRequest({ transport, lookup, port, timeoutMs }) {
+  return function requestRedirect(href) {
+    return new Promise((resolve, reject) => {
+      const target = new URL(href);
+      let settled = false;
+      let request = null;
+      const finish = (error, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (error) reject(error);
+        else resolve(value);
+        if (request) request.destroy();
+      };
+      const timer = setTimeout(
+        () => finish(new Error(`Short link timed out after ${timeoutMs} ms`)),
+        timeoutMs,
+      );
+      request = transport.request(
+        {
+          hostname: target.hostname,
+          port,
+          path: `${target.pathname}${target.search}`,
+          method: 'GET',
+          headers: {
+            'user-agent':
+              'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0 Safari/537.36',
+            accept: 'text/html,*/*;q=0.8',
+            range: 'bytes=0-0',
+          },
+          servername: target.hostname,
+          lookup,
+          agent: false,
+        },
+        (response) => {
+          const location = response.headers.location;
+          finish(null, {
+            status: response.statusCode,
+            location: Array.isArray(location) ? location[0] || '' : location || '',
+          });
+          response.resume();
+        },
+      );
+      request.on('error', (error) => finish(error));
+      request.end();
+    });
+  };
+}
+
+/**
+ * Follow a short link to the page it stands for. Only short-link hosts are requested; each
+ * redirect must name an allowed host on plain http(s) (followed over https), at most
+ * `maxHops` requests. The final address still has to pass Code: Check Expanded Link.
+ */
+export async function expandShortLink(start, { request, allowedHosts, shortHosts, maxHops }) {
+  const fail = (code, error, host) => ({ ok: false, code, error, host: host || '' });
+  let current;
+  try {
+    current = new URL(String(start || ''));
+  } catch (_error) {
+    return fail('invalid_link', 'Short link is not a valid address', '');
+  }
+  if (
+    current.protocol !== 'https:' ||
+    current.username ||
+    current.password ||
+    current.port ||
+    !shortHosts.has(current.hostname.toLowerCase())
+  ) {
+    return fail('invalid_link', 'Not a supported short link', current.hostname);
+  }
+
+  for (let hop = 0; hop < maxHops; hop += 1) {
+    const host = current.hostname.toLowerCase();
+    if (!shortHosts.has(host)) return { ok: true, url: current.toString() };
+    let answer;
+    try {
+      answer = await request(current.toString());
+    } catch (error) {
+      return fail(
+        'short_link_failed',
+        `Short link could not be opened: ${error instanceof Error ? error.message : String(error)}`.slice(
+          0,
+          300,
+        ),
+        host,
+      );
+    }
+    const status = Number(answer && answer.status);
+    if (!(status >= 300 && status < 400) || !answer.location) {
+      return fail('short_link_failed', `Short link did not redirect (HTTP ${status || 0})`, host);
+    }
+    let next;
+    try {
+      next = new URL(String(answer.location), current);
+    } catch (_error) {
+      return fail('short_link_failed', 'Short link redirected to an invalid address', host);
+    }
+    const nextHost = next.hostname.toLowerCase();
+    if (
+      !['http:', 'https:'].includes(next.protocol) ||
+      next.username ||
+      next.password ||
+      (next.port && next.port !== '443' && !(next.protocol === 'http:' && next.port === '80')) ||
+      !allowedHosts.has(nextHost)
+    ) {
+      return fail(
+        'unsupported_link',
+        `Short link points to an address the backend does not take: ${nextHost || next.protocol}`,
+        nextHost,
+      );
+    }
+    next.protocol = 'https:';
+    next.port = '';
+    current = next;
+  }
+  if (shortHosts.has(current.hostname.toLowerCase())) {
+    return fail('short_link_failed', 'Short link made too many redirects', current.hostname);
+  }
+  return { ok: true, url: current.toString() };
+}
+
+async function shortLinkMain(helpers) {
+  const https = await import('node:https');
+  const dns = await import('node:dns');
+  const { createGuardedLookup, createRedirectRequest, expandShortLink, settings } = helpers;
+  const token = String(process.argv[1] || '');
+  let answer;
+  try {
+    if (!/^[A-Za-z0-9_-]{1,4096}$/.test(token)) throw new Error('Short-link token is invalid');
+    const link = Buffer.from(token, 'base64url').toString('utf8');
+    answer = await expandShortLink(link, {
+      request: createRedirectRequest({
+        transport: https,
+        lookup: createGuardedLookup(dns.lookup),
+        port: 443,
+        timeoutMs: settings.timeoutMs,
+      }),
+      allowedHosts: new Set(settings.allowedHosts),
+      shortHosts: new Set(settings.shortHosts),
+      maxHops: settings.maxHops,
+    });
+  } catch (error) {
+    answer = {
+      ok: false,
+      code: 'short_link_failed',
+      error: String(error instanceof Error ? error.message : error).slice(0, 300),
+    };
+  }
+  process.stdout.write(`${JSON.stringify(answer)}\n`);
+}
+
+const SHORT_LINK_PROGRAM = `(async () => {
+${[isPrivateAddress, createGuardedLookup, createRedirectRequest, expandShortLink]
+  .map((fn) => fn.toString())
+  .join('\n')}
+await (${shortLinkMain.toString()})({ createGuardedLookup, createRedirectRequest, expandShortLink, settings: ${JSON.stringify(
+  {
+    allowedHosts: Object.values(VIDEO_HOST_GROUPS).flat(),
+    shortHosts: VIDEO_SHORT_LINK_HOSTS,
+    maxHops: SHORT_LINK_MAX_HOPS,
+    timeoutMs: SHORT_LINK_TIMEOUT_MS,
+  },
+)} });
+})().catch((error) => { process.stdout.write(JSON.stringify({ ok: false, code: 'short_link_failed', error: String((error && error.message) || error).slice(0, 300) }) + '\\n'); });`;
 
 /**
  * Prepare fixed runner commands for the download and native-subtitle branches.
@@ -1225,6 +1867,8 @@ export function runPrepareDownloadNode($input) {
       'www.xiaohongshu.com',
       'xhslink.com',
       'www.xhslink.com',
+      'xhslink.cn',
+      'www.xhslink.cn',
       'xhs.cn',
       'www.xhs.cn',
     ]),
@@ -1247,6 +1891,8 @@ export function runPrepareDownloadNode($input) {
     'vt.tiktok.com',
     'xhslink.com',
     'www.xhslink.com',
+    'xhslink.cn',
+    'www.xhslink.cn',
     'xhs.cn',
     'www.xhs.cn',
     't.co',
@@ -1290,7 +1936,8 @@ export function runPrepareDownloadNode($input) {
     }
 
     if (platform === 'douyin') {
-      const match = parsed.pathname.match(/^\/video\/(\d{8,32})(?:\/|$)/);
+      // v.douyin.com short links land on www.iesdouyin.com/share/video/<id>/.
+      const match = parsed.pathname.match(/^\/(?:share\/)?video\/(\d{8,32})(?:\/|$)/);
       if (!match) throw new Error('Douyin URL must use a video id path');
       return `https://www.douyin.com/video/${match[1]}`;
     }
@@ -1806,6 +2453,8 @@ export function upgradeWorkflow(workflow) {
   upgraded.version = PUBLIC_WORKFLOW_VERSION;
 
   ensureVideoValidationNode(upgraded);
+  applyLinkGate(upgraded);
+  applyResultResponse(upgraded);
 
   const videoLinkInput = getNode(upgraded, 'Set: Video Link from Input');
   const videoLinkAssignment = videoLinkInput.parameters.assignments.assignments.find(
@@ -1820,10 +2469,16 @@ export function upgradeWorkflow(workflow) {
     buildMetadataCommandExpression();
 
   const parseMetadata = getNode(upgraded, 'Code: Parse Metadata');
-  parseMetadata.parameters.jsCode = parseMetadata.parameters.jsCode.replace(
-    "const link = $('Webhook').item.json.body.metadata.link;",
-    "const link = $('Code: Validate Video URL').item.json.validated_video_url;",
-  );
+  // Switch: Input Type sees the link after any short-link expansion, and runs once.
+  parseMetadata.parameters.jsCode = parseMetadata.parameters.jsCode
+    .replace(
+      "const link = $('Webhook').item.json.body.metadata.link;",
+      "const link = $('Switch: Input Type').item.json.validated_video_url;",
+    )
+    .replace(
+      "const link = $('Code: Validate Video URL').item.json.validated_video_url;",
+      "const link = $('Switch: Input Type').item.json.validated_video_url;",
+    );
 
   const localAudioPath = getNode(upgraded, 'Set: Local Audio File Path');
   upsertAssignment(localAudioPath, {
@@ -1991,8 +2646,34 @@ export function validateWorkflow(workflow) {
     if (!hasConnection(workflow, 'Webhook', 'Code: Validate Video URL')) {
       errors.push('Webhook does not pass through video URL validation.');
     }
-    if (!hasConnection(workflow, 'Code: Validate Video URL', 'Switch: Input Type')) {
-      errors.push('Video URL validation does not lead to the input router.');
+    for (const [from, to] of [
+      [LINK_GATE.validate, LINK_GATE.check],
+      [LINK_GATE.check, LINK_GATE.reject],
+      [LINK_GATE.check, LINK_GATE.expand],
+      [LINK_GATE.check, LINK_GATE.router],
+      [LINK_GATE.expand, LINK_GATE.expanded],
+      [LINK_GATE.expanded, LINK_GATE.check],
+    ]) {
+      if (!hasConnection(workflow, from, to)) {
+        errors.push(`Link gate edge is missing: ${from} -> ${to}.`);
+      }
+    }
+    if (hasConnection(workflow, LINK_GATE.validate, LINK_GATE.router)) {
+      errors.push('Video URL validation skips the link gate.');
+    }
+    const expandedCheck = getNode(workflow, LINK_GATE.expanded).parameters.jsCode;
+    if (
+      !expandedCheck.includes(VIDEO_URL_SECURITY_MARKER) ||
+      !expandedCheck.includes("const linkRole = 'expanded';")
+    ) {
+      errors.push('Expanded short links are not checked by the video URL rules.');
+    }
+    const expandCommand = getNode(workflow, LINK_GATE.expand).parameters.command;
+    if (
+      !expandCommand.includes('$json.link_expansion_token') ||
+      /metadata\.link/.test(expandCommand)
+    ) {
+      errors.push('Short-link expansion does not use the validated token.');
     }
 
     const webhook = getNode(workflow, 'Webhook');
@@ -2262,6 +2943,7 @@ export {
   MEDIA_RUNNER_PROGRAM,
   NOTE_PROMPT_MARKER,
   PUBLIC_WORKFLOW_VERSION,
+  SHORT_LINK_PROGRAM,
   VIDEO_URL_SECURITY_MARKER,
   stableSegmentId,
 };

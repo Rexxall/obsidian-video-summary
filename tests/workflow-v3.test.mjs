@@ -226,24 +226,39 @@ test('transcript subflows call the bundled speech-to-text workflow', () => {
 });
 
 test('incoming video URLs require HTTPS and an exact supported hostname', () => {
+  const screen = (link) =>
+    runValidateVideoUrlNode({
+      all: () => [{ json: { body: { metadata: { link } } } }],
+    })[0].json;
+
   for (const link of [
     'https://www.youtube.com/watch?v=abc123',
     'https://youtu.be/abc123',
     'https://www.bilibili.com/video/BV1xx411c7mD',
+    'https://www.xiaohongshu.com/explore/64abcdef0123456789abcdef',
+    'https://www.iesdouyin.com/share/video/7311234567890123456/',
+  ]) {
+    const item = screen(link);
+    assert.equal(item.link_error, undefined, link);
+    assert.match(item.validated_video_url, /^https:\/\//);
+    assert.match(item.video_url_token, /^[A-Za-z0-9_-]+$/);
+    assert.equal(
+      Buffer.from(item.video_url_token, 'base64url').toString('utf8'),
+      item.validated_video_url,
+    );
+  }
+
+  // Short links are not passed on as they are: CMD: Expand Short Link opens them first.
+  for (const link of [
     'https://b23.tv/example',
     'https://v.douyin.com/example/',
     'https://vm.tiktok.com/example/',
-    'https://www.xiaohongshu.com/explore/64abcdef0123456789abcdef',
+    'https://xhslink.cn/o/example',
   ]) {
-    const [item] = runValidateVideoUrlNode({
-      all: () => [{ json: { body: { metadata: { link } } } }],
-    });
-    assert.match(item.json.validated_video_url, /^https:\/\//);
-    assert.match(item.json.video_url_token, /^[A-Za-z0-9_-]+$/);
-    assert.equal(
-      Buffer.from(item.json.video_url_token, 'base64url').toString('utf8'),
-      item.json.validated_video_url,
-    );
+    const item = screen(link);
+    assert.equal(item.link_error, undefined, link);
+    assert.equal(item.validated_video_url, undefined, link);
+    assert.match(item.link_expansion_token, /^[A-Za-z0-9_-]+$/, link);
   }
 
   for (const link of [
@@ -262,18 +277,18 @@ test('incoming video URLs require HTTPS and an exact supported hostname', () => 
     'https://www.tiktok.com/login',
     'https://www.xiaohongshu.com/user/profile/example',
   ]) {
-    assert.throws(
-      () =>
-        runValidateVideoUrlNode({
-          all: () => [
-            {
-              json: { body: { metadata: { link } } },
-            },
-          ],
-        }),
+    const item = screen(link);
+    assert.ok(item.link_error, link);
+    assert.equal(item.link_error.ok, false, link);
+    assert.match(item.link_error.code, /^(?:invalid_link|unsupported_link)$/, link);
+    assert.match(
+      item.link_error.error,
       /Video URL|YouTube|Bilibili|Douyin|TikTok|Xiaohongshu/,
       link,
     );
+    assert.ok([400, 422].includes(item.link_error_status), link);
+    assert.equal(item.validated_video_url, undefined, link);
+    assert.equal(item.video_url_token, undefined, link);
   }
 });
 

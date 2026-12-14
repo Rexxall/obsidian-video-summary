@@ -144,7 +144,11 @@ const X = (column) => -2860 + column * 240;
 const POSITIONS = {
   Webhook: [X(0), 760],
   'Code: Validate Video URL': [X(1), 760],
-  'Switch: Input Type': [X(2), 760],
+  'Switch: Link Check': [X(2), 760],
+  'Switch: Input Type': [X(3), 760],
+  'Code: Check Expanded Link': [X(1), 1020],
+  'CMD: Expand Short Link': [X(2), 1020],
+  'Respond: Link Error': [X(3), 1020],
 
   'CMD: Health Probe': [X(4), -620],
   'Switch: Deep Check': [X(5), -620],
@@ -223,6 +227,15 @@ const STICKIES = [
       '',
       'Obsidian 插件把链接、文稿或文件名发到 Webhook；这里取得文稿、让模型写笔记，再把 JSON 交回去。出错时点上方 Executions 打开最近一次运行，看 AI: Write Note 的输出。',
     ].join('\n'),
+  ],
+  [
+    'Note: Link check',
+    X(0) - 40,
+    940,
+    760,
+    300,
+    7,
+    '## Link check\nOnly a link on a supported site goes on. A short link (b23.tv, v.douyin.com, xhslink…) is opened here, at most 5 redirects, each to a supported site on a public address, and the final address is checked again. A link that cannot be used is answered at once: HTTP 400 or 422 with `ok: false`, a `code` and the reason.',
   ],
   [
     'Note: Health check',
