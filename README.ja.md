@@ -78,7 +78,7 @@ Obsidian デスクトップ版の「設定 → 一般」でコマンドライン
 <details>
 <summary><b>うまく動かないときは</b></summary>
 
-うまく動かないときは、インストールガイド（英語）の [Troubleshooting](docs/INSTALL.en.md#troubleshooting) を見るか、設定画面のいちばん下にある **Report a problem** から報告してください。
+うまく動かないときは、インストールガイドの「[うまく動かないとき](docs/INSTALL.ja.md#うまく動かないとき)」を見るか、設定画面のいちばん下にある **Report a problem** から報告してください。
 
 </details>
 

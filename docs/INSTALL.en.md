@@ -121,7 +121,10 @@ settings.
 
 ## Troubleshooting
 
-Run the full check in the plugin first; it names the setting to fix. Common cases: Docker not
+Start with the full check: open **Settings → Video Summary → Connection** (press **Manage** if it
+is folded) and press **Check** under **Backend**. It calls the model and speech-to-text once and
+names the setting to fix. **Full check** in **First-run setup** (under **Advanced**; on Windows
+under **Connection**) runs the same check. Common cases: Docker not
 running (open it, rerun the script); the image download is slow or blocked (the script builds the
 image locally instead, about 10 minutes; in mainland China set `VS_MIRROR=cn` in `.env` to build
 with local mirrors right away); port 5678 taken (the script picks the next free port, the code

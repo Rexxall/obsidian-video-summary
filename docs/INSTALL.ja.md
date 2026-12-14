@@ -59,10 +59,38 @@ Obsidian の **設定 → Video Summary → Advanced → First-run setup**（Win
 
 `./vs-backend.sh`（Windows は `.\vs-backend.ps1`）に何も付けないと起動（`.env` の変更もこれで反映）、ほかに `check`、`code`、`keys`、`logs`、`stop`、`update`（このバージョンのイメージを取り直す。取れなければ作り直す）があります。新しいバージョンにするときは、新しいバックエンドの zip を古いフォルダーに上書き展開し（`.env` は残ります）、`update` を実行します。
 
-ダウンロードが遅い・できないときは、スクリプトが自動で手元のビルドに切り替えます（約 10 分）。
-
 モデルを変えるときは `.env` の `VS_CHAT_BASE_URL`、`VS_CHAT_MODEL`、`VS_CHAT_API_KEY` を書き換え、起動スクリプトをもう一度実行します。バックエンドは `127.0.0.1` だけで待ち受けます。外部に公開する前に [backend/SECURITY.md](../backend/SECURITY.md) を読んでください。
 
-どの手順で失敗したかは、接続コードのアドレス（既定は <http://127.0.0.1:5678>）をブラウザで開いて確認できます。初回は n8n のアカウントを作ります（このパソコンのバックエンドにだけ保存されます）。上部の **Executions** で最新の実行を開き、**AI: Write Note** の出力を見てください。モデルやキーのエラーでも実行は Success と表示されます。
+## うまく動かないとき
+
+まずフルチェックを実行します。**Settings → Video Summary → Connection** を開き（たたまれていれば **Manage**）、**Backend** の **Check** を押します。モデルと音声認識を一度ずつ呼び出し、直すべき設定を表示します。**First-run setup** の **Full check**（**Advanced** の中。Windows では **Connection** の中）も同じチェックです。設定画面のこの部分は、Obsidian を日本語にしていても英語で表示されます。
+
+よくあるケース：
+
+| 症状                                                                                                  | 原因                                                    | 対処                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 起動スクリプトが、Docker が見つからない・動いていないと表示する                                       | Docker が入っていない、または起動していない             | Docker Desktop か OrbStack を開き、動作中になってからスクリプトをもう一度実行する                                                                   |
+| macOS で「Apple は検証できません」と出る                                                              | ダウンロードしたファイルに対する macOS の保護           | 上の手順 2 のとおり「システム設定 → プライバシーとセキュリティ」から開く                                                                            |
+| 起動スクリプトでイメージのダウンロードが遅い・失敗する                                                | GitHub のイメージ置き場につながらない                   | スクリプトが自動で手元のビルドに切り替える（約 10 分）。中国本土では `.env` に `VS_MIRROR=cn` を書くと、最初から国内ミラーでビルドする              |
+| **Install and start** のターミナルでダウンロードに失敗する                                            | GitHub のイメージ置き場につながらない                   | **Advanced → Backend image** にミラー上の同じイメージを入れ、もう一度 **Install and start** を押す                                                  |
+| 起動スクリプトが、ポート 5678 が使用中なので 5679 を使うと表示する                                    | 別の n8n などが同じポートを使っている                   | そのままでよい。接続コードには新しいポートが入っている                                                                                              |
+| チェックに「Cannot reach the backend」と出る                                                          | バックエンドが動いていない                              | 設定の **Start**、またはサイドパネルの **バックエンドを起動** を押す。起動スクリプトで入れた場合は、Docker を開いてからスクリプトを再実行してもよい |
+| 「This backend is an older version and cannot take the model and keys from settings yet」と出る       | バックエンドがプラグインより古い                        | **Update backend** を押す。または、これまでどおりバックエンドの `.env` にキーを書く                                                                 |
+| チェックに「The backend is running but not ready for requests yet」と出る                             | 起動した直後で、n8n がまだ読み込み中                    | 1 分ほど待ってからもう一度チェックする                                                                                                              |
+| チェックに「The backend rejected this connection code」と出る                                         | `.env` を作り直した、またはコードのコピーが途中で切れた | `./vs-backend.sh code` で表示し直して貼り付ける                                                                                                     |
+| 「The provider rejected the key」と出る                                                               | キーの入力ミス、またはキーが削除されている              | **Model** の **API key**（音声認識なら **Speech-to-text key**）で入れ直す。起動スクリプトで入れた場合は `./vs-backend.sh keys` で入れ直す           |
+| 「The provider account has no balance」や「Payment required」と出る                                   | 残高がない。SiliconFlow は残高が 0 だと無料モデルも断る | サービスの管理画面で少額チャージする                                                                                                                |
+| 「the provider does not list this model」と出る                                                       | `VS_CHAT_MODEL` のモデル名が違う                        | サービスのドキュメントでモデル名を確かめる。動作確認済みの設定は[中国語版ガイド](../INSTALL.md#换模型)の表にある                                    |
+| 「The backend cannot reach …」と出る、YouTube につながらない                                          | ネットワークかプロキシの問題                            | ネットワークを確かめる。プロキシが必要なら `.env` に `VS_HTTP_PROXY` を書く                                                                         |
+| Bilibili の動画のダウンロードで 412 が出る                                                            | 古いダウンローダーが Bilibili に止められた              | バックエンドを新しくする。それでもだめなら **Bilibili login** の **Scan to log in** でログインする                                                  |
+| Bilibili の動画で字幕が使われず、音声認識になる                                                       | ログインしていない、または動画に字幕がない              | **Scan to log in** でログインする。字幕のない動画は音声認識しか使えない                                                                             |
+| 手元のファイルで「must be a supported file name placed directly in the backend uploads folder」と出る | ファイルが `uploads` にない、またはパス付きで書いた     | ファイルをバックエンドの `uploads` に置き、ノートにはファイル名だけを書く                                                                           |
+| ノートに「Error: 模型调用失败」と出る                                                                 | モデルのキー、残高、モデル名のどれかに問題がある        | エラーの後ろの説明（中国語）に従って `.env` を直す                                                                                                  |
+
+### どの手順で失敗したかを n8n で見る
+
+接続コードのアドレス（既定は <http://127.0.0.1:5678>）をブラウザで開きます。初回は n8n のアカウントを作ります（このパソコンのバックエンドにだけ保存されます）。上部の **Executions** で最新の実行を開き、**AI: Write Note** の出力を見てください。モデルやキーのエラーでも、エラーをプラグインに返すため実行は Success と表示されます。
 
 <img src="screenshots/n8n-workflow.jpg" width="860" alt="n8n の Video Summary ワークフロー">
+
+それでも解決しないときは、`./vs-backend.sh logs` の最後の数十行（キーらしき部分は消してから）を添えて [Issue](https://github.com/Rexxall/obsidian-video-summary/issues) を作成してください。設定画面のいちばん下にある **Report a problem** からも報告できます。
