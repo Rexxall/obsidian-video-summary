@@ -15444,9 +15444,10 @@ function applyCliLine(provider, ev, acc) {
     if (event === "result") {
       const u = (k) => num(at(ev, "result", "usage", k));
       acc.usage = { inputTokens: u("input_tokens"), outputTokens: u("output_tokens"), cachedTokens: u("cache_read_tokens") };
-      const ok = at(ev, "result", "status") === "SUCCESS";
+      const status = str(at(ev, "result", "status"));
+      const ok = status === "SUCCESS";
       acc.stop = ok ? "stop" : "error";
-      if (!ok) acc.error = str(at(ev, "result", "error")) ?? "failed";
+      if (!ok) acc.error = str(at(ev, "result", "error")) || (status ? `status ${status}` : "failed");
       const response = str(at(ev, "result", "response"));
       if (ok && response) {
         if (!acc.streamed) return response;
@@ -15521,9 +15522,14 @@ async function completeCli(provider, o, runner, exeOverride, warn, userSignal) {
     if (acc.stop === void 0) {
       throw new AiError(`${provider.name}: ended without a final result`, "bad-response", void 0, void 0, provider.name);
     }
-    if (provider.localAgent === "agy" && !(acc.finalText ?? acc.text).trim()) {
+    if (provider.localAgent === "agy") {
       const msg = stderr.trim().split("\n").slice(-2).join(" ").slice(0, 300);
-      throw new AiError(`${provider.name}: no answer${msg ? ` (${msg})` : ""}`, "bad-response", void 0, msg || void 0, provider.name);
+      if (acc.streamed && !acc.finalText?.trim()) {
+        throw new AiError(`${provider.name}: the answer may be cut off (the final result had no answer)${msg ? ` (${msg})` : ""}`, "bad-response", void 0, msg || void 0, provider.name);
+      }
+      if (!(acc.finalText ?? acc.text).trim()) {
+        throw new AiError(`${provider.name}: no answer${msg ? ` (${msg})` : ""}`, "bad-response", void 0, msg || void 0, provider.name);
+      }
     }
     result = { text: acc.finalText ?? acc.text, usage: acc.usage, stop: acc.stop };
   } finally {
