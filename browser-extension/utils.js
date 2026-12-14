@@ -52,6 +52,8 @@
       (title || 'Untitled Video')
         .replace(/ - YouTube$/, '')
         .replace(/_哔哩哔哩_bilibili$/, '')
+        // The English site, which signed-out visitors abroad are sent to.
+        .replace(/_Bilibili$/, '')
         .replace(/^\(\d+\)\s*/, '')
         .replace(/\s+/g, ' ')
         .trim() || 'Untitled Video'

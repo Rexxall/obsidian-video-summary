@@ -602,7 +602,7 @@ test('when Obsidian does not answer, the capture falls back to the obsidian:// l
   });
   // The test browser has no tab to open the link from: reaching that step is the fallback.
   assert.notEqual(response.results[0].background, true);
-  assert.match(response.results[0].error, /active tab/);
+  assert.match(response.results[0].error, /Switch to a browser tab/);
 });
 
 test('a right-clicked thumbnail sends the video it links to, not the page', async () => {
@@ -728,7 +728,7 @@ test('without a vault name the send waits and goes as soon as the name is saved'
   const sent = await send({ type: 'SEND_PENDING' });
   // The test browser has no tab to open the link from: reaching that step is the send.
   assert.equal(sent.results.length, 1);
-  assert.match(sent.results[0].error, /active tab/);
+  assert.match(sent.results[0].error, /Switch to a browser tab/);
   assert.notEqual(sent.results[0].needsVault, true);
   // That send failed, so the video keeps waiting with what was read, for the next try.
   assert.equal(local.pending_send.items.length, 1);
@@ -1083,4 +1083,141 @@ test('a Bilibili address with a language prefix is still the same video', () => 
   }
   assert.equal(context.bilibiliVideoId('https://www.bilibili.com/en/'), null);
   assert.equal(context.bilibiliVideoId('https://space.bilibili.com/zh/video/'), null);
+});
+
+test('queued videos still reach Obsidian when the front tab cannot be scripted', async () => {
+  for (const front of ['about:blank', 'chrome://newtab/', undefined]) {
+    const updates = [];
+    const { send } = loadBackground({
+      sync: { vaultName: 'V', appendPath: 'Lists/Watch.md', sendInBackground: false },
+      tabs: {
+        query: async () => [{ id: 7, url: front }],
+        update: async (tabId, props) => {
+          updates.push({ tabId, ...props });
+          return {};
+        },
+      },
+      executeScript: async () => {
+        throw new Error('Cannot access a chrome:// URL');
+      },
+    });
+    const items = [{ url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Queued' }];
+    for (const operation of ['create-pending-note', 'process-via-plugin', 'append-link']) {
+      updates.length = 0;
+      const [result] = (await send({ type: 'TRANSFER_ITEMS', items, operation })).results;
+      assert.equal(result.status, 'success', `${front} ${operation}: ${result.error}`);
+      assert.equal(updates.length, 1);
+      assert.equal(updates[0].tabId, 7);
+      assert.match(updates[0].url, /^obsidian:\/\/.*abcdefghijk/);
+    }
+  }
+});
+
+test('a queued video with nowhere to open Obsidian gets a readable error', async () => {
+  const { send } = loadBackground({
+    sync: { vaultName: 'V', sendInBackground: false },
+    tabs: { query: async () => [] },
+  });
+  const [result] = (
+    await send({
+      type: 'TRANSFER_ITEMS',
+      items: [{ url: 'https://www.youtube.com/watch?v=abcdefghijk' }],
+      operation: 'process-via-plugin',
+    })
+  ).results;
+  assert.equal(result.status, 'error');
+  assert.match(result.error, /Switch to a browser tab/);
+});
+
+test('the video page check never falls back to opening the link elsewhere', async () => {
+  const url = 'https://www.youtube.com/watch?v=abcdefghijk';
+  const updates = [];
+  const { send } = loadBackground({
+    sync: { vaultName: 'V', sendInBackground: false },
+    local: {
+      pending_send: {
+        operation: 'process-via-plugin',
+        items: [{ url, sourceTabUrl: url }],
+        at: Date.now(),
+      },
+    },
+    tabs: {
+      query: async () => [{ id: 1, url }],
+      update: async (...args) => updates.push(args),
+    },
+    executeScript: async ({ files }) => (files ? [] : [{ result: false }]),
+  });
+  assert.match((await send({ type: 'SEND_PENDING' })).results[0].error, /video page/i);
+  assert.equal(updates.length, 0);
+});
+
+test('after clicking to another Bilibili video, subtitles are read for the new one', async () => {
+  const source = readFileSync(new URL('background.js', dir), 'utf8');
+  const start = source.indexOf('async function readBilibiliSubtitles');
+  const end = source.indexOf('function bilibiliVideoId');
+  const read = (viewData) => {
+    const asked = [];
+    const context = vm.createContext({
+      URLSearchParams,
+      // The page loaded BVold, then moved to BVnew in place: the state still describes BVold.
+      location: { pathname: '/zh-Hans/video/BV1new11111/', search: '?spm_id_from=333' },
+      window: {
+        __INITIAL_STATE__: {
+          p: 3,
+          videoData: {
+            bvid: 'BV1old11111',
+            cid: 11,
+            pic: '//old/cover.jpg',
+            owner: { name: 'old' },
+            pages: [{ page: 1, cid: 11, duration: 100 }],
+          },
+        },
+      },
+      fetch: async (url) => {
+        asked.push(String(url));
+        if (String(url).includes('/x/web-interface/view')) {
+          if (!viewData) throw new TypeError('Failed to fetch');
+          return { json: async () => ({ code: 0, data: viewData }) };
+        }
+        if (String(url).includes('/x/player/wbi/v2')) {
+          return {
+            json: async () => ({
+              data: { login_mid: 1, subtitle: { subtitles: [{ lan: 'zh', subtitle_url: '//s' }] } },
+            }),
+          };
+        }
+        if (String(url).includes('/x/player/videoshot')) return { json: async () => ({}) };
+        return { json: async () => ({ body: [{ from: 0, to: 5, content: 'new words' }] }) };
+      },
+    });
+    vm.runInContext(`${source.slice(start, end)}; this.read = readBilibiliSubtitles;`, context);
+    return { asked, result: context.read() };
+  };
+
+  const fresh = read({
+    bvid: 'BV1new11111',
+    cid: 77,
+    pic: '//new/cover.jpg',
+    owner: { name: 'new' },
+    pages: [{ page: 1, cid: 77, duration: 60 }],
+  });
+  const result = await fresh.result;
+  assert.equal(result.ok, true);
+  assert.equal(result.author, 'new');
+  assert.equal(result.cover, 'https://new/cover.jpg');
+  assert.equal(result.lengthSeconds, 60);
+  assert.ok(fresh.asked.some((url) => url.includes('view?bvid=BV1new11111')));
+  assert.ok(fresh.asked.some((url) => url.includes('bvid=BV1new11111&cid=77')));
+  assert.ok(fresh.asked.every((url) => !url.includes('BV1old11111') && !url.includes('cid=11')));
+
+  // Without the new video's details nothing is read, rather than the old video's subtitles.
+  const offline = read(null);
+  assert.equal((await offline.result).reason, 'no-player');
+  assert.ok(offline.asked.every((url) => !url.includes('/x/player/')));
+});
+
+test('the English Bilibili site suffix is taken off titles too', () => {
+  const U = loadUtils();
+  assert.equal(U.cleanTitle('[Cover] Cat Addiction PV_Bilibili'), '[Cover] Cat Addiction PV');
+  assert.equal(U.cleanTitle('猫中毒_哔哩哔哩_bilibili'), '猫中毒');
 });

@@ -448,9 +448,31 @@ function youTubeVideoId(url) {
 async function readBilibiliSubtitles(wantStills = false) {
   const started = Date.now();
   const state = window.__INITIAL_STATE__ || {};
-  const video = state.videoData || {};
+  // __INITIAL_STATE__ describes the video the page first loaded. Clicking another video
+  // changes the address without a reload and leaves it on the old one, so the video in the
+  // address is looked up when the two differ.
+  const wanted =
+    (String(location.pathname || '').match(/\/video\/(BV[0-9A-Za-z]+|av\d+)/i) || [])[1] || '';
+  const isWanted = (data) =>
+    !!data &&
+    (/^av/i.test(wanted) ? `av${data.aid}` === wanted.toLowerCase() : data.bvid === wanted);
+  let video = state.videoData || {};
+  const loaded = !wanted || isWanted(video);
+  if (!loaded) {
+    try {
+      const query = /^av/i.test(wanted) ? `aid=${wanted.slice(2)}` : `bvid=${wanted}`;
+      const reply = await fetch(`https://api.bilibili.com/x/web-interface/view?${query}`, {
+        credentials: 'include',
+      });
+      const data = (await reply.json())?.data;
+      video = isWanted(data) ? data : {};
+    } catch {
+      video = {};
+    }
+  }
   const pages = Array.isArray(video.pages) ? video.pages : [];
-  const part = Number(new URLSearchParams(location.search).get('p')) || Number(state.p) || 1;
+  const part =
+    Number(new URLSearchParams(location.search).get('p')) || (loaded && Number(state.p)) || 1;
   const page = pages.find((item) => item.page === part) || pages[0] || {};
   const cid = page.cid || video.cid;
   if (!video.bvid || !cid) return { ok: false, reason: 'no-player' };
@@ -895,9 +917,36 @@ async function openObsidianUri(uri, sourceTabUrl) {
       files: ['vendor/shared.global.js', 'utils.js'],
     });
   }
-  if (!tab?.id) throw new Error('No active tab available for opening Obsidian URI.');
+  const cannotOpen = () =>
+    new Error(
+      t(
+        'errNoTabForObsidian',
+        [],
+        'Could not open Obsidian from this window. Switch to a browser tab and try again.',
+      ),
+    );
+  if (!tab?.id) throw cannotOpen();
+  if (!expected) {
+    // A queued or scanned video does not depend on the page in front. Pages no extension may
+    // script (about:blank, chrome://, the Web Store, PDFs, tabs without activeTab) cannot take
+    // the link click, so hand the link to the tab as a navigation: Chrome passes the
+    // obsidian:// scheme to the app and the page stays where it is.
+    try {
+      if (!(await clickLinkInTab(tab.id, uri, null))) throw new Error('no result');
+    } catch {
+      await chrome.tabs.update(tab.id, { url: uri }).catch(() => {
+        throw cannotOpen();
+      });
+    }
+    return;
+  }
+  if (!(await clickLinkInTab(tab.id, uri, expected))) throw wrongPage();
+}
+
+/** Click a link in the tab's page; false if the page is no longer the expected video. */
+async function clickLinkInTab(tabId, uri, expected) {
   const results = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
+    target: { tabId },
     func: (targetUri, expectedUrl) => {
       // The tab can navigate between query and execution.
       if (
@@ -915,7 +964,7 @@ async function openObsidianUri(uri, sourceTabUrl) {
     },
     args: [uri, expected || null],
   });
-  if (expected && !results[0]?.result) throw wrongPage();
+  return Boolean(results[0]?.result);
 }
 
 function backendHeaders(settings) {

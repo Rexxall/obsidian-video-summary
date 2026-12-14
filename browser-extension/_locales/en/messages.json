@@ -430,6 +430,9 @@
   "errPendingPage": {
     "message": "Return to the original video page and save again to retry."
   },
+  "errNoTabForObsidian": {
+    "message": "Could not open Obsidian from this window. Switch to a browser tab and try again."
+  },
   "errBridgeCode": {
     "message": "The Obsidian pairing code does not match. Copy it again from Video Summary settings in Obsidian."
   },

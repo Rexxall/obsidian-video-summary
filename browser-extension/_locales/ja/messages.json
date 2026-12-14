@@ -430,6 +430,9 @@
   "errPendingPage": {
     "message": "元の動画ページに戻り、もう一度保存して再送してください。"
   },
+  "errNoTabForObsidian": {
+    "message": "このウィンドウから Obsidian を開けませんでした。ブラウザのタブに切り替えてから、もう一度お試しください。"
+  },
   "errBridgeCode": {
     "message": "Obsidian のペアリングコードが一致しません。Obsidian の Video Summary 設定からもう一度コピーしてください。"
   },

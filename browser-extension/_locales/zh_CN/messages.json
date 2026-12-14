@@ -430,6 +430,9 @@
   "errPendingPage": {
     "message": "请回到原视频页，再点保存以补发。"
   },
+  "errNoTabForObsidian": {
+    "message": "无法从这个窗口打开 Obsidian。请切换到一个浏览器标签页后再试。"
+  },
   "errBridgeCode": {
     "message": "Obsidian 配对码不对，请到 Obsidian 的 Video Summary 设置里重新复制。"
   },
