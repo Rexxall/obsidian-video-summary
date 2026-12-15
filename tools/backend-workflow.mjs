@@ -807,6 +807,12 @@ export function applyBackendLayout(workflow) {
       cachedResultName: 'Video Summary 语音转写',
     };
     subflow.parameters.options = { waitForSubWorkflow: true };
+    // A failed transcription (no key, a rejected key, the provider down) answers like a failed
+    // download: 200 with `error`, instead of failing the execution before a response is sent.
+    subflow.onError = 'continueErrorOutput';
+    workflow.connections[name].main[1] = [
+      { node: 'Set: Error Transcript', type: 'main', index: 0 },
+    ];
   }
 
   applyInputRouter(workflow);

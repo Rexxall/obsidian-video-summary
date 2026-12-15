@@ -138,7 +138,8 @@
         940
       ],
       "id": "902a0a5a-dc44-44fd-8255-5fc11f335098",
-      "name": "SubFlow: Transcript"
+      "name": "SubFlow: Transcript",
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -417,7 +418,8 @@
         160
       ],
       "id": "e8e3f0ef-c9f3-46ad-a6e3-cefd7456503e",
-      "name": "SubFlow: Transcript from Local File"
+      "name": "SubFlow: Transcript from Local File",
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -1949,6 +1951,13 @@
             "type": "main",
             "index": 1
           }
+        ],
+        [
+          {
+            "node": "Set: Error Transcript",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -2102,6 +2111,13 @@
             "node": "Merge: Transcript Sources",
             "type": "main",
             "index": 3
+          }
+        ],
+        [
+          {
+            "node": "Set: Error Transcript",
+            "type": "main",
+            "index": 0
           }
         ]
       ]

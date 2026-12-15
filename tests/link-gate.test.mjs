@@ -830,6 +830,33 @@ test('Set: Error Transcript and Respond: Result answer ordinary errors exactly a
   assert.deepEqual(answer([]), { status: 200, body: '[]' });
 });
 
+test('a failed transcription answers 200 with the error instead of failing the execution', () => {
+  const respond = node('Respond: Result').parameters;
+  for (const [name, mergeInput] of [
+    ['SubFlow: Transcript', 3],
+    ['SubFlow: Transcript from Local File', 1],
+  ]) {
+    assert.equal(node(name).onError, 'continueErrorOutput', name);
+    assert.deepEqual(
+      workflow.connections[name].main,
+      [
+        [{ node: 'Merge: Transcript Sources', type: 'main', index: mergeInput }],
+        [{ node: 'Set: Error Transcript', type: 'main', index: 0 }],
+      ],
+      name,
+    );
+  }
+  assert.deepEqual(targets('Set: Error Transcript'), [['Merge: Result']]);
+  const item = setNodeOutput('Set: Error Transcript', {
+    error: 'Authorization failed - please check your credentials',
+  });
+  assert.deepEqual(item, {
+    error: 'Authorization failed - please check your credentials',
+    video_transcript: '',
+  });
+  assert.equal(evaluate(respond.options.responseCode, { items: [item] }), 200);
+});
+
 test('needs_cookies is a 422 only when nothing else came back; a summary keeps the 200 array', () => {
   const wall = setNodeOutput('Set: Error Transcript', {
     error: {
