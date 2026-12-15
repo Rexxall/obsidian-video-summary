@@ -236,7 +236,7 @@ function renderQueue() {
   els.queueCountFull.textContent = String(state.queue.length);
   $('queue-actions').hidden = state.queue.length === 0;
   $('btn-queue-clear').hidden = state.queue.length === 0;
-  $('queue-see-all').hidden = state.queue.length <= 3;
+  $('queue-see-all').hidden = state.queue.length === 0;
   fillQueue(els.queueList, [...state.queue].reverse());
   fillQueue(els.queuePreview, [...state.queue].reverse().slice(0, 3));
 }
