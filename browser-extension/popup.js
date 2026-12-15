@@ -9,6 +9,8 @@ const state = {
   history: [],
   // A send that waits for the vault name: { count } or null.
   pending: null,
+  // Queue entries (by URL) the person unticked in the queue view; everything else goes.
+  queueSkipped: new Set(),
 };
 
 const $ = (id) => document.getElementById(id);
@@ -117,7 +119,7 @@ function selectedBatchItems() {
 }
 
 function selectedQueueItems() {
-  return [...state.queue];
+  return state.queue.filter((item) => !state.queueSkipped.has(item.url));
 }
 
 function currentItem() {
@@ -237,24 +239,64 @@ function renderQueue() {
   $('queue-actions').hidden = state.queue.length === 0;
   $('btn-queue-clear').hidden = state.queue.length === 0;
   $('queue-see-all').hidden = state.queue.length === 0;
-  fillQueue(els.queueList, [...state.queue].reverse());
+  // An entry that left the queue is forgotten, so a link queued again starts ticked.
+  const urls = new Set(state.queue.map((item) => item.url));
+  for (const url of state.queueSkipped) if (!urls.has(url)) state.queueSkipped.delete(url);
+  fillQueue(els.queueList, [...state.queue].reverse(), true);
   fillQueue(els.queuePreview, [...state.queue].reverse().slice(0, 3));
+  renderQueueActions();
+}
+
+/** The queue buttons act on the ticked entries, and say so when some are unticked. */
+function renderQueueActions() {
+  const chosen = selectedQueueItems().length;
+  const all = chosen === state.queue.length;
+  $('btn-queue-quick').textContent = all ? t('sendAll') : t('sendSelected');
+  $('btn-queue-copy').textContent = all ? t('copyAllLinks') : t('copyLinks');
+  $('queue-actions')
+    .querySelectorAll('button')
+    .forEach((button) => {
+      button.disabled = chosen === 0;
+    });
 }
 
 // The queue shortcut as this browser has it (Chrome lets people change or clear it).
 let queueShortcut = '';
 
-function fillQueue(list, items) {
+function fillQueue(list, items, selectable = false) {
   if (items.length === 0) {
     const hint = queueShortcut ? t('queueEmpty', queueShortcut) : t('queueEmptyNoKey');
     list.replaceChildren(element('div', { className: 'empty', textContent: hint }));
     return;
   }
   list.replaceChildren();
+  if (selectable && items.length > 1) {
+    const allRow = document.createElement('div');
+    allRow.className = 'row';
+    const allBox = element('input', { type: 'checkbox', id: 'queue-select-all' });
+    allBox.checked = state.queueSkipped.size === 0;
+    allBox.setAttribute('aria-label', t('selectAll'));
+    allRow.append(allBox, rowText(t('selectAll'), '', false), element('span'));
+    allBox.addEventListener('change', () => {
+      state.queueSkipped = new Set(allBox.checked ? [] : state.queue.map((item) => item.url));
+      renderQueue();
+    });
+    list.appendChild(allRow);
+  }
   items.forEach((item) => {
     const row = document.createElement('div');
-    row.className = 'row';
-    row.classList.add('two');
+    row.className = selectable ? 'row' : 'row two';
+    if (selectable) {
+      const box = element('input', { type: 'checkbox' });
+      box.checked = !state.queueSkipped.has(item.url);
+      box.setAttribute('aria-label', item.title || item.url);
+      box.addEventListener('change', () => {
+        if (box.checked) state.queueSkipped.delete(item.url);
+        else state.queueSkipped.add(item.url);
+        renderQueue();
+      });
+      row.append(box);
+    }
     row.append(
       rowText(
         item.title,

@@ -1499,3 +1499,10 @@ test('the settings page has no Save button and saves on input and change', () =>
   assert.match(popup, /setTimeout\(\(\) => saveSettings\(false\), 400\)/);
   assert.match(popup, /addEventListener\('pagehide'/);
 });
+
+test('the queue view sends only the ticked entries', () => {
+  const popup = readFileSync(new URL('popup.js', dir), 'utf8');
+  assert.match(popup, /state\.queue\.filter\(\(item\) => !state\.queueSkipped\.has\(item\.url\)\)/);
+  assert.match(popup, /all \? t\('sendAll'\) : t\('sendSelected'\)/);
+  assert.match(popup, /button\.disabled = chosen === 0/);
+});
