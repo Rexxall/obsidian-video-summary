@@ -81,7 +81,7 @@
     "message": "Enter your vault name in Settings."
   },
   "pendingVault": {
-    "message": "Enter your vault name and press Save. The video goes right after."
+    "message": "Enter your vault name and press Enter. The video goes right after."
   },
   "errAppendRequired": {
     "message": "Enter the vault name and the list file in Settings."
@@ -289,9 +289,6 @@
   "restTokenPlaceholder": {
     "message": "Stays on this computer"
   },
-  "save": {
-    "message": "Save"
-  },
   "selectAll": {
     "message": "Select all"
   },
@@ -392,7 +389,7 @@
     "message": "Saved."
   },
   "savedNoPermission": {
-    "message": "Saved, but Chrome was not allowed to reach Obsidian or your backend, so sending there will fail. Save again and allow it."
+    "message": "Saved, but Chrome was not allowed to reach Obsidian or your backend, so sending there will fail. Change a setting again and allow it when Chrome asks."
   },
   "copiedText": {
     "message": "Copied: $1"
@@ -425,7 +422,7 @@
     "message": "Send without switching to Obsidian"
   },
   "errBridgePermission": {
-    "message": "Background sending is not allowed yet. Open Settings in this extension and click Save to allow it."
+    "message": "Background sending is not allowed yet. Open Settings in this extension, switch “Send without switching to Obsidian” off and on, and allow it."
   },
   "errNoVideoHere": {
     "message": "This page is not a video. Right-click a video thumbnail and choose Send this video."

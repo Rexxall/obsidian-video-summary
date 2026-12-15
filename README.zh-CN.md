@@ -25,7 +25,7 @@
 1. 在“设置 → 第三方插件 → 浏览”里搜索 **Video Summary**，安装并启用。
 2. 打开“设置 → Video Summary → 连接 → 模型”，选 **服务商**，在 **API 密钥** 里添一把密钥（存进 Obsidian 的钥匙串）。服务商的密钥按用量收费：我们实测 DeepSeek 8 次总结共约 0.4 元人民币（2026-10-29），Gemini 有免费额度。本机的模型不用密钥：在 **本机** 一组里选已登录的 Claude Code、Codex，或用 Antigravity（agy）跑 Gemini；选 Ollama、LM Studio 的，还要在 **模型** 里选或填一个已经下载好的模型。**轻量档** 保持打开。
 3. 在 Chrome、Edge、Brave 等 Chromium 浏览器里装 [Video Summary Capture](https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn)（Firefox、Safari 不支持）。打不开应用商店时，到 [最新 Release](https://github.com/Rexxall/obsidian-video-summary/releases/latest) 的 **Other downloads** 下载 `video-summary-capture-<版本>.zip`，解压，打开 `chrome://extensions`，开 **开发者模式**，点 **加载已解压的扩展程序**，选这个文件夹。
-4. 打开扩展的 **设置**，填 **库名**，点 **保存**（第一次按 ⌘⇧S 会自己打开这一页）。扩展 0.10 及更早的版本还要把 **主按钮** 改成 **在 Obsidian 里总结**。
+4. 打开扩展的 **设置**，填 **库名**，按回车（第一次按 ⌘⇧S 会自己打开这一页）。扩展 0.10 及更早的版本要点 **保存**，还要把 **主按钮** 改成 **在 Obsidian 里总结**。
 5. 在有字幕的 YouTube 或 B 站视频页按 ⌘⇧S（Windows、Linux 是 Ctrl+Shift+S），笔记就写进库里。B 站的 AI 字幕要先在这个浏览器里登录 bilibili.com。
 
 **手里有文稿？** 在命令面板运行“打开视频总结侧栏”，把文稿贴进输入框，点 **开始**。想让笔记保留视频链接，就把链接贴进输入框，文稿贴进 **选项 → 手动文稿**。字幕文件（`.srt`、`.vtt`、`.txt`，MacWhisper、whisper.cpp 或剪映导出的都行）可以直接拖进输入框，时间戳会留在笔记里。侧栏里只贴一个链接，要走后端。

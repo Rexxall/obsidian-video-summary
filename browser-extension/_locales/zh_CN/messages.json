@@ -81,7 +81,7 @@
     "message": "请在设置里填写库名。"
   },
   "pendingVault": {
-    "message": "填上库名，点保存，视频随即发出。"
+    "message": "填上库名，按回车，视频随即发出。"
   },
   "errAppendRequired": {
     "message": "请在设置里填写库名和链接清单文件。"
@@ -289,9 +289,6 @@
   "restTokenPlaceholder": {
     "message": "只存在这台电脑上"
   },
-  "save": {
-    "message": "保存"
-  },
   "selectAll": {
     "message": "全选"
   },
@@ -392,7 +389,7 @@
     "message": "已保存。"
   },
   "savedNoPermission": {
-    "message": "已保存，但没有允许 Chrome 访问 Obsidian 或后端，发送会失败。再保存一次并允许即可。"
+    "message": "已保存，但没有允许 Chrome 访问 Obsidian 或后端，发送会失败。再改一次设置，Chrome 询问时允许即可。"
   },
   "copiedText": {
     "message": "已复制：$1"
@@ -425,7 +422,7 @@
     "message": "后台发送，不切到 Obsidian"
   },
   "errBridgePermission": {
-    "message": "后台发送还没授权。打开本扩展的设置，点“保存”后允许即可。"
+    "message": "后台发送还没授权。打开本扩展的设置，把“后台发送，不切到 Obsidian”关掉再打开，然后允许即可。"
   },
   "errNoVideoHere": {
     "message": "这个页面不是视频。右键视频缩略图，选“发送这个视频”。"

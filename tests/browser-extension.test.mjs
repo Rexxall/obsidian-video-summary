@@ -1441,3 +1441,61 @@ test('the caption reader is told which video is being saved, not only the tab', 
   );
   assert.deepEqual(JSON.parse(JSON.stringify(seen[1])), ['abcdefghijk']);
 });
+
+test('settings save as typed: unfinished fields keep their saved value until the field is left', () => {
+  const U = loadUtils();
+  const current = {
+    ...U.DEFAULT_SETTINGS,
+    obsidianBridge: '',
+    n8nWebhookUrl: 'http://127.0.0.1:5678/webhook/old',
+    n8nToken: 'old-token',
+    obsidianRestPort: 27123,
+  };
+  const form = {
+    vaultName: '  My Vault ',
+    folder: 'Videos',
+    appendPath: '',
+    quickAction: 'queue',
+    sendCaptions: true,
+    obsidianBridge: 'half-typed',
+    sendInBackground: false,
+    backend: 'http://127.0.0.1:99',
+    webhookFormat: 'unified',
+    defaultMode: 'summary',
+    defaultLanguage: 'zh',
+    obsidianRestProtocol: 'https',
+    obsidianRestPort: '0',
+    obsidianRestToken: '',
+  };
+
+  const typing = U.settingsFromForm(form, current);
+  assert.equal(typing.settings.vaultName, 'My Vault');
+  assert.equal(typing.settings.quickAction, 'queue');
+  assert.equal(typing.settings.obsidianBridge, '');
+  assert.equal(typing.settings.n8nWebhookUrl, 'http://127.0.0.1:5678/webhook/old');
+  assert.equal(typing.settings.n8nToken, 'old-token');
+  assert.equal(typing.settings.obsidianRestPort, 27123);
+  assert.equal(typing.backendChanged, false);
+
+  assert.deepEqual({ ...U.settingsFromForm(form, current, { final: true }) }, { error: 'bridge' });
+
+  const left = U.settingsFromForm({ ...form, obsidianBridge: '' }, current, { final: true });
+  assert.equal(left.settings.n8nWebhookUrl, 'http://127.0.0.1:99');
+  assert.equal(left.settings.n8nToken, 'old-token');
+  assert.equal(left.backendChanged, true);
+
+  const empty = U.settingsFromForm({ ...form, obsidianBridge: '', backend: '' }, current, {
+    final: true,
+  });
+  assert.equal(empty.settings.n8nWebhookUrl, 'http://127.0.0.1:5678/webhook/old');
+  assert.equal(empty.backendChanged, false);
+});
+
+test('the settings page has no Save button and saves on input and change', () => {
+  const html = readFileSync(new URL('popup.html', dir), 'utf8');
+  const popup = readFileSync(new URL('popup.js', dir), 'utf8');
+  assert.doesNotMatch(html, /btn-save-settings/);
+  assert.match(popup, /addEventListener\('change', \(\) => saveSettings\(true\)\)/);
+  assert.match(popup, /setTimeout\(\(\) => saveSettings\(false\), 400\)/);
+  assert.match(popup, /addEventListener\('pagehide'/);
+});

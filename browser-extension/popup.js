@@ -333,16 +333,22 @@ function renderSettings() {
   els.settings.sendCaptions.checked = s.sendCaptions !== false;
   els.settings.obsidianBridge.value = s.obsidianBridge || '';
   els.settings.sendInBackground.checked = s.sendInBackground === true;
-  els.settings.n8nWebhookUrl.value = '';
-  els.settings.n8nWebhookUrl.placeholder = s.n8nToken
-    ? t('backendSaved', s.n8nWebhookUrl)
-    : t('backendPlaceholder');
+  renderBackendField();
   els.settings.webhookFormat.value = s.webhookFormat || 'unified';
   els.settings.defaultMode.value = s.defaultMode || 'summary';
   els.settings.defaultLanguage.value = s.defaultLanguage || 'zh';
   els.settings.obsidianRestProtocol.value = s.obsidianRestProtocol || 'https';
   els.settings.obsidianRestPort.value = s.obsidianRestPort || 27123;
   els.settings.obsidianRestToken.value = s.obsidianRestToken || '';
+}
+
+/** The backend field shows what is saved as its placeholder and starts empty. */
+function renderBackendField() {
+  const s = state.settings;
+  els.settings.n8nWebhookUrl.value = '';
+  els.settings.n8nWebhookUrl.placeholder = s.n8nToken
+    ? t('backendSaved', s.n8nWebhookUrl)
+    : t('backendPlaceholder');
 }
 
 function renderAll() {
@@ -463,15 +469,6 @@ async function copyItems(items) {
   setStatus(t('copiedN', items.length), 'success');
 }
 
-/** The connection code sets address and token; a plain URL changes only the address. */
-function backendFromInput(raw) {
-  const text = raw.trim();
-  if (!text) return {};
-  const code = U.parseConnectionCode(text);
-  if (code) return { n8nWebhookUrl: code.url, n8nToken: code.token };
-  return { n8nWebhookUrl: text };
-}
-
 const LOGIN_SITES = {
   bilibili: { origin: 'https://*.bilibili.com/*', name: 'B 站 / Bilibili' },
   x: { origin: 'https://*.x.com/*', name: 'X' },
@@ -503,41 +500,67 @@ async function syncLogin(platform) {
   );
 }
 
-async function saveSettings() {
-  const bridgeCode = els.settings.obsidianBridge.value.trim();
-  if (bridgeCode && !U.parseBridgeCode(bridgeCode)) {
+function settingsForm() {
+  const f = els.settings;
+  return {
+    vaultName: f.vault.value,
+    folder: f.folder.value,
+    appendPath: f.appendPath.value,
+    quickAction: f.quickAction.value,
+    sendCaptions: f.sendCaptions.checked,
+    obsidianBridge: f.obsidianBridge.value,
+    sendInBackground: f.sendInBackground.checked,
+    backend: f.n8nWebhookUrl.value,
+    webhookFormat: f.webhookFormat.value,
+    defaultMode: f.defaultMode.value,
+    defaultLanguage: f.defaultLanguage.value,
+    obsidianRestProtocol: f.obsidianRestProtocol.value,
+    obsidianRestPort: f.obsidianRestPort.value,
+    obsidianRestToken: f.obsidianRestToken.value,
+  };
+}
+
+// Settings save as they are changed; there is no Save button. Saves run one after another.
+let settingsSaving = Promise.resolve();
+let settingsTimer = 0;
+
+/**
+ * Stores the form. `final` is false while a text field is still being typed in (see
+ * settingsFromForm) and true once a field is left or a switch or menu changes: only then are
+ * the fields tidied, Chrome asked for site access, and a waiting video sent.
+ */
+function saveSettings(final) {
+  clearTimeout(settingsTimer);
+  settingsTimer = 0;
+  settingsSaving = settingsSaving
+    .then(() => storeSettings(final))
+    .catch((error) => setStatus(error.message, 'error'));
+  return settingsSaving;
+}
+
+async function storeSettings(final) {
+  const read = U.settingsFromForm(settingsForm(), state.settings, { final });
+  if (read.error) {
     setStatus(t('errBridgeFormat'), 'error');
     return;
   }
-  const settings = {
-    vaultName: els.settings.vault.value.trim(),
-    folder: els.settings.folder.value.trim(),
-    appendPath: els.settings.appendPath.value.trim(),
-    quickAction: els.settings.quickAction.value,
-    sendCaptions: els.settings.sendCaptions.checked,
-    obsidianBridge: els.settings.obsidianBridge.value.trim(),
-    sendInBackground: els.settings.sendInBackground.checked,
-    n8nWebhookUrl: state.settings.n8nWebhookUrl,
-    n8nToken: state.settings.n8nToken || '',
-    ...backendFromInput(els.settings.n8nWebhookUrl.value),
-    webhookFormat: els.settings.webhookFormat.value,
-    defaultMode: els.settings.defaultMode.value,
-    defaultLanguage: els.settings.defaultLanguage.value,
-    obsidianRestProtocol: els.settings.obsidianRestProtocol.value,
-    obsidianRestPort: Number(els.settings.obsidianRestPort.value || 27123),
-    obsidianRestToken: els.settings.obsidianRestToken.value.trim(),
-  };
-  // Nothing is granted at install, this computer included: ask for the sites these settings
-  // send to now, while the click still counts as the person's action.
-  const origins = U.neededOrigins(settings);
-  const allowed = origins.length ? await chrome.permissions.request({ origins }) : true;
-  const response = await send('SAVE_SETTINGS', { settings });
+  const response = await send('SAVE_SETTINGS', { settings: read.settings });
   state.settings = response.settings;
-  renderSettings();
+  els.quickButton.textContent = quickButtonLabel(state.settings.quickAction);
+  if (read.backendChanged) renderBackendField();
+  let allowed = true;
+  if (final) {
+    // Nothing is granted at install, this computer included: ask for the sites these settings
+    // send to once the field is left, while the click or key still counts as the person's action.
+    const origins = U.neededOrigins(state.settings);
+    if (origins.length && !(await chrome.permissions.contains({ origins }))) {
+      allowed = await chrome.permissions.request({ origins }).catch(() => false);
+    }
+  }
   setStatus(allowed ? t('saved') : t('savedNoPermission'), allowed ? 'success' : 'error');
-  // The video that was waiting for the vault name goes now.
-  if (state.pending && state.settings.vaultName) {
-    // Cleared first so a second click on Save does not send it twice.
+  // The video that was waiting for the vault name goes once the name is finished.
+  if (final && state.pending && state.settings.vaultName) {
+    // Cleared first so a second change does not send it twice.
     state.pending = null;
     const sent = await send('SEND_PENDING');
     await refreshState();
@@ -617,7 +640,21 @@ function bindEvents() {
     await refreshState();
     setStatus(t('historyCleared'), 'success');
   });
-  $('btn-save-settings').addEventListener('click', saveSettings);
+  for (const field of Object.values(els.settings)) {
+    // Leaving a field, Enter, a switch or a menu: the value is finished.
+    field.addEventListener('change', () => saveSettings(true));
+    // Typing: kept after a short pause, so closing the popup mid-way loses nothing.
+    if (field.tagName === 'INPUT' && field.type !== 'checkbox') {
+      field.addEventListener('input', () => {
+        clearTimeout(settingsTimer);
+        settingsTimer = setTimeout(() => saveSettings(false), 400);
+      });
+    }
+  }
+  // The popup closes as soon as the person clicks elsewhere: keep what was typed last.
+  window.addEventListener('pagehide', () => {
+    if (settingsTimer) saveSettings(false);
+  });
   for (const platform of Object.keys(LOGIN_SITES)) {
     $(`btn-sync-${platform}`).addEventListener('click', () =>
       syncLogin(platform).catch((error) => setStatus(error.message, 'error')),

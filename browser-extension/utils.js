@@ -358,6 +358,46 @@
     return [...origins];
   }
 
+  /**
+   * The settings a filled-in form stands for. Settings save as they are typed, so a field can be
+   * half written: with `final` false (still typing) a pairing code, backend address or port that
+   * is not complete yet keeps its saved value. With `final` true (the field was left) the form is
+   * taken as it is, and a pairing code that does not parse gives `{ error: 'bridge' }`.
+   */
+  function settingsFromForm(form, current, { final = false } = {}) {
+    const bridge = String(form.obsidianBridge || '').trim();
+    const bridgeOk = !bridge || Boolean(parseBridgeCode(bridge));
+    if (final && !bridgeOk) return { error: 'bridge' };
+    const backendText = String(form.backend || '').trim();
+    const code = parseConnectionCode(backendText);
+    let backend = {};
+    if (code) backend = { n8nWebhookUrl: code.url, n8nToken: code.token };
+    else if (final && backendText) backend = { n8nWebhookUrl: backendText };
+    const port = Number(form.obsidianRestPort || 27123);
+    const portOk = Number.isInteger(port) && port >= 1 && port <= 65535;
+    return {
+      settings: {
+        vaultName: String(form.vaultName || '').trim(),
+        folder: String(form.folder || '').trim(),
+        appendPath: String(form.appendPath || '').trim(),
+        quickAction: form.quickAction,
+        sendCaptions: form.sendCaptions === true,
+        obsidianBridge: bridgeOk ? bridge : current.obsidianBridge || '',
+        sendInBackground: form.sendInBackground === true,
+        n8nWebhookUrl: current.n8nWebhookUrl,
+        n8nToken: current.n8nToken || '',
+        ...backend,
+        webhookFormat: form.webhookFormat,
+        defaultMode: form.defaultMode,
+        defaultLanguage: form.defaultLanguage,
+        obsidianRestProtocol: form.obsidianRestProtocol,
+        obsidianRestPort: portOk ? port : current.obsidianRestPort || 27123,
+        obsidianRestToken: String(form.obsidianRestToken || '').trim(),
+      },
+      backendChanged: 'n8nWebhookUrl' in backend,
+    };
+  }
+
   function parseConnectionCode(raw) {
     const text = String(raw || '').trim();
     let parsed;
@@ -428,6 +468,7 @@
     parseConnectionCode,
     pluginCaptureParams,
     sanitizeFilename,
+    settingsFromForm,
     stripTimestamp,
   };
 })(typeof self !== 'undefined' ? self : window);
