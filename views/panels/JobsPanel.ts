@@ -256,7 +256,8 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
     label:
       modelWaitLabel(job, ctx) ??
       (job.state === 'queued'
-        ? ctx.plugin.jobs.isHeld()
+        ? // A light-tier job never waits for the backend, only for a free slot.
+          ctx.plugin.jobs.isHeld() && !job.lite
           ? tr('等待后端', 'Waiting for backend', 'バックエンド待ち')
           : tr('排队中', 'Queued', '待機中')
         : job.stageLabel || tr('处理中', 'Processing', '処理中')),

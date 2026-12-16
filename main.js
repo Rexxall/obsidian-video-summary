@@ -20185,7 +20185,10 @@ function renderActiveJob(container, ctx, job) {
   if (!job.useCache) sub.createSpan({ text: tr("\u8DF3\u8FC7\u7F13\u5B58", "Skip cache", "\u30AD\u30E3\u30C3\u30B7\u30E5\u306A\u3057") });
   const side = body.createDiv({ cls: "vs-job-side" });
   statusPill(side, job.state === "queued" ? "queued" : "running", {
-    label: modelWaitLabel(job, ctx) ?? (job.state === "queued" ? ctx.plugin.jobs.isHeld() ? tr("\u7B49\u5F85\u540E\u7AEF", "Waiting for backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u5F85\u3061") : tr("\u6392\u961F\u4E2D", "Queued", "\u5F85\u6A5F\u4E2D") : job.stageLabel || tr("\u5904\u7406\u4E2D", "Processing", "\u51E6\u7406\u4E2D")),
+    label: modelWaitLabel(job, ctx) ?? (job.state === "queued" ? (
+      // A light-tier job never waits for the backend, only for a free slot.
+      ctx.plugin.jobs.isHeld() && !job.lite ? tr("\u7B49\u5F85\u540E\u7AEF", "Waiting for backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u5F85\u3061") : tr("\u6392\u961F\u4E2D", "Queued", "\u5F85\u6A5F\u4E2D")
+    ) : job.stageLabel || tr("\u5904\u7406\u4E2D", "Processing", "\u51E6\u7406\u4E2D")),
     title: job.stageLabel || job.lite || job.waitsForModel ? void 0 : tr(
       "\u8BE5\u540E\u7AEF\u4E0D\u4E0A\u62A5\u5904\u7406\u9636\u6BB5\uFF0C\u4EC5\u663E\u793A\u8BA1\u65F6",
       "This backend does not report stages; only the timer is shown",
