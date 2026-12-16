@@ -464,12 +464,33 @@ async function transferItems(items, operation) {
     return;
   }
   if (document.body.classList.contains('busy')) return;
+  // Asked inside the click: videos sent without their captions get them read from their own
+  // page in a background tab, which needs access to that site.
+  const access = captionAccess(items, operation);
   document.body.classList.add('busy');
   try {
+    await access;
     await sendItems(items, operation);
   } finally {
     document.body.classList.remove('busy');
   }
+}
+
+const CAPTION_SENDS = ['create-pending-note', 'process-via-plugin', 'create-pending-rest'];
+
+function captionAccess(items, operation) {
+  if (state.settings.sendCaptions === false || !CAPTION_SENDS.includes(operation)) {
+    return Promise.resolve(false);
+  }
+  const origins = new Set();
+  for (const item of items) {
+    if (item.transcript) continue;
+    const platform = U.detectPlatform(item.url || '');
+    if (platform === 'youtube') origins.add('https://www.youtube.com/*');
+    if (platform === 'bilibili') origins.add('https://www.bilibili.com/*');
+  }
+  if (!origins.size) return Promise.resolve(false);
+  return chrome.permissions.request({ origins: [...origins] }).catch(() => false);
 }
 
 async function sendItems(items, operation) {

@@ -684,6 +684,79 @@ test('captions of a right-clicked video are read in a muted background tab that 
   assert.equal(calls.length, 0);
 });
 
+test('a queued video sent without captions has them read in a background tab first', async () => {
+  const json3 = JSON.stringify({
+    events: [{ tStartMs: 0, dDurationMs: 2000, segs: [{ utf8: 'stay hungry' }] }],
+  });
+  const opened = [];
+  const loaded = loadBackground({
+    sync: { vaultName: 'V' },
+    tabs: {
+      create: async (spec) => (opened.push(spec.url), { id: 9, url: spec.url }),
+      update: async () => ({}),
+      get: async (id) => ({ id, status: 'complete' }),
+      remove: async () => {},
+      query: async () => [],
+    },
+    executeScript: async () => [{ result: { ok: true, json3, lang: 'en', kind: 'asr' } }],
+  });
+  const url = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc';
+  // Access granted in the popup: the captions are read and travel with the link.
+  loaded.context.chrome.permissions = { contains: async () => true };
+  const sent = [];
+  loaded.context.transferOne = async (item) => (sent.push(item), { status: 'success' });
+  await loaded.send({
+    type: 'TRANSFER_ITEMS',
+    items: [{ url, title: 'Queued' }],
+    operation: 'create-pending-note',
+  });
+  assert.deepEqual(opened, [url]);
+  assert.match(sent[0].transcript, /stay hungry/);
+  // Not granted: nothing is opened and the link goes on its own, as before.
+  opened.length = 0;
+  sent.length = 0;
+  loaded.context.chrome.permissions = { contains: async () => false };
+  await loaded.send({
+    type: 'TRANSFER_ITEMS',
+    items: [{ url, title: 'Queued' }],
+    operation: 'create-pending-note',
+  });
+  assert.deepEqual(opened, []);
+  assert.ok(!sent[0].transcript);
+  // A video that already has its captions, or a list-file append, never opens a tab.
+  loaded.context.chrome.permissions = { contains: async () => true };
+  await loaded.send({
+    type: 'TRANSFER_ITEMS',
+    items: [{ url, title: 'Queued', transcript: 'kept' }],
+    operation: 'create-pending-note',
+  });
+  await loaded.send({ type: 'TRANSFER_ITEMS', items: [{ url }], operation: 'append-link' });
+  assert.deepEqual(opened, []);
+});
+
+test('a video queued on its own page keeps its captions', async () => {
+  const json3 = JSON.stringify({
+    events: [{ tStartMs: 0, dDurationMs: 2000, segs: [{ utf8: 'stay hungry' }] }],
+  });
+  const url = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc';
+  const { send, local } = loadBackground({
+    tabs: {
+      query: async () => [{ id: 3, url, title: 'Talk' }],
+      create: async () => ({}),
+      update: async () => ({}),
+    },
+    executeScript: async () => [{ result: { ok: true, json3, lang: 'en', kind: 'asr' } }],
+  });
+  await send({ type: 'QUEUE_ADD_MANY', items: [{ url, title: 'Talk', source: 'current-tab' }] });
+  assert.match(local.video_queue[0].transcript, /stay hungry/);
+  // A link queued from elsewhere is kept as a link; its captions are read when it is sent.
+  await send({
+    type: 'QUEUE_ADD_MANY',
+    items: [{ url: 'https://www.youtube.com/watch?v=abcdefghijk', source: 'page-scan' }],
+  });
+  assert.equal(local.video_queue[1].transcript, '');
+});
+
 test('a fresh install summarizes with the main button; an update keeps the old default', async () => {
   const fresh = loadBackground();
   await fresh.listeners.installed({ reason: 'install' });

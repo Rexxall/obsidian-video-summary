@@ -101,7 +101,13 @@ async function addToQueue(rawItem) {
   );
   if (!existing) {
     queue.push({ ...item, queuedAt: Date.now() });
-    await setQueue(queue);
+    try {
+      await setQueue(queue);
+    } catch {
+      // Storage full: the link is kept without its captions, which are read again when sent.
+      queue[queue.length - 1] = { ...queue[queue.length - 1], transcript: '' };
+      await setQueue(queue);
+    }
   }
   return { added: !existing, count: queue.length, item };
 }
@@ -1282,6 +1288,23 @@ async function transferMany(items, operation, sourceTabUrl, open = {}) {
             item = { ...item, transcript: captions.transcript, ...captions.video };
           }
         }
+      } else if (
+        settings.sendCaptions !== false &&
+        CAPTION_OPERATIONS.includes(operation) &&
+        !item?.transcript &&
+        captionOrigin(item?.url)
+      ) {
+        // A queued or listed video that is not open: its captions are read in a background
+        // tab, so the light tier can take it and it does not wait for a backend. Without
+        // captions (or access to the site) the link goes on its own, as before.
+        const captions = await captionsInBackgroundTab(
+          item.url,
+          settings,
+          hasCaptionAccess(item.url),
+        );
+        if (captions.transcript) {
+          item = { ...item, transcript: captions.transcript, ...captions.video };
+        }
       }
       const result = await transferOne(item, operation, settings, sourceTabUrl, open);
       if (result.status === 'success') await forgetPending(item?.url);
@@ -1516,17 +1539,47 @@ function safeHost(url) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The site whose pages carry this video's captions, or '' for a link that has none to read. */
+function captionOrigin(link) {
+  if (!link || !(youTubeVideoId(link) || bilibiliVideoId(link))) return '';
+  return /bilibili\.com/i.test(safeHost(link))
+    ? 'https://www.bilibili.com/*'
+    : 'https://www.youtube.com/*';
+}
+
+/** Access to that site was granted earlier (in the popup, when the send was clicked). */
+async function hasCaptionAccess(link) {
+  const origin = captionOrigin(link);
+  if (!origin || !chrome.permissions?.contains) return false;
+  try {
+    return await chrome.permissions.contains({ origins: [origin] });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Captions read on the video's own page, for a video queued there: kept with the link so the
+ * light tier can summarize it later without a backend. Nothing changes when there are none.
+ */
+async function withPageCaptions(item, tab, settings) {
+  if (settings.sendCaptions === false || item.transcript || !tab?.id) return item;
+  const plain = (url) => U.cleanVideoUrl(url || '', { keepTimestamp: false });
+  if (plain(tab.url) !== plain(item.url)) return item;
+  const captions = await getPageTranscript(tab, settings, item.url);
+  return captions.transcript
+    ? { ...item, transcript: captions.transcript, ...captions.video }
+    : item;
+}
+
 /**
  * Asks for access to the site a right-clicked video link is on, so its captions can be read in
  * a background tab. Called first thing in the click handler: Chrome shows the question only
  * while the click still counts as the person's action. Already granted: answers true at once.
  */
 function linkAccess(info) {
-  const link = info?.linkUrl || '';
-  if (!link || !(youTubeVideoId(link) || bilibiliVideoId(link))) return Promise.resolve(false);
-  const origin = /bilibili\.com/i.test(safeHost(link))
-    ? 'https://www.bilibili.com/*'
-    : 'https://www.youtube.com/*';
+  const origin = captionOrigin(info?.linkUrl || '');
+  if (!origin) return Promise.resolve(false);
   try {
     return chrome.permissions.request({ origins: [origin] }).catch(() => false);
   } catch {
@@ -1589,7 +1642,8 @@ async function runQuickAction(tab, info, access = Promise.resolve(false)) {
     }
   }
   const wantCaptions =
-    settings.sendCaptions !== false && CAPTION_OPERATIONS.includes(settings.quickAction);
+    settings.sendCaptions !== false &&
+    (CAPTION_OPERATIONS.includes(settings.quickAction) || settings.quickAction === 'queue');
   if (wantCaptions && linked) {
     await showToast(tab.id, t('toastReadingCaptions', [], 'Reading the captions…'));
     const captions = await captionsInBackgroundTab(linked.url, settings, access);
@@ -1718,7 +1772,7 @@ chrome.commands.onCommand.addListener((command, pressedOn) => {
       await showToast(tab.id, t('toastAppended', [], 'Appended to your list'));
     } else if (command === 'queue_current_video') {
       const capture = await getCurrentTabCapture(tab);
-      const result = await addToQueue(capture);
+      const result = await addToQueue(await withPageCaptions(capture, tab, await getSettings()));
       await localSet({ target_tab: 'queue' });
       await showToast(tab.id, queuedToast(result));
       chrome.action.openPopup().catch(() => {});
@@ -1791,7 +1845,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return;
       case 'QUEUE_ADD_MANY': {
         const results = [];
-        for (const item of message.items || []) results.push(await addToQueue(item));
+        const settings = await getSettings();
+        const tab = await getCurrentTab();
+        for (const item of message.items || []) {
+          // The video open in front keeps its captions; others are read when they are sent.
+          const withCaptions =
+            item?.source === 'current-tab' ? await withPageCaptions(item, tab, settings) : item;
+          results.push(await addToQueue(withCaptions));
+        }
         sendResponse({ ok: true, results, queue: await getQueue() });
         return;
       }
