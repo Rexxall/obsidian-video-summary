@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 2.18.0
 
 - **A link the backend turns down says why and what to do,** in Chinese, English or Japanese, instead of "HTTP 422" and a piece of the reply: a site or page it does not take (with the site's name, or a request for the video's own page), a link in a form it cannot use, a short link that no longer opens (copy the full link from the address bar), a video that needs a sign-in (Bilibili: **Scan to log in** in settings; Douyin and X: the browser extension's sync; YouTube, TikTok and Xiaohongshu: a cookies file in the backend's cookies folder), or a request with neither a link nor a transcript. This needs a backend workflow that sends reason codes; with an older one, messages are as before.
 - **A summary or transcript is no longer thrown away because the backend could not read the video details.** When the reply holds one summary (or, for transcript-only, one transcript) and the only failure is the backend's "could not read the video details" step, the note is written and a notice says the title, author or length may be missing. Such a result is not cached, and an older cached result for the same video is dropped, so the next run asks the backend again. Any other failure in the reply (a download, the model, a sign-in wall, or anything the plugin cannot tell apart) still fails the whole job, as before; this now also holds when the reply wraps its result in `data`, `result`, `output` or `response`.
