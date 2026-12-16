@@ -271,6 +271,8 @@ void test('a light-tier result has the note, the timed transcript and segments t
           review_state: 'supported',
         },
       ],
+      // A reply cannot name what wrote the note.
+      artifact: { backend: 'n8n', model: 'someone-else' },
     };
     return JSON.stringify(reply);
   });

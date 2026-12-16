@@ -17579,6 +17579,7 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
       video_segments: payload.video_segments,
       timing_quality: timing
     });
+    delete payload.artifact;
     if (selfTest && json.learning !== void 0) {
       payload.learning = keepGroundedQuestions(json.learning, segments);
     }

@@ -1210,6 +1210,8 @@ async function transferOne(rawItem, operation, settings, sourceTabUrl, open = {}
         ? U.buildLegacyBridgePayload(item, settings, actionForPayload)
         : U.buildUnifiedPayload(item, settings, actionForPayload);
     const response = await postJson(settings.n8nWebhookUrl, payload, backendHeaders(settings));
+    const failed = U.backendError(response);
+    if (failed) throw new Error(failed);
     await addHistory({ operation, title: item.title, url: item.url, status: 'success' });
     return { operation, status: 'success', title: item.title, response };
   }

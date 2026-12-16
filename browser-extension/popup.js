@@ -574,13 +574,24 @@ let settingsTimer = 0;
 function saveSettings(final) {
   clearTimeout(settingsTimer);
   settingsTimer = 0;
+  // Asked for right here, inside the click or key press: Chrome refuses the request once the
+  // person's action has gone stale, which waiting for an earlier save could cause.
+  const access = final ? requestAccess() : null;
   settingsSaving = settingsSaving
-    .then(() => storeSettings(final))
+    .then(() => storeSettings(final, access))
     .catch((error) => setStatus(error.message, 'error'));
   return settingsSaving;
 }
 
-async function storeSettings(final) {
+/** Ask for the sites the form's settings send to. Already granted ones resolve without a prompt. */
+function requestAccess() {
+  const read = U.settingsFromForm(settingsForm(), state.settings, { final: true });
+  const origins = read.error ? [] : U.neededOrigins(read.settings);
+  if (!origins.length) return Promise.resolve(true);
+  return chrome.permissions.request({ origins }).catch(() => false);
+}
+
+async function storeSettings(final, access) {
   const read = U.settingsFromForm(settingsForm(), state.settings, { final });
   if (read.error) {
     setStatus(t('errBridgeFormat'), 'error');
@@ -590,15 +601,8 @@ async function storeSettings(final) {
   state.settings = response.settings;
   els.quickButton.textContent = quickButtonLabel(state.settings.quickAction);
   if (read.backendChanged) renderBackendField();
-  let allowed = true;
-  if (final) {
-    // Nothing is granted at install, this computer included: ask for the sites these settings
-    // send to once the field is left, while the click or key still counts as the person's action.
-    const origins = U.neededOrigins(state.settings);
-    if (origins.length && !(await chrome.permissions.contains({ origins }))) {
-      allowed = await chrome.permissions.request({ origins }).catch(() => false);
-    }
-  }
+  // Nothing is granted at install, this computer included (see requestAccess).
+  const allowed = access ? await access : true;
   setStatus(allowed ? t('saved') : t('savedNoPermission'), allowed ? 'success' : 'error');
   // The video that was waiting for the vault name goes once the name is finished.
   if (final && state.pending && state.settings.vaultName) {
@@ -695,7 +699,16 @@ function bindEvents() {
   }
   // The popup closes as soon as the person clicks elsewhere: keep what was typed last.
   window.addEventListener('pagehide', () => {
-    if (settingsTimer) saveSettings(false);
+    if (!settingsTimer) return;
+    clearTimeout(settingsTimer);
+    settingsTimer = 0;
+    // Sent at once, not behind a save still in flight: the popup is gone before that returns.
+    const read = U.settingsFromForm(settingsForm(), state.settings);
+    if (read.error) return;
+    chrome.runtime.sendMessage(
+      { type: 'SAVE_SETTINGS', settings: read.settings },
+      () => void chrome.runtime.lastError,
+    );
   });
   for (const platform of Object.keys(LOGIN_SITES)) {
     $(`btn-sync-${platform}`).addEventListener('click', () =>

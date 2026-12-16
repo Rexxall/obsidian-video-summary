@@ -236,6 +236,8 @@ export async function runLiteJob(
       video_segments: payload.video_segments,
       timing_quality: timing,
     });
+    // What wrote the note is recorded from this run, never from a field in the model's reply.
+    delete payload.artifact;
     if (selfTest && json.learning !== undefined) {
       payload.learning = keepGroundedQuestions(json.learning, segments);
     }

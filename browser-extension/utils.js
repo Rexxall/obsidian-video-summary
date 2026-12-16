@@ -359,6 +359,16 @@
   }
 
   /**
+   * The backend answers 200 with an `error` when a step such as transcription failed: that is
+   * a failed send, not a sent video. Returns the message, or '' when the answer is a result.
+   */
+  function backendError(body) {
+    const item = Array.isArray(body) ? body[0] : body;
+    const error = item && typeof item === 'object' ? item.error : '';
+    return typeof error === 'string' ? error.trim() : '';
+  }
+
+  /**
    * The settings a filled-in form stands for. Settings save as they are typed, so a field can be
    * half written: with `final` false (still typing) a pairing code, backend address or port that
    * is not complete yet keeps its saved value. With `final` true (the field was left) the form is
@@ -382,7 +392,8 @@
         appendPath: String(form.appendPath || '').trim(),
         quickAction: form.quickAction,
         sendCaptions: form.sendCaptions === true,
-        obsidianBridge: bridgeOk ? bridge : current.obsidianBridge || '',
+        // Emptied while typing is a code being replaced: it is only removed once the field is left.
+        obsidianBridge: bridgeOk && (bridge || final) ? bridge : current.obsidianBridge || '',
         sendInBackground: form.sendInBackground === true,
         n8nWebhookUrl: current.n8nWebhookUrl,
         n8nToken: current.n8nToken || '',
@@ -463,6 +474,7 @@
     formatTimestamp,
     isVideoUrl,
     backendOriginPattern,
+    backendError,
     neededOrigins,
     parseBridgeCode,
     parseConnectionCode,

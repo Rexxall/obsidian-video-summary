@@ -1491,6 +1491,27 @@ test('settings save as typed: unfinished fields keep their saved value until the
   assert.equal(empty.backendChanged, false);
 });
 
+test('a pairing code emptied while typing stays saved until the field is left', () => {
+  const U = loadUtils();
+  const current = { obsidianBridge: 'saved-code', n8nWebhookUrl: '', n8nToken: '' };
+  const form = { obsidianBridge: '', backend: '' };
+  assert.equal(U.settingsFromForm(form, current).settings.obsidianBridge, 'saved-code');
+  assert.equal(U.settingsFromForm(form, current, { final: true }).settings.obsidianBridge, '');
+});
+
+test('a 200 answer that carries an error is a failed send', () => {
+  const U = loadUtils();
+  assert.equal(
+    U.backendError({ error: ' Authorization failed ', video_transcript: '' }),
+    'Authorization failed',
+  );
+  assert.equal(U.backendError([{ error: 'yt-dlp failed' }]), 'yt-dlp failed');
+  assert.equal(U.backendError({ note: 'ok', error: '' }), '');
+  assert.equal(U.backendError({ note: 'ok' }), '');
+  assert.equal(U.backendError('accepted'), '');
+  assert.equal(U.backendError(null), '');
+});
+
 test('the settings page has no Save button and saves on input and change', () => {
   const html = readFileSync(new URL('popup.html', dir), 'utf8');
   const popup = readFileSync(new URL('popup.js', dir), 'utf8');
