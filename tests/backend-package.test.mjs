@@ -114,6 +114,11 @@ test('filled workflows carry models and URLs but never keys', () => {
   const filled = fillWorkflow(mainWorkflow(), config);
   const model = filled.nodes.find((node) => node.name === 'Model: Chat');
   assert.equal(model.parameters.model.value, 'deepseek-ai/DeepSeek-V4.1-Flash');
+  const summary = filled.nodes.find((node) => node.name === 'Set: Summary');
+  const artifact = summary.parameters.assignments.assignments.find(
+    (item) => item.name === 'artifact',
+  );
+  assert.match(artifact.value, /backend: 'n8n', model: 'deepseek-ai\/DeepSeek-V4\.1-Flash'/);
   const health = filled.nodes.find((node) => node.name === 'Health: Chat Models');
   assert.equal(health.parameters.url, 'https://api.siliconflow.cn/v1/models');
   const speech = fillWorkflow(buildSpeechWorkflow(), config).nodes.find(

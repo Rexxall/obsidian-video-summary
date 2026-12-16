@@ -79,7 +79,10 @@ export interface SubmitOptions {
   fromCapture?: boolean;
 }
 
-type ArtifactJobContext = Pick<Job, 'title' | 'input' | 'notePath' | 'platform' | 'noteCtime'>;
+type ArtifactJobContext = Pick<
+  Job,
+  'title' | 'input' | 'notePath' | 'platform' | 'noteCtime' | 'lite'
+>;
 
 class JobCancelledError extends Error {
   constructor() {
@@ -1348,8 +1351,10 @@ export class JobService {
           artifact_id: artifactId,
           source_url: source.url,
           source_hash: sourceHash,
-          backend: 'n8n' as const,
-          model: this.plugin.settings.aiModel,
+          // What actually wrote the note: the light tier and its model, or the backend and the
+          // model it reports. The setting is only a fallback for backends that report nothing.
+          backend: result.artifact?.backend || (job.lite ? 'lite' : 'n8n'),
+          model: result.artifact?.model || (job.lite ? undefined : this.plugin.settings.aiModel),
           prompt_profile: contentRouting.prompt_profile.id,
           prompt_version: result.artifact?.prompt_version || 'video-knowledge-v3',
           processing_depth:

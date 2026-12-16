@@ -393,3 +393,28 @@ void test('only segments the backend sent without times mark a transcript as unt
   );
   assert.equal(timed.transcript_untimed, false);
 });
+
+void test('provenance keeps the path and model the result reports', () => {
+  const reported = normalizeRichProcessingResult(
+    { note: 'x' },
+    { artifact: { backend: 'n8n', model: 'deepseek-flash' } },
+    { sourceUrl: YOUTUBE_URL, backend: 'n8n', model: '后端默认模型' },
+  );
+  assert.equal(reported.artifact?.backend, 'n8n');
+  assert.equal(reported.artifact?.model, 'deepseek-flash');
+
+  const placeholder = normalizeRichProcessingResult(
+    { note: 'x' },
+    { artifact: { backend: 'n8n', model: '__VS_CHAT_MODEL__' } },
+    { sourceUrl: YOUTUBE_URL, backend: 'n8n', model: '后端默认模型' },
+  );
+  assert.equal(placeholder.artifact?.model, '后端默认模型');
+
+  const lite = normalizeRichProcessingResult(
+    { note: 'x' },
+    {},
+    { sourceUrl: YOUTUBE_URL, backend: 'lite', model: 'gpt-6.3-astra' },
+  );
+  assert.equal(lite.artifact?.backend, 'lite');
+  assert.equal(lite.artifact?.model, 'gpt-6.3-astra');
+});

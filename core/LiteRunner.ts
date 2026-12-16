@@ -259,6 +259,7 @@ export async function runLiteJob(
 
   const result = normalizeRichProcessingResult(base, payload, {
     sourceUrl,
+    backend: 'lite',
     model: deps.model,
     processingDepth: input.processingDepth,
     promptVersion: promptVersionFor(deps.noteStyle) + (selfTest ? SELF_TEST_PROMPT_SUFFIX : ''),

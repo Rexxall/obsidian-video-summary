@@ -3486,7 +3486,8 @@ function normalizeProvenance(payload, context, sourceUrl, timingQuality, content
     source_hash: sourceHash,
     transcript_hash: readString2(raw, ["transcript_hash"]),
     backend: normalizeBackend(raw.backend || context.backend),
-    model: readString2(raw, ["model"]) || context.model,
+    // A backend set up by hand can still carry the unfilled placeholder: not a model name.
+    model: readString2(raw, ["model"]).replace(/^__VS_[A-Z_]+__$/, "") || context.model,
     prompt_profile: readString2(raw, ["prompt_profile"]) || contentRouting.prompt_profile.id || context.promptProfile,
     prompt_version: readString2(raw, ["prompt_version"]) || context.promptVersion,
     processing_depth: normalizeProcessingDepth(raw.processing_depth || context.processingDepth) || context.processingDepth,
@@ -3678,7 +3679,7 @@ function oneOf(raw, allowed) {
   return typeof raw === "string" && allowed.includes(raw) ? raw : void 0;
 }
 function normalizeBackend(raw) {
-  return raw === "n8n" || raw === "codex-worker" ? raw : void 0;
+  return raw === "n8n" || raw === "codex-worker" || raw === "lite" ? raw : void 0;
 }
 function normalizeRatio(raw) {
   const value = Number(raw);
@@ -17596,6 +17597,7 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
   }
   const result = normalizeRichProcessingResult(base, payload, {
     sourceUrl,
+    backend: "lite",
     model: deps.model,
     processingDepth: input.processingDepth,
     promptVersion: promptVersionFor(deps.noteStyle) + (selfTest ? SELF_TEST_PROMPT_SUFFIX : ""),
@@ -25871,7 +25873,7 @@ function validateInput(input) {
   }
 }
 function validateBackend(value) {
-  if (value !== "n8n" && value !== "codex-worker") {
+  if (value !== "n8n" && value !== "codex-worker" && value !== "lite") {
     throw new ReproducibilityManifestError(`unsupported backend ${String(value)}`);
   }
 }
@@ -27837,8 +27839,10 @@ ${buildInsertionContent(result)}`
           artifact_id: artifactId,
           source_url: source.url,
           source_hash: sourceHash,
-          backend: "n8n",
-          model: this.plugin.settings.aiModel,
+          // What actually wrote the note: the light tier and its model, or the backend and the
+          // model it reports. The setting is only a fallback for backends that report nothing.
+          backend: result.artifact?.backend || (job.lite ? "lite" : "n8n"),
+          model: result.artifact?.model || (job.lite ? void 0 : this.plugin.settings.aiModel),
           prompt_profile: contentRouting.prompt_profile.id,
           prompt_version: result.artifact?.prompt_version || "video-knowledge-v3",
           processing_depth: result.artifact?.processing_depth || job.input.processingDepth || this.plugin.settings.defaultProcessingDepth,

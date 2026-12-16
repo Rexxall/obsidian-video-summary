@@ -236,6 +236,7 @@
       "source_url": "https://www.youtube.com/watch?v=-VqmFI9vY7w",
       "source_hash": "848bde35",
       "transcript_hash": "",
+      "backend": "lite",
       "model": "m",
       "prompt_profile": "video-content-general-v1",
       "prompt_version": "video-note-prompt-v9",

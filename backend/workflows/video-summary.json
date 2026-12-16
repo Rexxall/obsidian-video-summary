@@ -848,6 +848,12 @@
               "name": "tldr",
               "value": "={{ typeof $json.output.tldr === \"string\" ? $json.output.tldr : \"\" }}",
               "type": "string"
+            },
+            {
+              "id": "v5-summary-artifact",
+              "name": "artifact",
+              "value": "={{ ({ backend: 'n8n', model: '__VS_CHAT_MODEL__' }) }}",
+              "type": "object"
             }
           ]
         },

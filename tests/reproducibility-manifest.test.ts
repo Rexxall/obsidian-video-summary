@@ -165,3 +165,21 @@ void test('missing claim segments remain explicit warnings instead of invented e
   assert.equal(manifest.raw.segments.length, 0);
   assert.equal(manifest.raw.evidence_claims[0].evidence[0].segment_id, 'missing-segment');
 });
+
+void test('manifest records a note written by the light tier', async () => {
+  const manifest = await createReproducibilityManifest({
+    source: { url: 'https://youtu.be/dQw4w9WgXcQ' },
+    transcript: 'A light-tier transcript.',
+    segments: [],
+    evidence_claims: [],
+    visual_evidence: [],
+    backend: 'lite',
+    model: 'gpt-6.3-astra',
+    prompt: 'video-content-general-v1',
+    version: 'video-note-prompt-v9',
+    depth: 'evidence',
+    generated_at: GENERATED_AT,
+  });
+  assert.equal(manifest.backend, 'lite');
+  assert.equal(manifest.model, 'gpt-6.3-astra');
+});

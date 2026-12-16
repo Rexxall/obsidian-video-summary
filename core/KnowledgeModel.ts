@@ -589,7 +589,8 @@ function normalizeProvenance(
     source_hash: sourceHash,
     transcript_hash: readString(raw, ['transcript_hash']),
     backend: normalizeBackend(raw.backend || context.backend),
-    model: readString(raw, ['model']) || context.model,
+    // A backend set up by hand can still carry the unfilled placeholder: not a model name.
+    model: readString(raw, ['model']).replace(/^__VS_[A-Z_]+__$/, '') || context.model,
     prompt_profile:
       readString(raw, ['prompt_profile']) ||
       contentRouting.prompt_profile.id ||
@@ -838,7 +839,7 @@ function oneOf<T extends string>(raw: unknown, allowed: readonly T[]): T | undef
 }
 
 function normalizeBackend(raw: unknown): ArtifactProvenance['backend'] {
-  return raw === 'n8n' || raw === 'codex-worker' ? raw : undefined;
+  return raw === 'n8n' || raw === 'codex-worker' || raw === 'lite' ? raw : undefined;
 }
 
 function normalizeRatio(raw: unknown): number | undefined {

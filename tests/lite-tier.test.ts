@@ -289,6 +289,8 @@ void test('a light-tier result has the note, the timed transcript and segments t
   assert.match(prompt, /Title: Never Gonna Give You Up/);
   assert.match(prompt, /Author: Rick Astley/);
   assert.equal(result.video_author, 'Rick Astley');
+  assert.equal(result.artifact?.backend, 'lite');
+  assert.equal(result.artifact?.model, 'deepseek-flash');
   assert.equal(result.video_duration, '3:33');
   assert.equal(result.note_title, '规则与承诺');
   assert.equal(result.tldr, '讲的是承诺。');

@@ -2760,6 +2760,14 @@ export function upgradeWorkflow(workflow) {
     value: '={{ typeof $json.output.tldr === "string" ? $json.output.tldr : "" }}',
     type: 'string',
   });
+  // The model this backend ran, filled in from .env when the backend is set up, so a note
+  // records what wrote it rather than the plugin's "backend default" setting.
+  upsertAssignment(summary, {
+    id: 'v5-summary-artifact',
+    name: 'artifact',
+    value: "={{ ({ backend: 'n8n', model: '__VS_CHAT_MODEL__' }) }}",
+    type: 'object',
+  });
   upsertAssignment(summary, {
     id: 'v3-summary-content-type',
     name: 'content_type',
@@ -2981,6 +2989,7 @@ export function validateWorkflow(workflow) {
       'content_type',
       'note_title',
       'tldr',
+      'artifact',
       'evidence_claims',
       'attention',
       'learning',

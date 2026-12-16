@@ -274,7 +274,7 @@ function validateInput(input: ReproducibilityManifestInput): void {
 }
 
 function validateBackend(value: ProcessingBackend): void {
-  if (value !== 'n8n' && value !== 'codex-worker') {
+  if (value !== 'n8n' && value !== 'codex-worker' && value !== 'lite') {
     throw new ReproducibilityManifestError(`unsupported backend ${String(value)}`);
   }
 }

@@ -434,7 +434,7 @@ export interface PayloadKeys {
 }
 
 /** Backend recorded on a result. Notes made before 2.11 may still say codex-worker. */
-export type ProcessingBackend = 'n8n' | 'codex-worker';
+export type ProcessingBackend = 'n8n' | 'codex-worker' | 'lite';
 
 export interface QuickProcessingOptions {
   language: 'zh' | 'en' | 'ja';
