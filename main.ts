@@ -3344,16 +3344,23 @@ export default class VideoSummaryPlugin extends Plugin {
             console.warn('[Video Summary] B 站高清截帧保存失败', error);
           }
         }
+        // The note's own transcript may have been corrected by hand: it stays, wherever it is kept.
+        const hasTranscript = !!this.noteProcessor.extractProvidedTranscript(
+          await this.app.vault.read(file),
+        );
         await this.app.fileManager.processFrontMatter(
           file,
           (frontmatter: Record<string, unknown>) => {
-            frontmatter.provided_transcript = transcript;
+            if (!hasTranscript && !frontmatter.provided_transcript) {
+              frontmatter.provided_transcript = transcript;
+            }
             // The uploader, duration and cover the backend would read with yt-dlp, from the page.
             for (const [key, value] of Object.entries(details)) {
               if (!frontmatter[key]) frontmatter[key] = value;
             }
           },
         );
+        if (!hasTranscript) await this.jobService.transcriptWritten(file);
       }
       // Sent in the background: the note waits in the vault instead of opening a tab.
       if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);

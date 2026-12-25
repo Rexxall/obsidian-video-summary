@@ -62,6 +62,7 @@ import { type ReadMoment, wantsVisual, wantsVisualBefore } from './VisualSection
 import { canReadScreen } from './VisualReader';
 import { screenNotesFor } from './ScreenPlacement';
 import { ClaimLocks, NoteChangedError, saveNoteRecord } from './NoteRecords';
+import { type NoteOrigin, NoteOriginChangedError } from './NoteOrigin';
 import { carriedOver, forkArtifactId, randomHex } from './RecordOwnership';
 import { titleFromSubtitleFile } from './SubtitleFile';
 export interface SubmitOptions {
@@ -316,6 +317,7 @@ export class JobService {
         useCache: options.useCache,
         notePath: file.path,
         noteCtime: file.stat.ctime,
+        origin: await this.originOf(file),
         platform: draft.platform,
         awaitingWrite: options.previewBeforeWrite,
         lite: liteFlags[runnableDrafts.indexOf(draft)],
@@ -403,6 +405,8 @@ export class JobService {
     }
     const lite = route === 'lite';
     const waitsForModel = route === 'model';
+    // Before any wait: what the note says now is what this input was built from.
+    const origin = await this.originOf(file);
     if (route === 'backend')
       await this.waitForBackendOrExplain([withAnalysisOptions(input, options)], options.mode);
 
@@ -418,6 +422,7 @@ export class JobService {
         useCache: options.useCache,
         notePath: file.path,
         noteCtime: file.stat.ctime,
+        origin,
         platform: input.url ? detectPlatform(input.url) : undefined,
         awaitingWrite: options.previewBeforeWrite,
       });
@@ -565,8 +570,13 @@ export class JobService {
     }
     try {
       titleFromSubtitleFile(job.result, job);
+      const origin = job.origin ?? originFromInput(job.input);
+      await this.noteProcessor.assertOrigin(file, job.mode, origin, true);
       await this.persistArtifact(job, job.result);
-      await this.applyResult(file, job.result, job.mode, job);
+      await this.applyResult(file, job.result, job.mode, job, {
+        origin,
+        keepEditedTranscript: true,
+      });
       await this.updateCourseProgressForFile(
         file,
         'complete',
@@ -596,6 +606,34 @@ export class JobService {
         ),
       );
       return false;
+    }
+  }
+
+  /** What a note says its source is, read when a run is submitted for it. */
+  private async originOf(file: TFile): Promise<NoteOrigin | undefined> {
+    try {
+      return this.noteProcessor.readOrigin(await this.plugin.app.vault.read(file));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The plugin itself changed the note's transcript (a finished run, a browser capture): jobs
+   * already submitted for this note must not take that for the person's edit.
+   */
+  async transcriptWritten(file: TFile, earlierPath = file.path): Promise<void> {
+    const paths = [file.path, earlierPath];
+    const jobs = this.store
+      .getAll()
+      .filter((job) => job.origin && job.notePath && paths.includes(job.notePath));
+    if (jobs.length === 0) return;
+    const now = await this.originOf(file);
+    if (!now) return;
+    for (const job of jobs) {
+      if (job.origin) {
+        job.origin = { ...job.origin, provided: now.provided, written: now.written };
+      }
     }
   }
 
@@ -841,6 +879,20 @@ export class JobService {
 
     this.assertNotCancelled(job);
     if (file) {
+      try {
+        // Changed while the job waited: its input is out of date, so no model is asked.
+        await this.noteProcessor.assertOrigin(file, job.mode, job.origin);
+      } catch (error) {
+        if (!(error instanceof NoteOriginChangedError)) throw error;
+        await this.updateCourseProgressForFile(file, 'pending', 0, job.input.artifactId);
+        throw new Error(
+          tr(
+            '排队期间笔记里的链接或文稿改过，这次没有运行。从笔记重新运行，就会用新的内容。',
+            'The link or transcript in this note changed while it waited, so it was not run. Run it again from the note to use what it says now.',
+            '待っている間にノートのリンクか文字起こしが変わったため、実行していません。ノートからもう一度実行すると、今の内容を使います。',
+          ),
+        );
+      }
       await this.noteProcessor.setProcessingStatus(file, 'running');
       await this.updateCourseProgressForFile(file, 'processing', 10, job.input.artifactId);
     }
@@ -929,11 +981,12 @@ export class JobService {
         console.warn('[Video Summary] 暂存结果失败', error);
       });
       try {
+        if (file) await this.noteProcessor.assertOrigin(file, job.mode, job.origin);
         await this.persistArtifact(job, result);
         this.assertNotCancelled(job);
         if (file) {
           this.assertNotCancelled(job);
-          await this.applyResult(file, result, job.mode, job);
+          await this.applyResult(file, result, job.mode, job, { origin: job.origin });
           this.assertNotCancelled(job);
           await this.updateCourseProgressForFile(
             file,
@@ -1225,12 +1278,17 @@ export class JobService {
     result: ProcessingResult,
     mode: ProcessingMode,
     context?: ArtifactJobContext,
+    write: { origin?: NoteOrigin; keepEditedTranscript?: boolean; autoRename?: boolean } = {},
   ) {
     const originalPath = file.path;
     await this.noteProcessor.updateNote(file, result, mode, {
-      autoRename: this.plugin.settings.autoRenameEnabled,
+      autoRename: write.autoRename ?? this.plugin.settings.autoRenameEnabled,
       conflictStrategy: this.plugin.settings.renameConflictStrategy,
+      origin: write.origin,
+      keepEditedTranscript: write.keepEditedTranscript,
+      usedTranscript: write.origin ? context?.input.transcript : undefined,
     });
+    await this.transcriptWritten(file, originalPath);
     if (context && file.path !== originalPath) {
       await this.persistArtifact({ ...context, notePath: file.path }, result);
     }
@@ -1653,6 +1711,18 @@ export class JobService {
     if (!(file instanceof TFile)) return null;
     return job.noteCtime === undefined || file.stat.ctime === job.noteCtime ? file : null;
   }
+}
+
+/**
+ * For a result kept from an earlier session, whose note was not recorded: what the run was given.
+ * A reprocess of stored text names the record's link, which may be written another way.
+ */
+function originFromInput(input: VideoInput): NoteOrigin {
+  return {
+    url: input.skipSourceFetch ? '' : input.url || input.sourceUrl || '',
+    provided: input.transcript || '',
+    written: input.transcript || '',
+  };
 }
 
 /** How long the notice for notes turned away stays, and how close in time they share it. */

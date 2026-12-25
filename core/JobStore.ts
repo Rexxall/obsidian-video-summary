@@ -3,6 +3,7 @@ import { ProcessingMode, ProcessingResult, SupportedLanguage, VideoInput } from 
 import { errorMessage } from '../utils/errors';
 import { WriteFailedError, type PendingRecord } from './PendingResults';
 import type { TurnedAway } from './NoBackendPaths';
+import type { NoteOrigin } from './NoteOrigin';
 import { tidyPlayerTranscript } from './PlayerTranscript';
 export type JobState = 'queued' | 'running' | 'review' | 'success' | 'error' | 'cancelled';
 
@@ -21,6 +22,8 @@ export interface Job {
    * path does not, so the result is not written into that note.
    */
   noteCtime?: number;
+  /** What the note's source was when this was submitted (not kept on disk). */
+  origin?: NoteOrigin;
   input: VideoInput;
   mode: ProcessingMode;
   language: SupportedLanguage;
@@ -59,6 +62,7 @@ export interface JobSpec {
   useCache: boolean;
   notePath?: string;
   noteCtime?: number;
+  origin?: NoteOrigin;
   platform?: string;
   /** 结果先进预览、不直接写笔记。必须在入队时就定，否则任务可能已经跑起来了 */
   awaitingWrite?: boolean;
@@ -210,6 +214,7 @@ export class JobStore {
       title: spec.title,
       notePath: spec.notePath,
       noteCtime: spec.noteCtime,
+      origin: spec.origin,
       input: spec.input,
       mode: spec.mode,
       language: spec.language,
@@ -226,6 +231,35 @@ export class JobStore {
     this.jobs.unshift(job);
     this.emit();
     this.pump();
+    return job;
+  }
+
+  /**
+   * A result that came back outside the queue (a command, the batch dialog) and waits to be
+   * confirmed, or to be written again when `error` says why it could not be.
+   */
+  hold(spec: JobSpec, result: ProcessingResult, error?: string): Job {
+    const now = Date.now();
+    const job: Job = {
+      id: `job-${now.toString(36)}-${(this.seq += 1)}`,
+      title: spec.title,
+      notePath: spec.notePath,
+      noteCtime: spec.noteCtime,
+      origin: spec.origin,
+      input: spec.input,
+      mode: spec.mode,
+      language: spec.language,
+      useCache: spec.useCache,
+      platform: spec.platform,
+      state: 'review',
+      result,
+      createdAt: now,
+      endedAt: now,
+      logs: [],
+      ...(error ? { writeFailed: true, error } : { awaitingWrite: true }),
+    };
+    this.jobs.unshift(job);
+    this.emit();
     return job;
   }
 

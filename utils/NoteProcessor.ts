@@ -24,6 +24,7 @@ import { writePluginStatus } from './successStatus';
 import { addDoneStamp, markNoteBody, readExistingMarks } from './themeMarks';
 import { unlinkMissingNotes } from './wikiLinks';
 import { readTranscriptFold } from './NoteOutput';
+import { replaceManagedBlocks } from './managedBlock';
 import {
   closeCjkBold,
   linkTimestamps,
@@ -32,6 +33,12 @@ import {
   separateTables,
 } from '../core/NoteStyle';
 import { markReadingView } from '../core/ReadingViewRule';
+import {
+  type NoteOrigin,
+  NoteOriginChangedError,
+  originChange,
+  usedTranscript,
+} from '../core/NoteOrigin';
 
 /** Written into properties by older versions; kept in the plugin's own records since. */
 const INTERNAL_PROPERTIES = [
@@ -180,6 +187,46 @@ export class NoteProcessor {
     return readTranscriptFold(content);
   }
 
+  /** The link and transcripts the note has now, to compare with when its result comes back. */
+  readOrigin(content: string): NoteOrigin {
+    const { fm } = this.parseFrontmatter(content);
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    const link = text(fm.link);
+    return {
+      url: this.extractVideoUrl(content) || (/^https?:\/\//i.test(link) ? link : ''),
+      provided: text(fm.provided_transcript),
+      written: text(fm.video_transcript) || readTranscriptFold(content) || '',
+    };
+  }
+
+  /**
+   * Throws when the note is no longer about what this run was started for. With
+   * `keepEditedTranscript` an edited transcript is not a reason to stop: the caller keeps it.
+   * An info update never touches transcripts, so only its link counts.
+   */
+  private checkOrigin(
+    content: string,
+    mode: ProcessingMode,
+    origin: NoteOrigin | undefined,
+    keepEditedTranscript = false,
+  ): boolean {
+    const change = origin ? originChange(origin, this.readOrigin(content)) : null;
+    if (change === 'link') throw new NoteOriginChangedError(change);
+    if (change !== 'transcript' || mode === 'info-only') return false;
+    if (!keepEditedTranscript) throw new NoteOriginChangedError(change);
+    return true;
+  }
+
+  async assertOrigin(
+    file: TFile,
+    mode: ProcessingMode,
+    origin: NoteOrigin | undefined,
+    keepEditedTranscript = false,
+  ): Promise<void> {
+    if (!origin) return;
+    this.checkOrigin(await this.vault.read(file), mode, origin, keepEditedTranscript);
+  }
+
   /**
    * 从笔记内容中提取本地文件名
    */
@@ -249,10 +296,27 @@ export class NoteProcessor {
     file: TFile,
     result: ProcessingResult,
     mode: ProcessingMode,
-    options?: { autoRename?: boolean; conflictStrategy?: 'skip' | 'append-number' | 'append-date' },
+    options?: {
+      autoRename?: boolean;
+      conflictStrategy?: 'skip' | 'append-number' | 'append-date';
+      /** What the note's source was when the run started; a note that changed since is not written. */
+      origin?: NoteOrigin;
+      /** The transcript this run was given: only that one is taken out of the properties. */
+      usedTranscript?: string;
+      /** The person chose to write it: their edited transcript stays, the rest is written. */
+      keepEditedTranscript?: boolean;
+    },
   ): Promise<void> {
     const content = await this.vault.read(file);
+    const transcriptEdited = this.checkOrigin(
+      content,
+      mode,
+      options?.origin,
+      options?.keepEditedTranscript,
+    );
     const { fm, body } = this.propertiesForWrite(content);
+    const editedProperty = transcriptEdited ? fm.video_transcript : undefined;
+    if (transcriptEdited) result = { ...result, video_transcript: undefined };
 
     // 插件状态与用户自己的通用 status 分离；旧插件笔记仍由 setProcessingStatus 兼容。
     fm.video_summary = true;
@@ -309,6 +373,7 @@ export class NoteProcessor {
     // 复杂证据保存在 sidecar；frontmatter 只写可安全序列化的标量投影。
     // Older versions also wrote these; the plugin's own records hold them now.
     for (const key of INTERNAL_PROPERTIES) delete fm[key];
+    if (editedProperty) fm.video_transcript = editedProperty;
     Object.assign(fm, buildRichFrontmatterFields(result));
     const learningItems =
       (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
@@ -319,8 +384,11 @@ export class NoteProcessor {
     delete fm.processing_error_code;
     delete fm.processing_error_at;
 
-    // 清理 provided_transcript
-    if (mode !== 'info-only' && fm.provided_transcript) delete fm.provided_transcript;
+    // The transcript this run used is in the folded section now; any other one is still unused.
+    const used = options?.usedTranscript ?? result.video_transcript;
+    if (mode !== 'info-only' && !transcriptEdited && usedTranscript(fm.provided_transcript, used)) {
+      delete fm.provided_transcript;
+    }
     // A note captured from outside leaves the inbox once it is written: no inbox tag, no empty fields.
     if (Array.isArray(fm.tags)) {
       fm.tags = (fm.tags as unknown[]).filter((tag) => tag !== 'video-summary/inbox');
@@ -511,12 +579,9 @@ export class NoteProcessor {
   }
 
   private removeProcessingErrorBlock(body: string): string {
-    return body
-      .replace(
-        /\n?<!-- video-summary-error:start -->[\s\S]*?<!-- video-summary-error:end -->\n?/g,
-        '\n',
-      )
-      .replace(/\n{3,}/g, '\n\n');
+    const start = '<!-- video-summary-error:start -->';
+    const end = '<!-- video-summary-error:end -->';
+    return (replaceManagedBlocks(body, start, end, '\n') ?? body).replace(/\n{3,}/g, '\n\n');
   }
 
   /**

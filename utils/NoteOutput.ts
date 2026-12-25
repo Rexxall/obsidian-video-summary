@@ -1,3 +1,5 @@
+import { findManagedBlocks, replaceManagedBlocks } from './managedBlock';
+
 /** Remove only the plugin's exact empty scaffold, never sections containing user text. */
 export function cleanVideoScaffold(body: string): string {
   const normalized = body.replace(/\r\n/g, '\n');
@@ -49,9 +51,15 @@ export function renderTranscriptFold(transcript: string, title = '原始文稿')
 
 /** The transcript in the folded callout at the end of a note, or null. */
 export function readTranscriptFold(content: string): string | null {
-  const match = content.match(
-    /<!-- video-summary-transcript:start -->\s*\n> \[!quote\]-[^\n]*\n([\s\S]*?)\n<!-- video-summary-transcript:end -->/,
-  );
+  const start = '<!-- video-summary-transcript:start -->';
+  const end = '<!-- video-summary-transcript:end -->';
+  const match = findManagedBlocks(content, start, end)
+    .map(({ from, to }) =>
+      content
+        .slice(from + start.length, to - end.length)
+        .match(/^\s*\n> \[!quote\]-[^\n]*\n([\s\S]*)\n$/),
+    )
+    .find(Boolean);
   if (!match) return null;
   const text = match[1]
     .split('\n')
@@ -70,9 +78,9 @@ export function writeCleanVideoBody(
   const replace = (text: string, kind: string, value: string) => {
     const start = `<!-- video-summary-${kind}:start -->`;
     const end = `<!-- video-summary-${kind}:end -->`;
-    const regex = new RegExp(`${start}[\\s\\S]*?${end}`, 'g');
     const block = value.trim() ? `${start}\n${value.trim()}\n${end}` : '';
-    if (regex.test(text)) return text.replace(regex, () => block);
+    const replaced = replaceManagedBlocks(text, start, end, block);
+    if (replaced !== null) return replaced;
     return block ? `${text.trimEnd()}\n\n${block}`.trimStart() : text;
   };
   let next = cleanCaptureScaffold(cleanVideoScaffold(body));

@@ -11,6 +11,8 @@ const ast = ts.createSourceFile(
   ts.ScriptKind.JS,
 );
 const names = [
+  'findManagedBlocks',
+  'replaceManagedBlocks',
   'cleanVideoScaffold',
   'cleanCaptureScaffold',
   'transcriptFoldTitle',

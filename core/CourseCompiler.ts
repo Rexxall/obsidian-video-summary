@@ -1,4 +1,5 @@
 import { fileTitle } from '../utils/fileTitle';
+import { findManagedBlocks } from '../utils/managedBlock';
 import type { PlaylistInfo, PlaylistItem } from '../utils/PlaylistProcessor';
 import {
   COURSE_MANIFEST_SCHEMA_VERSION,
@@ -139,12 +140,8 @@ export function compileCourseImport(
 
 export function updateCourseMarkdown(existing: string, manifest: CourseManifest): string {
   const managed = renderCourseManagedBlock(manifest);
-  const start = existing.indexOf(COURSE_INDEX_START);
-  const end = existing.indexOf(COURSE_INDEX_END);
-  if (start >= 0 && end >= start) {
-    const after = end + COURSE_INDEX_END.length;
-    return `${existing.slice(0, start)}${managed}${existing.slice(after)}`;
-  }
+  const [block] = findManagedBlocks(existing, COURSE_INDEX_START, COURSE_INDEX_END);
+  if (block) return `${existing.slice(0, block.from)}${managed}${existing.slice(block.to)}`;
   if (!existing.trim()) {
     return createCourseMarkdown(manifest);
   }

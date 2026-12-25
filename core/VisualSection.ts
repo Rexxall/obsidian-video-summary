@@ -1,4 +1,5 @@
 import { tr } from '../utils/i18n';
+import { findManagedBlocks } from '../utils/managedBlock';
 import { buildTimestampUrl, formatTimestamp } from './KnowledgeModel';
 
 /**
@@ -219,13 +220,11 @@ export function renderVisualSection(
 
 /** Puts the section at the end of the note, replacing the one an earlier run wrote. */
 export function upsertVisualSection(note: string, section: string): string {
-  const start = note.indexOf(START);
-  const end = note.indexOf(END);
+  const [earlier] = findManagedBlocks(note, START, END);
   // Drop an earlier run's section first, wherever it sits, then place the new one.
-  const rest =
-    start >= 0 && end > start
-      ? `${note.slice(0, start).replace(/\s*$/, '')}\n\n${note.slice(end + END.length).replace(/^\s*/, '')}`
-      : note;
+  const rest = earlier
+    ? `${note.slice(0, earlier.from).replace(/\s*$/, '')}\n\n${note.slice(earlier.to).replace(/^\s*/, '')}`
+    : note;
   // Before the folded transcript, which ends a video note, so the frames sit next to the summary.
   const transcript = rest.indexOf(TRANSCRIPT_START);
   if (transcript >= 0) {
@@ -237,10 +236,9 @@ export function upsertVisualSection(note: string, section: string): string {
 
 /** Frame file names embedded in the note's current section, if it has one. */
 export function sectionImages(note: string): string[] {
-  const start = note.indexOf(START);
-  const end = note.indexOf(END);
-  if (start < 0 || end <= start) return [];
-  return [...note.slice(start, end).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)].map(
+  const [section] = findManagedBlocks(note, START, END);
+  if (!section) return [];
+  return [...note.slice(section.from, section.to).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)].map(
     (match) => match[1],
   );
 }

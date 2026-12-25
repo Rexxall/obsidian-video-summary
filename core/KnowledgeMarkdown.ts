@@ -1,4 +1,5 @@
 import { writeCleanVideoBody } from '../utils/NoteOutput';
+import { replaceManagedBlocks } from '../utils/managedBlock';
 import {
   AttentionRange,
   EvidenceClaim,
@@ -41,11 +42,11 @@ const sourceLabel = (source: EvidenceSourceType): string =>
 export function upsertManagedBlock(body: string, kind: ManagedBlockKind, markdown: string): string {
   const start = `<!-- video-summary-${kind}:start -->`;
   const end = `<!-- video-summary-${kind}:end -->`;
-  const expression = new RegExp(`${escapeRegExp(start)}[\\s\\S]*?${escapeRegExp(end)}`, 'g');
   const cleanMarkdown = markdown.trim();
   const replacement = cleanMarkdown ? `${start}\n${cleanMarkdown}\n${end}` : '';
 
-  if (expression.test(body)) return body.replace(expression, replacement);
+  const replaced = replaceManagedBlocks(body, start, end, replacement);
+  if (replaced !== null) return replaced;
   if (!replacement) return body;
 
   const withoutPlaceholder = removeLegacyPlaceholder(body, kind);
@@ -522,10 +523,6 @@ function sanitizeBlockId(value: string): string {
   const normalized = raw.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   if (!normalized) return `video-evidence-${stableHash(raw || 'missing')}`;
   return normalized === raw ? normalized : `${normalized}-${stableHash(raw)}`;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function assignNonEmptyString(

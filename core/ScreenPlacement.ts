@@ -1,4 +1,5 @@
 import { tr } from '../utils/i18n';
+import { findManagedBlocks } from '../utils/managedBlock';
 import { buildTimestampUrl, formatTimestamp } from './KnowledgeModel';
 import {
   type ReadMoment,
@@ -136,14 +137,13 @@ export function stripScreenBlocks(
     keep.push(line);
   }
   let rest = keep.join('\n').replace(/\n{3,}/g, '\n\n');
-  const start = rest.indexOf(OLD_START);
-  const end = rest.indexOf(OLD_END);
-  if (start >= 0 && end > start) {
-    for (const match of rest.slice(start, end).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) {
+  const [old] = findManagedBlocks(rest, OLD_START, OLD_END);
+  if (old) {
+    for (const match of rest.slice(old.from, old.to).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) {
       images.push(match[1]);
     }
-    rest = `${rest.slice(0, start).replace(/\s*$/, '')}\n\n${rest
-      .slice(end + OLD_END.length)
+    rest = `${rest.slice(0, old.from).replace(/\s*$/, '')}\n\n${rest
+      .slice(old.to)
       .replace(/^\s*/, '')}`;
   }
   return { note: rest, images };

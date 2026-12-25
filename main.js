@@ -4620,6 +4620,31 @@ function installReadingView(app, enabled, libraryStatus) {
   };
 }
 
+// utils/managedBlock.ts
+function findManagedBlocks(text3, start, end) {
+  const blocks = [];
+  let searched = 0;
+  for (; ; ) {
+    const endAt = text3.indexOf(end, searched);
+    if (endAt < 0) return blocks;
+    const from = text3.lastIndexOf(start, endAt);
+    const to = endAt + end.length;
+    if (from >= searched) blocks.push({ from, to });
+    searched = to;
+  }
+}
+function replaceManagedBlocks(text3, start, end, replacement) {
+  const blocks = findManagedBlocks(text3, start, end);
+  if (!blocks.length) return null;
+  let next = "";
+  let copied = 0;
+  for (const { from, to } of blocks) {
+    next += text3.slice(copied, from) + replacement;
+    copied = to;
+  }
+  return next + text3.slice(copied);
+}
+
 // utils/NoteOutput.ts
 function cleanVideoScaffold(body) {
   const normalized = body.replace(/\r\n/g, "\n");
@@ -4650,9 +4675,11 @@ function renderTranscriptFold(transcript, title2 = "\u539F\u59CB\u6587\u7A3F") {
 ` + lines.split("\n").map((line) => "> " + line).join("\n");
 }
 function readTranscriptFold(content) {
-  const match = content.match(
-    /<!-- video-summary-transcript:start -->\s*\n> \[!quote\]-[^\n]*\n([\s\S]*?)\n<!-- video-summary-transcript:end -->/
-  );
+  const start = "<!-- video-summary-transcript:start -->";
+  const end = "<!-- video-summary-transcript:end -->";
+  const match = findManagedBlocks(content, start, end).map(
+    ({ from, to }) => content.slice(from + start.length, to - end.length).match(/^\s*\n> \[!quote\]-[^\n]*\n([\s\S]*)\n$/)
+  ).find(Boolean);
   if (!match) return null;
   const text3 = match[1].split("\n").map((line) => line.replace(/^> ?/, "")).join("\n").trim();
   return text3 || null;
@@ -4661,11 +4688,11 @@ function writeCleanVideoBody(body, result, updateSummary = true) {
   const replace = (text3, kind, value) => {
     const start = `<!-- video-summary-${kind}:start -->`;
     const end = `<!-- video-summary-${kind}:end -->`;
-    const regex = new RegExp(`${start}[\\s\\S]*?${end}`, "g");
     const block = value.trim() ? `${start}
 ${value.trim()}
 ${end}` : "";
-    if (regex.test(text3)) return text3.replace(regex, () => block);
+    const replaced = replaceManagedBlocks(text3, start, end, block);
+    if (replaced !== null) return replaced;
     return block ? `${text3.trimEnd()}
 
 ${block}`.trimStart() : text3;
@@ -6024,12 +6051,12 @@ var sourceLabel = (source) => ({
 function upsertManagedBlock(body, kind, markdown) {
   const start = `<!-- video-summary-${kind}:start -->`;
   const end = `<!-- video-summary-${kind}:end -->`;
-  const expression = new RegExp(`${escapeRegExp(start)}[\\s\\S]*?${escapeRegExp(end)}`, "g");
   const cleanMarkdown = markdown.trim();
   const replacement = cleanMarkdown ? `${start}
 ${cleanMarkdown}
 ${end}` : "";
-  if (expression.test(body)) return body.replace(expression, replacement);
+  const replaced = replaceManagedBlocks(body, start, end, replacement);
+  if (replaced !== null) return replaced;
   if (!replacement) return body;
   const withoutPlaceholder = removeLegacyPlaceholder(body, kind);
   if (!withoutPlaceholder) return `${replacement}
@@ -6381,9 +6408,6 @@ function sanitizeBlockId(value) {
   const normalized = raw.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
   if (!normalized) return `video-evidence-${stableHash(raw || "missing")}`;
   return normalized === raw ? normalized : `${normalized}-${stableHash(raw)}`;
-}
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function assignNonEmptyString(fields, key, value) {
   if (typeof value === "string" && value.trim()) fields[key] = value;
@@ -9085,12 +9109,8 @@ function compileCourseImport(playlist, previous, options = {}) {
 }
 function updateCourseMarkdown(existing, manifest) {
   const managed = renderCourseManagedBlock(manifest);
-  const start = existing.indexOf(COURSE_INDEX_START);
-  const end = existing.indexOf(COURSE_INDEX_END);
-  if (start >= 0 && end >= start) {
-    const after = end + COURSE_INDEX_END.length;
-    return `${existing.slice(0, start)}${managed}${existing.slice(after)}`;
-  }
+  const [block] = findManagedBlocks(existing, COURSE_INDEX_START, COURSE_INDEX_END);
+  if (block) return `${existing.slice(0, block.from)}${managed}${existing.slice(block.to)}`;
   if (!existing.trim()) {
     return createCourseMarkdown(manifest);
   }
@@ -23782,6 +23802,43 @@ function unlinkPart(text3, exists) {
   );
 }
 
+// core/NoteOrigin.ts
+var sameText = (a, b) => a.replace(/\r\n/g, "\n").trim() === b.replace(/\r\n/g, "\n").trim();
+function originChange(before, now) {
+  if (before.url && now.url) {
+    const was = canonicalSourceIdentity({ url: before.url }) || before.url;
+    const is = canonicalSourceIdentity({ url: now.url }) || now.url;
+    if (was !== is) return "link";
+  }
+  const edited = (then, current) => !!current.trim() && !sameText(then, current);
+  if (edited(before.provided, now.provided) || edited(before.written, now.written)) {
+    return "transcript";
+  }
+  return null;
+}
+function usedTranscript(provided, used) {
+  if (typeof provided !== "string" || !used?.trim()) return false;
+  const words = (text3) => text3.replace(/\s+/g, " ").trim();
+  return words(provided) === words(used);
+}
+var NoteOriginChangedError = class extends Error {
+  constructor(change) {
+    super(
+      change === "link" ? tr(
+        "\u8FD9\u7BC7\u7B14\u8BB0\u7684\u94FE\u63A5\u5DF2\u6362\u6210\u53E6\u4E00\u4E2A\u6765\u6E90\uFF0C\u7ED3\u679C\u6CA1\u6709\u5199\u8FDB\u53BB\u3002\u8981\u5199\u5165\uFF0C\u5148\u628A\u94FE\u63A5\u6539\u56DE\u6765\uFF1B\u8981\u5904\u7406\u65B0\u94FE\u63A5\uFF0C\u4ECE\u7B14\u8BB0\u91CD\u65B0\u8FD0\u884C\u3002",
+        "This note now links to something else, so the result was not written into it. To write it, put the old link back; for the new link, run the note again.",
+        "\u3053\u306E\u30CE\u30FC\u30C8\u306E\u30EA\u30F3\u30AF\u304C\u5225\u306E\u3082\u306E\u306B\u5909\u308F\u3063\u305F\u305F\u3081\u3001\u7D50\u679C\u306F\u66F8\u304D\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002\u66F8\u304D\u8FBC\u3080\u306B\u306F\u30EA\u30F3\u30AF\u3092\u5143\u306B\u623B\u3057\u3001\u65B0\u3057\u3044\u30EA\u30F3\u30AF\u306F\u30CE\u30FC\u30C8\u304B\u3089\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+      ) : tr(
+        "\u5904\u7406\u671F\u95F4\u7B14\u8BB0\u91CC\u7684\u6587\u7A3F\u6539\u8FC7\uFF0C\u6240\u4EE5\u6CA1\u6709\u81EA\u52A8\u5199\u5165\u3002\u53EF\u4EE5\u624B\u52A8\u5199\u5165\uFF0C\u4F60\u6539\u7684\u6587\u7A3F\u4F1A\u4FDD\u7559\uFF1B\u8981\u6309\u65B0\u6587\u7A3F\u91CD\u5199\uFF0C\u4ECE\u7B14\u8BB0\u91CD\u65B0\u8FD0\u884C\u3002",
+        "The transcript in this note was edited meanwhile, so the result was not written automatically. Writing it by hand keeps your transcript; to summarise the edited one, run the note again.",
+        "\u51E6\u7406\u4E2D\u306B\u30CE\u30FC\u30C8\u306E\u6587\u5B57\u8D77\u3053\u3057\u304C\u7DE8\u96C6\u3055\u308C\u305F\u305F\u3081\u3001\u81EA\u52D5\u3067\u306F\u66F8\u304D\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002\u624B\u52D5\u3067\u66F8\u304D\u8FBC\u3093\u3067\u3082\u3001\u7DE8\u96C6\u3057\u305F\u6587\u5B57\u8D77\u3053\u3057\u306F\u6B8B\u308A\u307E\u3059\u3002\u7DE8\u96C6\u5F8C\u306E\u5185\u5BB9\u3067\u8981\u7D04\u3059\u308B\u306B\u306F\u3001\u30CE\u30FC\u30C8\u304B\u3089\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+      )
+    );
+    this.change = change;
+    this.name = "NoteOriginChangedError";
+  }
+};
+
 // utils/NoteProcessor.ts
 var INTERNAL_PROPERTIES = [
   "video_transcript",
@@ -23892,6 +23949,33 @@ ${body}`;
     }
     return readTranscriptFold(content);
   }
+  /** The link and transcripts the note has now, to compare with when its result comes back. */
+  readOrigin(content) {
+    const { fm } = this.parseFrontmatter(content);
+    const text3 = (value) => typeof value === "string" ? value.trim() : "";
+    const link = text3(fm.link);
+    return {
+      url: this.extractVideoUrl(content) || (/^https?:\/\//i.test(link) ? link : ""),
+      provided: text3(fm.provided_transcript),
+      written: text3(fm.video_transcript) || readTranscriptFold(content) || ""
+    };
+  }
+  /**
+   * Throws when the note is no longer about what this run was started for. With
+   * `keepEditedTranscript` an edited transcript is not a reason to stop: the caller keeps it.
+   * An info update never touches transcripts, so only its link counts.
+   */
+  checkOrigin(content, mode, origin, keepEditedTranscript = false) {
+    const change = origin ? originChange(origin, this.readOrigin(content)) : null;
+    if (change === "link") throw new NoteOriginChangedError(change);
+    if (change !== "transcript" || mode === "info-only") return false;
+    if (!keepEditedTranscript) throw new NoteOriginChangedError(change);
+    return true;
+  }
+  async assertOrigin(file, mode, origin, keepEditedTranscript = false) {
+    if (!origin) return;
+    this.checkOrigin(await this.vault.read(file), mode, origin, keepEditedTranscript);
+  }
   /**
    * 从笔记内容中提取本地文件名
    */
@@ -23952,7 +24036,15 @@ ${body}`;
    */
   async updateNote(file, result, mode, options) {
     const content = await this.vault.read(file);
+    const transcriptEdited = this.checkOrigin(
+      content,
+      mode,
+      options?.origin,
+      options?.keepEditedTranscript
+    );
     const { fm, body } = this.propertiesForWrite(content);
+    const editedProperty = transcriptEdited ? fm.video_transcript : void 0;
+    if (transcriptEdited) result = { ...result, video_transcript: void 0 };
     fm.video_summary = true;
     const article = isArticleNote(fm);
     if (article && (!fm.source_type || fm.source_type === "video")) fm.source_type = "article";
@@ -23997,6 +24089,7 @@ ${body}`;
       }
     }
     for (const key of INTERNAL_PROPERTIES) delete fm[key];
+    if (editedProperty) fm.video_transcript = editedProperty;
     Object.assign(fm, buildRichFrontmatterFields(result));
     const learningItems = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
     if (learningItems > 0 && !fm.video_review_due) {
@@ -24005,7 +24098,10 @@ ${body}`;
     delete fm.processing_error;
     delete fm.processing_error_code;
     delete fm.processing_error_at;
-    if (mode !== "info-only" && fm.provided_transcript) delete fm.provided_transcript;
+    const used = options?.usedTranscript ?? result.video_transcript;
+    if (mode !== "info-only" && !transcriptEdited && usedTranscript(fm.provided_transcript, used)) {
+      delete fm.provided_transcript;
+    }
     if (Array.isArray(fm.tags)) {
       fm.tags = fm.tags.filter((tag) => tag !== "video-summary/inbox");
       if (fm.tags.length === 0) delete fm.tags;
@@ -24161,10 +24257,9 @@ ${fieldLine}`;
     ].join("\n");
   }
   removeProcessingErrorBlock(body) {
-    return body.replace(
-      /\n?<!-- video-summary-error:start -->[\s\S]*?<!-- video-summary-error:end -->\n?/g,
-      "\n"
-    ).replace(/\n{3,}/g, "\n\n");
+    const start = "<!-- video-summary-error:start -->";
+    const end = "<!-- video-summary-error:end -->";
+    return (replaceManagedBlocks(body, start, end, "\n") ?? body).replace(/\n{3,}/g, "\n\n");
   }
   /**
    * 检查笔记是否包含视频内容
@@ -24512,6 +24607,7 @@ var JobStore = class {
       title: spec.title,
       notePath: spec.notePath,
       noteCtime: spec.noteCtime,
+      origin: spec.origin,
       input: spec.input,
       mode: spec.mode,
       language: spec.language,
@@ -24528,6 +24624,34 @@ var JobStore = class {
     this.jobs.unshift(job);
     this.emit();
     this.pump();
+    return job;
+  }
+  /**
+   * A result that came back outside the queue (a command, the batch dialog) and waits to be
+   * confirmed, or to be written again when `error` says why it could not be.
+   */
+  hold(spec, result, error) {
+    const now = Date.now();
+    const job = {
+      id: `job-${now.toString(36)}-${this.seq += 1}`,
+      title: spec.title,
+      notePath: spec.notePath,
+      noteCtime: spec.noteCtime,
+      origin: spec.origin,
+      input: spec.input,
+      mode: spec.mode,
+      language: spec.language,
+      useCache: spec.useCache,
+      platform: spec.platform,
+      state: "review",
+      result,
+      createdAt: now,
+      endedAt: now,
+      logs: [],
+      ...error ? { writeFailed: true, error } : { awaitingWrite: true }
+    };
+    this.jobs.unshift(job);
+    this.emit();
     return job;
   }
   /** A result kept from an earlier session (PendingResults): back as ready to write. */
@@ -26140,11 +26264,10 @@ function renderVisualSection(moments, sourceUrl, model) {
   return lines.join("\n");
 }
 function upsertVisualSection(note, section3) {
-  const start = note.indexOf(START);
-  const end = note.indexOf(END);
-  const rest = start >= 0 && end > start ? `${note.slice(0, start).replace(/\s*$/, "")}
+  const [earlier] = findManagedBlocks(note, START, END);
+  const rest = earlier ? `${note.slice(0, earlier.from).replace(/\s*$/, "")}
 
-${note.slice(end + END.length).replace(/^\s*/, "")}` : note;
+${note.slice(earlier.to).replace(/^\s*/, "")}` : note;
   const transcript = rest.indexOf(TRANSCRIPT_START);
   if (transcript >= 0) {
     const before = rest.slice(0, transcript).replace(/\s*$/, "");
@@ -26253,15 +26376,14 @@ function stripScreenBlocks(note, writtenFrames = false) {
     keep.push(line);
   }
   let rest = keep.join("\n").replace(/\n{3,}/g, "\n\n");
-  const start = rest.indexOf(OLD_START);
-  const end = rest.indexOf(OLD_END);
-  if (start >= 0 && end > start) {
-    for (const match of rest.slice(start, end).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) {
+  const [old] = findManagedBlocks(rest, OLD_START, OLD_END);
+  if (old) {
+    for (const match of rest.slice(old.from, old.to).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) {
       images.push(match[1]);
     }
-    rest = `${rest.slice(0, start).replace(/\s*$/, "")}
+    rest = `${rest.slice(0, old.from).replace(/\s*$/, "")}
 
-${rest.slice(end + OLD_END.length).replace(/^\s*/, "")}`;
+${rest.slice(old.to).replace(/^\s*/, "")}`;
   }
   return { note: rest, images };
 }
@@ -26973,6 +27095,7 @@ var JobService = class {
         useCache: options.useCache,
         notePath: file.path,
         noteCtime: file.stat.ctime,
+        origin: await this.originOf(file),
         platform: draft.platform,
         awaitingWrite: options.previewBeforeWrite,
         lite: liteFlags[runnableDrafts.indexOf(draft)],
@@ -27045,6 +27168,7 @@ var JobService = class {
     }
     const lite = route === "lite";
     const waitsForModel = route === "model";
+    const origin = await this.originOf(file);
     if (route === "backend")
       await this.waitForBackendOrExplain([withAnalysisOptions(input, options)], options.mode);
     await this.updateCourseProgressForFile(file, "queued", 0, input.artifactId);
@@ -27059,6 +27183,7 @@ var JobService = class {
         useCache: options.useCache,
         notePath: file.path,
         noteCtime: file.stat.ctime,
+        origin,
         platform: input.url ? detectPlatform2(input.url) : void 0,
         awaitingWrite: options.previewBeforeWrite
       });
@@ -27185,8 +27310,13 @@ var JobService = class {
     }
     try {
       titleFromSubtitleFile(job.result, job);
+      const origin = job.origin ?? originFromInput(job.input);
+      await this.noteProcessor.assertOrigin(file, job.mode, origin, true);
       await this.persistArtifact(job, job.result);
-      await this.applyResult(file, job.result, job.mode, job);
+      await this.applyResult(file, job.result, job.mode, job, {
+        origin,
+        keepEditedTranscript: true
+      });
       await this.updateCourseProgressForFile(
         file,
         "complete",
@@ -27216,6 +27346,30 @@ var JobService = class {
         )
       );
       return false;
+    }
+  }
+  /** What a note says its source is, read when a run is submitted for it. */
+  async originOf(file) {
+    try {
+      return this.noteProcessor.readOrigin(await this.plugin.app.vault.read(file));
+    } catch {
+      return void 0;
+    }
+  }
+  /**
+   * The plugin itself changed the note's transcript (a finished run, a browser capture): jobs
+   * already submitted for this note must not take that for the person's edit.
+   */
+  async transcriptWritten(file, earlierPath = file.path) {
+    const paths = [file.path, earlierPath];
+    const jobs = this.store.getAll().filter((job) => job.origin && job.notePath && paths.includes(job.notePath));
+    if (jobs.length === 0) return;
+    const now = await this.originOf(file);
+    if (!now) return;
+    for (const job of jobs) {
+      if (job.origin) {
+        job.origin = { ...job.origin, provided: now.provided, written: now.written };
+      }
     }
   }
   /** 丢弃结果，把笔记退回待处理 */
@@ -27432,6 +27586,19 @@ ${buildInsertionContent(result)}`
     const noteName = file ? file.basename : job.title;
     this.assertNotCancelled(job);
     if (file) {
+      try {
+        await this.noteProcessor.assertOrigin(file, job.mode, job.origin);
+      } catch (error) {
+        if (!(error instanceof NoteOriginChangedError)) throw error;
+        await this.updateCourseProgressForFile(file, "pending", 0, job.input.artifactId);
+        throw new Error(
+          tr(
+            "\u6392\u961F\u671F\u95F4\u7B14\u8BB0\u91CC\u7684\u94FE\u63A5\u6216\u6587\u7A3F\u6539\u8FC7\uFF0C\u8FD9\u6B21\u6CA1\u6709\u8FD0\u884C\u3002\u4ECE\u7B14\u8BB0\u91CD\u65B0\u8FD0\u884C\uFF0C\u5C31\u4F1A\u7528\u65B0\u7684\u5185\u5BB9\u3002",
+            "The link or transcript in this note changed while it waited, so it was not run. Run it again from the note to use what it says now.",
+            "\u5F85\u3063\u3066\u3044\u308B\u9593\u306B\u30CE\u30FC\u30C8\u306E\u30EA\u30F3\u30AF\u304B\u6587\u5B57\u8D77\u3053\u3057\u304C\u5909\u308F\u3063\u305F\u305F\u3081\u3001\u5B9F\u884C\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u30CE\u30FC\u30C8\u304B\u3089\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\u3059\u308B\u3068\u3001\u4ECA\u306E\u5185\u5BB9\u3092\u4F7F\u3044\u307E\u3059\u3002"
+          )
+        );
+      }
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.updateCourseProgressForFile(file, "processing", 10, job.input.artifactId);
     }
@@ -27502,11 +27669,12 @@ ${buildInsertionContent(result)}`
         console.warn("[Video Summary] \u6682\u5B58\u7ED3\u679C\u5931\u8D25", error);
       });
       try {
+        if (file) await this.noteProcessor.assertOrigin(file, job.mode, job.origin);
         await this.persistArtifact(job, result);
         this.assertNotCancelled(job);
         if (file) {
           this.assertNotCancelled(job);
-          await this.applyResult(file, result, job.mode, job);
+          await this.applyResult(file, result, job.mode, job, { origin: job.origin });
           this.assertNotCancelled(job);
           await this.updateCourseProgressForFile(
             file,
@@ -27750,12 +27918,16 @@ ${buildInsertionContent(result)}`
   assertNotCancelled(job) {
     if (this.store.isCancelRequested(job.id)) throw new JobCancelledError();
   }
-  async applyResult(file, result, mode, context) {
+  async applyResult(file, result, mode, context, write = {}) {
     const originalPath = file.path;
     await this.noteProcessor.updateNote(file, result, mode, {
-      autoRename: this.plugin.settings.autoRenameEnabled,
-      conflictStrategy: this.plugin.settings.renameConflictStrategy
+      autoRename: write.autoRename ?? this.plugin.settings.autoRenameEnabled,
+      conflictStrategy: this.plugin.settings.renameConflictStrategy,
+      origin: write.origin,
+      keepEditedTranscript: write.keepEditedTranscript,
+      usedTranscript: write.origin ? context?.input.transcript : void 0
     });
+    await this.transcriptWritten(file, originalPath);
     if (context && file.path !== originalPath) {
       await this.persistArtifact({ ...context, notePath: file.path }, result);
     }
@@ -28118,6 +28290,13 @@ ${buildInsertionContent(result)}`
     return job.noteCtime === void 0 || file.stat.ctime === job.noteCtime ? file : null;
   }
 };
+function originFromInput(input) {
+  return {
+    url: input.skipSourceFetch ? "" : input.url || input.sourceUrl || "",
+    provided: input.transcript || "",
+    written: input.transcript || ""
+  };
+}
 var AWAY_NOTICE_MS = 8e3;
 function basenameOf(path) {
   const name = path.split("/").pop() || path;
@@ -36270,15 +36449,21 @@ Suggestion: ${result.hint}`) : "";
             console.warn("[Video Summary] B \u7AD9\u9AD8\u6E05\u622A\u5E27\u4FDD\u5B58\u5931\u8D25", error);
           }
         }
+        const hasTranscript = !!this.noteProcessor.extractProvidedTranscript(
+          await this.app.vault.read(file)
+        );
         await this.app.fileManager.processFrontMatter(
           file,
           (frontmatter) => {
-            frontmatter.provided_transcript = transcript;
+            if (!hasTranscript && !frontmatter.provided_transcript) {
+              frontmatter.provided_transcript = transcript;
+            }
             for (const [key, value] of Object.entries(details)) {
               if (!frontmatter[key]) frontmatter[key] = value;
             }
           }
         );
+        if (!hasTranscript) await this.jobService.transcriptWritten(file);
       }
       if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);
       if (!result.should_process) {
