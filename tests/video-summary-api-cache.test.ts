@@ -406,3 +406,62 @@ void test('a reply whose summary is the workflow error message fails the job and
     globalThis.fetch = originalFetch;
   }
 });
+
+void test('a workflow error written into the summary and the note is a failure, cached or not', async () => {
+  const originalFetch = globalThis.fetch;
+  const failures = [
+    {
+      summary: 'Error: 模型调用失败。API key 无效',
+      note: 'Error: 模型调用失败。API key 无效\n\n服务商原话：401 Unauthorized',
+    },
+    { summary: 'Error: 模型多次调用失败。timeout', note: 'Error: 模型多次调用失败。timeout' },
+    {
+      summary: 'Error: AI output processing did not complete as expected.',
+      note: 'Error: AI output processing did not complete as expected.',
+    },
+  ];
+  let reply: Record<string, unknown> = {};
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    return new Response(JSON.stringify({ video_transcript: '[00:07] hello', ...reply }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  try {
+    const api = new VideoSummaryAPI(
+      'https://example.invalid/webhook',
+      { configDir: '.obsidian', adapter: new MemoryAdapter() } as never,
+      'data',
+      undefined,
+    );
+    const input = { url: 'https://www.youtube.com/watch?v=AoNnbz237E0' };
+    for (reply of failures) {
+      await assert.rejects(
+        api.processVideo('note', input, 'summary', 'zh', true),
+        /后端没写出总结/,
+      );
+    }
+    assert.equal((await api.getAllCacheItems()).length, 0);
+
+    // An error an earlier version cached as a result is asked for again.
+    const internals = api as unknown as {
+      cacheManager: { setByFingerprint(f: unknown, r: unknown, l: string): Promise<void> };
+      buildCacheFingerprint(i: unknown, m: string, l: string): unknown;
+    };
+    await internals.cacheManager.setByFingerprint(
+      internals.buildCacheFingerprint(input, 'summary', 'zh'),
+      failures[0],
+      'fixture',
+    );
+    requests = 0;
+    // A real summary may well begin with the word.
+    reply = { summary: 'Error: how a typo took down the site', note: '## The outage\n\nText' };
+    const result = await api.processVideo('note', input, 'summary', 'zh', true);
+    assert.equal(requests, 1);
+    assert.match(result.note || '', /The outage/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

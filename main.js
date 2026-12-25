@@ -13755,10 +13755,11 @@ var ERROR_SUMMARY = /^\s*Error\s*[:：]\s*/i;
 function missingContent(result, mode) {
   if (mode === "summary") {
     const summary = (result.summary || "").trim();
-    if (!(result.note || "").trim() && ERROR_SUMMARY.test(summary)) {
+    const note = (result.note || "").trim();
+    if (ERROR_SUMMARY.test(summary) && (!note || note.startsWith(summary))) {
       return `${BACKEND_ERROR}\uFF1A${summary.replace(ERROR_SUMMARY, "").slice(0, 300)}`;
     }
-    return (result.note || summary).trim() ? null : NO_SUMMARY;
+    return note || summary ? null : NO_SUMMARY;
   }
   if (mode === "transcript-only") {
     return (result.video_transcript || "").trim() || result.video_segments?.length ? null : NO_TRANSCRIPT;
