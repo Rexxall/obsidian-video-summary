@@ -32736,7 +32736,7 @@ var LearningReviewModal = class extends import_obsidian33.Modal {
     });
   }
   async syncNoteReviewDue() {
-    const path = this.options.artifact.source.note_path;
+    const path = this.options.noteFor(this.options.artifact.artifact_id);
     if (!path) return;
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof import_obsidian33.TFile)) return;
@@ -35972,13 +35972,14 @@ Suggestion: ${result.hint}`) : "";
       new LearningReviewModal(this.app, {
         store: this.learningStore,
         artifact,
+        noteFor: (id) => this.noteRecords.noteFor(id),
         onOpenEvidence: async (_source, target2) => {
           if (target2.start === null) {
             new import_obsidian35.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
             return;
           }
           const view = await this.activateView();
-          const notePath = artifact.source.note_path || file.path;
+          const notePath = this.noteRecords.noteFor(artifact.artifact_id) ?? file.path;
           view?.openArtifact(notePath, artifact.artifact_id, target2.start);
         }
       }).open();
@@ -36034,12 +36035,13 @@ Suggestion: ${result.hint}`) : "";
           store: this.learningStore,
           artifact: candidate.artifact,
           mode: "due",
+          noteFor: (id) => this.noteRecords.noteFor(id),
           onOpenEvidence: async (artifact, target2) => {
             if (target2.start === null) {
               new import_obsidian35.Notice(tr("\u8FD9\u6761\u8BC1\u636E\u6CA1\u6709\u53EF\u9760\u65F6\u95F4\u70B9", "This evidence has no reliable timestamp"));
               return;
             }
-            const notePath = artifact.source.note_path;
+            const notePath = this.noteRecords.noteFor(artifact.artifact_id);
             const noteFile = notePath ? this.app.vault.getAbstractFileByPath(notePath) : null;
             if (notePath && noteFile instanceof import_obsidian35.TFile) {
               const view = await this.activateView();

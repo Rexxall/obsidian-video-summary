@@ -28,6 +28,11 @@ export interface LearningReviewModalOptions {
   store: LearningProgressStore;
   artifact: VideoKnowledgeArtifact;
   mode?: LearningReviewMode;
+  /**
+   * The note that owns a record now (NoteRecords.noteFor). The path in the record can be out of
+   * date, with an unrelated note there: then only the study progress is saved.
+   */
+  noteFor: (artifactId: string) => string | undefined;
   now?: () => Date;
   /**
    * The host view can seek its synchronized reader. Without a host callback,
@@ -432,7 +437,7 @@ export class LearningReviewModal extends Modal {
   }
 
   private async syncNoteReviewDue(): Promise<void> {
-    const path = this.options.artifact.source.note_path;
+    const path = this.options.noteFor(this.options.artifact.artifact_id);
     if (!path) return;
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;

@@ -2712,13 +2712,14 @@ export default class VideoSummaryPlugin extends Plugin {
       new LearningReviewModal(this.app, {
         store: this.learningStore,
         artifact,
+        noteFor: (id) => this.noteRecords.noteFor(id),
         onOpenEvidence: async (_source, target) => {
           if (target.start === null) {
             new Notice(tr('这条证据没有可靠时间点', 'This evidence has no reliable timestamp'));
             return;
           }
           const view = await this.activateView();
-          const notePath = artifact.source.note_path || file.path;
+          const notePath = this.noteRecords.noteFor(artifact.artifact_id) ?? file.path;
           view?.openArtifact(notePath, artifact.artifact_id, target.start);
         },
       }).open();
@@ -2785,12 +2786,13 @@ export default class VideoSummaryPlugin extends Plugin {
           store: this.learningStore,
           artifact: candidate.artifact,
           mode: 'due',
+          noteFor: (id) => this.noteRecords.noteFor(id),
           onOpenEvidence: async (artifact, target) => {
             if (target.start === null) {
               new Notice(tr('这条证据没有可靠时间点', 'This evidence has no reliable timestamp'));
               return;
             }
-            const notePath = artifact.source.note_path;
+            const notePath = this.noteRecords.noteFor(artifact.artifact_id);
             const noteFile = notePath ? this.app.vault.getAbstractFileByPath(notePath) : null;
             if (notePath && noteFile instanceof TFile) {
               const view = await this.activateView();

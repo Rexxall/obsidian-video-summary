@@ -370,3 +370,35 @@ test("an info update keeps the record's transcript, evidence, cards and highligh
     assert.deepEqual(saved[0][key], old[key], key);
   }
 });
+
+test('a review writes its due date only into the note that owns the video record', async () => {
+  const memory = kit.memoryVault();
+  memory.add('A.md', '---\ntags: [x]\n---\nAnother note now at this path\n');
+  memory.add('Moved.md', `---\nlink: ${VIDEO_A}\n---\n`);
+  const before = memory.text['A.md'];
+  const review = (owner) =>
+    instance(kit.LearningReviewModal, {
+      app: memory.app,
+      now: () => new Date('2026-01-01'),
+      options: {
+        artifact: {
+          artifact_id: `video-${'a'.repeat(64)}`,
+          title: 'v',
+          source: { note_path: 'A.md', url: VIDEO_A },
+          learning: {
+            flashcards: [{ id: 'c1', front: 'q', back: 'a', evidence_segment_ids: [] }],
+            questions: [],
+            feynman_prompts: [],
+          },
+          segments: [],
+        },
+        noteFor: () => owner,
+        store: { getArtifactProgress: async () => null },
+      },
+    });
+  await review(undefined).syncNoteReviewDue();
+  assert.equal(memory.text['A.md'], before);
+  await review('Moved.md').syncNoteReviewDue();
+  assert.equal(memory.text['A.md'], before);
+  assert.match(memory.text['Moved.md'], /video_review_due/);
+});
