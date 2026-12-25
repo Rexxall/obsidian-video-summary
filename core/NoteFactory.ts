@@ -222,7 +222,7 @@ export function buildInsertionContent(input: ProcessingResult): string {
     lines.push('', renderAttentionMarkdown(result, result.artifact?.source_url));
   }
   if (result.learning) {
-    lines.push('', renderLearningMarkdown(result));
+    lines.push('', renderLearningMarkdown(result, result.artifact?.source_url));
   }
   lines.push('---');
   return lines.join('\n');

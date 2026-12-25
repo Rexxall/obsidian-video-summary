@@ -6070,7 +6070,7 @@ function writeManagedKnowledgeMarkdown(body, result, sourceUrl = "", options = {
     if (options.updateGenerated === false && options.updateEvidence === false) return body;
     let next2 = writeCleanVideoBody(body, result, options.updateGenerated !== false);
     if (options.updateLearning !== false && result.learning) {
-      next2 = upsertManagedBlock(next2, "learning", renderLearningMarkdown(result));
+      next2 = upsertManagedBlock(next2, "learning", renderLearningMarkdown(result, sourceUrl));
     }
     return next2;
   }
@@ -6103,7 +6103,7 @@ function writeManagedKnowledgeMarkdown(body, result, sourceUrl = "", options = {
     next = upsertManagedBlock(
       next,
       "learning",
-      result.learning ? renderLearningMarkdown(result) : ""
+      result.learning ? renderLearningMarkdown(result, sourceUrl) : ""
     );
   }
   return next;
@@ -6282,34 +6282,42 @@ function renderAttentionMarkdown(result, sourceUrl = "") {
   }
   return lines.join("\n");
 }
-function renderLearningMarkdown(result) {
+function renderLearningMarkdown(result, sourceUrl = "") {
   const learning = result.learning;
   if (!learning) return "";
   const lines = [tr("## \u5B66\u4E60\u7EC3\u4E60", "## Practice")];
+  const segments = new Map((result.video_segments || []).map((segment) => [segment.id, segment]));
+  const allowTimestamps = result.timing_quality !== "none";
+  const foldedAnswer = (answer, reason, evidenceIds) => {
+    lines.push("", `> [!success]- ${tr("\u7B54\u6848", "Answer", "\u7B54\u3048")}`, `> ${escapeInline(answer)}`);
+    if (reason) lines.push(">", `> ${tr("\u89E3\u91CA\uFF1A", "Why: ", "\u7406\u7531\uFF1A")}${escapeInline(reason)}`);
+    const evidence = (evidenceIds || []).map((id) => segments.get(id)).filter((segment) => Boolean(segment)).map((segment) => learningEvidence(segment, sourceUrl, allowTimestamps));
+    if (evidence.length) {
+      const list2 = evidence.join(tr("\u3001", ", ", "\u3001"));
+      lines.push(">", `> ${tr("\u8BC1\u636E\uFF1A", "Evidence: ", "\u6839\u62E0\uFF1A")}${list2}`);
+    }
+  };
   if (learning.flashcards?.length) {
     lines.push("", tr("### \u95EA\u5361", "### Flashcards"));
     learning.flashcards.forEach((card) => {
       lines.push(
-        `- **${tr("\u95EE\uFF1A", "Q: ")}${escapeInline(card.front)}** ^${sanitizeBlockId(card.id)}`
+        "",
+        `**${tr("\u95EE\uFF1A", "Q: ")}${escapeInline(card.front)}** ^${sanitizeBlockId(card.id)}`
       );
-      lines.push(`  - ${tr("\u7B54\uFF1A", "A: ")}${escapeInline(card.back)}`);
-      if (card.evidence_segment_ids?.length) {
-        lines.push(
-          `  - ${tr("\u8BC1\u636E\uFF1A", "Evidence: ")}${card.evidence_segment_ids.map((id) => `#^${id}`).join(tr("\u3001", ", "))}`
-        );
-      }
+      foldedAnswer(card.back, void 0, card.evidence_segment_ids);
     });
   }
   if (learning.questions?.length) {
     lines.push("", tr("### \u81EA\u6D4B\u9898", "### Self-test"));
     learning.questions.forEach((question, index) => {
-      lines.push(`${index + 1}. ${escapeInline(question.prompt)} ^${sanitizeBlockId(question.id)}`);
+      lines.push(
+        "",
+        `**${index + 1}.** ${escapeInline(question.prompt)} ^${sanitizeBlockId(question.id)}`
+      );
       if (question.choices?.length) {
-        question.choices.forEach((choice) => lines.push(`   - ${escapeInline(choice)}`));
+        lines.push("", ...question.choices.map((choice) => `- ${escapeInline(choice)}`));
       }
-      lines.push(`   - ${tr("\u7B54\u6848\uFF1A", "Answer: ")}||${escapeInline(question.answer)}||`);
-      if (question.explanation)
-        lines.push(`   - ${tr("\u89E3\u91CA\uFF1A", "Why: ")}${escapeInline(question.explanation)}`);
+      foldedAnswer(question.answer, question.explanation, question.evidence_segment_ids);
     });
   }
   if (learning.feynman_prompts?.length) {
@@ -6317,6 +6325,15 @@ function renderLearningMarkdown(result) {
     learning.feynman_prompts.forEach((prompt) => lines.push(`- [ ] ${escapeInline(prompt)}`));
   }
   return lines.join("\n");
+}
+function learningEvidence(segment, sourceUrl, allowTimestamps) {
+  const moment = segmentLink(segment, sourceUrl, allowTimestamps);
+  if (moment.startsWith("[")) return moment;
+  const words = [...String(segment.text || "")];
+  const quote = escapeInline(words.slice(0, 160).join("") + (words.length > 160 ? "\u2026" : ""));
+  if (!quote) return moment;
+  const timed = allowTimestamps && segment.start !== null && segment.timing_quality !== "none";
+  return timed ? `${moment} ${quote}` : quote;
 }
 function renderClaim(lines, claim, segments, sourceUrl, allowTimestamps) {
   const firstSegment = claim.evidence.map((reference) => segments.get(reference.segment_id)).find(Boolean);
@@ -6590,7 +6607,7 @@ function buildInsertionContent(input) {
     lines.push("", renderAttentionMarkdown(result, result.artifact?.source_url));
   }
   if (result.learning) {
-    lines.push("", renderLearningMarkdown(result));
+    lines.push("", renderLearningMarkdown(result, result.artifact?.source_url));
   }
   lines.push("---");
   return lines.join("\n");

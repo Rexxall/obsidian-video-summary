@@ -76,7 +76,7 @@ export function writeManagedKnowledgeMarkdown(
     let next = writeCleanVideoBody(body, result, options.updateGenerated !== false);
     // Keep explicitly requested learning packages available; do not invent one by default.
     if (options.updateLearning !== false && result.learning) {
-      next = upsertManagedBlock(next, 'learning', renderLearningMarkdown(result));
+      next = upsertManagedBlock(next, 'learning', renderLearningMarkdown(result, sourceUrl));
     }
     return next;
   }
@@ -112,7 +112,7 @@ export function writeManagedKnowledgeMarkdown(
     next = upsertManagedBlock(
       next,
       'learning',
-      result.learning ? renderLearningMarkdown(result) : '',
+      result.learning ? renderLearningMarkdown(result, sourceUrl) : '',
     );
   }
   return next;
@@ -344,34 +344,47 @@ export function renderAttentionMarkdown(result: ProcessingResult, sourceUrl = ''
   return lines.join('\n');
 }
 
-export function renderLearningMarkdown(result: ProcessingResult): string {
+export function renderLearningMarkdown(result: ProcessingResult, sourceUrl = ''): string {
   const learning = result.learning;
   if (!learning) return '';
   const lines: string[] = [tr('## 学习练习', '## Practice')];
+  const segments = new Map((result.video_segments || []).map((segment) => [segment.id, segment]));
+  const allowTimestamps = result.timing_quality !== 'none';
+  // Obsidian has no spoiler mark, so the answer goes in a callout that starts folded. The callout
+  // stands on its own: inside a list the editor shows its text.
+  const foldedAnswer = (answer: string, reason?: string, evidenceIds?: string[]) => {
+    lines.push('', `> [!success]- ${tr('答案', 'Answer', '答え')}`, `> ${escapeInline(answer)}`);
+    if (reason) lines.push('>', `> ${tr('解释：', 'Why: ', '理由：')}${escapeInline(reason)}`);
+    const evidence = (evidenceIds || [])
+      .map((id) => segments.get(id))
+      .filter((segment): segment is VideoSegment => Boolean(segment))
+      .map((segment) => learningEvidence(segment, sourceUrl, allowTimestamps));
+    if (evidence.length) {
+      const list = evidence.join(tr('、', ', ', '、'));
+      lines.push('>', `> ${tr('证据：', 'Evidence: ', '根拠：')}${list}`);
+    }
+  };
   if (learning.flashcards?.length) {
     lines.push('', tr('### 闪卡', '### Flashcards'));
     learning.flashcards.forEach((card) => {
       lines.push(
-        `- **${tr('问：', 'Q: ')}${escapeInline(card.front)}** ^${sanitizeBlockId(card.id)}`,
+        '',
+        `**${tr('问：', 'Q: ')}${escapeInline(card.front)}** ^${sanitizeBlockId(card.id)}`,
       );
-      lines.push(`  - ${tr('答：', 'A: ')}${escapeInline(card.back)}`);
-      if (card.evidence_segment_ids?.length) {
-        lines.push(
-          `  - ${tr('证据：', 'Evidence: ')}${card.evidence_segment_ids.map((id) => `#^${id}`).join(tr('、', ', '))}`,
-        );
-      }
+      foldedAnswer(card.back, undefined, card.evidence_segment_ids);
     });
   }
   if (learning.questions?.length) {
     lines.push('', tr('### 自测题', '### Self-test'));
     learning.questions.forEach((question, index) => {
-      lines.push(`${index + 1}. ${escapeInline(question.prompt)} ^${sanitizeBlockId(question.id)}`);
+      lines.push(
+        '',
+        `**${index + 1}.** ${escapeInline(question.prompt)} ^${sanitizeBlockId(question.id)}`,
+      );
       if (question.choices?.length) {
-        question.choices.forEach((choice) => lines.push(`   - ${escapeInline(choice)}`));
+        lines.push('', ...question.choices.map((choice) => `- ${escapeInline(choice)}`));
       }
-      lines.push(`   - ${tr('答案：', 'Answer: ')}||${escapeInline(question.answer)}||`);
-      if (question.explanation)
-        lines.push(`   - ${tr('解释：', 'Why: ')}${escapeInline(question.explanation)}`);
+      foldedAnswer(question.answer, question.explanation, question.evidence_segment_ids);
     });
   }
   if (learning.feynman_prompts?.length) {
@@ -379,6 +392,21 @@ export function renderLearningMarkdown(result: ProcessingResult): string {
     learning.feynman_prompts.forEach((prompt) => lines.push(`- [ ] ${escapeInline(prompt)}`));
   }
   return lines.join('\n');
+}
+
+/** A link to the moment; the words themselves when there is no moment to open. */
+function learningEvidence(
+  segment: VideoSegment,
+  sourceUrl: string,
+  allowTimestamps: boolean,
+): string {
+  const moment = segmentLink(segment, sourceUrl, allowTimestamps);
+  if (moment.startsWith('[')) return moment;
+  const words = [...String(segment.text || '')];
+  const quote = escapeInline(words.slice(0, 160).join('') + (words.length > 160 ? '…' : ''));
+  if (!quote) return moment;
+  const timed = allowTimestamps && segment.start !== null && segment.timing_quality !== 'none';
+  return timed ? `${moment} ${quote}` : quote;
 }
 
 function renderClaim(

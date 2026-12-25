@@ -274,7 +274,7 @@ void test('light tier, learning on, self-test off: prompt and note are what firs
     );
     assert.equal(
       sha256(renderLearningMarkdown(result)),
-      'ec76a7ac0fa5250c4ec5d262f54a5dae63ff4ce647f99dbd28db8672297b132f',
+      '2a72d5fdddae47885df89769169d5d59d82b5286bce96dd5381a7f6d412a7640',
       'Practice section',
     );
     assert.equal(buildRichFrontmatterFields(result).video_learning_items, 4);
