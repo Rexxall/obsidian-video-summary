@@ -323,7 +323,7 @@ export class VideoSummaryAPI {
     onProgress?: ProcessProgressReporter,
     timeoutMinutes?: number,
   ): Promise<ProcessingResult> {
-    input = this.withAnalysisDefaults(input);
+    input = this.withAnalysisDefaults(this.forMode(input, mode));
     // 短链先展开再处理（缓存 key 也用展开后的链接）
     input = await this.resolveInputUrl(input);
     const cacheFingerprint = this.buildCacheFingerprint(input, mode, language);
@@ -438,7 +438,7 @@ export class VideoSummaryAPI {
     useCache: boolean = true,
     timeoutMinutes?: number,
   ): Promise<ProcessingResult> {
-    input = this.withAnalysisDefaults(input);
+    input = this.withAnalysisDefaults(this.forMode(input, mode));
     // 短链先展开再处理（缓存 key 也用展开后的链接）
     input = await this.resolveInputUrl(input);
     const cacheFingerprint = this.buildCacheFingerprint(input, mode, language);
@@ -728,6 +728,15 @@ export class VideoSummaryAPI {
       metadata,
       content: '', // 正文内容
     };
+  }
+
+  /**
+   * An info update is about the link. Sent with the note's transcript, the backend summarises the
+   * transcript instead and never looks the video up.
+   */
+  private forMode(input: VideoInput, mode: ProcessingMode): VideoInput {
+    if (mode !== 'info-only' || !input.url || input.skipSourceFetch) return input;
+    return { ...input, transcript: undefined };
   }
 
   private withAnalysisDefaults(input: VideoInput): VideoInput {

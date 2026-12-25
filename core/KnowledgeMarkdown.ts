@@ -136,6 +136,17 @@ export function managedWriteOptionsForMode(mode: ProcessingMode): ManagedKnowled
   };
 }
 
+/** The part of a result an info update is for. */
+export function videoInfoOf(result: ProcessingResult): ProcessingResult {
+  return {
+    video_title: result.video_title,
+    video_author: result.video_author,
+    video_duration: result.video_duration,
+    video_cover: result.video_cover,
+    video_platform: result.video_platform,
+  };
+}
+
 /**
  * Rich result objects stay in the sidecar artifact. Frontmatter receives only
  * query-friendly scalar projections so YAML remains portable and safe.

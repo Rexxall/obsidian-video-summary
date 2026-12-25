@@ -254,3 +254,119 @@ test('a note without a transcript still takes the captured one', async () => {
     /provided_transcript: page captions/,
   );
 });
+
+const INFO = {
+  video_title: 'New title',
+  video_author: 'New author',
+  video_duration: '10:00',
+  summary: 'SURPRISE SUMMARY',
+  note: 'SURPRISE NOTE',
+  tldr: 'SURPRISE TLDR',
+  video_transcript: 'SURPRISE TRANSCRIPT',
+  learning: { flashcards: [{ front: 'f', back: 'b' }], questions: [], feynman_prompts: [] },
+};
+
+test('an info update asks only for the link, never sending the transcript along', async () => {
+  kit.useFetchTransport();
+  const fetchBefore = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (_url, options) => {
+    sent.push(JSON.parse(options.body).metadata);
+    return new Response(JSON.stringify({ video_title: 'T' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  try {
+    const { vault } = kit.memoryVault();
+    const api = new kit.VideoSummaryAPI('https://example.invalid/webhook', vault, 'data');
+    const input = { url: VIDEO_A, transcript: 'OLD TRANSCRIPT' };
+    await api.processVideo('n', input, 'info-only', 'en', false);
+    await api.processVideoSimple(input, 'info-only', 'en', false);
+    await api.processVideo('n', input, 'summary', 'en', false).catch(() => undefined);
+  } finally {
+    globalThis.fetch = fetchBefore;
+  }
+  assert.deepEqual(
+    sent.map((metadata) => [metadata.link, metadata.provided_transcript]),
+    [
+      [VIDEO_A, undefined],
+      [VIDEO_A, undefined],
+      [VIDEO_A, 'OLD TRANSCRIPT'],
+    ],
+  );
+});
+
+test('an info update writes the title, author, length and cover, and nothing else', async () => {
+  const { vault, text, add } = kit.memoryVault();
+  const file = add(
+    'o.md',
+    `---\nlink: ${VIDEO_A}\nvideo_title: Old title\nsummary: OLD SUMMARY\nvideo_transcript: OLD TRANSCRIPT\nprovided_transcript: OLD PROVIDED\nvideo_question: MY QUESTION\n---\nMINE\n`,
+  );
+  await new kit.NoteProcessor(vault).updateNote(file, INFO, 'info-only');
+  for (const kept of [
+    'summary: OLD SUMMARY',
+    'video_transcript: OLD TRANSCRIPT',
+    'provided_transcript: OLD PROVIDED',
+    'video_question: MY QUESTION',
+    'MINE',
+  ]) {
+    assert.ok(text['o.md'].includes(kept), kept);
+  }
+  assert.match(text['o.md'], /video_title: New title/);
+  assert.match(text['o.md'], /video_author: New author/);
+  assert.doesNotMatch(text['o.md'], /SURPRISE|video_learning_items|video_review_due/);
+});
+
+test("an info update keeps the record's transcript, evidence, cards and highlights", async () => {
+  const memory = kit.memoryVault();
+  const file = memory.add('o.md', `---\nlink: ${VIDEO_A}\n---\n`);
+  const { service, plugin } = jobService(memory);
+  delete service.persistArtifact;
+  const id = `video-${'a'.repeat(64)}`;
+  const old = {
+    artifact_id: id,
+    title: 'Old title',
+    source: { url: VIDEO_A, source_hash: 'h', note_path: 'o.md' },
+    transcript: 'OLD TRANSCRIPT',
+    segments: [{ id: 's1', start: 0, text: 'OLD SEGMENT' }],
+    claims: [{ id: 'c1', claim: 'OLD CLAIM', evidence: [] }],
+    visual_evidence: [],
+    learning: { flashcards: [{ front: 'OLD CARD', back: 'b' }], questions: [] },
+    highlights: [{ segment_id: 's1' }],
+    provenance: { model: 'old-model', prompt_profile: 'old' },
+    created_at: '2026-01-01T00:00:00.000Z',
+  };
+  const saved = [];
+  Object.assign(plugin, {
+    artifactStore: {
+      load: async () => old,
+      save: async (artifact) => {
+        saved.push(artifact);
+        return artifact;
+      },
+    },
+    memoryIndex: { upsert: () => undefined },
+    noteLinks: { ready: Promise.resolve() },
+    recoverUnreadRecords: async () => undefined,
+    reproducibilityStore: { save: async () => undefined },
+    noteRecords: {
+      recordIdFor: () => id,
+      propertyIdOf: () => undefined,
+      createdAt: () => file.stat.ctime,
+      noteExists: () => true,
+      knows: () => true,
+      claim: () => ({ kind: 'own', artifactId: id }),
+    },
+  });
+  await service.persistExternalResult(
+    { title: 'o', notePath: 'o.md', input: { url: VIDEO_A }, mode: 'info-only' },
+    { ...INFO },
+  );
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].title, 'New title');
+  assert.equal(saved[0].author, 'New author');
+  for (const key of ['transcript', 'segments', 'claims', 'learning', 'highlights', 'provenance']) {
+    assert.deepEqual(saved[0][key], old[key], key);
+  }
+});

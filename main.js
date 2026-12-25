@@ -6125,6 +6125,15 @@ function managedWriteOptionsForMode(mode) {
     updateLearning: false
   };
 }
+function videoInfoOf(result) {
+  return {
+    video_title: result.video_title,
+    video_author: result.video_author,
+    video_duration: result.video_duration,
+    video_cover: result.video_cover,
+    video_platform: result.video_platform
+  };
+}
 function buildRichFrontmatterFields(result) {
   const fields = {};
   assignNonEmptyString(fields, "video_title", result.video_title);
@@ -13900,7 +13909,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
    * 处理单个视频
    */
   async processVideo(noteName, input, mode, language2 = "zh", useCache = true, onProgress, timeoutMinutes) {
-    input = this.withAnalysisDefaults(input);
+    input = this.withAnalysisDefaults(this.forMode(input, mode));
     input = await this.resolveInputUrl(input);
     const cacheFingerprint = this.buildCacheFingerprint(input, mode, language2);
     if (useCache) {
@@ -13985,7 +13994,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
    * 简单处理视频（不更新笔记）
    */
   async processVideoSimple(input, mode, language2 = "zh", useCache = true, timeoutMinutes) {
-    input = this.withAnalysisDefaults(input);
+    input = this.withAnalysisDefaults(this.forMode(input, mode));
     input = await this.resolveInputUrl(input);
     const cacheFingerprint = this.buildCacheFingerprint(input, mode, language2);
     if (useCache) {
@@ -14207,6 +14216,14 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       content: ""
       // 正文内容
     };
+  }
+  /**
+   * An info update is about the link. Sent with the note's transcript, the backend summarises the
+   * transcript instead and never looks the video up.
+   */
+  forMode(input, mode) {
+    if (mode !== "info-only" || !input.url || input.skipSourceFetch) return input;
+    return { ...input, transcript: void 0 };
   }
   withAnalysisDefaults(input) {
     const requestedDepth = input.processingDepth || this.analysisDefaults.processingDepth;
@@ -24042,6 +24059,7 @@ ${body}`;
       options?.origin,
       options?.keepEditedTranscript
     );
+    if (mode === "info-only") result = videoInfoOf(result);
     const { fm, body } = this.propertiesForWrite(content);
     const editedProperty = transcriptEdited ? fm.video_transcript : void 0;
     if (transcriptEdited) result = { ...result, video_transcript: void 0 };
@@ -24088,7 +24106,7 @@ ${body}`;
         };
       }
     }
-    for (const key of INTERNAL_PROPERTIES) delete fm[key];
+    if (mode !== "info-only") for (const key of INTERNAL_PROPERTIES) delete fm[key];
     if (editedProperty) fm.video_transcript = editedProperty;
     Object.assign(fm, buildRichFrontmatterFields(result));
     const learningItems = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
@@ -28013,6 +28031,26 @@ ${buildInsertionContent(result)}`
         const artifactId = target2.artifactId;
         const previous2 = target2.previous;
         const forkedFrom = target2.forkedFrom;
+        if (job.mode === "info-only" && previous2) {
+          const info = videoInfoOf(result);
+          const written2 = await this.plugin.artifactStore.save({
+            ...previous2,
+            source: {
+              ...previous2.source,
+              note_path: source.note_path,
+              note_created: noteCreated,
+              note_removed_at: void 0
+            },
+            title: info.video_title || previous2.title,
+            author: info.video_author || previous2.author,
+            platform: info.video_platform || previous2.platform,
+            duration: info.video_duration || previous2.duration,
+            cover: info.video_cover || previous2.cover,
+            updated_at: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          this.plugin.memoryIndex.upsert(written2);
+          return written2;
+        }
         const localizedMedia = await new MediaAssetLocalizer(
           this.plugin.app.vault.adapter,
           managedMediaRoot
@@ -28092,7 +28130,7 @@ ${buildInsertionContent(result)}`
         return written;
       }
     );
-    if (saved.transcript?.trim()) {
+    if (job.mode !== "info-only" && saved.transcript?.trim()) {
       try {
         const reproducibility = await createReproducibilityManifest({
           source: saved.source,
@@ -34439,11 +34477,12 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
       }
       const content = await this.app.vault.read(file);
       const videoInput = this.noteProcessor.buildVideoInput(content);
-      if (!videoInput.url && !videoInput.transcript && !videoInput.localFile) {
+      const origin = this.noteProcessor.readOrigin(content);
+      if (!videoInput.url && !videoInput.localFile) {
         new import_obsidian35.Notice(
           tr(
-            "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u3001\u6587\u7A3F\u5185\u5BB9\u6216\u672C\u5730\u6587\u4EF6\u540D",
-            "No video link, transcript or local file name in this note"
+            "\u5F53\u524D\u7B14\u8BB0\u4E2D\u6CA1\u6709\u627E\u5230\u89C6\u9891\u94FE\u63A5\u6216\u672C\u5730\u6587\u4EF6\u540D",
+            "No video link or local file name in this note"
           )
         );
         return;
@@ -34466,12 +34505,15 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
           title: file.basename,
           notePath: file.path,
           input: videoInput,
+          mode: "info-only",
           platform: result.video_platform
         };
+        await this.noteProcessor.assertOrigin(file, "info-only", origin);
         await this.jobService.persistExternalResult(artifactContext, result);
         await this.noteProcessor.updateNote(file, result, "info-only", {
           autoRename: forceRename,
-          conflictStrategy: this.settings.renameConflictStrategy
+          conflictStrategy: this.settings.renameConflictStrategy,
+          origin
         });
         await this.jobService.relinkExternalResult(artifactContext, result, file);
         await this.noteProcessor.markProcessingSuccess(

@@ -7,6 +7,7 @@ import { ProcessingResult, NoteMetadata, VideoInput, ProcessingMode } from '../t
 import { SUPPORTED_PLATFORMS } from '../constants';
 import {
   buildRichFrontmatterFields,
+  videoInfoOf,
   managedWriteOptionsForMode,
   writeManagedKnowledgeMarkdown,
 } from '../core/KnowledgeMarkdown';
@@ -314,6 +315,9 @@ export class NoteProcessor {
       options?.origin,
       options?.keepEditedTranscript,
     );
+    // An info update brings the title, author, length and cover. Some backends summarise as well;
+    // none of that may replace what the note has.
+    if (mode === 'info-only') result = videoInfoOf(result);
     const { fm, body } = this.propertiesForWrite(content);
     const editedProperty = transcriptEdited ? fm.video_transcript : undefined;
     if (transcriptEdited) result = { ...result, video_transcript: undefined };
@@ -372,7 +376,7 @@ export class NoteProcessor {
 
     // 复杂证据保存在 sidecar；frontmatter 只写可安全序列化的标量投影。
     // Older versions also wrote these; the plugin's own records hold them now.
-    for (const key of INTERNAL_PROPERTIES) delete fm[key];
+    if (mode !== 'info-only') for (const key of INTERNAL_PROPERTIES) delete fm[key];
     if (editedProperty) fm.video_transcript = editedProperty;
     Object.assign(fm, buildRichFrontmatterFields(result));
     const learningItems =

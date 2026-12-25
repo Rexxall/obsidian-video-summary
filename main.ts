@@ -898,12 +898,13 @@ export default class VideoSummaryPlugin extends Plugin {
 
       const content = await this.app.vault.read(file);
       const videoInput = this.noteProcessor.buildVideoInput(content);
+      const origin = this.noteProcessor.readOrigin(content);
 
-      if (!videoInput.url && !videoInput.transcript && !videoInput.localFile) {
+      if (!videoInput.url && !videoInput.localFile) {
         new Notice(
           tr(
-            '当前笔记中没有找到视频链接、文稿内容或本地文件名',
-            'No video link, transcript or local file name in this note',
+            '当前笔记中没有找到视频链接或本地文件名',
+            'No video link or local file name in this note',
           ),
         );
         return;
@@ -930,13 +931,16 @@ export default class VideoSummaryPlugin extends Plugin {
           title: file.basename,
           notePath: file.path,
           input: videoInput,
+          mode: 'info-only' as const,
           platform: result.video_platform,
         };
+        await this.noteProcessor.assertOrigin(file, 'info-only', origin);
         await this.jobService.persistExternalResult(artifactContext, result);
 
         await this.noteProcessor.updateNote(file, result, 'info-only', {
           autoRename: forceRename,
           conflictStrategy: this.settings.renameConflictStrategy,
+          origin,
         });
         await this.jobService.relinkExternalResult(artifactContext, result, file);
 

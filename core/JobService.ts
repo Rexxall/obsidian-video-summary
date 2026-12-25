@@ -61,6 +61,7 @@ import { tr } from '../utils/i18n';
 import { type ReadMoment, wantsVisual, wantsVisualBefore } from './VisualSection';
 import { canReadScreen } from './VisualReader';
 import { screenNotesFor } from './ScreenPlacement';
+import { videoInfoOf } from './KnowledgeMarkdown';
 import { ClaimLocks, NoteChangedError, saveNoteRecord } from './NoteRecords';
 import { type NoteOrigin, NoteOriginChangedError } from './NoteOrigin';
 import { carriedOver, forkArtifactId, randomHex } from './RecordOwnership';
@@ -83,7 +84,7 @@ export interface SubmitOptions {
 type ArtifactJobContext = Pick<
   Job,
   'title' | 'input' | 'notePath' | 'platform' | 'noteCtime' | 'lite'
->;
+> & { mode?: ProcessingMode };
 
 class JobCancelledError extends Error {
   constructor() {
@@ -1395,6 +1396,27 @@ export class JobService {
         const artifactId = target.artifactId;
         const previous = target.previous;
         const forkedFrom = target.forkedFrom;
+        if (job.mode === 'info-only' && previous) {
+          // The record keeps its transcript, evidence, cards and highlights.
+          const info = videoInfoOf(result);
+          const written = await this.plugin.artifactStore.save({
+            ...previous,
+            source: {
+              ...previous.source,
+              note_path: source.note_path,
+              note_created: noteCreated,
+              note_removed_at: undefined,
+            },
+            title: info.video_title || previous.title,
+            author: info.video_author || previous.author,
+            platform: info.video_platform || previous.platform,
+            duration: info.video_duration || previous.duration,
+            cover: info.video_cover || previous.cover,
+            updated_at: new Date().toISOString(),
+          });
+          this.plugin.memoryIndex.upsert(written);
+          return written;
+        }
         const localizedMedia = await new MediaAssetLocalizer(
           this.plugin.app.vault.adapter,
           managedMediaRoot,
@@ -1479,7 +1501,7 @@ export class JobService {
         return written;
       },
     );
-    if (saved.transcript?.trim()) {
+    if (job.mode !== 'info-only' && saved.transcript?.trim()) {
       try {
         const reproducibility = await createReproducibilityManifest({
           source: saved.source,
