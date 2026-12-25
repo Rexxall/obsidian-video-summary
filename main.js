@@ -15695,6 +15695,103 @@ var isoSeconds = (v) => {
   return Number.isFinite(t) ? t / 1e3 : void 0;
 };
 
+// vendor/rex-ai-kit/http.ts
+var parse = (text3) => {
+  try {
+    return text3 ? JSON.parse(text3) : null;
+  } catch {
+    return null;
+  }
+};
+function requestUrlTransport(requestUrl6) {
+  return async (req) => {
+    if (req.signal?.aborted) throw new AiError("Cancelled", "aborted");
+    const run = requestUrl6({ url: req.url, method: req.method, headers: req.headers, ...req.body !== void 0 ? { body: req.body } : {}, throw: false });
+    const res = await (req.signal ? raceAbort(run, req.signal) : run);
+    return { status: res.status, text: res.text, json: parse(res.text) };
+  };
+}
+function raceAbort(p, signal) {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new AiError("Cancelled", "aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+function errorText(res) {
+  const j = res.json;
+  const err = at(j, "error");
+  const msg = str(at(err, "message")) ?? str(err) ?? str(at(j, "message")) ?? str(at(j, "detail")) ?? str(at(j, 0, "error", "message"));
+  if (typeof msg === "string" && msg.trim()) return redact(msg.trim()).slice(0, 300);
+  return redact(res.text?.trim() ?? "").slice(0, 200);
+}
+function redact(text3, secrets = []) {
+  let out = text3;
+  for (const s of secrets) if (s && s.length >= 6) out = out.split(s).join("[key]");
+  return out.replace(/Bearer\s+[A-Za-z0-9._-]+/g, "Bearer [key]").replace(/\bsk-[A-Za-z0-9_*-]{8,}/g, "[key]").replace(/\bAIza[A-Za-z0-9_-]{20,}/g, "[key]").replace(/([?&](?:key|api_key|token)=)[^&\s]+/gi, "$1[key]");
+}
+var QUOTA_WORDS = /insufficient|balance|quota|billing|arrearage|exceeded your current|credit|余额|额度|欠费/i;
+var MISSING_MODEL = /model.{0,40}(not.?exist|not.?found|does not exist|unknown|no such|invalid)|(invalid|unknown) model|模型.{0,10}(不存在|无效)/i;
+function classifyHttp(status, detail) {
+  if (status === 402) return "quota";
+  if (status === 401 || status === 403) return QUOTA_WORDS.test(detail) ? "quota" : "auth";
+  if (status === 429) return QUOTA_WORDS.test(detail) ? "quota" : "rate";
+  if (status === 404) return "model";
+  if ((status === 400 || status === 422) && MISSING_MODEL.test(detail)) return "model";
+  if (status === 400 && /api.?key/i.test(detail)) return "auth";
+  if (status === 408 || status === 504) return "timeout";
+  if (status === 0) return "network";
+  if (status >= 500) return "server";
+  return "bad-response";
+}
+function toError(res, providerName2) {
+  const detail = errorText(res);
+  const s = res.status;
+  const kind = classifyHttp(s, detail);
+  const tail = detail ? ` (${detail})` : "";
+  const head = {
+    auth: "key rejected",
+    quota: "out of balance or quota",
+    rate: "too many requests",
+    model: "model not available",
+    timeout: "timed out",
+    network: "could not reach the server",
+    server: `server error ${s}`,
+    "bad-response": `HTTP ${s}`,
+    "no-key": "no API key",
+    aborted: "cancelled"
+  };
+  return new AiError(`${providerName2}: ${head[kind]}${tail}`, kind, s, detail || void 0, providerName2);
+}
+async function* sseData(chunks) {
+  let buf = "";
+  for await (const chunk of chunks) {
+    buf += chunk;
+    let i;
+    while ((i = buf.search(/\r?\n\r?\n/)) >= 0) {
+      const event = buf.slice(0, i);
+      buf = buf.slice(i).replace(/^\r?\n\r?\n/, "");
+      const data = event.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
+      if (data) yield data;
+    }
+  }
+  const tail = buf.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
+  if (tail) yield tail;
+}
+async function* ndjsonLines(chunks) {
+  let buf = "";
+  for await (const chunk of chunks) {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) yield line;
+    }
+  }
+  if (buf.trim()) yield buf.trim();
+}
+
 // vendor/rex-ai-kit/cli.ts
 var AGY_FOLDER = "{tmp}/rex-ai-kit-agy";
 var DEFAULT_AGENT_SYSTEM = "Do what the user asks and reply with the answer only. Do not use tools.";
@@ -15830,18 +15927,21 @@ async function completeCli(provider, o, runner, exeOverride, warn, userSignal) {
       o.signal
     );
     if (o.signal?.aborted) throw new AiError("Cancelled", "aborted");
-    if (acc.error) throw new AiError(`${provider.name}: ${acc.error.slice(0, 300)}`, /log ?in|auth|sign/i.test(acc.error) ? "auth" : "server", void 0, acc.error.slice(0, 300), provider.name);
+    if (acc.error) {
+      const msg = redact(acc.error).slice(0, 300);
+      throw new AiError(`${provider.name}: ${msg}`, /log ?in|auth|sign/i.test(acc.error) ? "auth" : "server", void 0, msg, provider.name);
+    }
     if (code !== 0) {
-      const msg = stderr.trim().split("\n").slice(-3).join(" ").slice(0, 300);
+      const msg = redact(stderr.trim().split("\n").slice(-3).join(" ")).slice(0, 300);
       throw new AiError(`${provider.name}: exited with code ${code}${msg ? ` (${msg})` : ""}`, /log ?in|auth|sign/i.test(msg) ? "auth" : "server", void 0, msg || void 0, provider.name);
     }
     if (acc.stop === void 0) {
       throw new AiError(`${provider.name}: ended without a final result`, "bad-response", void 0, void 0, provider.name);
     }
     if (provider.localAgent === "agy") {
-      const msg = stderr.trim().split("\n").slice(-2).join(" ").slice(0, 300);
+      const msg = redact(stderr.trim().split("\n").slice(-2).join(" ")).slice(0, 300);
       if (acc.streamed && !acc.finalText?.trim()) {
-        throw new AiError(`${provider.name}: the answer may be cut off (the final result had no answer)${msg ? ` (${msg})` : ""}`, "bad-response", void 0, msg || void 0, provider.name);
+        throw new AiError(`${provider.name}: the answer may be cut off (the final result had no answer)${msg ? ` (${msg})` : ""}`, "bad-response", void 0, "cut-off", provider.name);
       }
       if (!(acc.finalText ?? acc.text).trim()) {
         throw new AiError(`${provider.name}: no answer${msg ? ` (${msg})` : ""}`, "bad-response", void 0, msg || void 0, provider.name);
@@ -15945,103 +16045,6 @@ function nodeCliRunner(timeoutMs = 5 * 60 * 1e3) {
       });
     }
   };
-}
-
-// vendor/rex-ai-kit/http.ts
-var parse = (text3) => {
-  try {
-    return text3 ? JSON.parse(text3) : null;
-  } catch {
-    return null;
-  }
-};
-function requestUrlTransport(requestUrl6) {
-  return async (req) => {
-    if (req.signal?.aborted) throw new AiError("Cancelled", "aborted");
-    const run = requestUrl6({ url: req.url, method: req.method, headers: req.headers, ...req.body !== void 0 ? { body: req.body } : {}, throw: false });
-    const res = await (req.signal ? raceAbort(run, req.signal) : run);
-    return { status: res.status, text: res.text, json: parse(res.text) };
-  };
-}
-function raceAbort(p, signal) {
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(new AiError("Cancelled", "aborted"));
-    signal.addEventListener("abort", onAbort, { once: true });
-    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
-}
-function errorText(res) {
-  const j = res.json;
-  const err = at(j, "error");
-  const msg = str(at(err, "message")) ?? str(err) ?? str(at(j, "message")) ?? str(at(j, "detail")) ?? str(at(j, 0, "error", "message"));
-  if (typeof msg === "string" && msg.trim()) return redact(msg.trim()).slice(0, 300);
-  return redact(res.text?.trim() ?? "").slice(0, 200);
-}
-function redact(text3, secrets = []) {
-  let out = text3;
-  for (const s of secrets) if (s && s.length >= 6) out = out.split(s).join("[key]");
-  return out.replace(/Bearer\s+[A-Za-z0-9._-]+/g, "Bearer [key]").replace(/\bsk-[A-Za-z0-9_*-]{8,}/g, "[key]").replace(/\bAIza[A-Za-z0-9_-]{20,}/g, "[key]").replace(/([?&](?:key|api_key|token)=)[^&\s]+/gi, "$1[key]");
-}
-var QUOTA_WORDS = /insufficient|balance|quota|billing|arrearage|exceeded your current|credit|余额|额度|欠费/i;
-var MISSING_MODEL = /model.{0,40}(not.?exist|not.?found|does not exist|unknown|no such|invalid)|(invalid|unknown) model|模型.{0,10}(不存在|无效)/i;
-function classifyHttp(status, detail) {
-  if (status === 402) return "quota";
-  if (status === 401 || status === 403) return QUOTA_WORDS.test(detail) ? "quota" : "auth";
-  if (status === 429) return QUOTA_WORDS.test(detail) ? "quota" : "rate";
-  if (status === 404) return "model";
-  if ((status === 400 || status === 422) && MISSING_MODEL.test(detail)) return "model";
-  if (status === 400 && /api.?key/i.test(detail)) return "auth";
-  if (status === 408 || status === 504) return "timeout";
-  if (status === 0) return "network";
-  if (status >= 500) return "server";
-  return "bad-response";
-}
-function toError(res, providerName2) {
-  const detail = errorText(res);
-  const s = res.status;
-  const kind = classifyHttp(s, detail);
-  const tail = detail ? ` (${detail})` : "";
-  const head = {
-    auth: "key rejected",
-    quota: "out of balance or quota",
-    rate: "too many requests",
-    model: "model not available",
-    timeout: "timed out",
-    network: "could not reach the server",
-    server: `server error ${s}`,
-    "bad-response": `HTTP ${s}`,
-    "no-key": "no API key",
-    aborted: "cancelled"
-  };
-  return new AiError(`${providerName2}: ${head[kind]}${tail}`, kind, s, detail || void 0, providerName2);
-}
-async function* sseData(chunks) {
-  let buf = "";
-  for await (const chunk of chunks) {
-    buf += chunk;
-    let i;
-    while ((i = buf.search(/\r?\n\r?\n/)) >= 0) {
-      const event = buf.slice(0, i);
-      buf = buf.slice(i).replace(/^\r?\n\r?\n/, "");
-      const data = event.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
-      if (data) yield data;
-    }
-  }
-  const tail = buf.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
-  if (tail) yield tail;
-}
-async function* ndjsonLines(chunks) {
-  let buf = "";
-  for await (const chunk of chunks) {
-    buf += chunk;
-    let i;
-    while ((i = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (line) yield line;
-    }
-  }
-  if (buf.trim()) yield buf.trim();
 }
 
 // vendor/rex-ai-kit/chat.ts
@@ -16679,6 +16682,8 @@ var ADVICE = {
     aborted: "Cancelled.",
     localMissing: "Not found on this computer. Install it and sign in once in a terminal, or set its path under Advanced.",
     localAuth: "The program is not signed in. Run it once in a terminal and sign in.",
+    localServer: "The program on this computer stopped with an error. Run it once in a terminal to see why, or choose another provider.",
+    cutOff: "The answer broke off before the end, so it was dropped. Run it again.",
     busy: "Another request is still running. Wait for it to finish, then try again.",
     images: "Programs on this computer cannot read images. Pick an API provider for this.",
     desktopOnly: "This only works in Obsidian on a computer. Pick an API provider on this device.",
@@ -16697,6 +16702,8 @@ var ADVICE = {
     aborted: "\u5DF2\u53D6\u6D88\u3002",
     localMissing: "\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230\u8FD9\u4E2A\u7A0B\u5E8F\u3002\u88C5\u597D\u5E76\u5728\u7EC8\u7AEF\u91CC\u767B\u5F55\u4E00\u6B21\uFF0C\u6216\u5728\u201C\u9AD8\u7EA7\u201D\u91CC\u586B\u8DEF\u5F84\u3002",
     localAuth: "\u7A0B\u5E8F\u8FD8\u6CA1\u767B\u5F55\u3002\u5728\u7EC8\u7AEF\u91CC\u8FD0\u884C\u4E00\u6B21\u5E76\u767B\u5F55\u3002",
+    localServer: "\u672C\u673A\u7A0B\u5E8F\u8FD0\u884C\u51FA\u9519\u3002\u5728\u7EC8\u7AEF\u91CC\u8DD1\u4E00\u6B21\u770B\u770B\u539F\u56E0\uFF0C\u6216\u8005\u6362\u4E00\u5BB6\u670D\u52A1\u5546\u3002",
+    cutOff: "\u56DE\u7B54\u6CA1\u6709\u5B8C\u6574\u7ED3\u675F\uFF0C\u5DF2\u7ECF\u4E22\u5F03\u3002\u8BF7\u518D\u8BD5\u4E00\u6B21\u3002",
     busy: "\u4E0A\u4E00\u6761\u8BF7\u6C42\u8FD8\u5728\u8DD1\uFF0C\u7B49\u5B83\u7ED3\u675F\u518D\u8BD5\u3002",
     images: "\u672C\u673A\u7A0B\u5E8F\u4E0D\u6536\u56FE\u7247\u3002\u8BC6\u56FE\u8BF7\u9009\u4E00\u5BB6 API \u670D\u52A1\u5546\u3002",
     desktopOnly: "\u53EA\u80FD\u5728\u7535\u8111\u4E0A\u7684 Obsidian \u91CC\u7528\u3002\u8FD9\u53F0\u8BBE\u5907\u8BF7\u9009\u4E00\u5BB6 API \u670D\u52A1\u5546\u3002",
@@ -16715,6 +16722,8 @@ var ADVICE = {
     aborted: "\u30AD\u30E3\u30F3\u30BB\u30EB\u3057\u307E\u3057\u305F\u3002",
     localMissing: "\u3053\u306E\u30D1\u30BD\u30B3\u30F3\u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB\u3057\u3066\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u4E00\u5EA6\u30ED\u30B0\u30A4\u30F3\u3059\u308B\u304B\u3001\u300C\u8A73\u7D30\u300D\u3067\u30D1\u30B9\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
     localAuth: "\u30D7\u30ED\u30B0\u30E9\u30E0\u304C\u30ED\u30B0\u30A4\u30F3\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u4E00\u5EA6\u8D77\u52D5\u3057\u3066\u30ED\u30B0\u30A4\u30F3\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+    localServer: "\u3053\u306E\u30D1\u30BD\u30B3\u30F3\u306E\u30D7\u30ED\u30B0\u30E9\u30E0\u304C\u30A8\u30E9\u30FC\u3067\u6B62\u307E\u308A\u307E\u3057\u305F\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u4E00\u5EA6\u5B9F\u884C\u3057\u3066\u539F\u56E0\u3092\u78BA\u304B\u3081\u308B\u304B\u3001\u5225\u306E\u30D7\u30ED\u30D0\u30A4\u30C0\u30FC\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
+    cutOff: "\u56DE\u7B54\u304C\u9014\u4E2D\u3067\u5207\u308C\u305F\u305F\u3081\u3001\u7834\u68C4\u3057\u307E\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
     busy: "\u524D\u306E\u30EA\u30AF\u30A8\u30B9\u30C8\u304C\u307E\u3060\u52D5\u3044\u3066\u3044\u307E\u3059\u3002\u7D42\u308F\u3063\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
     images: "\u3053\u306E\u30D1\u30BD\u30B3\u30F3\u306E\u30D7\u30ED\u30B0\u30E9\u30E0\u306F\u753B\u50CF\u3092\u8AAD\u3081\u307E\u305B\u3093\u3002\u753B\u50CF\u306B\u306F API \u30D7\u30ED\u30D0\u30A4\u30C0\u30FC\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
     desktopOnly: "\u30D1\u30BD\u30B3\u30F3\u7248\u306E Obsidian \u3067\u3060\u3051\u4F7F\u3048\u307E\u3059\u3002\u3053\u306E\u7AEF\u672B\u3067\u306F API \u30D7\u30ED\u30D0\u30A4\u30C0\u30FC\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
@@ -16730,11 +16739,13 @@ function explainError(e, lang = "en") {
   if (e.detail === "images") advice = a.images;
   else if (e.detail === "desktop-only") advice = a.desktopOnly;
   else if (e.detail === "busy") advice = a.busy;
+  else if (e.detail === "cut-off") advice = a.cutOff;
   else if (local && e.kind === "no-key") advice = a.localMissing;
   else if (local && e.kind === "auth") advice = a.localAuth;
+  else if (local && e.kind === "server") advice = a.localServer;
   const who = e.provider ? `${e.provider}${lang === "en" ? ": " : "\uFF1A"}` : "";
   const detail = e.detail ? redact(e.detail) : "";
-  const said = detail && !["images", "desktop-only", "busy"].includes(detail) ? lang === "en" ? ` ${a.said}: ${detail}` : `${a.said}\uFF1A${detail}` : "";
+  const said = detail && !["images", "desktop-only", "busy", "cut-off"].includes(detail) ? lang === "en" ? ` ${a.said}: ${detail}` : `${a.said}\uFF1A${detail}` : "";
   return `${who}${advice}${said}`;
 }
 
