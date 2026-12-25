@@ -11,7 +11,7 @@ export interface NoteOrigin {
   url: string;
   /** Its `provided_transcript` property, or '' */
   provided: string;
-  /** The transcript an earlier run left in the note (folded section, or the older property), or '' */
+  /** The transcript an earlier run left in the note (folded section, older property, or both), or '' */
   written: string;
 }
 
@@ -20,8 +20,12 @@ export type OriginChange = 'link' | 'transcript';
 const sameText = (a: string, b: string) =>
   a.replace(/\r\n/g, '\n').trim() === b.replace(/\r\n/g, '\n').trim();
 
-/** What changed that the result must not be written over; text that was only removed is no loss. */
+/**
+ * What changed that the result must not be written over. A link taken out counts: the note may be
+ * about something else now. A transcript that was only removed is no loss.
+ */
 export function originChange(before: NoteOrigin, now: NoteOrigin): OriginChange | null {
+  if (before.url && !now.url) return 'link';
   if (before.url && now.url) {
     const was = canonicalSourceIdentity({ url: before.url }) || before.url;
     const is = canonicalSourceIdentity({ url: now.url }) || now.url;
@@ -46,9 +50,9 @@ export class NoteOriginChangedError extends Error {
     super(
       change === 'link'
         ? tr(
-            '这篇笔记的链接已换成另一个来源，结果没有写进去。要写入，先把链接改回来；要处理新链接，从笔记重新运行。',
-            'This note now links to something else, so the result was not written into it. To write it, put the old link back; for the new link, run the note again.',
-            'このノートのリンクが別のものに変わったため、結果は書き込んでいません。書き込むにはリンクを元に戻し、新しいリンクはノートからもう一度実行してください。',
+            '这篇笔记的链接换了或删了，结果没有写进去。要写入，先把链接改回来；要处理新链接，从笔记重新运行。',
+            'The link in this note was changed or removed, so the result was not written into it. To write it, put the old link back; for the new link, run the note again.',
+            'このノートのリンクが変更または削除されたため、結果は書き込んでいません。書き込むにはリンクを元に戻し、新しいリンクはノートからもう一度実行してください。',
           )
         : tr(
             '处理期间笔记里的文稿改过，所以没有自动写入。可以手动写入，你改的文稿会保留；要按新文稿重写，从笔记重新运行。',

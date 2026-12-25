@@ -102,10 +102,12 @@ test('info-only keeps provided_transcript and the note body', async () => {
   const [, yaml, body] = text.split('---\n');
   assert.equal(parseYaml(yaml).provided_transcript, transcript);
   assert.equal(body, 'My note');
-  // Only the transcript a run was given is taken out again.
+  // Only the transcript a run was given is taken out again, once the note has the run's own.
   await processor.updateNote({}, { note: 'Summary' }, 'summary');
   assert.equal(parseYaml(text.split('---\n')[1]).provided_transcript, transcript);
-  await processor.updateNote({}, { note: 'Summary' }, 'summary', { usedTranscript: transcript });
+  await processor.updateNote({}, { note: 'Summary', video_transcript: transcript }, 'summary', {
+    usedTranscript: transcript,
+  });
   assert.equal(parseYaml(text.split('---\n')[1]).provided_transcript, undefined);
 });
 

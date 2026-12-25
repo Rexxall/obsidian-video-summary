@@ -414,6 +414,7 @@ void test('a workflow error written into the summary and the note is a failure, 
       summary: 'Error: 模型调用失败。API key 无效',
       note: 'Error: 模型调用失败。API key 无效\n\n服务商原话：401 Unauthorized',
     },
+    { summary: 'Error: API key 无效', note: 'Error: 401 Unauthorized' },
     { summary: 'Error: 模型多次调用失败。timeout', note: 'Error: 模型多次调用失败。timeout' },
     {
       summary: 'Error: AI output processing did not complete as expected.',

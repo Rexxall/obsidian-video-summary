@@ -196,13 +196,16 @@ export class NoteProcessor {
     return {
       url: this.extractVideoUrl(content) || (/^https?:\/\//i.test(link) ? link : ''),
       provided: text(fm.provided_transcript),
-      written: text(fm.video_transcript) || readTranscriptFold(content) || '',
+      written: [text(fm.video_transcript), readTranscriptFold(content)]
+        .filter(Boolean)
+        .join('\n\n'),
     };
   }
 
   /**
    * Throws when the note is no longer about what this run was started for. With
-   * `keepEditedTranscript` an edited transcript is not a reason to stop: the caller keeps it.
+   * `keepEditedTranscript` (the person chose to write it) an edited transcript is not a reason to
+   * stop, the caller keeps it; nor is a link that was taken out, only a different one.
    * An info update never touches transcripts, so only its link counts.
    */
   private checkOrigin(
@@ -211,7 +214,10 @@ export class NoteProcessor {
     origin: NoteOrigin | undefined,
     keepEditedTranscript = false,
   ): boolean {
-    const change = origin ? originChange(origin, this.readOrigin(content)) : null;
+    if (!origin) return false;
+    const now = this.readOrigin(content);
+    const before = keepEditedTranscript && !now.url ? { ...origin, url: '' } : origin;
+    const change = originChange(before, now);
     if (change === 'link') throw new NoteOriginChangedError(change);
     if (change !== 'transcript' || mode === 'info-only') return false;
     if (!keepEditedTranscript) throw new NoteOriginChangedError(change);
@@ -307,7 +313,7 @@ export class NoteProcessor {
       /** The person chose to write it: their edited transcript stays, the rest is written. */
       keepEditedTranscript?: boolean;
     },
-  ): Promise<void> {
+  ): Promise<NoteOrigin> {
     const content = await this.vault.read(file);
     const transcriptEdited = this.checkOrigin(
       content,
@@ -319,7 +325,9 @@ export class NoteProcessor {
     // none of that may replace what the note has.
     if (mode === 'info-only') result = videoInfoOf(result);
     const { fm, body } = this.propertiesForWrite(content);
-    const editedProperty = transcriptEdited ? fm.video_transcript : undefined;
+    // A result can come back without a transcript: the note's own is then the only one there is.
+    const keepsTranscript = transcriptEdited || !result.video_transcript?.trim();
+    const keptProperty = keepsTranscript ? fm.video_transcript : undefined;
     if (transcriptEdited) result = { ...result, video_transcript: undefined };
 
     // 插件状态与用户自己的通用 status 分离；旧插件笔记仍由 setProcessingStatus 兼容。
@@ -377,7 +385,7 @@ export class NoteProcessor {
     // 复杂证据保存在 sidecar；frontmatter 只写可安全序列化的标量投影。
     // Older versions also wrote these; the plugin's own records hold them now.
     if (mode !== 'info-only') for (const key of INTERNAL_PROPERTIES) delete fm[key];
-    if (editedProperty) fm.video_transcript = editedProperty;
+    if (keptProperty) fm.video_transcript = keptProperty;
     Object.assign(fm, buildRichFrontmatterFields(result));
     const learningItems =
       (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
@@ -390,7 +398,7 @@ export class NoteProcessor {
 
     // The transcript this run used is in the folded section now; any other one is still unused.
     const used = options?.usedTranscript ?? result.video_transcript;
-    if (mode !== 'info-only' && !transcriptEdited && usedTranscript(fm.provided_transcript, used)) {
+    if (mode !== 'info-only' && !keepsTranscript && usedTranscript(fm.provided_transcript, used)) {
       delete fm.provided_transcript;
     }
     // A note captured from outside leaves the inbox once it is written: no inbox tag, no empty fields.
@@ -431,6 +439,7 @@ export class NoteProcessor {
         options.conflictStrategy || 'append-number',
       );
     }
+    return this.readOrigin(newContent);
   }
 
   /**

@@ -205,3 +205,12 @@ void test('an entry whose file cannot be deleted is reported, not called deleted
   assert.equal(await cache.clear(), 1, 'one entry is left');
   assert.equal((await cache.getAllItems()).length, 1);
 });
+
+void test('a cache that could not be opened is not reported as cleared', async () => {
+  const { cache, adapter } = cacheWithAdapter();
+  adapter.mkdir = async () => {
+    throw new Error('EPERM');
+  };
+  adapter.exists = async () => false;
+  await assert.rejects(cache.clear());
+});

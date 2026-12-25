@@ -3331,11 +3331,13 @@ export default class VideoSummaryPlugin extends Plugin {
         const hasTranscript = !!this.noteProcessor.extractProvidedTranscript(
           await this.app.vault.read(file),
         );
+        let added = false;
         await this.app.fileManager.processFrontMatter(
           file,
           (frontmatter: Record<string, unknown>) => {
             if (!hasTranscript && !frontmatter.provided_transcript) {
               frontmatter.provided_transcript = transcript;
+              added = true;
             }
             // The uploader, duration and cover the backend would read with yt-dlp, from the page.
             for (const [key, value] of Object.entries(details)) {
@@ -3343,7 +3345,7 @@ export default class VideoSummaryPlugin extends Plugin {
             }
           },
         );
-        if (!hasTranscript) await this.jobService.transcriptWritten(file);
+        if (added) this.jobService.transcriptWritten(file, { provided: transcript });
       }
       // Sent in the background: the note waits in the vault instead of opening a tab.
       if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);

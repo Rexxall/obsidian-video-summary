@@ -1,6 +1,7 @@
 import type { Vault } from 'obsidian';
 import type { ProcessingMode, ProcessingResult, SupportedLanguage } from '../types';
 import type { ArtifactFingerprint } from '../core/ArtifactFingerprint';
+import { tr } from './i18n';
 
 type CacheScheme = 'legacy-v1' | 'fingerprint-v2';
 
@@ -447,7 +448,9 @@ export class CacheManager {
   /** Deletes every entry; returns how many could not be deleted. */
   async clear(): Promise<number> {
     await this.initialization;
-    if (!this.isInitialized) return 0;
+    if (!this.isInitialized) {
+      throw new Error(tr('缓存目录打不开', 'the cache folder could not be opened'));
+    }
     let left = 0;
     for (const key of Object.keys(this.index.items)) {
       if (!(await this.removeIndexKey(key, true))) left += 1;

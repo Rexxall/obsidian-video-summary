@@ -496,3 +496,62 @@ for (const [name, run] of Object.entries(DIRECT)) {
     assert.equal(jobs.store.getAll()[0].writeFailed, true);
   });
 }
+
+test('a result without a transcript does not take the one in the note away', async () => {
+  const { vault, text, add } = kit.memoryVault();
+  const file = add(
+    'n.md',
+    `---\nlink: ${VIDEO_A}\nprovided_transcript: MY LINE\nvideo_transcript: OLD LINE\n---\nMINE\n`,
+  );
+  await new kit.NoteProcessor(vault).updateNote(file, { note: 'Summary' }, 'summary', {
+    usedTranscript: 'MY LINE',
+  });
+  assert.match(text['n.md'], /provided_transcript: MY LINE/);
+  assert.match(text['n.md'], /video_transcript: OLD LINE/);
+  assert.match(text['n.md'], /Summary/);
+});
+
+test('a note whose link was taken out waits for a yes', async () => {
+  const run = await runWhile(
+    `---\nlink: ${VIDEO_A}\n---\nMINE\n`,
+    () => '---\ntags: [diary]\n---\nAnother text now\n',
+  );
+  assert.equal(run.job.state, 'review');
+  assert.doesNotMatch(run.note(), /Summary of A/);
+  assert.equal(await run.service.writeResult(run.job), true);
+  assert.match(run.note(), /Summary of A/);
+  assert.match(run.note(), /Another text now/);
+});
+
+test('an edited transcript section counts beside an older transcript property', async () => {
+  const { vault, add } = kit.memoryVault();
+  const file = add('n.md', `---\nlink: ${VIDEO_A}\n---\n`);
+  const processor = new kit.NoteProcessor(vault);
+  await processor.updateNote(file, { note: 'S', video_transcript: 'FOLDED LINE' }, 'summary');
+  const written = (await vault.read(file)).replace('---\n', '---\nvideo_transcript: OLD LINE\n');
+  const origin = processor.readOrigin(written);
+  add('n.md', written.replace('FOLDED LINE', 'FOLDED LINE, CORRECTED'));
+  await assert.rejects(processor.assertOrigin(file, 'summary', origin), /文稿|transcript/);
+});
+
+test("only the plugin's own transcript becomes the baseline of other jobs for the note", async () => {
+  const memory = kit.memoryVault();
+  const file = memory.add('n.md', `---\nlink: ${VIDEO_A}\n---\n`);
+  const { service, store } = jobService(memory);
+  const job = store.hold(
+    {
+      title: 'n',
+      notePath: 'n.md',
+      origin: { url: VIDEO_A, provided: '', written: '' },
+      input: { url: VIDEO_A },
+      mode: 'summary',
+      language: 'en',
+      useCache: false,
+    },
+    { ...SUMMARY },
+  );
+  // Edited between the plugin's write and this call.
+  memory.text['n.md'] = `---\nlink: ${VIDEO_A}\nprovided_transcript: MY CORRECTION\n---\n`;
+  await service.transcriptWritten(file, { provided: 'CAPTURED' });
+  assert.deepEqual(job.origin, { url: VIDEO_A, provided: 'CAPTURED', written: '' });
+});

@@ -622,19 +622,21 @@ export class JobService {
 
   /**
    * The plugin itself changed the note's transcript (a finished run, a browser capture): jobs
-   * already submitted for this note must not take that for the person's edit.
+   * already submitted for this note must not take that for the person's edit. Only what the plugin
+   * wrote is passed on: the note itself may already hold a correction.
    */
-  async transcriptWritten(file: TFile, earlierPath = file.path): Promise<void> {
+  transcriptWritten(
+    file: TFile,
+    now: Partial<Pick<NoteOrigin, 'provided' | 'written'>>,
+    earlierPath = file.path,
+  ): void {
     const paths = [file.path, earlierPath];
     const jobs = this.store
       .getAll()
       .filter((job) => job.origin && job.notePath && paths.includes(job.notePath));
-    if (jobs.length === 0) return;
-    const now = await this.originOf(file);
-    if (!now) return;
     for (const job of jobs) {
       if (job.origin) {
-        job.origin = { ...job.origin, provided: now.provided, written: now.written };
+        job.origin = { ...job.origin, ...now };
       }
     }
   }
@@ -1336,14 +1338,14 @@ export class JobService {
     write: { origin?: NoteOrigin; keepEditedTranscript?: boolean; autoRename?: boolean } = {},
   ) {
     const originalPath = file.path;
-    await this.noteProcessor.updateNote(file, result, mode, {
+    const now = await this.noteProcessor.updateNote(file, result, mode, {
       autoRename: write.autoRename ?? this.plugin.settings.autoRenameEnabled,
       conflictStrategy: this.plugin.settings.renameConflictStrategy,
       origin: write.origin,
       keepEditedTranscript: write.keepEditedTranscript,
       usedTranscript: write.origin ? context?.input.transcript : undefined,
     });
-    await this.transcriptWritten(file, originalPath);
+    this.transcriptWritten(file, { provided: now.provided, written: now.written }, originalPath);
     if (context && file.path !== originalPath) {
       await this.persistArtifact({ ...context, notePath: file.path }, result);
     }

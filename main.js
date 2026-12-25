@@ -13103,7 +13103,9 @@ var CacheManager = class {
   /** Deletes every entry; returns how many could not be deleted. */
   async clear() {
     await this.initialization;
-    if (!this.isInitialized) return 0;
+    if (!this.isInitialized) {
+      throw new Error(tr("\u7F13\u5B58\u76EE\u5F55\u6253\u4E0D\u5F00", "the cache folder could not be opened"));
+    }
     let left = 0;
     for (const key of Object.keys(this.index.items)) {
       if (!await this.removeIndexKey(key, true)) left += 1;
@@ -13783,7 +13785,7 @@ function missingContent(result, mode) {
   if (mode === "summary") {
     const summary = (result.summary || "").trim();
     const note = (result.note || "").trim();
-    if (ERROR_SUMMARY.test(summary) && (!note || note.startsWith(summary))) {
+    if (ERROR_SUMMARY.test(summary) && (!note || ERROR_SUMMARY.test(note))) {
       return `${BACKEND_ERROR}\uFF1A${summary.replace(ERROR_SUMMARY, "").slice(0, 300)}`;
     }
     return note || summary ? null : NO_SUMMARY;
@@ -23859,6 +23861,7 @@ function unlinkPart(text3, exists) {
 // core/NoteOrigin.ts
 var sameText = (a, b) => a.replace(/\r\n/g, "\n").trim() === b.replace(/\r\n/g, "\n").trim();
 function originChange(before, now) {
+  if (before.url && !now.url) return "link";
   if (before.url && now.url) {
     const was = canonicalSourceIdentity({ url: before.url }) || before.url;
     const is = canonicalSourceIdentity({ url: now.url }) || now.url;
@@ -23879,9 +23882,9 @@ var NoteOriginChangedError = class extends Error {
   constructor(change) {
     super(
       change === "link" ? tr(
-        "\u8FD9\u7BC7\u7B14\u8BB0\u7684\u94FE\u63A5\u5DF2\u6362\u6210\u53E6\u4E00\u4E2A\u6765\u6E90\uFF0C\u7ED3\u679C\u6CA1\u6709\u5199\u8FDB\u53BB\u3002\u8981\u5199\u5165\uFF0C\u5148\u628A\u94FE\u63A5\u6539\u56DE\u6765\uFF1B\u8981\u5904\u7406\u65B0\u94FE\u63A5\uFF0C\u4ECE\u7B14\u8BB0\u91CD\u65B0\u8FD0\u884C\u3002",
-        "This note now links to something else, so the result was not written into it. To write it, put the old link back; for the new link, run the note again.",
-        "\u3053\u306E\u30CE\u30FC\u30C8\u306E\u30EA\u30F3\u30AF\u304C\u5225\u306E\u3082\u306E\u306B\u5909\u308F\u3063\u305F\u305F\u3081\u3001\u7D50\u679C\u306F\u66F8\u304D\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002\u66F8\u304D\u8FBC\u3080\u306B\u306F\u30EA\u30F3\u30AF\u3092\u5143\u306B\u623B\u3057\u3001\u65B0\u3057\u3044\u30EA\u30F3\u30AF\u306F\u30CE\u30FC\u30C8\u304B\u3089\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+        "\u8FD9\u7BC7\u7B14\u8BB0\u7684\u94FE\u63A5\u6362\u4E86\u6216\u5220\u4E86\uFF0C\u7ED3\u679C\u6CA1\u6709\u5199\u8FDB\u53BB\u3002\u8981\u5199\u5165\uFF0C\u5148\u628A\u94FE\u63A5\u6539\u56DE\u6765\uFF1B\u8981\u5904\u7406\u65B0\u94FE\u63A5\uFF0C\u4ECE\u7B14\u8BB0\u91CD\u65B0\u8FD0\u884C\u3002",
+        "The link in this note was changed or removed, so the result was not written into it. To write it, put the old link back; for the new link, run the note again.",
+        "\u3053\u306E\u30CE\u30FC\u30C8\u306E\u30EA\u30F3\u30AF\u304C\u5909\u66F4\u307E\u305F\u306F\u524A\u9664\u3055\u308C\u305F\u305F\u3081\u3001\u7D50\u679C\u306F\u66F8\u304D\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002\u66F8\u304D\u8FBC\u3080\u306B\u306F\u30EA\u30F3\u30AF\u3092\u5143\u306B\u623B\u3057\u3001\u65B0\u3057\u3044\u30EA\u30F3\u30AF\u306F\u30CE\u30FC\u30C8\u304B\u3089\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       ) : tr(
         "\u5904\u7406\u671F\u95F4\u7B14\u8BB0\u91CC\u7684\u6587\u7A3F\u6539\u8FC7\uFF0C\u6240\u4EE5\u6CA1\u6709\u81EA\u52A8\u5199\u5165\u3002\u53EF\u4EE5\u624B\u52A8\u5199\u5165\uFF0C\u4F60\u6539\u7684\u6587\u7A3F\u4F1A\u4FDD\u7559\uFF1B\u8981\u6309\u65B0\u6587\u7A3F\u91CD\u5199\uFF0C\u4ECE\u7B14\u8BB0\u91CD\u65B0\u8FD0\u884C\u3002",
         "The transcript in this note was edited meanwhile, so the result was not written automatically. Writing it by hand keeps your transcript; to summarise the edited one, run the note again.",
@@ -24011,16 +24014,20 @@ ${body}`;
     return {
       url: this.extractVideoUrl(content) || (/^https?:\/\//i.test(link) ? link : ""),
       provided: text3(fm.provided_transcript),
-      written: text3(fm.video_transcript) || readTranscriptFold(content) || ""
+      written: [text3(fm.video_transcript), readTranscriptFold(content)].filter(Boolean).join("\n\n")
     };
   }
   /**
    * Throws when the note is no longer about what this run was started for. With
-   * `keepEditedTranscript` an edited transcript is not a reason to stop: the caller keeps it.
+   * `keepEditedTranscript` (the person chose to write it) an edited transcript is not a reason to
+   * stop, the caller keeps it; nor is a link that was taken out, only a different one.
    * An info update never touches transcripts, so only its link counts.
    */
   checkOrigin(content, mode, origin, keepEditedTranscript = false) {
-    const change = origin ? originChange(origin, this.readOrigin(content)) : null;
+    if (!origin) return false;
+    const now = this.readOrigin(content);
+    const before = keepEditedTranscript && !now.url ? { ...origin, url: "" } : origin;
+    const change = originChange(before, now);
     if (change === "link") throw new NoteOriginChangedError(change);
     if (change !== "transcript" || mode === "info-only") return false;
     if (!keepEditedTranscript) throw new NoteOriginChangedError(change);
@@ -24098,7 +24105,8 @@ ${body}`;
     );
     if (mode === "info-only") result = videoInfoOf(result);
     const { fm, body } = this.propertiesForWrite(content);
-    const editedProperty = transcriptEdited ? fm.video_transcript : void 0;
+    const keepsTranscript = transcriptEdited || !result.video_transcript?.trim();
+    const keptProperty = keepsTranscript ? fm.video_transcript : void 0;
     if (transcriptEdited) result = { ...result, video_transcript: void 0 };
     fm.video_summary = true;
     const article = isArticleNote(fm);
@@ -24144,7 +24152,7 @@ ${body}`;
       }
     }
     if (mode !== "info-only") for (const key of INTERNAL_PROPERTIES) delete fm[key];
-    if (editedProperty) fm.video_transcript = editedProperty;
+    if (keptProperty) fm.video_transcript = keptProperty;
     Object.assign(fm, buildRichFrontmatterFields(result));
     const learningItems = (result.learning?.flashcards?.length || 0) + (result.learning?.questions?.length || 0);
     if (learningItems > 0 && !fm.video_review_due) {
@@ -24154,7 +24162,7 @@ ${body}`;
     delete fm.processing_error_code;
     delete fm.processing_error_at;
     const used = options?.usedTranscript ?? result.video_transcript;
-    if (mode !== "info-only" && !transcriptEdited && usedTranscript(fm.provided_transcript, used)) {
+    if (mode !== "info-only" && !keepsTranscript && usedTranscript(fm.provided_transcript, used)) {
       delete fm.provided_transcript;
     }
     if (Array.isArray(fm.tags)) {
@@ -24187,6 +24195,7 @@ ${body}`;
         options.conflictStrategy || "append-number"
       );
     }
+    return this.readOrigin(newContent);
   }
   /**
    * 设置处理状态（待处理 / 处理中 / 排除）。成功请用 markProcessingSuccess。
@@ -27415,17 +27424,15 @@ var JobService = class {
   }
   /**
    * The plugin itself changed the note's transcript (a finished run, a browser capture): jobs
-   * already submitted for this note must not take that for the person's edit.
+   * already submitted for this note must not take that for the person's edit. Only what the plugin
+   * wrote is passed on: the note itself may already hold a correction.
    */
-  async transcriptWritten(file, earlierPath = file.path) {
+  transcriptWritten(file, now, earlierPath = file.path) {
     const paths = [file.path, earlierPath];
     const jobs = this.store.getAll().filter((job) => job.origin && job.notePath && paths.includes(job.notePath));
-    if (jobs.length === 0) return;
-    const now = await this.originOf(file);
-    if (!now) return;
     for (const job of jobs) {
       if (job.origin) {
-        job.origin = { ...job.origin, provided: now.provided, written: now.written };
+        job.origin = { ...job.origin, ...now };
       }
     }
   }
@@ -28018,14 +28025,14 @@ ${buildInsertionContent(result)}`
   }
   async applyResult(file, result, mode, context, write = {}) {
     const originalPath = file.path;
-    await this.noteProcessor.updateNote(file, result, mode, {
+    const now = await this.noteProcessor.updateNote(file, result, mode, {
       autoRename: write.autoRename ?? this.plugin.settings.autoRenameEnabled,
       conflictStrategy: this.plugin.settings.renameConflictStrategy,
       origin: write.origin,
       keepEditedTranscript: write.keepEditedTranscript,
       usedTranscript: write.origin ? context?.input.transcript : void 0
     });
-    await this.transcriptWritten(file, originalPath);
+    this.transcriptWritten(file, { provided: now.provided, written: now.written }, originalPath);
     if (context && file.path !== originalPath) {
       await this.persistArtifact({ ...context, notePath: file.path }, result);
     }
@@ -36558,18 +36565,20 @@ Suggestion: ${result.hint}`) : "";
         const hasTranscript = !!this.noteProcessor.extractProvidedTranscript(
           await this.app.vault.read(file)
         );
+        let added = false;
         await this.app.fileManager.processFrontMatter(
           file,
           (frontmatter) => {
             if (!hasTranscript && !frontmatter.provided_transcript) {
               frontmatter.provided_transcript = transcript;
+              added = true;
             }
             for (const [key, value] of Object.entries(details)) {
               if (!frontmatter[key]) frontmatter[key] = value;
             }
           }
         );
-        if (!hasTranscript) await this.jobService.transcriptWritten(file);
+        if (added) this.jobService.transcriptWritten(file, { provided: transcript });
       }
       if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);
       if (!result.should_process) {
