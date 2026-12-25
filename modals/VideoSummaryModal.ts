@@ -234,6 +234,8 @@ export class VideoSummaryModal extends Modal {
         );
       }
 
+      const origin = this.noteProcessor.readOrigin(await this.app.vault.read(file));
+
       // 设置处理状态
       await this.noteProcessor.setProcessingStatus(file, 'running');
       await this.plugin.jobService.updateCourseProgressForFile(file, 'processing', 10);
@@ -286,35 +288,24 @@ export class VideoSummaryModal extends Modal {
         },
       );
 
-      const artifactContext = {
-        title: file.basename,
-        notePath: file.path,
-        input: videoInput,
-        platform: result.video_platform,
-      };
-      await this.plugin.jobService.persistExternalResult(artifactContext, result);
-
-      // 更新笔记（按设置控制自动重命名）
-      await this.noteProcessor.updateNote(file, result, this.mode, {
-        autoRename: this.plugin.settings.autoRenameEnabled,
-        conflictStrategy: this.plugin.settings.renameConflictStrategy,
-      });
-      await this.plugin.jobService.relinkExternalResult(artifactContext, result, file);
-      // 设置成功状态（使用可配置值）
-      await this.noteProcessor.markProcessingSuccess(
+      const outcome = await this.plugin.jobService.finishExternalResult(
         file,
-        this.plugin.settings.successStatusValue ?? 'success',
-      );
-      await this.plugin.jobService.updateCourseProgressForFile(
-        file,
-        'complete',
-        100,
-        result.artifact?.artifact_id,
+        { input: videoInput, mode: this.mode, language: this.language, origin },
+        result,
       );
 
       // 关闭进度通知
       if (this.progressNotice) {
         this.progressNotice.hide();
+      }
+
+      if (outcome === 'review') {
+        new Notice(
+          tr('结果已就绪，去侧栏确认写入', 'Ready; confirm writing it in the side panel'),
+          6000,
+        );
+        this.close();
+        return;
       }
 
       // 显示成功通知

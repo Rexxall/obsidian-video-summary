@@ -7050,6 +7050,7 @@ var VideoSummaryModal = class extends import_obsidian4.Modal {
           )
         );
       }
+      const origin = this.noteProcessor.readOrigin(await this.app.vault.read(file));
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.plugin.jobService.updateCourseProgressForFile(file, "processing", 10);
       const langText = this.language === "zh" ? tr("\u4E2D\u6587", "Chinese") : this.language === "en" ? tr("\u82F1\u6587", "English") : tr("\u65E5\u6587", "Japanese");
@@ -7093,30 +7094,21 @@ var VideoSummaryModal = class extends import_obsidian4.Modal {
           }
         }
       );
-      const artifactContext = {
-        title: file.basename,
-        notePath: file.path,
-        input: videoInput,
-        platform: result.video_platform
-      };
-      await this.plugin.jobService.persistExternalResult(artifactContext, result);
-      await this.noteProcessor.updateNote(file, result, this.mode, {
-        autoRename: this.plugin.settings.autoRenameEnabled,
-        conflictStrategy: this.plugin.settings.renameConflictStrategy
-      });
-      await this.plugin.jobService.relinkExternalResult(artifactContext, result, file);
-      await this.noteProcessor.markProcessingSuccess(
+      const outcome = await this.plugin.jobService.finishExternalResult(
         file,
-        this.plugin.settings.successStatusValue ?? "success"
-      );
-      await this.plugin.jobService.updateCourseProgressForFile(
-        file,
-        "complete",
-        100,
-        result.artifact?.artifact_id
+        { input: videoInput, mode: this.mode, language: this.language, origin },
+        result
       );
       if (this.progressNotice) {
         this.progressNotice.hide();
+      }
+      if (outcome === "review") {
+        new import_obsidian4.Notice(
+          tr("\u7ED3\u679C\u5DF2\u5C31\u7EEA\uFF0C\u53BB\u4FA7\u680F\u786E\u8BA4\u5199\u5165", "Ready; confirm writing it in the side panel"),
+          6e3
+        );
+        this.close();
+        return;
       }
       const successText = (() => {
         switch (this.mode) {
@@ -10057,9 +10049,13 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
     try {
       const requests = [];
       const requestFiles = [];
+      const origins = [];
+      let waiting = 0;
       for (const file of [...this.selectedFiles]) {
         try {
-          const input = this.noteProcessor.buildVideoInput(await this.app.vault.read(file));
+          const content = await this.app.vault.read(file);
+          const input = this.noteProcessor.buildVideoInput(content);
+          const origin = this.noteProcessor.readOrigin(content);
           await this.noteProcessor.setProcessingStatus(file, "running");
           await this.plugin.jobService.updateCourseProgressForFile(file, "processing", 10);
           requests.push({
@@ -10076,6 +10072,7 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
             language: this.language
           });
           requestFiles.push(file);
+          origins.push(origin);
         } catch (requestError) {
           const normalizedError = requestError instanceof Error ? requestError : new Error(String(requestError));
           console.error(`\u8BFB\u53D6\u6279\u91CF\u6587\u4EF6\u5931\u8D25: ${file.basename}`, normalizedError);
@@ -10105,37 +10102,28 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
         if (result.success && result.result) {
           try {
             const request = requests[result.index];
-            const artifactContext = {
-              title: file.basename,
-              notePath: file.path,
-              input: request.input,
-              platform: result.result.video_platform
-            };
-            await this.plugin.jobService.persistExternalResult(artifactContext, result.result);
-            await this.noteProcessor.updateNote(file, result.result, this.mode, {
-              autoRename: this.plugin.settings.autoRenameEnabled,
-              conflictStrategy: this.plugin.settings.renameConflictStrategy
-            });
-            await this.plugin.jobService.relinkExternalResult(artifactContext, result.result, file);
-            await this.noteProcessor.markProcessingSuccess(
+            const outcome = await this.plugin.jobService.finishExternalResult(
               file,
-              this.plugin.settings.successStatusValue ?? "success"
-            );
-            await this.plugin.jobService.updateCourseProgressForFile(
-              file,
-              "complete",
-              100,
-              result.result.artifact?.artifact_id
+              {
+                input: request.input,
+                mode: request.mode,
+                language: request.language,
+                origin: origins[result.index]
+              },
+              result.result
             );
             this.progress.completed++;
-            new import_obsidian9.Notice(
-              tr(
-                `\u2705 ${file.basename} \u5904\u7406\u5B8C\u6210`,
-                `\u2705 ${file.basename} done`,
-                `\u2705 ${file.basename} \u306E\u51E6\u7406\u304C\u5B8C\u4E86\u3057\u307E\u3057\u305F\u3002`
-              ),
-              3e3
-            );
+            if (outcome === "review") waiting++;
+            else {
+              new import_obsidian9.Notice(
+                tr(
+                  `\u2705 ${file.basename} \u5904\u7406\u5B8C\u6210`,
+                  `\u2705 ${file.basename} done`,
+                  `\u2705 ${file.basename} \u306E\u51E6\u7406\u304C\u5B8C\u4E86\u3057\u307E\u3057\u305F\u3002`
+                ),
+                3e3
+              );
+            }
           } catch (updateError) {
             console.error(`\u66F4\u65B0\u7B14\u8BB0\u5931\u8D25: ${file.basename}`, updateError);
             await this.noteProcessor.setProcessingError(file, updateError);
@@ -10189,6 +10177,16 @@ var BatchProcessingModal = class extends import_obsidian9.Modal {
         `\u4E00\u62EC\u51E6\u7406\u304C\u5B8C\u4E86\u3057\u307E\u3057\u305F\u3002\u6210\u529F ${this.progress.completed} \u4EF6\u3001\u5931\u6557 ${this.progress.failed} \u4EF6`
       );
       new import_obsidian9.Notice(successText, 5e3);
+      if (waiting > 0) {
+        new import_obsidian9.Notice(
+          tr(
+            `${waiting} \u7BC7\u7684\u7ED3\u679C\u5728\u4FA7\u680F\u7B49\u4F60\u786E\u8BA4\u5199\u5165`,
+            `${waiting} results wait in the side panel for you to confirm`,
+            `${waiting} \u4EF6\u306E\u7D50\u679C\u304C\u30B5\u30A4\u30C9\u30D1\u30CD\u30EB\u3067\u78BA\u8A8D\u5F85\u3061\u3067\u3059`
+          ),
+          8e3
+        );
+      }
     } catch (error) {
       console.error("\u6279\u91CF\u5904\u7406\u5931\u8D25:", error);
       this.progress.status = "error";
@@ -24678,6 +24676,7 @@ var JobStore = class {
       notePath: spec.notePath,
       noteCtime: spec.noteCtime,
       origin: spec.origin,
+      autoRename: spec.autoRename,
       input: spec.input,
       mode: spec.mode,
       language: spec.language,
@@ -27355,7 +27354,8 @@ var JobService = class {
       await this.persistArtifact(job, job.result);
       await this.applyResult(file, job.result, job.mode, job, {
         origin,
-        keepEditedTranscript: true
+        keepEditedTranscript: true,
+        autoRename: job.autoRename
       });
       await this.updateCourseProgressForFile(
         file,
@@ -27615,6 +27615,47 @@ ${buildInsertionContent(result)}`
    */
   async persistExternalResult(context, result) {
     return this.persistArtifact(context, result);
+  }
+  /**
+   * A result that a command or dialog got from the API itself, finished like a queued job's: held
+   * for a yes when results are previewed first, and kept in the side panel when it cannot be
+   * written (the note changed meanwhile, the write failed) instead of being lost.
+   */
+  async finishExternalResult(file, run, result) {
+    const spec = {
+      title: file.basename,
+      notePath: file.path,
+      noteCtime: file.stat.ctime,
+      origin: run.origin,
+      autoRename: run.autoRename,
+      input: run.input,
+      mode: run.mode,
+      language: run.language,
+      platform: result.video_platform,
+      useCache: false
+    };
+    if (this.plugin.settings.previewBeforeWrite === true) {
+      this.store.hold(spec, result);
+      await this.updateCourseProgressForFile(file, "processing", 90);
+      return "review";
+    }
+    try {
+      await this.noteProcessor.assertOrigin(file, run.mode, run.origin);
+      await this.persistArtifact(spec, result);
+      await this.applyResult(file, result, run.mode, spec, {
+        origin: run.origin,
+        autoRename: run.autoRename
+      });
+    } catch (error) {
+      const message = messageOf3(error);
+      const job = this.store.hold({ ...spec, notePath: file.path }, result, message);
+      await this.pending.save(job, result, message).catch((failure) => {
+        console.warn("[Video Summary] \u6682\u5B58\u7ED3\u679C\u5931\u8D25", failure);
+      });
+      throw error;
+    }
+    await this.updateCourseProgressForFile(file, "complete", 100, result.artifact?.artifact_id);
+    return "written";
   }
   /** Refresh the sidecar and reproducibility source path after auto-rename. */
   async relinkExternalResult(context, result, file) {
@@ -34643,6 +34684,7 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
         return;
       }
       const content = await this.app.vault.read(file);
+      const origin = this.noteProcessor.readOrigin(content);
       const url = this.extractVideoUrl(content);
       const providedTranscript = this.extractProvidedTranscript(content);
       const localFileName = this.extractLocalFileName(content);
@@ -34781,28 +34823,18 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
             }
           );
         }
-        const artifactContext = {
-          title: file.basename,
-          notePath: file.path,
-          input: artifactInput,
-          platform: result.video_platform
-        };
-        await this.jobService.persistExternalResult(artifactContext, result);
-        await this.noteProcessor.updateNote(file, result, mode, {
-          autoRename: this.settings.autoRenameEnabled,
-          conflictStrategy: this.settings.renameConflictStrategy
-        });
-        await this.jobService.relinkExternalResult(artifactContext, result, file);
-        await this.noteProcessor.markProcessingSuccess(
+        const outcome = await this.jobService.finishExternalResult(
           file,
-          this.settings.successStatusValue ?? "success"
+          { input: artifactInput, mode, language: requestLanguage, origin },
+          result
         );
-        await this.jobService.updateCourseProgressForFile(
-          file,
-          "complete",
-          100,
-          result.artifact?.artifact_id
-        );
+        if (outcome === "review") {
+          statusNotice.setMessage(
+            tr("\u7ED3\u679C\u5DF2\u5C31\u7EEA\uFF0C\u53BB\u4FA7\u680F\u786E\u8BA4\u5199\u5165", "Ready; confirm writing it in the side panel")
+          );
+          window.setTimeout(() => statusNotice.hide(), 6e3);
+          return;
+        }
         this.addToHistory(file.basename, "success", mode, { path: file.path });
         statusNotice.setMessage(tr(`\u2705 \u5904\u7406\u5B8C\u6210`, `\u2705 Done`));
         window.setTimeout(() => statusNotice.hide(), 2e3);
@@ -34845,6 +34877,7 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
       if (!await this.ensureBackendReady()) {
         return;
       }
+      const origin = this.noteProcessor.readOrigin(await this.app.vault.read(file));
       await this.noteProcessor.setProcessingStatus(file, "running");
       await this.jobService.updateCourseProgressForFile(file, "processing", 10);
       const statusNotice = new import_obsidian35.Notice(
@@ -34880,28 +34913,18 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
             );
           }
         );
-        const artifactContext = {
-          title: file.basename,
-          notePath: file.path,
-          input,
-          platform: result.video_platform
-        };
-        await this.jobService.persistExternalResult(artifactContext, result);
-        await this.noteProcessor.updateNote(file, result, mode, {
-          autoRename: true,
-          conflictStrategy: this.settings.renameConflictStrategy
-        });
-        await this.jobService.relinkExternalResult(artifactContext, result, file);
-        await this.noteProcessor.markProcessingSuccess(
+        const outcome = await this.jobService.finishExternalResult(
           file,
-          this.settings.successStatusValue ?? "success"
+          { input, mode, language: requestLanguage, origin, autoRename: true },
+          result
         );
-        await this.jobService.updateCourseProgressForFile(
-          file,
-          "complete",
-          100,
-          result.artifact?.artifact_id
-        );
+        if (outcome === "review") {
+          statusNotice.setMessage(
+            tr("\u7ED3\u679C\u5DF2\u5C31\u7EEA\uFF0C\u53BB\u4FA7\u680F\u786E\u8BA4\u5199\u5165", "Ready; confirm writing it in the side panel")
+          );
+          window.setTimeout(() => statusNotice.hide(), 6e3);
+          return;
+        }
         this.addToHistory(file.basename, "success", mode, { path: file.path });
         statusNotice.setMessage(tr(`\u2705 \u5168\u6587\u5904\u7406\u5B8C\u6210`, `\u2705 Whole note processed`));
         window.setTimeout(() => statusNotice.hide(), 2e3);

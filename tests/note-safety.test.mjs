@@ -62,12 +62,14 @@ function jobService(kitVault, { settings = {}, answer } = {}) {
     hasBackend: () => true,
     createNoteProcessor: () => new kit.NoteProcessor(vault),
     addToHistory: () => undefined,
+    saveSettings: async () => undefined,
     ensureBackendReady: async () => true,
     backend: { readyOrHold: async () => true, goneAfterFailure: async () => false },
     noteRecords: { recordIdFor: () => undefined },
     api: {
       processVideo: async (_name, input) => answer(input),
       pingService: async () => true,
+      formatUserFacingError: (error) => error.message,
     },
     jobs: store,
   };
@@ -402,3 +404,95 @@ test('a review writes its due date only into the note that owns the video record
   assert.equal(memory.text['A.md'], before);
   assert.match(memory.text['Moved.md'], /video_review_due/);
 });
+
+/** Each way of processing a note that calls the API itself instead of queueing a job. */
+const DIRECT = {
+  'the batch dialog': ({ app, vault }, { plugin }, file) => {
+    plugin.api.batchProcess = async (requests, _concurrency, onProgress) => {
+      for (const [index, request] of requests.entries()) {
+        const result = await plugin.api.processVideo(request.noteName, request.input);
+        await onProgress({ success: true, index, noteName: request.noteName, result });
+      }
+    };
+    return instance(kit.BatchProcessingModal, {
+      app,
+      plugin,
+      selectedFiles: [file],
+      mode: 'summary',
+      language: 'en',
+      noteProcessor: new kit.NoteProcessor(vault),
+      updateProgressDisplay: () => undefined,
+      renderFileList: async () => undefined,
+    }).processFiles();
+  },
+  'the quick summary command': ({ app, vault }, { plugin }, file) =>
+    instance(kit.VideoSummaryPlugin, {
+      ...plugin,
+      app,
+      noteProcessor: new kit.NoteProcessor(vault),
+    }).quickProcessCurrentNote({}, { file }, 'summary'),
+  'the whole note as a transcript': ({ app, vault, text }, { plugin }, file) =>
+    instance(kit.VideoSummaryPlugin, {
+      ...plugin,
+      app,
+      noteProcessor: new kit.NoteProcessor(vault),
+    }).processFullTextAsTranscript({ getValue: () => text['n.md'] }, { file }),
+  'the video dialog': ({ app, vault }, { plugin }, file) =>
+    instance(kit.VideoSummaryModal, {
+      app,
+      plugin,
+      view: { file },
+      mode: 'summary',
+      language: 'en',
+      noteProcessor: new kit.NoteProcessor(vault),
+      close: () => undefined,
+    }).processVideo(),
+};
+const QUICK = { quickSummaryOptions: { language: 'en' }, quickTranscriptOptions: {} };
+
+for (const [name, run] of Object.entries(DIRECT)) {
+  test(`${name} waits for a yes when results are previewed first`, async () => {
+    const memory = kit.memoryVault();
+    const file = memory.add('n.md', `---\nlink: ${VIDEO_A}\n---\nMINE\n`);
+    const jobs = jobService(memory, {
+      settings: { ...QUICK, previewBeforeWrite: true },
+      answer: async () => ({ ...SUMMARY }),
+    });
+    await run(memory, jobs, file);
+    assert.doesNotMatch(memory.text[file.path], /Summary of A/);
+    assert.deepEqual(jobs.saved, []);
+    const [job, ...others] = jobs.store.getAll();
+    assert.equal(others.length, 0);
+    assert.equal(job.state, 'review');
+    assert.ok(!job.writeFailed);
+    assert.equal(await jobs.service.writeResult(job), true);
+    assert.match(memory.text[file.path], /Summary of A/);
+    assert.match(memory.text[file.path], /MINE/);
+    assert.equal(job.state, 'success');
+  });
+
+  test(`${name} writes at once without the preview`, async () => {
+    const memory = kit.memoryVault();
+    const file = memory.add('n.md', `---\nlink: ${VIDEO_A}\n---\nMINE\n`);
+    const jobs = jobService(memory, { settings: QUICK, answer: async () => ({ ...SUMMARY }) });
+    await run(memory, jobs, file);
+    assert.match(memory.text[file.path], /Summary of A/);
+    assert.equal(jobs.store.getAll().length, 0);
+  });
+
+  test(`${name} keeps the result when the note got another link meanwhile`, async () => {
+    const memory = kit.memoryVault();
+    const file = memory.add('n.md', `---\nlink: ${VIDEO_A}\n---\nMINE\n`);
+    const jobs = jobService(memory, {
+      settings: QUICK,
+      answer: async () => {
+        memory.text['n.md'] = memory.text['n.md'].replace(VIDEO_A, VIDEO_B);
+        return { ...SUMMARY };
+      },
+    });
+    await run(memory, jobs, file);
+    assert.doesNotMatch(memory.text[file.path], /Summary of A/);
+    assert.deepEqual(jobs.saved, []);
+    assert.equal(jobs.store.getAll()[0].writeFailed, true);
+  });
+}

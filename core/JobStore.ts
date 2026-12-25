@@ -24,6 +24,8 @@ export interface Job {
   noteCtime?: number;
   /** What the note's source was when this was submitted (not kept on disk). */
   origin?: NoteOrigin;
+  /** Rename by the video title whatever the setting says (not kept on disk). */
+  autoRename?: boolean;
   input: VideoInput;
   mode: ProcessingMode;
   language: SupportedLanguage;
@@ -63,6 +65,8 @@ export interface JobSpec {
   notePath?: string;
   noteCtime?: number;
   origin?: NoteOrigin;
+  /** Rename by the video title whatever the setting says (not kept on disk). */
+  autoRename?: boolean;
   platform?: string;
   /** 结果先进预览、不直接写笔记。必须在入队时就定，否则任务可能已经跑起来了 */
   awaitingWrite?: boolean;
@@ -246,6 +250,7 @@ export class JobStore {
       notePath: spec.notePath,
       noteCtime: spec.noteCtime,
       origin: spec.origin,
+      autoRename: spec.autoRename,
       input: spec.input,
       mode: spec.mode,
       language: spec.language,

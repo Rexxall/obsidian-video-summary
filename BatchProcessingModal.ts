@@ -10,6 +10,7 @@ import {
 } from './types';
 import { LANGUAGE_OPTIONS, processingModes } from './constants';
 import { NoteProcessor } from './utils/NoteProcessor';
+import type { NoteOrigin } from './core/NoteOrigin';
 import {
   PlaylistInfo,
   PlaylistItem,
@@ -860,9 +861,13 @@ export class BatchProcessingModal extends Modal {
         language: SupportedLanguage;
       }> = [];
       const requestFiles: TFile[] = [];
+      const origins: NoteOrigin[] = [];
+      let waiting = 0;
       for (const file of [...this.selectedFiles]) {
         try {
-          const input = this.noteProcessor.buildVideoInput(await this.app.vault.read(file));
+          const content = await this.app.vault.read(file);
+          const input = this.noteProcessor.buildVideoInput(content);
+          const origin = this.noteProcessor.readOrigin(content);
           await this.noteProcessor.setProcessingStatus(file, 'running');
           await this.plugin.jobService.updateCourseProgressForFile(file, 'processing', 10);
           requests.push({
@@ -879,6 +884,7 @@ export class BatchProcessingModal extends Modal {
             language: this.language,
           });
           requestFiles.push(file);
+          origins.push(origin);
         } catch (requestError) {
           const normalizedError =
             requestError instanceof Error ? requestError : new Error(String(requestError));
@@ -919,39 +925,29 @@ export class BatchProcessingModal extends Modal {
         if (result.success && result.result) {
           try {
             const request = requests[result.index];
-            const artifactContext = {
-              title: file.basename,
-              notePath: file.path,
-              input: request.input,
-              platform: result.result.video_platform,
-            };
-            await this.plugin.jobService.persistExternalResult(artifactContext, result.result);
-            await this.noteProcessor.updateNote(file, result.result, this.mode, {
-              autoRename: this.plugin.settings.autoRenameEnabled,
-              conflictStrategy: this.plugin.settings.renameConflictStrategy,
-            });
-            await this.plugin.jobService.relinkExternalResult(artifactContext, result.result, file);
-            await this.noteProcessor.markProcessingSuccess(
+            const outcome = await this.plugin.jobService.finishExternalResult(
               file,
-              this.plugin.settings.successStatusValue ?? 'success',
-            );
-            await this.plugin.jobService.updateCourseProgressForFile(
-              file,
-              'complete',
-              100,
-              result.result.artifact?.artifact_id,
+              {
+                input: request.input,
+                mode: request.mode,
+                language: request.language,
+                origin: origins[result.index],
+              },
+              result.result,
             );
             this.progress.completed++;
-
-            // 显示成功通知
-            new Notice(
-              tr(
-                `✅ ${file.basename} 处理完成`,
-                `✅ ${file.basename} done`,
-                `✅ ${file.basename} の処理が完了しました。`,
-              ),
-              3000,
-            );
+            if (outcome === 'review') waiting++;
+            // 显示成功通知；要确认的在最后一起说
+            else {
+              new Notice(
+                tr(
+                  `✅ ${file.basename} 处理完成`,
+                  `✅ ${file.basename} done`,
+                  `✅ ${file.basename} の処理が完了しました。`,
+                ),
+                3000,
+              );
+            }
           } catch (updateError) {
             console.error(`更新笔记失败: ${file.basename}`, updateError);
             await this.noteProcessor.setProcessingError(file, updateError);
@@ -1015,6 +1011,16 @@ export class BatchProcessingModal extends Modal {
         `一括処理が完了しました。成功 ${this.progress.completed} 件、失敗 ${this.progress.failed} 件`,
       );
       new Notice(successText, 5000);
+      if (waiting > 0) {
+        new Notice(
+          tr(
+            `${waiting} 篇的结果在侧栏等你确认写入`,
+            `${waiting} results wait in the side panel for you to confirm`,
+            `${waiting} 件の結果がサイドパネルで確認待ちです`,
+          ),
+          8000,
+        );
+      }
     } catch (error) {
       console.error('批量处理失败:', error);
       this.progress.status = 'error';

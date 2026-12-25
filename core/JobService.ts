@@ -15,7 +15,7 @@ import {
   VideoInput,
   VideoKnowledgeArtifact,
 } from '../types';
-import { Job, JobProgress, JobStore, transcriptRetryInput } from './JobStore';
+import { Job, JobProgress, JobSpec, JobStore, transcriptRetryInput } from './JobStore';
 import { type LiteVideoMeta, linkWantsPageCapture, liteDecision, runLiteJob } from './LiteRunner';
 import {
   asksForModel,
@@ -577,6 +577,7 @@ export class JobService {
       await this.applyResult(file, job.result, job.mode, job, {
         origin,
         keepEditedTranscript: true,
+        autoRename: job.autoRename,
       });
       await this.updateCourseProgressForFile(
         file,
@@ -859,6 +860,59 @@ export class JobService {
     result: ProcessingResult,
   ): Promise<VideoKnowledgeArtifact> {
     return this.persistArtifact(context, result);
+  }
+
+  /**
+   * A result that a command or dialog got from the API itself, finished like a queued job's: held
+   * for a yes when results are previewed first, and kept in the side panel when it cannot be
+   * written (the note changed meanwhile, the write failed) instead of being lost.
+   */
+  async finishExternalResult(
+    file: TFile,
+    run: {
+      input: VideoInput;
+      mode: ProcessingMode;
+      language: SupportedLanguage;
+      /** The note's source, read when its input was built. */
+      origin: NoteOrigin;
+      autoRename?: boolean;
+    },
+    result: ProcessingResult,
+  ): Promise<'written' | 'review'> {
+    const spec: JobSpec = {
+      title: file.basename,
+      notePath: file.path,
+      noteCtime: file.stat.ctime,
+      origin: run.origin,
+      autoRename: run.autoRename,
+      input: run.input,
+      mode: run.mode,
+      language: run.language,
+      platform: result.video_platform,
+      useCache: false,
+    };
+    if (this.plugin.settings.previewBeforeWrite === true) {
+      this.store.hold(spec, result);
+      await this.updateCourseProgressForFile(file, 'processing', 90);
+      return 'review';
+    }
+    try {
+      await this.noteProcessor.assertOrigin(file, run.mode, run.origin);
+      await this.persistArtifact(spec, result);
+      await this.applyResult(file, result, run.mode, spec, {
+        origin: run.origin,
+        autoRename: run.autoRename,
+      });
+    } catch (error) {
+      const message = messageOf(error);
+      const job = this.store.hold({ ...spec, notePath: file.path }, result, message);
+      await this.pending.save(job, result, message).catch((failure) => {
+        console.warn('[Video Summary] 暂存结果失败', failure);
+      });
+      throw error;
+    }
+    await this.updateCourseProgressForFile(file, 'complete', 100, result.artifact?.artifact_id);
+    return 'written';
   }
 
   /** Refresh the sidecar and reproducibility source path after auto-rename. */

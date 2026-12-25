@@ -16,6 +16,7 @@ export { CacheManager } from '../../utils/CacheManager';
 export { relinkVideoJobs } from '../../utils/NoteOutput';
 export { NoteProcessor } from '../../utils/NoteProcessor';
 export { LearningReviewModal } from '../../views/LearningReviewModal';
+export { VideoSummaryModal } from '../../modals/VideoSummaryModal';
 export { useFetchTransport } from '../fetch-transport';
 
 export function memoryVault() {

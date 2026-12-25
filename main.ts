@@ -1061,6 +1061,7 @@ export default class VideoSummaryPlugin extends Plugin {
       }
 
       const content = await this.app.vault.read(file);
+      const origin = this.noteProcessor.readOrigin(content);
 
       // 提取所有可能的输入数据
       const url = this.extractVideoUrl(content);
@@ -1249,32 +1250,18 @@ export default class VideoSummaryPlugin extends Plugin {
         }
 
         // ===== 处理结果 =====
-        const artifactContext = {
-          title: file.basename,
-          notePath: file.path,
-          input: artifactInput,
-          platform: result.video_platform,
-        };
-        await this.jobService.persistExternalResult(artifactContext, result);
-
-        // 更新笔记内容（按设置控制自动重命名）
-        await this.noteProcessor.updateNote(file, result, mode, {
-          autoRename: this.settings.autoRenameEnabled,
-          conflictStrategy: this.settings.renameConflictStrategy,
-        });
-        await this.jobService.relinkExternalResult(artifactContext, result, file);
-
-        // 更新状态（使用可配置的成功状态值）
-        await this.noteProcessor.markProcessingSuccess(
+        const outcome = await this.jobService.finishExternalResult(
           file,
-          this.settings.successStatusValue ?? 'success',
+          { input: artifactInput, mode, language: requestLanguage, origin },
+          result,
         );
-        await this.jobService.updateCourseProgressForFile(
-          file,
-          'complete',
-          100,
-          result.artifact?.artifact_id,
-        );
+        if (outcome === 'review') {
+          statusNotice.setMessage(
+            tr('结果已就绪，去侧栏确认写入', 'Ready; confirm writing it in the side panel'),
+          );
+          window.setTimeout(() => statusNotice.hide(), 6000);
+          return;
+        }
 
         // 添加到历史记录
         this.addToHistory(file.basename, 'success', mode, { path: file.path });
@@ -1332,6 +1319,7 @@ export default class VideoSummaryPlugin extends Plugin {
         return;
       }
 
+      const origin = this.noteProcessor.readOrigin(await this.app.vault.read(file));
       // 设置处理中状态
       await this.noteProcessor.setProcessingStatus(file, 'running');
       await this.jobService.updateCourseProgressForFile(file, 'processing', 10);
@@ -1369,30 +1357,19 @@ export default class VideoSummaryPlugin extends Plugin {
             );
           },
         );
-        const artifactContext = {
-          title: file.basename,
-          notePath: file.path,
-          input,
-          platform: result.video_platform,
-        };
-        await this.jobService.persistExternalResult(artifactContext, result);
-
-        // 更新笔记内容，强制开启 autoRename 以便此模式下总是应用由 n8n 生成的好的标题
-        await this.noteProcessor.updateNote(file, result, mode, {
-          autoRename: true,
-          conflictStrategy: this.settings.renameConflictStrategy,
-        });
-        await this.jobService.relinkExternalResult(artifactContext, result, file);
-        await this.noteProcessor.markProcessingSuccess(
+        // 强制开启 autoRename 以便此模式下总是应用由 n8n 生成的好的标题
+        const outcome = await this.jobService.finishExternalResult(
           file,
-          this.settings.successStatusValue ?? 'success',
+          { input, mode, language: requestLanguage, origin, autoRename: true },
+          result,
         );
-        await this.jobService.updateCourseProgressForFile(
-          file,
-          'complete',
-          100,
-          result.artifact?.artifact_id,
-        );
+        if (outcome === 'review') {
+          statusNotice.setMessage(
+            tr('结果已就绪，去侧栏确认写入', 'Ready; confirm writing it in the side panel'),
+          );
+          window.setTimeout(() => statusNotice.hide(), 6000);
+          return;
+        }
         this.addToHistory(file.basename, 'success', mode, { path: file.path });
 
         statusNotice.setMessage(tr(`✅ 全文处理完成`, `✅ Whole note processed`));
