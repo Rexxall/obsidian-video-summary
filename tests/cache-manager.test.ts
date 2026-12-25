@@ -169,3 +169,39 @@ void test('an index copied from an old install never removes files outside this 
     false,
   );
 });
+
+void test('deleting a listed entry removes that entry, also one stored by fingerprint', async () => {
+  const { cache } = cacheWithAdapter();
+  await cache.setByFingerprint(fingerprint(), { summary: 'one' }, 'https://youtu.be/dQw4w9WgXcQ');
+  await cache.setByFingerprint(
+    fingerprint({ learning: true }),
+    { summary: 'two' },
+    'https://youtu.be/dQw4w9WgXcQ',
+  );
+  await cache.set('https://youtu.be/dQw4w9WgXcQ', 'summary', 'zh', { summary: 'old kind' });
+
+  let items = await cache.getAllItems();
+  assert.equal(items.length, 3);
+  while (items.length > 0) {
+    const [{ key }] = items;
+    assert.equal(await cache.removeItem(key), true);
+    const left = await cache.getAllItems();
+    assert.equal(left.length, items.length - 1);
+    assert.ok(!left.some((item) => item.key === key));
+    items = left;
+  }
+  assert.equal(await cache.getByFingerprint(fingerprint()), null);
+});
+
+void test('an entry whose file cannot be deleted is reported, not called deleted', async () => {
+  const { cache, adapter } = cacheWithAdapter();
+  await cache.setByFingerprint(fingerprint(), { summary: 'one' }, 'label');
+  adapter.remove = async () => {
+    throw new Error('EPERM');
+  };
+  const [{ key }] = await cache.getAllItems();
+  assert.equal(await cache.removeItem(key), false);
+  assert.equal((await cache.getAllItems()).length, 1);
+  assert.equal(await cache.clear(), 1, 'one entry is left');
+  assert.equal((await cache.getAllItems()).length, 1);
+});

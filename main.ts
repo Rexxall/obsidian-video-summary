@@ -5788,7 +5788,12 @@ class VideoSummarySettingTab extends PluginSettingTab {
 
       if (confirmed) {
         try {
-          this.plugin.api.clearCache();
+          const left = await this.plugin.api.clearCache();
+          if (left > 0) {
+            throw new Error(
+              tr(`还有 ${left} 条的文件删不掉`, `${left} entries could not be deleted`),
+            );
+          }
           new Notice(tr('🗑️ 已清空所有缓存', '🗑️ Cache cleared'), 3000);
         } catch (error) {
           console.error('清空缓存失败:', error);
@@ -5995,7 +6000,14 @@ class VideoSummarySettingTab extends PluginSettingTab {
         });
         deleteBtn.onclick = async () => {
           try {
-            await this.plugin.api.removeCacheItem(item.url, item.mode, item.language);
+            if (!(await this.plugin.api.removeCacheItem(item.key))) {
+              throw new Error(
+                tr(
+                  '缓存文件删不掉，条目还在',
+                  'its file could not be deleted, so it is still there',
+                ),
+              );
+            }
             itemEl.remove();
             new Notice(
               tr(`✅ 已删除缓存项: ${item.url}`, `✅ Removed cache entry: ${item.url}`),

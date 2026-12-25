@@ -616,10 +616,10 @@ export class VideoSummaryAPI {
   }
 
   /**
-   * 清空缓存
+   * 清空缓存；返回没能删掉的条数
    */
-  clearCache() {
-    void this.cacheManager.clear();
+  async clearCache(): Promise<number> {
+    return await this.cacheManager.clear();
   }
 
   /**
@@ -666,8 +666,8 @@ export class VideoSummaryAPI {
   /**
    * 删除单个缓存项
    */
-  async removeCacheItem(url: string, mode: ProcessingMode, language: SupportedLanguage) {
-    return await this.cacheManager.remove(url, mode, language);
+  async removeCacheItem(key: string): Promise<boolean> {
+    return await this.cacheManager.removeItem(key);
   }
 
   /**

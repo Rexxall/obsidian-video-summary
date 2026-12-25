@@ -125,7 +125,16 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
           icon: 'database',
           onClick: async () => {
             try {
-              ctx.plugin.api.clearCache();
+              const left = await ctx.plugin.api.clearCache();
+              if (left > 0) {
+                throw new Error(
+                  tr(
+                    `还有 ${left} 条的文件删不掉`,
+                    `${left} entries could not be deleted`,
+                    `${left} 件のファイルを削除できません`,
+                  ),
+                );
+              }
               new Notice(tr('缓存已清空', 'Cache cleared', 'キャッシュを消去しました'));
             } catch (error) {
               new Notice(

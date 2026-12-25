@@ -365,10 +365,11 @@ export class CacheManager {
     return this.matchesIndexFingerprint(item, fingerprint) && Date.now() <= item.expiryTimestamp;
   }
 
-  async remove(url: string, mode: ProcessingMode, language: SupportedLanguage): Promise<void> {
+  /** Deletes one listed entry by its own key; false when its file could not be deleted. */
+  async removeItem(key: string): Promise<boolean> {
     await this.initialization;
-    if (!this.isInitialized) return;
-    await this.removeIndexKey(this.legacyKey(url, mode, language));
+    if (!this.isInitialized) return false;
+    return this.removeIndexKey(key, true);
   }
 
   async removeByFingerprint(fingerprint: ArtifactFingerprint): Promise<void> {
@@ -377,18 +378,24 @@ export class CacheManager {
     await this.removeIndexKey(fingerprint.key);
   }
 
-  private async removeIndexKey(key: string): Promise<void> {
+  /**
+   * With `keepStuck`, an entry whose file cannot be deleted stays listed, so what the person is
+   * told is true; upkeep forgets it instead.
+   */
+  private async removeIndexKey(key: string, keepStuck = false): Promise<boolean> {
     const indexItem = this.index.items[key];
-    if (!indexItem) return;
+    if (!indexItem) return true;
     try {
       if (await this.vault.adapter.exists(indexItem.path)) {
         await this.vault.adapter.remove(indexItem.path);
       }
     } catch (error) {
       console.error('删除缓存文件失败:', error);
+      if (keepStuck) return false;
     }
     delete this.index.items[key];
     await this.saveIndex();
+    return true;
   }
 
   private async finishWrite(): Promise<void> {
@@ -437,10 +444,15 @@ export class CacheManager {
     };
   }
 
-  async clear(): Promise<void> {
+  /** Deletes every entry; returns how many could not be deleted. */
+  async clear(): Promise<number> {
     await this.initialization;
-    if (!this.isInitialized) return;
-    for (const key of Object.keys(this.index.items)) await this.removeIndexKey(key);
+    if (!this.isInitialized) return 0;
+    let left = 0;
+    for (const key of Object.keys(this.index.items)) {
+      if (!(await this.removeIndexKey(key, true))) left += 1;
+    }
+    return left;
   }
 
   setConfig(maxSize: number, expiryDays: number): void {

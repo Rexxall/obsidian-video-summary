@@ -13016,28 +13016,35 @@ var CacheManager = class {
     const item = this.index.items[fingerprint.key];
     return this.matchesIndexFingerprint(item, fingerprint) && Date.now() <= item.expiryTimestamp;
   }
-  async remove(url, mode, language2) {
+  /** Deletes one listed entry by its own key; false when its file could not be deleted. */
+  async removeItem(key) {
     await this.initialization;
-    if (!this.isInitialized) return;
-    await this.removeIndexKey(this.legacyKey(url, mode, language2));
+    if (!this.isInitialized) return false;
+    return this.removeIndexKey(key, true);
   }
   async removeByFingerprint(fingerprint) {
     await this.initialization;
     if (!this.isInitialized) return;
     await this.removeIndexKey(fingerprint.key);
   }
-  async removeIndexKey(key) {
+  /**
+   * With `keepStuck`, an entry whose file cannot be deleted stays listed, so what the person is
+   * told is true; upkeep forgets it instead.
+   */
+  async removeIndexKey(key, keepStuck = false) {
     const indexItem = this.index.items[key];
-    if (!indexItem) return;
+    if (!indexItem) return true;
     try {
       if (await this.vault.adapter.exists(indexItem.path)) {
         await this.vault.adapter.remove(indexItem.path);
       }
     } catch (error) {
       console.error("\u5220\u9664\u7F13\u5B58\u6587\u4EF6\u5931\u8D25:", error);
+      if (keepStuck) return false;
     }
     delete this.index.items[key];
     await this.saveIndex();
+    return true;
   }
   async finishWrite() {
     if (Object.keys(this.index.items).length > this.maxSize) {
@@ -13078,10 +13085,15 @@ var CacheManager = class {
       totalSize: entries2.reduce((total, item) => total + item.size, 0)
     };
   }
+  /** Deletes every entry; returns how many could not be deleted. */
   async clear() {
     await this.initialization;
-    if (!this.isInitialized) return;
-    for (const key of Object.keys(this.index.items)) await this.removeIndexKey(key);
+    if (!this.isInitialized) return 0;
+    let left = 0;
+    for (const key of Object.keys(this.index.items)) {
+      if (!await this.removeIndexKey(key, true)) left += 1;
+    }
+    return left;
   }
   setConfig(maxSize, expiryDays) {
     this.maxSize = maxSize;
@@ -14128,10 +14140,10 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
     return this.cacheManager.getStats();
   }
   /**
-   * 清空缓存
+   * 清空缓存；返回没能删掉的条数
    */
-  clearCache() {
-    void this.cacheManager.clear();
+  async clearCache() {
+    return await this.cacheManager.clear();
   }
   /**
    * 清理过期缓存
@@ -14169,8 +14181,8 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   /**
    * 删除单个缓存项
    */
-  async removeCacheItem(url, mode, language2) {
-    return await this.cacheManager.remove(url, mode, language2);
+  async removeCacheItem(key) {
+    return await this.cacheManager.removeItem(key);
   }
   /**
    * 获取单个缓存项内容（用于预览）
@@ -20120,7 +20132,16 @@ function renderJobsPanel(container, ctx) {
           icon: "database",
           onClick: async () => {
             try {
-              ctx.plugin.api.clearCache();
+              const left = await ctx.plugin.api.clearCache();
+              if (left > 0) {
+                throw new Error(
+                  tr(
+                    `\u8FD8\u6709 ${left} \u6761\u7684\u6587\u4EF6\u5220\u4E0D\u6389`,
+                    `${left} entries could not be deleted`,
+                    `${left} \u4EF6\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u524A\u9664\u3067\u304D\u307E\u305B\u3093`
+                  )
+                );
+              }
               new import_obsidian17.Notice(tr("\u7F13\u5B58\u5DF2\u6E05\u7A7A", "Cache cleared", "\u30AD\u30E3\u30C3\u30B7\u30E5\u3092\u6D88\u53BB\u3057\u307E\u3057\u305F"));
             } catch (error) {
               new import_obsidian17.Notice(
@@ -38395,7 +38416,12 @@ Suggestion: ${res.hint}`) : "";
       });
       if (confirmed) {
         try {
-          this.plugin.api.clearCache();
+          const left = await this.plugin.api.clearCache();
+          if (left > 0) {
+            throw new Error(
+              tr(`\u8FD8\u6709 ${left} \u6761\u7684\u6587\u4EF6\u5220\u4E0D\u6389`, `${left} entries could not be deleted`)
+            );
+          }
           new import_obsidian35.Notice(tr("\u{1F5D1}\uFE0F \u5DF2\u6E05\u7A7A\u6240\u6709\u7F13\u5B58", "\u{1F5D1}\uFE0F Cache cleared"), 3e3);
         } catch (error) {
           console.error("\u6E05\u7A7A\u7F13\u5B58\u5931\u8D25:", error);
@@ -38559,7 +38585,14 @@ Suggestion: ${res.hint}`) : "";
         });
         deleteBtn.onclick = async () => {
           try {
-            await this.plugin.api.removeCacheItem(item.url, item.mode, item.language);
+            if (!await this.plugin.api.removeCacheItem(item.key)) {
+              throw new Error(
+                tr(
+                  "\u7F13\u5B58\u6587\u4EF6\u5220\u4E0D\u6389\uFF0C\u6761\u76EE\u8FD8\u5728",
+                  "its file could not be deleted, so it is still there"
+                )
+              );
+            }
             itemEl.remove();
             new import_obsidian35.Notice(
               tr(`\u2705 \u5DF2\u5220\u9664\u7F13\u5B58\u9879: ${item.url}`, `\u2705 Removed cache entry: ${item.url}`),
