@@ -10759,7 +10759,7 @@ async function bilibiliNoteImages(app, url, notePath, cover, framesJson, frameFi
   return images;
 }
 
-// node_modules/qrcode-generator/dist/qrcode.mjs
+// ../vs-main/node_modules/qrcode-generator/dist/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
   const PAD0 = 236;
   const PAD1 = 17;
@@ -34042,6 +34042,8 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
     this.settingsWriteBlocked = false;
     /** history.json could not be read or set aside at load: saving would overwrite it. */
     this.historyWriteBlocked = false;
+    /** history.json does not hold the job history yet: data.json keeps it until it does. */
+    this.historyOnlyInSettings = false;
     this.saveWarned = false;
     this.settingsCheckTimer = null;
     /** Tells the status bar and the side panel when the light tier becomes ready or stops. */
@@ -35501,7 +35503,7 @@ Suggestion: ${result.hint}`) : "";
     this.trimHistory();
     this.queueHistorySave();
     if (this.settingsWriteBlocked) return;
-    const payload = { ...this.settings, history: [], webhookHistory: [] };
+    const payload = this.historyOnlyInSettings ? { ...this.settings } : { ...this.settings, history: [], webhookHistory: [] };
     this.noteLiteReady();
     await this.saveData(payload);
     this.checkSettingsSaved(JSON.parse(JSON.stringify(payload)));
@@ -35581,7 +35583,10 @@ Suggestion: ${result.hint}`) : "";
     return null;
   }
   async writeHistoryFile() {
-    if (this.historyWriteBlocked) return;
+    if (this.historyWriteBlocked) {
+      this.historyOnlyInSettings = true;
+      return;
+    }
     try {
       const payload = {
         version: 1,
@@ -35590,8 +35595,10 @@ Suggestion: ${result.hint}`) : "";
         webhookHistory: this.settings.webhookHistory || []
       };
       await writeJsonChecked(this.app.vault.adapter, this.historyFilePath, JSON.stringify(payload));
+      this.historyOnlyInSettings = false;
     } catch (error) {
       console.error("[VideoSummary] \u5199\u5165 history.json \u5931\u8D25", error);
+      this.historyOnlyInSettings = true;
       this.warnSaveFailed("history.json");
     }
   }

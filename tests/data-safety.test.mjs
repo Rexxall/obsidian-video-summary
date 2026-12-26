@@ -1,0 +1,86 @@
+// Settings, history, secrets and pictures survive the plugin's own writes. The plugin's real classes
+// run against memory only: no vault, network, Docker, Keychain or other program is reachable.
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import esbuild from 'esbuild';
+
+const root = new URL('../', import.meta.url).pathname;
+const dir = await mkdtemp(join(tmpdir(), 'vs-data-safety-'));
+const outfile = join(dir, 'harness.mjs');
+await esbuild.build({
+  entryPoints: [join(root, 'tests/harness/data-safety.ts')],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node20',
+  outfile,
+  external: ['electron'],
+  alias: { obsidian: join(root, 'tests/harness/obsidian-vault-stub.ts') },
+  banner: {
+    js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url); globalThis.window ??= globalThis;",
+  },
+  logLevel: 'silent',
+});
+const kit = await import(outfile);
+test.after(() => rm(dir, { recursive: true, force: true }));
+
+const DATA = 'plugin/data.json';
+const HISTORY = 'plugin/history.json';
+const RECORD = { file: 'Talk', result: 'success', mode: 'summary', timestamp: 1 };
+const LINK = 'https://www.youtube.com/watch?v=abcdefghijk';
+
+/** The plugin without a running Obsidian; its data file is an entry of the in-memory adapter. */
+function plugin(files, { failHistory = false } = {}) {
+  const memory = kit.memoryVault();
+  for (const [path, value] of Object.entries(files)) memory.data.set(path, JSON.stringify(value));
+  const state = { failHistory, addresses: [] };
+  const write = memory.adapter.write;
+  memory.adapter.write = async (path, value) => {
+    if (state.failHistory && path.startsWith(HISTORY)) throw new Error('disk full');
+    return write(path, value);
+  };
+  memory.adapter.list = async () => ({ files: [], folders: [] });
+  const made = Object.assign(Object.create(kit.VideoSummaryPlugin.prototype), {
+    app: memory.app,
+    manifest: { id: 'video-summary', dir: 'plugin', version: '0.0.0' },
+    settingsWriteBlocked: false,
+    historyWriteBlocked: false,
+    historyOnlyInSettings: false,
+    settingsCheckTimer: null,
+    historySaveTimer: null,
+    saveWarned: false,
+    settingTab: null,
+    queueHistorySave: () => undefined,
+    checkSettingsSaved: () => undefined,
+    // Stands in for the client that talks to the backend: records where the secret would go.
+    initializeApiInstance() {
+      const profile = this.getActiveWebhookProfile();
+      state.addresses.push([profile.url, profile.secret]);
+    },
+    saveData: async (value) => void memory.data.set(DATA, JSON.stringify(value)),
+  });
+  const stored = (path) => JSON.parse(memory.data.get(path));
+  return { made, memory, state, stored };
+}
+const AI = { provider: 'anthropic', model: 'm' };
+
+test('job history moving out of data.json stays there until history.json holds it', async () => {
+  const quiet = console.error;
+  console.error = () => undefined;
+  try {
+    const first = plugin({ [DATA]: { ai: AI, history: [RECORD] } }, { failHistory: true });
+    await first.made.loadSettings();
+    assert.equal(first.stored(DATA).history.length, 1);
+
+    first.state.failHistory = false;
+    await first.made.writeHistoryFile();
+    await first.made.saveSettings();
+    assert.equal(first.stored(HISTORY).history.length, 1);
+    assert.equal(first.stored(DATA).history.length, 0);
+  } finally {
+    console.error = quiet;
+  }
+});

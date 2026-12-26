@@ -1901,7 +1901,8 @@ export default class VideoSummaryPlugin extends Plugin {
     this.trimHistory();
 
     if (legacyHistory.length > 0 || legacyWebhookHistory.length > 0 || !historyFile) {
-      // 迁移场景：立即把历史落盘（不走防抖），再触发一次保存清空 data.json 里的旧历史
+      // 迁移场景：立即把历史落盘（不走防抖），再触发一次保存清空 data.json 里的旧历史。
+      // history.json 没写成时，saveSettings 会把历史留在 data.json 里。
       await this.writeHistoryFile();
       shouldSave = true;
     }
@@ -2039,6 +2040,8 @@ export default class VideoSummaryPlugin extends Plugin {
   private settingsWriteBlocked = false;
   /** history.json could not be read or set aside at load: saving would overwrite it. */
   private historyWriteBlocked = false;
+  /** history.json does not hold the job history yet: data.json keeps it until it does. */
+  private historyOnlyInSettings = false;
   private saveWarned = false;
   private settingsCheckTimer: number | null = null;
 
@@ -2047,7 +2050,9 @@ export default class VideoSummaryPlugin extends Plugin {
     this.queueHistorySave();
     if (this.settingsWriteBlocked) return;
     // data.json 只存配置；history / webhookHistory 落在 history.json（见 queueHistorySave）
-    const payload = { ...this.settings, history: [], webhookHistory: [] };
+    const payload = this.historyOnlyInSettings
+      ? { ...this.settings }
+      : { ...this.settings, history: [], webhookHistory: [] };
     this.noteLiteReady();
     await this.saveData(payload);
     this.checkSettingsSaved(JSON.parse(JSON.stringify(payload)) as unknown);
@@ -2145,7 +2150,10 @@ export default class VideoSummaryPlugin extends Plugin {
   }
 
   private async writeHistoryFile(): Promise<void> {
-    if (this.historyWriteBlocked) return;
+    if (this.historyWriteBlocked) {
+      this.historyOnlyInSettings = true;
+      return;
+    }
     try {
       const payload = {
         version: 1,
@@ -2154,8 +2162,10 @@ export default class VideoSummaryPlugin extends Plugin {
         webhookHistory: this.settings.webhookHistory || [],
       };
       await writeJsonChecked(this.app.vault.adapter, this.historyFilePath, JSON.stringify(payload));
+      this.historyOnlyInSettings = false;
     } catch (error) {
       console.error('[VideoSummary] 写入 history.json 失败', error);
+      this.historyOnlyInSettings = true;
       this.warnSaveFailed('history.json');
     }
   }
