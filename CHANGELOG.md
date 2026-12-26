@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here.
 
+## 2.18.1
+
+- Fixed: hand-written text in a course index is kept when its end marker is missing.
+- Fixed: a result is no longer written into a note whose link or transcript changed while it was being processed; it waits in the side panel instead.
+- Fixed: capturing a video again keeps the transcript you corrected.
+- Fixed: "Update video info" changes only the title, author, length, cover and platform, and keeps the summary and transcript.
+- Fixed: review dates are written only into the note that owns the video.
+- Fixed: a model error, such as a wrong API key, now shows as a failure and is not cached.
+- Fixed: preview before writing now also covers batch processing, the commands and the video dialog.
+- Fixed: deleting or clearing cached results really removes them, or says so when it cannot.
+- Changed: answers to flashcards and self-test questions are folded until you open them, and their evidence links to the moment in the video.
+- Errors from Claude Code, Codex and Antigravity (agy) no longer show keys or passwords that the program printed.
+
 ## 2.18.0
 
 - **A link the backend turns down says why and what to do,** in Chinese, English or Japanese, instead of "HTTP 422" and a piece of the reply: a site or page it does not take (with the site's name, or a request for the video's own page), a link in a form it cannot use, a short link that no longer opens (copy the full link from the address bar), a video that needs a sign-in (Bilibili: **Scan to log in** in settings; Douyin and X: the browser extension's sync; YouTube, TikTok and Xiaohongshu: a cookies file in the backend's cookies folder), or a request with neither a link nor a transcript. This needs a backend workflow that sends reason codes; with an older one, messages are as before.
