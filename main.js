@@ -12609,6 +12609,14 @@ function parseConnectionCode(raw, fallbackUrl) {
   parsed.hash = "";
   return { url: parsed.toString(), headerName, secret };
 }
+function isWebAddress(address) {
+  try {
+    const { protocol, hostname } = new URL(address);
+    return /^https?:$/.test(protocol) && !!hostname && /^https?:\/\//i.test(address);
+  } catch {
+    return false;
+  }
+}
 function sameServer(from, to) {
   const read = (address) => {
     try {
@@ -35808,6 +35816,7 @@ Suggestion: ${result.hint}`) : "";
     profile.url = code.url;
     profile.headerName = code.headerName;
     profile.secret = code.secret;
+    delete profile.secretServer;
     settings.n8nWebhookUrl = code.url;
     this.reinitializeApi();
     await this.saveSettings();
@@ -35860,7 +35869,20 @@ Suggestion: ${result.hint}`) : "";
   async changeWebhookAddress(profile, address) {
     const url = address.trim();
     if (url === profile.url) return;
-    if (profile.secret && !sameServer(profile.url, url)) {
+    if (url && !isWebAddress(url)) {
+      new import_obsidian35.Notice(
+        tr(
+          "\u5730\u5740\u4E0D\u5B8C\u6574\uFF0C\u6CA1\u6709\u4FDD\u5B58\uFF0C\u4ECD\u7528\u539F\u6765\u7684\u5730\u5740\u3002\u8BF7\u586B\u4EE5 http:// \u6216 https:// \u5F00\u5934\u7684\u5B8C\u6574\u5730\u5740\u3002",
+          "The address is not complete, so it was not saved and the earlier one stays. Enter a full address starting with http:// or https://."
+        ),
+        1e4
+      );
+      return;
+    }
+    const secretServer = profile.url || profile.secretServer || "";
+    if (url) delete profile.secretServer;
+    else if (profile.secret) profile.secretServer = profile.url;
+    if (url && profile.secret && !sameServer(secretServer, url)) {
       profile.secret = "";
       new import_obsidian35.Notice(
         tr(
@@ -37835,6 +37857,7 @@ Suggestion: ${res.hint}`) : "";
         });
         secretInput.oninput = async () => {
           profile.secret = secretInput.value;
+          delete profile.secretServer;
           if (profile.id === this.plugin.settings.activeWebhookId) {
             this.plugin.reinitializeApi(profile.url);
           }

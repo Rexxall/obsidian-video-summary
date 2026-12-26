@@ -14,6 +14,8 @@ export interface WebhookProfile extends WebhookAuthConfig {
   id: string;
   name: string;
   url: string;
+  /** While `url` is empty: the address the secret was used with. */
+  secretServer?: string;
 }
 
 export type ProcessingDepth = 'quick' | 'evidence' | 'deep-visual';

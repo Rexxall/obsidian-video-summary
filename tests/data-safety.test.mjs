@@ -102,6 +102,25 @@ test('settings another device saved are not overwritten by the next save here', 
   memory.data.set(DATA, '{"outputFolder": "Th');
   await made.onExternalSettingsChange();
   assert.equal(made.settings.outputFolder, 'There');
+  memory.data.set(DATA, '');
+  await made.onExternalSettingsChange();
+  memory.data.delete(DATA);
+  await made.onExternalSettingsChange();
+  assert.equal(made.settings.outputFolder, 'There');
+});
+
+test('a settings file that cannot be read at start is not replaced with defaults', async () => {
+  const { made, memory } = plugin({ [DATA]: { ai: AI, outputFolder: 'Here' } });
+  const before = memory.data.get(DATA);
+  memory.adapter.read = async () => {
+    throw new Error('EIO');
+  };
+  memory.adapter.copy = async () => {
+    throw new Error('EIO');
+  };
+  await made.loadSettings();
+  await made.saveSettings();
+  assert.equal(memory.data.get(DATA), before);
 });
 
 test("a webhook secret does not follow the address to another person's server", async () => {
@@ -115,6 +134,40 @@ test("a webhook secret does not follow the address to another person's server", 
 
   await made.changeWebhookAddress(profile, 'https://n8n.example.com/webhook/a');
   assert.deepEqual(state.addresses.at(-1), ['https://n8n.example.com/webhook/a', '']);
+});
+
+test('an address that is not complete is not saved and leaves the secret alone', async () => {
+  const { made, state, stored } = plugin({ [DATA]: { ai: AI } });
+  await made.loadSettings();
+  const [profile] = made.settings.webhookProfiles;
+  Object.assign(profile, { url: 'https://n8n.example.com/webhook/a', secret: 'S3CRET' });
+  await made.saveSettings();
+  for (const typed of ['https:/', 'https://', 'n8n.example.com/webhook/a', 'localhost:5678/a']) {
+    await made.changeWebhookAddress(profile, typed);
+    assert.equal(profile.url, 'https://n8n.example.com/webhook/a', typed);
+    assert.equal(profile.secret, 'S3CRET', typed);
+  }
+  assert.equal(stored(DATA).webhookProfiles[0].secret, 'S3CRET');
+  assert.deepEqual(state.addresses, []);
+});
+
+test('an emptied address keeps its secret for the same server only', async () => {
+  const { made, stored } = plugin({ [DATA]: { ai: AI } });
+  await made.loadSettings();
+  const [profile] = made.settings.webhookProfiles;
+  const old = 'https://n8n.example.com/webhook/a';
+  Object.assign(profile, { url: old, secret: 'S3CRET' });
+
+  await made.changeWebhookAddress(profile, '');
+  assert.equal(stored(DATA).webhookProfiles[0].url, '');
+  assert.equal(profile.secret, 'S3CRET');
+  await made.changeWebhookAddress(profile, old);
+  assert.equal(profile.secret, 'S3CRET');
+
+  await made.changeWebhookAddress(profile, '');
+  await made.changeWebhookAddress(profile, 'https://other.example.org/webhook/a');
+  assert.equal(profile.url, 'https://other.example.org/webhook/a');
+  assert.equal(profile.secret, '');
 });
 
 test('the same server is told by its host, and never from https down to http', () => {

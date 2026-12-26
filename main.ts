@@ -74,6 +74,7 @@ import { parseFrameImages } from './core/BilibiliRef';
 import { drawQrCode } from './views/qrCode';
 import {
   interpretSetupCheck,
+  isWebAddress,
   parseConnectionCode,
   reportedChatModel,
   sameServer,
@@ -2359,6 +2360,7 @@ export default class VideoSummaryPlugin extends Plugin {
     profile.url = code.url;
     profile.headerName = code.headerName;
     profile.secret = code.secret;
+    delete profile.secretServer;
     settings.n8nWebhookUrl = code.url;
     this.reinitializeApi();
     await this.saveSettings();
@@ -2415,7 +2417,21 @@ export default class VideoSummaryPlugin extends Plugin {
   async changeWebhookAddress(profile: WebhookProfile, address: string): Promise<void> {
     const url = address.trim();
     if (url === profile.url) return;
-    if (profile.secret && !sameServer(profile.url, url)) {
+    if (url && !isWebAddress(url)) {
+      new Notice(
+        tr(
+          '地址不完整，没有保存，仍用原来的地址。请填以 http:// 或 https:// 开头的完整地址。',
+          'The address is not complete, so it was not saved and the earlier one stays. Enter a full address starting with http:// or https://.',
+        ),
+        10000,
+      );
+      return;
+    }
+    // Nothing is sent to an empty address: the secret waits there for the server it belongs to.
+    const secretServer = profile.url || profile.secretServer || '';
+    if (url) delete profile.secretServer;
+    else if (profile.secret) profile.secretServer = profile.url;
+    if (url && profile.secret && !sameServer(secretServer, url)) {
       profile.secret = '';
       new Notice(
         tr(
@@ -4789,6 +4805,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
         });
         secretInput.oninput = async () => {
           profile.secret = secretInput.value;
+          delete profile.secretServer;
           if (profile.id === this.plugin.settings.activeWebhookId) {
             this.plugin.reinitializeApi(profile.url);
           }

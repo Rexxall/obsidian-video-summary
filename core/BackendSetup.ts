@@ -39,6 +39,16 @@ export function parseConnectionCode(raw: string, fallbackUrl: string): Connectio
   return { url: parsed.toString(), headerName, secret };
 }
 
+/** A full http(s) address with a host. */
+export function isWebAddress(address: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(address);
+    return /^https?:$/.test(protocol) && !!hostname && /^https?:\/\//i.test(address);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether a webhook secret may follow an address change: the same computer, not going from https to
  * plain http. An old address nothing could be sent to (empty, not a URL) had no server of its own.
