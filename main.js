@@ -12967,15 +12967,17 @@ function reportedChatModel(report) {
 
 // core/WebhookSecrets.ts
 var WebhookSecrets = class {
-  constructor(store) {
+  constructor(store, noteStore, run = String(performance.timeOrigin)) {
     this.store = store;
+    this.noteStore = noteStore;
+    this.run = run;
     this.held = /* @__PURE__ */ new Map();
-    /** Names saved since Obsidian started: not yet known to outlast it. */
-    this.unproven = /* @__PURE__ */ new Set();
+    this.notes = /* @__PURE__ */ new Map();
   }
   /**
    * Fills in the secrets of profiles as read from data.json. `save` is true when data.json should be
-   * written again; `differing` are profiles whose secret in data.json is not the one kept here.
+   * written again; `differing` are profiles whose secret in data.json is not the one kept here, each
+   * difference once.
    */
   load(profiles) {
     let save2 = false;
@@ -12983,43 +12985,85 @@ var WebhookSecrets = class {
     this.held.clear();
     for (const profile of profiles) {
       const inFile = profile.secret;
-      const marked = profile.secretInKeychain === true;
-      const found = this.find(profile);
-      if (!found) {
-        this.held.set(profile.id, { name: "", known: "", onDisk: inFile, marked });
-        if (inFile) this.keep(profile);
-      } else {
-        const proven = !this.unproven.has(found.name);
-        let held;
-        if (inFile && proven && (marked || inFile !== found.secret)) {
-          held = { name: found.name, known: found.secret, onDisk: inFile, marked };
-          if (inFile !== found.secret) differing.push(profile);
-        } else {
-          held = {
-            name: found.name,
-            known: found.secret,
-            onDisk: proven ? "" : found.secret,
-            marked: proven
-          };
-        }
-        this.held.set(profile.id, held);
-        profile.secret = found.secret;
+      const { secretInKeychain: wasMarked, secretStaysInFile: wasPinned = false } = profile;
+      if (this.loadOne(profile)) differing.push(profile);
+      const held = this.held.get(profile.id);
+      if (held?.onDisk !== inFile || held.marked !== wasMarked || held.pinned !== wasPinned) {
+        save2 = true;
       }
-      const now = this.held.get(profile.id);
-      if (now && (now.onDisk !== inFile || now.marked !== marked)) save2 = true;
     }
     return { save: save2, differing };
+  }
+  /** true when the user should hear that data.json has another secret. */
+  loadOne(profile) {
+    const inFile = profile.secret;
+    const wasMarked = profile.secretInKeychain;
+    const pinned = !!inFile && !!profile.secretStaysInFile;
+    const names = this.names(profile);
+    const [name = ""] = names;
+    const found = this.find(profile);
+    const { unproven } = this.note(name);
+    const thisRun = unproven?.run === this.run;
+    const landed = !!found && !!unproven && isMarkOf(unproven.mark, found.secret);
+    if (unproven && !thisRun) this.change(name, { unproven: void 0 });
+    if (unproven && !thisRun && !landed) this.change(name, { fileCopy: true });
+    if (inFile || found || wasMarked) this.change(name, { needed: true });
+    if (!found) {
+      if (inFile) {
+        this.held.set(profile.id, { name, known: "", onDisk: inFile, marked: wasMarked, pinned });
+        this.keep(profile, false);
+        return false;
+      }
+      if (wasMarked === false) this.change(name, { needed: void 0 });
+      const marked = wasMarked ?? (this.needed(names) || void 0);
+      this.held.set(profile.id, { name, known: "", onDisk: "", marked, pinned: false });
+      return false;
+    }
+    const { secret } = found;
+    if (inFile && inFile !== secret && unproven && !(unproven.typed && landed)) {
+      this.held.set(profile.id, { name, known: "", onDisk: inFile, marked: wasMarked, pinned });
+      this.keep(profile, false);
+      return false;
+    }
+    profile.secret = secret;
+    const held = { name, known: secret, onDisk: inFile, marked: wasMarked, pinned };
+    this.held.set(profile.id, held);
+    if (inFile && inFile !== secret) {
+      const difference = `${inFile}
+${secret}`;
+      const { told } = this.note(name);
+      if (told && isMarkOf(told, difference)) return false;
+      this.change(name, { told: markOf(difference) });
+      return true;
+    }
+    if (thisRun) {
+      if (!inFile) {
+        held.onDisk = secret;
+        held.pinned = !!this.note(name).fileCopy;
+        held.marked = held.pinned || void 0;
+      }
+      return false;
+    }
+    const forOthers = pinned || wasMarked && !unproven;
+    if (inFile && forOthers && !this.note(name).fileCopy) return false;
+    held.onDisk = "";
+    held.pinned = false;
+    if (inFile || wasMarked !== false) held.marked = true;
+    this.change(name, { fileCopy: void 0 });
+    return false;
   }
   /** The profiles as data.json should hold them. Secrets typed since the last call go to the Keychain. */
   forDisk(profiles) {
     return profiles.map((profile) => {
       const held = this.held.get(profile.id);
       const moved = !!held?.name && !this.names(profile).includes(held.name);
-      if (!held || profile.secret !== held.known || moved) this.keep(profile);
-      const { onDisk = "", marked = false } = this.held.get(profile.id) ?? {};
+      if (!held || profile.secret !== held.known || moved) this.keep(profile, true);
+      const { onDisk = "", marked, pinned } = this.held.get(profile.id) ?? {};
       const saved = { ...profile, secret: onDisk };
       delete saved.secretInKeychain;
-      if (marked) saved.secretInKeychain = true;
+      delete saved.secretStaysInFile;
+      if (pinned) saved.secretStaysInFile = true;
+      if (marked !== void 0) saved.secretInKeychain = marked;
       return saved;
     });
   }
@@ -13030,12 +13074,12 @@ var WebhookSecrets = class {
   /** The server asks for a secret that only another device has. */
   missing(profile) {
     const held = profile && this.held.get(profile.id);
-    return !!held && !profile.secret && !held.known && held.marked;
+    return !!held && !profile.secret && !held.known && held.marked === true;
   }
-  /** The address is another server now: whether that one asks for a secret is not known. */
+  /** The address is another server now; one known here to need a secret still does. */
   serverChanged(profile) {
-    const held = this.held.get(profile.id);
-    if (held) Object.assign(held, { name: "", known: "", onDisk: "", marked: false });
+    const marked = this.needed(this.names(profile)) || void 0;
+    this.held.set(profile.id, { name: "", known: "", onDisk: "", marked, pinned: false });
   }
   /** Takes over what was changed in Obsidian's own Keychain page; true when a profile changed. */
   refresh(profiles) {
@@ -13043,9 +13087,11 @@ var WebhookSecrets = class {
     for (const profile of profiles) {
       const held = this.held.get(profile.id);
       const found = this.find(profile);
-      if (!held || !found || profile.secret !== held.known || found.secret === held.known) continue;
-      if (held.onDisk === held.known) held.onDisk = held.marked ? "" : found.secret;
-      Object.assign(held, { name: found.name, known: found.secret });
+      if (!held || !found || held.refused) continue;
+      if (profile.secret !== held.known || found.secret === held.known) continue;
+      if (held.onDisk && held.onDisk === held.known) held.onDisk = found.secret;
+      if (this.note(held.name).unproven) this.wrote(held.name, found.secret, true);
+      held.known = found.secret;
       profile.secret = found.secret;
       changed = true;
     }
@@ -13055,38 +13101,86 @@ var WebhookSecrets = class {
     for (const name of this.names(profile)) this.clear(name);
     this.held.delete(profile.id);
   }
-  keep(profile) {
+  /** Saves the profile's secret; `typed` here, or else copied from data.json. */
+  keep(profile, typed) {
     const { secret } = profile;
     const names = this.names(profile);
+    const [name = ""] = names;
     const before = this.held.get(profile.id);
     if (!secret) {
-      if (before?.known && names.includes(before.name)) for (const name2 of names) this.clear(name2);
-      this.held.set(profile.id, { name: "", known: "", onDisk: "", marked: false });
+      const emptied = !!before?.known && names.includes(before.name);
+      if (emptied) for (const each of names) this.clear(each);
+      const marked = emptied ? false : this.needed(names) || void 0;
+      this.held.set(profile.id, { name, known: "", onDisk: "", marked, pinned: false });
       return;
     }
-    const held = { name: "", known: secret, onDisk: secret, marked: false };
+    const wanted = !!before?.pinned && !!before.onDisk;
+    const held = {
+      name,
+      known: secret,
+      onDisk: secret,
+      marked: typed ? wanted || void 0 : before?.marked,
+      pinned: wanted,
+      // Until it is there: Obsidian tells of the change while it is being saved.
+      refused: true
+    };
     this.held.set(profile.id, held);
-    const [name] = names;
-    if (!this.store || !name) return;
-    try {
-      if (this.store.getSecret(name) !== secret) {
-        this.unproven.add(name);
-        this.store.setSecret(name, secret);
-        if (this.store.getSecret(name) !== secret) return;
+    if (!name) return;
+    this.change(name, { needed: true });
+    if (this.store) {
+      try {
+        if (this.store.getSecret(name) !== secret) {
+          this.wrote(name, secret, typed);
+          this.store.setSecret(name, secret);
+        }
+        held.refused = this.store.getSecret(name) !== secret;
+      } catch {
       }
-      held.name = name;
-      if (!this.unproven.has(name)) Object.assign(held, { onDisk: "", marked: true });
-    } catch {
+    }
+    if (held.refused) {
+      if (!wanted) this.change(name, { fileCopy: true });
+      held.marked = true;
+      held.pinned = true;
+      return;
+    }
+    const { unproven, fileCopy } = this.note(name);
+    if (unproven) {
+      if (typed) this.wrote(name, secret, true);
+      if (fileCopy) held.marked = held.pinned = true;
+    } else {
+      if (!wanted) held.onDisk = "";
+      held.marked = true;
     }
   }
   clear(name) {
+    this.notes.set(name, {});
+    this.noteStore?.save(name, null);
     try {
-      if (this.store?.getSecret(name)) {
-        this.unproven.add(name);
-        this.store.setSecret(name, "");
-      }
+      if (this.store?.getSecret(name)) this.store.setSecret(name, "");
     } catch {
     }
+  }
+  wrote(name, secret, typed) {
+    this.change(name, { unproven: { run: this.run, mark: markOf(secret), typed } });
+  }
+  needed(names) {
+    return names.some((name) => this.note(name).needed);
+  }
+  note(name) {
+    let note = this.notes.get(name);
+    if (!note) {
+      const stored = name ? this.noteStore?.load(name) : null;
+      note = stored && typeof stored === "object" ? stored : {};
+      this.notes.set(name, note);
+    }
+    return note;
+  }
+  change(name, change) {
+    if (!name) return;
+    const before = JSON.stringify(this.note(name));
+    const note = JSON.parse(JSON.stringify({ ...this.note(name), ...change }));
+    this.notes.set(name, note);
+    if (JSON.stringify(note) !== before) this.noteStore?.save(name, note);
   }
   find(profile) {
     for (const name of this.names(profile)) {
@@ -13117,6 +13211,13 @@ ${host}`)}`;
     return url.protocol === "https:" ? [name("https"), name("http")] : [name("http")];
   }
 };
+function markOf(value, salt = Math.random().toString(36).slice(2, 8)) {
+  return `${salt}:${hash(`${salt}
+${value}`).slice(-4)}`;
+}
+function isMarkOf(mark, value) {
+  return markOf(value, mark.split(":")[0]) === mark;
+}
 function hash(text3) {
   let a = 3735928559;
   let b = 1103547991;
@@ -35734,23 +35835,28 @@ Suggestion: ${result.hint}`) : "";
   }
   get webhookSecrets() {
     return this.secretsOfWebhooks ?? (this.secretsOfWebhooks = new WebhookSecrets(
-      hasSecretStorage(this.app) ? this.app.secretStorage : void 0
+      hasSecretStorage(this.app) ? this.app.secretStorage : void 0,
+      {
+        load: (name) => this.app.loadLocalStorage?.(`${name}-note`),
+        save: (name, note) => this.app.saveLocalStorage?.(`${name}-note`, note)
+      }
     ));
   }
   /** true when data.json should be saved again. */
   loadWebhookSecrets() {
     const { save: save2, differing } = this.webhookSecrets.load(this.settings.webhookProfiles);
-    if (differing.length > 0) {
-      const names = differing.map((profile) => profile.name || profile.url).join(", ");
-      new import_obsidian35.Notice(
-        tr(
-          `Video Summary\uFF1A\u53E6\u4E00\u53F0\u8BBE\u5907\u4FDD\u5B58\u7684\u9274\u6743 Secret \u548C\u8FD9\u53F0\u94A5\u5319\u4E32\u91CC\u7684\u4E0D\u4E00\u6837\uFF08${names}\uFF09\u3002\u8FD9\u53F0\u7EE7\u7EED\u7528\u81EA\u5DF1\u7684\uFF1B\u5982\u679C\u670D\u52A1\u5668\u6362\u8FC7 Secret\uFF0C\u8BF7\u5728\u8BBE\u7F6E\u91CC\u91CD\u65B0\u586B\u3002`,
-          `Video Summary: another device saved a different auth secret than this device's Keychain has (${names}). This device keeps using its own; if the server has a new secret, enter it in settings.`
-        ),
-        15e3
-      );
-    }
+    if (differing.length > 0) this.tellSecretsDiffer(differing);
     return save2;
+  }
+  tellSecretsDiffer(profiles) {
+    const names = profiles.map((profile) => profile.name || profile.url).join(", ");
+    new import_obsidian35.Notice(
+      tr(
+        `Video Summary\uFF1A\u53E6\u4E00\u53F0\u8BBE\u5907\u4FDD\u5B58\u7684\u9274\u6743 Secret \u548C\u8FD9\u53F0\u94A5\u5319\u4E32\u91CC\u7684\u4E0D\u4E00\u6837\uFF08${names}\uFF09\u3002\u8FD9\u53F0\u7EE7\u7EED\u7528\u81EA\u5DF1\u7684\uFF1B\u5982\u679C\u670D\u52A1\u5668\u6362\u8FC7 Secret\uFF0C\u8BF7\u5728\u8BBE\u7F6E\u91CC\u91CD\u65B0\u586B\u3002`,
+        `Video Summary: another device saved a different auth secret than this device's Keychain has (${names}). This device keeps using its own; if the server has a new secret, enter it in settings.`
+      ),
+      15e3
+    );
   }
   /** The active webhook needs a secret that only another device's Keychain has. */
   webhookSecretMissing(profile = this.getActiveWebhookProfile()) {

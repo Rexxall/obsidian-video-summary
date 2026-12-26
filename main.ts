@@ -2051,23 +2051,29 @@ export default class VideoSummaryPlugin extends Plugin {
   private get webhookSecrets(): WebhookSecrets {
     return (this.secretsOfWebhooks ??= new WebhookSecrets(
       hasSecretStorage(this.app) ? this.app.secretStorage : undefined,
+      {
+        load: (name) => this.app.loadLocalStorage?.(`${name}-note`) as unknown,
+        save: (name, note) => this.app.saveLocalStorage?.(`${name}-note`, note),
+      },
     ));
   }
 
   /** true when data.json should be saved again. */
   private loadWebhookSecrets(): boolean {
     const { save, differing } = this.webhookSecrets.load(this.settings.webhookProfiles);
-    if (differing.length > 0) {
-      const names = differing.map((profile) => profile.name || profile.url).join(', ');
-      new Notice(
-        tr(
-          `Video Summary：另一台设备保存的鉴权 Secret 和这台钥匙串里的不一样（${names}）。这台继续用自己的；如果服务器换过 Secret，请在设置里重新填。`,
-          `Video Summary: another device saved a different auth secret than this device's Keychain has (${names}). This device keeps using its own; if the server has a new secret, enter it in settings.`,
-        ),
-        15000,
-      );
-    }
+    if (differing.length > 0) this.tellSecretsDiffer(differing);
     return save;
+  }
+
+  tellSecretsDiffer(profiles: WebhookProfile[]) {
+    const names = profiles.map((profile) => profile.name || profile.url).join(', ');
+    new Notice(
+      tr(
+        `Video Summary：另一台设备保存的鉴权 Secret 和这台钥匙串里的不一样（${names}）。这台继续用自己的；如果服务器换过 Secret，请在设置里重新填。`,
+        `Video Summary: another device saved a different auth secret than this device's Keychain has (${names}). This device keeps using its own; if the server has a new secret, enter it in settings.`,
+      ),
+      15000,
+    );
   }
 
   /** The active webhook needs a secret that only another device's Keychain has. */

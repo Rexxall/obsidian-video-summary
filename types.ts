@@ -18,8 +18,13 @@ export interface WebhookProfile extends WebhookAuthConfig {
   url: string;
   /** While `url` is empty: the address the secret was used with. */
   secretServer?: string;
-  /** Only in data.json: the secret is in the Keychain of the device that saved this. */
+  /**
+   * Only in data.json: true when the server needs a secret, kept in each device's Keychain; false when
+   * it was emptied by hand.
+   */
   secretInKeychain?: boolean;
+  /** Only in data.json: a device without a working Keychain needs the secret here. */
+  secretStaysInFile?: boolean;
 }
 
 export type ProcessingDepth = 'quick' | 'evidence' | 'deep-visual';
