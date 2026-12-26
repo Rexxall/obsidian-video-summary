@@ -18,7 +18,7 @@ import {
 } from '../vendor/rex-ai-kit/index';
 
 /** What a new install uses when no key is in the Keychain yet. */
-export const DEFAULT_AI_SLOT: AiSlot = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
+export const DEFAULT_AI_SLOT: AiSlot = { provider: 'anthropic', model: 'claude-sonnet-5-6' };
 
 /**
  * A new install takes the first of these whose key another plugin already put in the

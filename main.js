@@ -5507,7 +5507,7 @@ var DEFAULT_SETTINGS = {
   // 轻量档：YouTube 有字幕和粘贴的文稿直接调总结模型，不经过后端
   expandShortLinks: true,
   // 短链（b23.tv / v.douyin.com 等）先展开再发给后端
-  ai: { provider: "anthropic", model: "claude-sonnet-5-5" },
+  ai: { provider: "anthropic", model: "claude-sonnet-5-6" },
   // 实际默认在 loadSettings 里按钥匙串已有的 key 挑
   modelCache: {},
   speechKeySecret: "",
@@ -10751,7 +10751,7 @@ async function bilibiliNoteImages(app, url, notePath, cover, framesJson, frameFi
   return images;
 }
 
-// ../vs-main/node_modules/qrcode-generator/dist/qrcode.mjs
+// node_modules/qrcode-generator/dist/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
   const PAD0 = 236;
   const PAD1 = 17;
@@ -15765,7 +15765,7 @@ var PROVIDERS = [
     picks: [
       { id: "gpt-6-luna", scene: "cheap", note: "fast, reads images" },
       { id: "gpt-6.1-terra", scene: "balanced", note: "natural writing" },
-      { id: "gpt-6.1-sol", scene: "strong" }
+      { id: "gpt-6.2-sol", scene: "strong" }
     ]
   },
   {
@@ -15782,8 +15782,8 @@ var PROVIDERS = [
     usageUrl: "https://platform.claude.com/cost",
     picks: [
       { id: "claude-haiku-5-5", scene: "cheap" },
-      { id: "claude-sonnet-5-5", scene: "balanced", note: "structured long writing" },
-      { id: "claude-opus-5-5", scene: "strong" }
+      { id: "claude-sonnet-5-6", scene: "balanced", note: "structured long writing" },
+      { id: "claude-opus-5-6", scene: "strong" }
     ]
   },
   {
@@ -15945,7 +15945,7 @@ var PROVIDERS = [
     picks: [
       { id: "gpt-6-luna", scene: "cheap" },
       { id: "gpt-6.1-terra", scene: "balanced" },
-      { id: "gpt-6.1-sol", scene: "strong" }
+      { id: "gpt-6.2-sol", scene: "strong" }
     ]
   },
   {
@@ -18322,7 +18322,7 @@ var import_obsidian13 = require("obsidian");
 var import_obsidian12 = require("obsidian");
 
 // core/ModelSettings.ts
-var DEFAULT_AI_SLOT = { provider: "anthropic", model: "claude-sonnet-5-5" };
+var DEFAULT_AI_SLOT = { provider: "anthropic", model: "claude-sonnet-5-6" };
 var FIRST_KEYED = ["anthropic", "openai", "gemini", "deepseek"];
 function modelChosen(slot) {
   return !!slot.model?.trim() || !!getProvider(slot.provider)?.localAgent;

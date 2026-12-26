@@ -242,7 +242,7 @@ void test('2.13 model settings become a kit slot that keeps the old key name', a
   });
   assert.deepEqual(firstKeyedSlot(keys([])), {
     provider: 'anthropic',
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
   });
   assert.equal(migrateAiSlot({ ai: { provider: 'openai', model: 'x' } }, keys([])), null);
 });
