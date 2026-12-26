@@ -320,10 +320,12 @@ export interface VideoSummarySettings {
   defaultLanguage: 'zh' | 'en' | 'ja';
   defaultMode: ProcessingMode;
   defaultProcessingDepth: ProcessingDepth;
-  /** Read the picture with agy after a note is written: off, tutorials and courses, or every video. */
+  /** Read the picture for a note: off, tutorials and courses, or every video. */
   visualReader: 'off' | 'lessons' | 'always';
   /** How a screen block is drawn in a note: one line, a film frame, or open. */
   screenBlocks: 'row' | 'film' | 'open';
+  /** What looks at the picture: agy, Codex, or Codex when agy fails. */
+  visualEngine: 'agy' | 'codex' | 'agy-codex';
   /** The agy model for reading the screen. */
   visualModel: string;
   defaultContentType: RequestedContentType;

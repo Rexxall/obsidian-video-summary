@@ -5444,6 +5444,7 @@ var DEFAULT_SETTINGS = {
   defaultMode: "summary",
   defaultProcessingDepth: "evidence",
   visualReader: "off",
+  visualEngine: "agy",
   screenBlocks: "row",
   visualModel: "gemini-4-neon-medium",
   defaultContentType: "auto",
@@ -24530,8 +24531,8 @@ ${body}`;
   }
   async writeStatus(file, state, displayText) {
     const content = await this.vault.read(file);
-    const { fm, body, unreadable } = this.parseFrontmatter(content);
-    if (unreadable) return;
+    const { fm, body, unreadable: unreadable2 } = this.parseFrontmatter(content);
+    if (unreadable2) return;
     writePluginStatus(fm, state, displayText, this.prefs().successText);
     if (state === "success" && this.prefs().readingView) markReadingView(fm);
     const newContent = this.buildContent(fm, body);
@@ -24542,8 +24543,8 @@ ${body}`;
   }
   async setProcessingError(file, error) {
     const content = await this.vault.read(file);
-    const { fm, body, unreadable } = this.parseFrontmatter(content);
-    if (unreadable) return;
+    const { fm, body, unreadable: unreadable2 } = this.parseFrontmatter(content);
+    if (unreadable2) return;
     const errorMessage2 = this.normalizeErrorMessage(error);
     writePluginStatus(fm, "error", "error", this.prefs().successText);
     fm.processing_error = errorMessage2;
@@ -26551,14 +26552,18 @@ function firstJsonObject(text3) {
   }
 }
 var languageName = (language2) => language2 === "en" ? "English" : language2 === "ja" ? "Japanese" : "Simplified Chinese";
-function momentsPrompt(file, language2, seconds) {
-  return [
+function momentsPrompt(file, language2, seconds, reader = "agy") {
+  const watch = reader === "codex" ? [
+    `Watch the video file ${file} in this folder from start to end, picture and sound, with your video understanding tool. Read only this folder; write no files and no report.`,
+    'If you have no tool that shows you the video, reply {"error":"why"}.'
+  ] : [
     `Watch the video file ${file} in this folder, with its sound. Do not use any tool to extract frames, transcode or zoom; watch the video itself.`,
-    // agy reads a minute at a time unless told otherwise (its times are milliseconds), and counts
-    // the whole file every time.
     ...seconds ? [
       `It lasts ${Math.floor(seconds)} seconds. Read it with one read_file call from start to end (StartTime 0, EndTime ${Math.floor(seconds * 1e3)}, in milliseconds), not in windows: every read counts the whole file again, and later ones come back empty.`
-    ] : [],
+    ] : []
+  ];
+  return [
+    ...watch,
     "Find the moments where the screen carries information the speech does not fully say: code, commands, settings and menus, slides, formulas, tables, diagrams, on-screen lists and numbers. Skip talking heads, b-roll, the platform logo and burned-in subtitles.",
     `Return up to ${MAX_MOMENTS} moments in time order, each at a second when that screen is fully shown and steady. Two moments showing the same screen count as one.`,
     "Reply with one JSON object and nothing else:",
@@ -26571,6 +26576,7 @@ function momentsPrompt(file, language2, seconds) {
 function parseMoments(reply, duration) {
   const parsed = firstJsonObject(reply);
   if (!Array.isArray(parsed?.moments)) return null;
+  if (!parsed.moments.length && parsed.error) return null;
   const list2 = parsed.moments;
   const moments = [];
   for (const raw of list2) {
@@ -26590,13 +26596,14 @@ function parseMoments(reply, duration) {
 }
 var CANDIDATE_OFFSETS = [-6, -3, 0, 3];
 var candidateName = (moment, candidate) => `m${String(moment + 1).padStart(2, "0")}_${"abcdefgh"[candidate]}.jpg`;
-function framesPrompt(moments, language2) {
+function framesPrompt(moments, language2, reader = "agy") {
+  const images = reader === "codex" ? `The attached images (in this order: ${moments.flatMap((moment) => moment.files).join(", ")})` : "The images in this folder";
   const list2 = moments.map(
     (moment, index) => `Moment ${index + 1}: "${moment.title}" \u2014 ${moment.what}
 Candidates: ${moment.files.join(", ")}`
   );
   return [
-    "The images in this folder are frames from a video, taken around moments someone described from watching it. The descriptions may be a few seconds off or wrong.",
+    `${images} are frames from a video, taken around moments someone described from watching it. The descriptions may be a few seconds off or wrong.`,
     ...list2,
     "For each moment, pick the one candidate that shows the described screen most fully and clearly. If no candidate shows it (for example they show a face, b-roll or another screen), pick none.",
     "For the picked image, copy word for word the screen text that matters: code, commands, menu and setting names, list items, numbers, slide text. Keep the line breaks. Leave out burned-in subtitles, watermarks and the platform logo. Where text is cut off or unreadable, copy what you can see and then write \u2026; never fill in from common sense.",
@@ -26629,14 +26636,14 @@ function fence(text3) {
   const longest = Math.max(2, ...(text3.match(/`+/g) ?? []).map((run) => run.length));
   return "`".repeat(longest + 1);
 }
-function renderVisualSection(moments, sourceUrl, model) {
+function renderVisualSection(moments, sourceUrl, reader) {
   const lines = [
     START,
     tr("## \u753B\u9762\u8981\u70B9", "## On screen"),
     "",
     tr(
-      `> \u672C\u673A agy\uFF08${model}\uFF09\u770B\u753B\u9762\u6574\u7406\uFF0C\u622A\u56FE\u4E0A\u7684\u5B57\u9010\u5B57\u8BFB\u8FC7\uFF1B\u6709\u51FA\u5165\u65F6\u4EE5\u622A\u56FE\u4E3A\u51C6\u3002`,
-      `> Read from the picture by agy on this computer (${model}); the frames' text was copied word for word. Where they differ, the frame is right.`
+      `> \u672C\u673A ${reader} \u770B\u753B\u9762\u6574\u7406\uFF0C\u622A\u56FE\u4E0A\u7684\u5B57\u9010\u5B57\u8BFB\u8FC7\uFF1B\u6709\u51FA\u5165\u65F6\u4EE5\u622A\u56FE\u4E3A\u51C6\u3002`,
+      `> Read from the picture by ${reader} on this computer; the frames' text was copied word for word. Where they differ, the frame is right.`
     )
   ];
   for (const moment of moments) {
@@ -26800,7 +26807,7 @@ function alreadyShown(note, image) {
   }
   return false;
 }
-function placeScreenBlocks(note, moments, sourceUrl, model) {
+function placeScreenBlocks(note, moments, sourceUrl, reader) {
   const todo = moments.filter((moment) => !alreadyShown(note, moment.image));
   if (!todo.length) return { note, placed: 0 };
   let regionStart = note.indexOf(GENERATED_START);
@@ -26839,7 +26846,7 @@ function placeScreenBlocks(note, moments, sourceUrl, model) {
   const marks = new Set(timed.flatMap((section3) => section3.times)).size;
   sections.splice(0, sections.length, ...timed.length >= 2 && marks >= 4 ? timed : []);
   if (!sections.length) {
-    const section3 = renderVisualSection(todo, sourceUrl, model);
+    const section3 = renderVisualSection(todo, sourceUrl, reader);
     return { note: upsertVisualSection(note, section3), placed: todo.length };
   }
   const span = (section3) => Math.max(...section3.times) - Math.min(...section3.times);
@@ -27019,6 +27026,38 @@ function watchCopyArgs(input, output, seconds) {
   ];
 }
 
+// core/VisualEngine.ts
+var VISUAL_ENGINES = ["agy", "codex", "agy-codex"];
+var CODEX_VISUAL_MODEL = "gpt-6.3-astra";
+function visualEngine(value) {
+  return VISUAL_ENGINES.find((engine) => engine === value) ?? "agy";
+}
+function readersFor(engine) {
+  if (engine === "agy-codex") return ["agy", "codex"];
+  return [engine];
+}
+function readerName(reader, agyModel) {
+  return reader === "codex" ? `Codex (${CODEX_VISUAL_MODEL})` : `agy (${agyModel})`;
+}
+function codexArgs(images = []) {
+  return [
+    "exec",
+    "-m",
+    CODEX_VISUAL_MODEL,
+    "-c",
+    'model_reasoning_effort="medium"',
+    "-c",
+    'approval_policy="never"',
+    "-s",
+    "read-only",
+    "--skip-git-repo-check",
+    "--ephemeral",
+    ...images.flatMap((image) => ["-i", image]),
+    "--",
+    "-"
+  ];
+}
+
 // core/VisualReader.ts
 var DOWNLOADABLE = /* @__PURE__ */ new Set(["youtube", "bilibili", "douyin", "tiktok", "x"]);
 var COOKIE_FILES = {
@@ -27031,10 +27070,10 @@ var COOKIE_FILES = {
 var UPLOADS = "/home/node/uploads";
 var VisualError = class extends Error {
 };
-function agyInstalled() {
+function findReader(reader) {
   const fs = desktopRequire("fs");
   const env = desktopRequire("process")?.env;
-  if (!fs || !env) return false;
+  if (!fs || !env) return null;
   const home = env.HOME || env.USERPROFILE || "";
   const windows = !!env.USERPROFILE && !env.HOME;
   const dirs = [
@@ -27044,9 +27083,16 @@ function agyInstalled() {
     `${home}/.local/bin`,
     `${home}/.antigravity/bin`
   ].filter(Boolean);
-  const names = windows ? ["agy.exe", "agy.cmd"] : ["agy"];
-  return dirs.some((dir) => names.some((name) => fs.existsSync(`${dir}/${name}`)));
+  const names = windows ? [`${reader}.exe`, `${reader}.cmd`] : [reader];
+  for (const dir of dirs)
+    for (const name of names) if (fs.existsSync(`${dir}/${name}`)) return `${dir}/${name}`;
+  return null;
 }
+var notInstalled = (reader) => reader === "codex" ? tr("\u6CA1\u88C5 Codex", "Codex is not installed") : tr("\u6CA1\u88C5 agy\uFF08Antigravity\uFF09", "agy (Antigravity) is not installed");
+var unreadable = (who, reply) => tr(
+  `${who} \u7684\u56DE\u590D\u770B\u4E0D\u61C2\uFF1A${reply.trim().slice(0, 160)}`,
+  `${who}'s reply could not be read: ${reply.trim().slice(0, 160)}`
+);
 function canReadScreen(url) {
   return !!url && DOWNLOADABLE.has(detectPlatform2(url));
 }
@@ -27059,14 +27105,17 @@ var VisualReader = class {
   }
   /**
    * What this computer lacks for reading the screen, in a few words, or null when it can run.
-   * Checked when asked (the settings page), never at startup; kept for half a minute.
+   * Checked when asked (the settings page), never at startup; kept for half a minute. With
+   * `any`, either program will do, whichever is chosen.
    */
-  missing() {
-    if (this.checked && Date.now() - this.checked.at < 3e4) return this.checked.missing;
+  missing(any = false) {
+    const engine = any ? "agy-codex" : this.deps.engine();
+    if (this.checked?.key === engine && Date.now() - this.checked.at < 3e4)
+      return this.checked.missing;
     const missing = (async () => {
       if (!desktopRequire("fs")) return tr("\u53EA\u80FD\u5728\u7535\u8111\u4E0A\u7528", "desktop only");
-      if (!agyInstalled())
-        return tr("\u6CA1\u88C5 agy\uFF08Antigravity\uFF09", "agy (Antigravity) is not installed");
+      const readers = readersFor(engine);
+      if (!readers.some(findReader)) return notInstalled(readers[0]);
       if (!isLocalEndpoint(this.deps.endpoint()))
         return tr("\u540E\u7AEF\u4E0D\u5728\u8FD9\u53F0\u7535\u8111\u4E0A", "the backend is not on this computer");
       const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
@@ -27082,7 +27131,7 @@ var VisualReader = class {
         return tr("\u540E\u7AEF\u6CA1\u6709\u6302\u8F7D uploads \u6587\u4EF6\u5939", "the backend has no uploads folder mounted");
       return null;
     })().catch(() => tr("\u68C0\u67E5\u6CA1\u6210\u529F", "the check failed"));
-    this.checked = { at: Date.now(), missing };
+    this.checked = { at: Date.now(), key: engine, missing };
     return missing;
   }
   isRunning(file) {
@@ -27155,7 +27204,7 @@ var VisualReader = class {
     await this.deps.app.vault.process(file, (note) => {
       const stripped = stripScreenBlocks(note, rereading);
       previous = stripped.images;
-      const result = placeScreenBlocks(stripped.note, moments, sourceUrl, this.deps.model());
+      const result = placeScreenBlocks(stripped.note, moments, sourceUrl, moments[0]?.reader ?? "");
       placed = result.placed;
       rewritten = result.note;
       return result.note;
@@ -27231,21 +27280,30 @@ var VisualReader = class {
     const inside = `${UPLOADS}/vs-visual/${id}`;
     fs.mkdirSync(hostDir, { recursive: true });
     const exec = (args, timeoutMs) => runProgram("docker", ["exec", container.id, ...args], { timeoutMs });
-    const agy = async (prompt) => {
-      const result = await runProgram(
-        "agy",
-        ["-p", prompt, "--model", this.deps.model(), "--sandbox", "--print-timeout", "1200s"],
-        { cwd: hostDir, timeoutMs: 21 * 6e4 }
-      );
-      if (result.notFound)
-        throw new VisualError(
-          tr(
-            "\u6CA1\u627E\u5230 agy \u547D\u4EE4\uFF0C\u8BF7\u5148\u88C5\u597D Antigravity \u5E76\u767B\u5F55\u3002",
-            "The agy command was not found. Install Antigravity and sign in first."
-          )
-        );
+    const ask = async (reader, cwd, prompt, images = []) => {
+      const program = findReader(reader);
+      const result = program ? await (reader === "codex" ? runProgram(program, codexArgs(images), {
+        cwd,
+        timeoutMs: 31 * 6e4,
+        input: prompt
+      }) : runProgram(
+        program,
+        [
+          "-p",
+          prompt,
+          "--model",
+          this.deps.model(),
+          "--sandbox",
+          "--print-timeout",
+          "1200s"
+        ],
+        { cwd, timeoutMs: 21 * 6e4 }
+      )) : null;
+      if (!result || result.notFound) throw new VisualError(notInstalled(reader));
       if (result.code !== 0)
-        throw new VisualError(`agy: ${(result.stderr || result.stdout).trim().slice(-300)}`);
+        throw new VisualError(
+          `${reader === "codex" ? "Codex" : "agy"}: ${(result.stderr || result.stdout).trim().slice(-300)}`
+        );
       return result.stdout;
     };
     try {
@@ -27271,7 +27329,7 @@ var VisualReader = class {
           tr(`\u89C6\u9891\u6CA1\u4E0B\u8F7D\u4E0B\u6765\uFF1A${detail}`, `The video did not download: ${detail}`)
         );
       }
-      step2(tr("\u770B\u89C6\u9891", "watching"));
+      step2(tr("\u538B\u4E00\u4EFD\u5C0F\u7684", "making a small copy"));
       const probe = await exec(
         [
           "ffprobe",
@@ -27291,70 +27349,93 @@ var VisualReader = class {
         ["ffmpeg", ...watchCopyArgs(`${inside}/${video}`, `${inside}/${copy}`, seconds)],
         20 * 6e4
       )).code === 0;
-      const reply = await agy(
-        momentsPrompt(shrunk ? copy : video, this.deps.language(), seconds || void 0)
-      );
-      const moments = parseMoments(reply, seconds || void 0);
-      if (!moments) {
-        throw new VisualError(
-          tr(
-            `agy \u7684\u56DE\u590D\u770B\u4E0D\u61C2\uFF1A${reply.trim().slice(0, 160)}`,
-            `agy's reply could not be read: ${reply.trim().slice(0, 160)}`
-          )
+      const readWith = async (reader2) => {
+        const dir2 = path.join(hostDir, reader2);
+        const dirInside = `${inside}/${reader2}`;
+        fs.mkdirSync(dir2, { recursive: true });
+        await exec(["cp", `${inside}/${shrunk ? copy : video}`, `${dirInside}/${copy}`], 12e4);
+        const who = reader2 === "codex" ? "Codex" : "agy";
+        step2(tr(`${who} \u770B\u89C6\u9891`, `${who} is watching`));
+        const reply = await ask(
+          reader2,
+          dir2,
+          momentsPrompt(copy, this.deps.language(), seconds || void 0, reader2)
         );
-      }
-      if (!moments.length) return [];
-      step2(tr("\u622A\u56FE", "taking frames"));
-      const candidates = [];
-      for (const [index, moment] of moments.entries()) {
-        const taken = [];
-        for (const [k, offset] of CANDIDATE_OFFSETS.entries()) {
-          const seconds2 = Math.max(0, moment.seconds + offset);
-          if (taken.some((shot2) => shot2.seconds === seconds2)) continue;
-          const name = candidateName(index, k);
-          const shot = await exec(
-            [
-              "ffmpeg",
-              "-loglevel",
-              "error",
-              "-y",
-              "-ss",
-              String(seconds2),
-              "-i",
-              `${inside}/${video}`,
-              "-frames:v",
-              "1",
-              "-vf",
-              "scale='min(1280,iw)':-2",
-              "-q:v",
-              "3",
-              `${inside}/${name}`
-            ],
-            6e4
-          );
-          if (shot.code === 0 && fs.readdirSync(hostDir).includes(name))
-            taken.push({ seconds: seconds2, name });
+        const moments2 = parseMoments(reply, seconds || void 0);
+        if (!moments2) throw new VisualError(unreadable(who, reply));
+        if (!moments2.length) return null;
+        step2(tr("\u622A\u56FE", "taking frames"));
+        const candidates2 = [];
+        for (const [index, moment] of moments2.entries()) {
+          const taken = [];
+          for (const [k, offset] of CANDIDATE_OFFSETS.entries()) {
+            const at2 = Math.max(0, moment.seconds + offset);
+            if (taken.some((shot2) => shot2.seconds === at2)) continue;
+            const name = candidateName(index, k);
+            const shot = await exec(
+              [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-y",
+                "-ss",
+                String(at2),
+                "-i",
+                `${inside}/${video}`,
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(1280,iw)':-2",
+                "-q:v",
+                "3",
+                `${dirInside}/${name}`
+              ],
+              6e4
+            );
+            if (shot.code === 0 && fs.readdirSync(dir2).includes(name))
+              taken.push({ seconds: at2, name });
+          }
+          candidates2.push(taken);
         }
-        candidates.push(taken);
-      }
-      fs.rmSync(path.join(hostDir, video), { recursive: false, force: true });
-      fs.rmSync(path.join(hostDir, copy), { recursive: false, force: true });
-      if (!candidates.some((taken) => taken.length)) {
-        throw new VisualError(tr("\u622A\u56FE\u6CA1\u622A\u4E0B\u6765\u3002", "No frames could be taken."));
-      }
-      step2(tr("\u6311\u56FE\u5E76\u9010\u5B57\u8BFB", "reading the frames"));
-      const choices = parseFrameChoices(
-        await agy(
+        fs.rmSync(path.join(dir2, copy), { recursive: false, force: true });
+        const names = candidates2.flat().map((shot) => shot.name);
+        if (!names.length) {
+          throw new VisualError(tr("\u622A\u56FE\u6CA1\u622A\u4E0B\u6765\u3002", "No frames could be taken."));
+        }
+        step2(tr(`${who} \u6311\u56FE\u5E76\u9010\u5B57\u8BFB`, `${who} is reading the frames`));
+        const framesReply = await ask(
+          reader2,
+          dir2,
           framesPrompt(
-            moments.map((moment, index) => ({
+            moments2.map((moment, index) => ({
               title: moment.title,
               what: moment.what,
-              files: candidates[index].map((shot) => shot.name)
+              files: candidates2[index].map((shot) => shot.name)
             })),
-            this.deps.language()
-          )
-        )
-      );
+            this.deps.language(),
+            reader2
+          ),
+          names
+        );
+        if (!firstJsonObject(framesReply)) throw new VisualError(unreadable(who, framesReply));
+        return { reader: reader2, dir: dir2, moments: moments2, candidates: candidates2, choices: parseFrameChoices(framesReply) };
+      };
+      const readers = readersFor(this.deps.engine());
+      const failures = [];
+      let found;
+      for (const reader2 of readers) {
+        try {
+          found = await readWith(reader2);
+          break;
+        } catch (error) {
+          failures.push(error instanceof Error ? error.message : String(error));
+          console.warn(`[Video Summary] ${reader2} could not read the screen`, error);
+        }
+      }
+      if (found === void 0) throw new VisualError(failures.join(" / "));
+      if (!found) return [];
+      const { moments, candidates, choices, dir } = found;
+      const reader = readerName(found.reader, this.deps.model());
       const stem = frameStem(file.basename);
       const noteText = await this.deps.app.vault.read(file);
       const read = [];
@@ -27363,7 +27444,7 @@ var VisualReader = class {
         const shot = choice && candidates[index].find((item) => item.name === choice.file);
         if (!choice || !shot) continue;
         const clock3 = formatTimestamp(shot.seconds).replace(/:/g, "");
-        const data = fs.readFileSync(path.join(hostDir, shot.name)).slice().buffer;
+        const data = fs.readFileSync(path.join(dir, shot.name)).slice().buffer;
         const { name: imageName, existing } = frameFile(
           this.deps.app,
           stem,
@@ -27388,7 +27469,8 @@ var VisualReader = class {
           title: choice.title || moment.title,
           what: choice.what || moment.what,
           image,
-          text: choice.text
+          text: choice.text,
+          reader
         });
       }
       return read;
@@ -30645,7 +30727,8 @@ function settingPlacements(tr2) {
       tr2("\u9ED8\u8BA4\u8BED\u8A00", "Default language"),
       tr2("\u9ED8\u8BA4\u7406\u89E3\u6DF1\u5EA6", "Default depth"),
       tr2("\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B", "Default content type"),
-      tr2("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)"),
+      tr2("\u8BFB\u753B\u9762", "Read the screen"),
+      tr2("\u7528\u4EC0\u4E48\u770B\u753B\u9762", "Read the screen with"),
       tr2("\u89C2\u770B\u4EF7\u503C\u5224\u65AD", "Worth watching?"),
       tr2("\u751F\u6210\u5B66\u4E60\u7EC3\u4E60", "Generate learning exercises"),
       tr2("\u540C\u65F6\u51FA\u4E09\u9053\u7B80\u7B54\u9898", "Also three short-answer questions"),
@@ -34274,8 +34357,10 @@ var SETTINGS_SEARCH_TERMS = [
   "Default webhook (n8n or compatible)",
   "\u9ED8\u8BA4\u7406\u89E3\u6DF1\u5EA6",
   "Default depth",
-  "\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09",
-  "Read the screen (agy on this computer)",
+  "\u8BFB\u753B\u9762",
+  "Read the screen",
+  "\u7528\u4EC0\u4E48\u770B\u753B\u9762",
+  "Read the screen with",
   "\u7B14\u8BB0\u91CC\u7684\u753B\u9762",
   "Frames in the note",
   "\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B",
@@ -34569,6 +34654,7 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
     this.visualReader = new VisualReader({
       app: this.app,
       endpoint: () => this.backend.endpoint(),
+      engine: () => visualEngine(this.settings.visualEngine),
       model: () => this.settings.visualModel || DEFAULT_VISUAL_MODEL,
       language: () => this.settings.defaultLanguage
     });
@@ -38375,10 +38461,18 @@ Suggestion: ${res.hint}`) : "";
         await this.plugin.saveSettings();
       })
     );
-    const visualSetting = new import_obsidian35.Setting(section3).setName(tr("\u8BFB\u753B\u9762\uFF08\u672C\u673A agy\uFF09", "Read the screen (agy on this computer)")).addDropdown(
+    const visualSetting = new import_obsidian35.Setting(section3).setName(tr("\u8BFB\u753B\u9762", "Read the screen")).addDropdown(
       (dropdown) => dropdown.addOption("off", tr("\u5173", "Off")).addOption("lessons", tr("\u6559\u7A0B\u548C\u8BFE\u7A0B", "Tutorials and courses")).addOption("always", tr("\u6BCF\u4E2A\u89C6\u9891", "Every video")).setValue(this.plugin.settings.visualReader).onChange(async (value) => {
         this.plugin.settings.visualReader = value;
         await this.plugin.saveSettings();
+        showVisualState();
+      })
+    );
+    const visualEngineSetting = new import_obsidian35.Setting(section3).setName(tr("\u7528\u4EC0\u4E48\u770B\u753B\u9762", "Read the screen with")).addDropdown(
+      (dropdown) => dropdown.addOption("agy", tr("agy\uFF08Gemini\uFF09", "agy (Gemini)")).addOption("codex", tr("Codex\uFF08Astra\uFF09", "Codex (Astra)")).addOption("agy-codex", tr("agy\uFF0C\u5931\u8D25\u65F6\u6539\u7528 Codex", "agy, then Codex if it fails")).setValue(visualEngine(this.plugin.settings.visualEngine)).onChange(async (value) => {
+        this.plugin.settings.visualEngine = visualEngine(value);
+        await this.plugin.saveSettings();
+        showVisualState();
       })
     );
     const screenLabels = {
@@ -38399,21 +38493,43 @@ Suggestion: ${res.hint}`) : "";
     });
     screenBlocksSetting.settingEl.hide();
     visualSetting.settingEl.hide();
-    void this.plugin.visualReader.missing().then((missing) => {
-      const state = visualSettingState(this.plugin.settings.visualReader, missing);
-      if (state === "hide") return;
-      visualSetting.setDesc(
-        state === "warn" ? tr(
-          `\u8FD9\u53F0\u7535\u8111\u73B0\u5728\u8BFB\u4E0D\u4E86\u753B\u9762\uFF1A${missing ?? ""}\u3002\u5F00\u7740\u7684\u8BDD\uFF0C\u6BCF\u4E2A\u89C6\u9891\u4F1A\u5148\u8BD5\u4E00\u6B21\u518D\u53EA\u7528\u6587\u7A3F\u5199\u3002`,
-          `This computer can't read the screen now: ${missing ?? ""}. While it is on, each video tries once, then is written from the speech only.`
-        ) : tr(
-          "\u5148\u8BA9\u8FD9\u53F0\u7535\u8111\u4E0A\u7684 agy \u770B\u4E00\u904D 720p \u753B\u9762\uFF0C\u518D\u628A\u8BB2\u7684\u8BDD\u548C\u753B\u9762\u4E00\u8D77\u5199\u6210\u7B14\u8BB0\uFF1B\u4EE3\u7801\u3001\u754C\u9762\u3001\u5E7B\u706F\u7247\u4E0A\u7684\u5B57\u8FDE\u540C\u622A\u56FE\u653E\u5728\u5BF9\u5E94\u7684\u90A3\u6BB5\u65C1\u8FB9\u3002\u7528\u4F60\u81EA\u5DF1\u7684 Gemini \u989D\u5EA6\uFF0C\u4E00\u4E2A 12 \u5206\u949F\u7684\u89C6\u9891\u7EA6\u5360\u6BCF\u5468\u989D\u5EA6 1%\u3002",
-          "agy on this computer first watches the 720p picture, and the note is written from the speech and the screen together; code, screens and slide text sit next to the part they belong to, with frames. It uses your own Gemini quota, about 1% of the weekly limit for a 12-minute video."
-        )
-      );
-      visualSetting.settingEl.show();
-      screenBlocksSetting.settingEl.show();
-    });
+    visualEngineSetting.settingEl.hide();
+    const engineNotes = {
+      agy: tr(
+        "\u753B\u9762\u53D1\u7ED9 Google Gemini\uFF0C\u7528\u4F60\u81EA\u5DF1\u7684 Gemini \u989D\u5EA6\uFF0C9 \u5206\u949F\u7684\u89C6\u9891\u4E0D\u5230 1 \u5206\u949F\u770B\u5B8C\u3002",
+        "The picture goes to Google Gemini on your own quota; a 9-minute video is watched in under a minute."
+      ),
+      codex: tr(
+        "\u753B\u9762\u53D1\u7ED9 OpenAI\uFF0C\u7528\u4F60\u81EA\u5DF1\u7684 Codex \u989D\u5EA6\u3002\u770B\u5F97\u66F4\u7EC6\uFF0C\u754C\u9762\u4E0A\u7684\u6570\u5B57\u548C\u8BBE\u7F6E\u6311\u5F97\u66F4\u591A\uFF1B9 \u5206\u949F\u7684\u89C6\u9891\u8981\u770B\u7EA6 3 \u5206\u949F\u3002",
+        "The picture goes to OpenAI on your own Codex quota. It notices more, such as numbers and settings on screen; a 9-minute video takes about 3 minutes to watch."
+      ),
+      "agy-codex": tr(
+        "\u5148\u7528 agy\uFF1B\u5B83\u770B\u4E0D\u4E86\u65F6\uFF0C\u518D\u628A\u753B\u9762\u53D1\u7ED9 OpenAI\uFF0C\u7528\u4F60\u81EA\u5DF1\u7684 Codex \u989D\u5EA6\u3002",
+        "agy goes first; when it fails, the picture goes to OpenAI on your own Codex quota."
+      )
+    };
+    const showVisualState = () => {
+      const { visualReader: mode } = this.plugin.settings;
+      const engine = visualEngine(this.plugin.settings.visualEngine);
+      void this.plugin.visualReader.missing(mode === "off").then((missing) => {
+        const state = visualSettingState(mode, missing);
+        if (state === "hide") return;
+        visualSetting.setDesc(
+          state === "warn" ? tr(
+            `\u8FD9\u53F0\u7535\u8111\u73B0\u5728\u8BFB\u4E0D\u4E86\u753B\u9762\uFF1A${missing ?? ""}\u3002\u5F00\u7740\u7684\u8BDD\uFF0C\u6BCF\u4E2A\u89C6\u9891\u4F1A\u5148\u8BD5\u4E00\u6B21\u518D\u53EA\u7528\u6587\u7A3F\u5199\u3002`,
+            `This computer can't read the screen now: ${missing ?? ""}. While it is on, each video tries once, then is written from the speech only.`
+          ) : tr(
+            "\u5148\u770B\u4E00\u904D 720p \u753B\u9762\uFF0C\u518D\u628A\u8BB2\u7684\u8BDD\u548C\u753B\u9762\u4E00\u8D77\u5199\u6210\u7B14\u8BB0\uFF1B\u4EE3\u7801\u3001\u754C\u9762\u3001\u5E7B\u706F\u7247\u4E0A\u7684\u5B57\u8FDE\u540C\u622A\u56FE\u653E\u5728\u5BF9\u5E94\u7684\u90A3\u6BB5\u65C1\u8FB9\u3002",
+            "The 720p picture is watched first, and the note is written from the speech and the screen together; code, screens and slide text sit next to the part they belong to, with frames."
+          )
+        );
+        visualEngineSetting.setDesc(engineNotes[engine]);
+        visualSetting.settingEl.show();
+        visualEngineSetting.settingEl.show();
+        screenBlocksSetting.settingEl.show();
+      });
+    };
+    showVisualState();
     new import_obsidian35.Setting(section3).setName(tr("\u9ED8\u8BA4\u5185\u5BB9\u7C7B\u578B", "Default content type")).addDropdown(
       (dropdown) => dropdown.addOption("auto", tr("\u81EA\u52A8\u8BC6\u522B", "Automatic")).addOption("course", tr("\u8BFE\u7A0B", "Course")).addOption("interview", tr("\u8BBF\u8C08", "Interview")).addOption("tutorial", tr("\u6559\u7A0B", "Tutorial")).addOption("news", tr("\u65B0\u95FB", "News")).addOption("meeting", tr("\u4F1A\u8BAE", "Meeting")).addOption("review", tr("\u8BC4\u6D4B", "Review")).addOption("general", tr("\u901A\u7528", "General")).setValue(this.plugin.settings.defaultContentType).onChange(async (value) => {
         const contentType = value;

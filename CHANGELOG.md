@@ -5,6 +5,9 @@ All notable changes to this project are documented here.
 ## Unreleased
 
 - Recommended models are up to date: Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.2 Sol. When a service lists a newer version of a recommended model, that one is recommended instead. A model you already chose stays as it is. New installs start with Claude Sonnet 5.6.
+- Read the screen can use Codex as well as agy, or Codex only when agy fails. Codex notices more on screen and takes longer.
+- Fixed: agy could not watch videos over about 50 MB; it now gets a small copy.
+- Fixed: Bilibili videos that failed to download with error 567.
 
 ## 2.18.1
 

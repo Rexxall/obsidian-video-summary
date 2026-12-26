@@ -194,7 +194,7 @@ export function placeScreenBlocks(
   note: string,
   moments: ReadMoment[],
   sourceUrl: string | undefined,
-  model: string,
+  reader: string,
 ): { note: string; placed: number } {
   const todo = moments.filter((moment) => !alreadyShown(note, moment.image));
   if (!todo.length) return { note, placed: 0 };
@@ -242,7 +242,7 @@ export function placeScreenBlocks(
   sections.splice(0, sections.length, ...(timed.length >= 2 && marks >= 4 ? timed : []));
 
   if (!sections.length) {
-    const section = renderVisualSection(todo, sourceUrl, model);
+    const section = renderVisualSection(todo, sourceUrl, reader);
     return { note: upsertVisualSection(note, section), placed: todo.length };
   }
 

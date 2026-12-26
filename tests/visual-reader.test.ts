@@ -104,7 +104,7 @@ void test('the section links each moment to its second and fences code safely', 
       { seconds: 22, title: '无图', what: '', exact: false, text: '' },
     ],
     'https://www.youtube.com/watch?v=abc',
-    'gemini-4-neon-medium',
+    'agy (gemini-4-neon-medium)',
   );
   assert.match(
     section,

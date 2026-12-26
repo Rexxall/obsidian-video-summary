@@ -93,6 +93,7 @@ import { safeExternalHttpUrl } from './utils/SafeExternalUrl';
 import { JobStore } from './core/JobStore';
 import { JobService } from './core/JobService';
 import { BackendControl } from './core/BackendControl';
+import { visualEngine } from './core/VisualEngine';
 import {
   DEFAULT_VISUAL_MODEL,
   VisualReader,
@@ -364,6 +365,7 @@ export default class VideoSummaryPlugin extends Plugin {
     this.visualReader = new VisualReader({
       app: this.app,
       endpoint: () => this.backend.endpoint(),
+      engine: () => visualEngine(this.settings.visualEngine),
       model: () => this.settings.visualModel || DEFAULT_VISUAL_MODEL,
       language: () => this.settings.defaultLanguage,
     });
@@ -4976,10 +4978,10 @@ class VideoSummarySettingTab extends PluginSettingTab {
           }),
       );
 
-    // Shown only where agy and a backend on this computer can run it, or once it is on. Built
+    // Shown only where agy or Codex and a backend on this computer can run it, or once it is on. Built
     // in place and hidden, so the row stays inside its group while the check runs.
     const visualSetting = new Setting(section)
-      .setName(tr('读画面（本机 agy）', 'Read the screen (agy on this computer)'))
+      .setName(tr('读画面', 'Read the screen'))
       .addDropdown((dropdown) =>
         dropdown
           .addOption('off', tr('关', 'Off'))
@@ -4989,6 +4991,21 @@ class VideoSummarySettingTab extends PluginSettingTab {
           .onChange(async (value) => {
             this.plugin.settings.visualReader = value as VisualReaderMode;
             await this.plugin.saveSettings();
+            showVisualState();
+          }),
+      );
+    const visualEngineSetting = new Setting(section)
+      .setName(tr('用什么看画面', 'Read the screen with'))
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOption('agy', tr('agy（Gemini）', 'agy (Gemini)'))
+          .addOption('codex', tr('Codex（Astra）', 'Codex (Astra)'))
+          .addOption('agy-codex', tr('agy，失败时改用 Codex', 'agy, then Codex if it fails'))
+          .setValue(visualEngine(this.plugin.settings.visualEngine))
+          .onChange(async (value) => {
+            this.plugin.settings.visualEngine = visualEngine(value);
+            await this.plugin.saveSettings();
+            showVisualState();
           }),
       );
     const screenLabels = {
@@ -5014,23 +5031,46 @@ class VideoSummarySettingTab extends PluginSettingTab {
       });
     screenBlocksSetting.settingEl.hide();
     visualSetting.settingEl.hide();
-    void this.plugin.visualReader.missing().then((missing) => {
-      const state = visualSettingState(this.plugin.settings.visualReader, missing);
-      if (state === 'hide') return;
-      visualSetting.setDesc(
-        state === 'warn'
-          ? tr(
-              `这台电脑现在读不了画面：${missing ?? ''}。开着的话，每个视频会先试一次再只用文稿写。`,
-              `This computer can't read the screen now: ${missing ?? ''}. While it is on, each video tries once, then is written from the speech only.`,
-            )
-          : tr(
-              '先让这台电脑上的 agy 看一遍 720p 画面，再把讲的话和画面一起写成笔记；代码、界面、幻灯片上的字连同截图放在对应的那段旁边。用你自己的 Gemini 额度，一个 12 分钟的视频约占每周额度 1%。',
-              'agy on this computer first watches the 720p picture, and the note is written from the speech and the screen together; code, screens and slide text sit next to the part they belong to, with frames. It uses your own Gemini quota, about 1% of the weekly limit for a 12-minute video.',
-            ),
-      );
-      visualSetting.settingEl.show();
-      screenBlocksSetting.settingEl.show();
-    });
+    visualEngineSetting.settingEl.hide();
+    const engineNotes = {
+      agy: tr(
+        '画面发给 Google Gemini，用你自己的 Gemini 额度，9 分钟的视频不到 1 分钟看完。',
+        'The picture goes to Google Gemini on your own quota; a 9-minute video is watched in under a minute.',
+      ),
+      codex: tr(
+        '画面发给 OpenAI，用你自己的 Codex 额度。看得更细，界面上的数字和设置挑得更多；9 分钟的视频要看约 3 分钟。',
+        'The picture goes to OpenAI on your own Codex quota. It notices more, such as numbers and settings on screen; a 9-minute video takes about 3 minutes to watch.',
+      ),
+      'agy-codex': tr(
+        '先用 agy；它看不了时，再把画面发给 OpenAI，用你自己的 Codex 额度。',
+        'agy goes first; when it fails, the picture goes to OpenAI on your own Codex quota.',
+      ),
+    };
+    const showVisualState = () => {
+      const { visualReader: mode } = this.plugin.settings;
+      const engine = visualEngine(this.plugin.settings.visualEngine);
+      // While it is off, either program is reason enough to offer it.
+      void this.plugin.visualReader.missing(mode === 'off').then((missing) => {
+        const state = visualSettingState(mode, missing);
+        if (state === 'hide') return;
+        visualSetting.setDesc(
+          state === 'warn'
+            ? tr(
+                `这台电脑现在读不了画面：${missing ?? ''}。开着的话，每个视频会先试一次再只用文稿写。`,
+                `This computer can't read the screen now: ${missing ?? ''}. While it is on, each video tries once, then is written from the speech only.`,
+              )
+            : tr(
+                '先看一遍 720p 画面，再把讲的话和画面一起写成笔记；代码、界面、幻灯片上的字连同截图放在对应的那段旁边。',
+                'The 720p picture is watched first, and the note is written from the speech and the screen together; code, screens and slide text sit next to the part they belong to, with frames.',
+              ),
+        );
+        visualEngineSetting.setDesc(engineNotes[engine]);
+        visualSetting.settingEl.show();
+        visualEngineSetting.settingEl.show();
+        screenBlocksSetting.settingEl.show();
+      });
+    };
+    showVisualState();
 
     new Setting(section)
       .setName(tr('默认内容类型', 'Default content type'))

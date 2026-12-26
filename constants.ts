@@ -123,6 +123,7 @@ export const DEFAULT_SETTINGS: VideoSummarySettings = {
   defaultMode: 'summary',
   defaultProcessingDepth: 'evidence',
   visualReader: 'off',
+  visualEngine: 'agy',
   screenBlocks: 'row',
   visualModel: 'gemini-4-neon-medium',
   defaultContentType: 'auto',
