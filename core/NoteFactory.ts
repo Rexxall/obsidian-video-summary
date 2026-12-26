@@ -270,9 +270,9 @@ export function sanitizeFileName(name: string): string {
 
 export function yamlEscape(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed) return '""';
-  const needsQuotes = /[:[\]{}#,&*!?|<>=@`]/.test(trimmed);
-  return needsQuotes ? `"${trimmed.replace(/"/g, '\\"')}"` : trimmed;
+  // A quote or a dash in front, or a backslash inside, would make the whole properties block unreadable.
+  const needsQuotes = !trimmed || /^[-'"%~.]|[:[\]{}#,&*!?|<>=@`\\\p{Cc}]/u.test(trimmed);
+  return needsQuotes ? JSON.stringify(trimmed) : trimmed;
 }
 
 function formatDateTime(date: Date): string {

@@ -6649,9 +6649,8 @@ function sanitizeFileName(name) {
 }
 function yamlEscape(value) {
   const trimmed = value.trim();
-  if (!trimmed) return '""';
-  const needsQuotes = /[:[\]{}#,&*!?|<>=@`]/.test(trimmed);
-  return needsQuotes ? `"${trimmed.replace(/"/g, '\\"')}"` : trimmed;
+  const needsQuotes = !trimmed || /^[-'"%~.]|[:[\]{}#,&*!?|<>=@`\\\p{Cc}]/u.test(trimmed);
+  return needsQuotes ? JSON.stringify(trimmed) : trimmed;
 }
 function formatDateTime(date) {
   const pad = (value) => String(value).padStart(2, "0");

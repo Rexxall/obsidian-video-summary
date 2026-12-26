@@ -8,3 +8,4 @@ export {
 } from './note-safety';
 export { TFile, getFrontMatterInfo, parseYaml } from 'obsidian';
 export { sameServer } from '../../core/BackendSetup';
+export { NoteFactory } from '../../core/NoteFactory';

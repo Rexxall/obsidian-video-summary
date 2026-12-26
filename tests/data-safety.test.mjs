@@ -159,3 +159,16 @@ test('"New note" on an earlier result leaves the note this video already has alo
   // Pasting the JSON itself still updates the video's note.
   assert.equal((await service.createNoteFromJson(json, 'en')).path, 'Old.md');
 });
+
+test('a new note has readable properties whatever its title holds', async () => {
+  for (const title of ['"Hello" he said', "'Tis", '- a list', 'C:\\new "x"', '%x', 'Plain title']) {
+    const { app, vault, text, add } = kit.memoryVault();
+    vault.create = async (path, content) => add(path, content);
+    const file = await new kit.NoteFactory(app).createStubNote(
+      { title, input: { transcript: 'words' }, source: 'transcript' },
+      { outputFolder: '', successStatusValue: 'success' },
+    );
+    const { frontmatter } = kit.getFrontMatterInfo(text[file.path]);
+    assert.equal(kit.parseYaml(frontmatter).video_title, title);
+  }
+});
