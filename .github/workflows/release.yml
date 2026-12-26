@@ -10,6 +10,10 @@ on:
         description: Existing semantic-version tag to publish or retry
         required: true
         type: string
+      check_only:
+        description: Only check that the backend image builds; tag and publish nothing
+        type: boolean
+        default: false
 
 concurrency:
   group: video-summary-release-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
@@ -22,16 +26,26 @@ env:
   RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
 
 jobs:
-  backend-image:
-    # The prebuilt backend image the start script pulls, for Intel/AMD and Apple Silicon/ARM.
-    runs-on: ubuntu-latest
+  # The prebuilt backend image the start script pulls. Each processor type is built on a runner of
+  # its own kind: under QEMU the arm64 build crashed at random. Nothing is tagged here.
+  backend-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
-      id-token: write
-      attestations: write
     env:
       IMAGE: ghcr.io/rexxall/video-summary-backend
+    outputs:
+      digest_amd64: ${{ steps.digest.outputs.digest_amd64 }}
+      digest_arm64: ${{ steps.digest.outputs.digest_arm64 }}
 
     steps:
       - name: Checkout
@@ -43,9 +57,6 @@ jobs:
         run: |
           grep -qF "image: \${VS_IMAGE:-${IMAGE}:${RELEASE_VERSION}}" backend/compose.yaml
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -56,26 +67,77 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Build and push without a tag
         id: push
         uses: docker/build-push-action@v6
         with:
           context: backend
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ env.IMAGE }}:${{ env.RELEASE_VERSION }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max
           sbom: true
 
+      - name: Keep the digest
+        id: digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: echo "digest_${ARCH}=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+  # Joins the two builds under the version tag, once both have succeeded.
+  backend-image:
+    needs: backend-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/rexxall/video-summary-backend
+      AMD64: ${{ needs.backend-build.outputs.digest_amd64 }}
+      ARM64: ${{ needs.backend-build.outputs.digest_arm64 }}
+
+    steps:
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check that both processor types are there
+        run: |
+          docker buildx imagetools create --dry-run "${IMAGE}@${AMD64:?}" "${IMAGE}@${ARM64:?}" > index.json
+          jq . index.json
+          platforms="$(jq -r '[.manifests[].platform | select(.os != "unknown") | "\(.os)/\(.architecture)"] | sort | join(",")' index.json)"
+          if [[ "$platforms" != "linux/amd64,linux/arm64" ]]; then
+            echo "Unexpected platforms: $platforms" >&2
+            exit 1
+          fi
+
+      - name: Tag the image
+        id: tag
+        if: ${{ !inputs.check_only }}
+        run: |
+          docker buildx imagetools create -t "${IMAGE}:${RELEASE_VERSION}" "${IMAGE}@${AMD64:?}" "${IMAGE}@${ARM64:?}"
+          digest="$(docker buildx imagetools inspect "${IMAGE}:${RELEASE_VERSION}" --format '{{json .Manifest}}' | jq -er .digest)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
       - name: Attest build provenance
+        if: ${{ !inputs.check_only }}
         uses: actions/attest-build-provenance@v2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.push.outputs.digest }}
+          subject-digest: ${{ steps.tag.outputs.digest }}
           push-to-registry: true
 
   release:
     needs: backend-image
+    if: ${{ !inputs.check_only }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

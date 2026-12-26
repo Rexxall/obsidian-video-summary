@@ -364,7 +364,9 @@ test('the backend pulls the prebuilt image for this version and builds only as a
   }
 
   const release = read('../.github/workflows/release.yml');
-  assert.match(release, /platforms: linux\/amd64,linux\/arm64/);
+  assert.match(release, /arch: amd64\n\s+runner: ubuntu-24\.04\n/);
+  assert.match(release, /arch: arm64\n\s+runner: ubuntu-24\.04-arm\n/);
+  assert.doesNotMatch(release, /setup-qemu/, 'no emulated build: it crashed at random');
   assert.match(release, /provenance: mode=max/);
   assert.match(release, /actions\/attest-build-provenance/);
   assert.match(release, /needs: backend-image/);
