@@ -45,4 +45,4 @@ Video Summary 只有一种处理后端：后端安装包里的 n8n 工作流。�
 
 ## 数据与凭据
 
-模型和语音转写密钥只在后端 `.env` 和 n8n 凭据库里。Webhook Secret 保存在 Obsidian 插件的 `data.json` 中（明文，由本机文件权限保护），不要同步、分享或提交这个文件；怀疑泄露时清空后端 `.env` 里的 `VS_WEBHOOK_TOKEN` 再运行启动脚本，会生成新的口令和连接码。插件的结构化结果、学习进度与课程状态保存在插件数据目录，详见 [README 的隐私与数据](../README.md#privacy-and-data)。
+模型和语音转写密钥只在后端 `.env` 和 n8n 凭据库里。Webhook Secret 保存在 Obsidian 的钥匙串里，不随库同步，每台设备各填一次。从旧版升级时，`data.json` 里的明文要等 Obsidian 下次启动、确认钥匙串里有了才清掉；钥匙串不可用，或另一台设备还在用旧版时，明文会留在 `data.json` 里，这时不要分享或提交这个文件；怀疑泄露时清空后端 `.env` 里的 `VS_WEBHOOK_TOKEN` 再运行启动脚本，会生成新的口令和连接码。插件的结构化结果、学习进度与课程状态保存在插件数据目录，详见 [README 的隐私与数据](../README.md#privacy-and-data)。

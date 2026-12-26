@@ -14,6 +14,8 @@ export type BackendFault =
   /** The workflow answered 2xx with no body: a node failed or the Respond node is disconnected. */
   | 'empty-response'
   | 'auth'
+  /** The backend asks for a secret that only another device's Keychain has. */
+  | 'no-secret'
   | 'timeout'
   | 'http';
 

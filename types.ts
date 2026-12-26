@@ -8,6 +8,8 @@ export interface WebhookAuthConfig {
   headerName: string;
   /** Secret header value. An empty string disables webhook authentication. */
   secret: string;
+  /** The server asks for a secret that this device does not have: nothing is sent. */
+  missing?: boolean;
 }
 
 export interface WebhookProfile extends WebhookAuthConfig {
@@ -16,6 +18,8 @@ export interface WebhookProfile extends WebhookAuthConfig {
   url: string;
   /** While `url` is empty: the address the secret was used with. */
   secretServer?: string;
+  /** Only in data.json: the secret is in the Keychain of the device that saved this. */
+  secretInKeychain?: boolean;
 }
 
 export type ProcessingDepth = 'quick' | 'evidence' | 'deep-visual';

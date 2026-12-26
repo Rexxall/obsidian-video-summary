@@ -1226,11 +1226,11 @@ var NoteRecords = class {
   noteForVideo(videoId) {
     const owner = this.noteFor(videoId);
     if (owner) return owner;
-    const hash = this.world.record(videoId)?.source.source_hash;
-    if (!hash) return void 0;
+    const hash2 = this.world.record(videoId)?.source.source_hash;
+    if (!hash2) return void 0;
     const owners = /* @__PURE__ */ new Set();
     for (const id of this.world.recordIds()) {
-      if (this.world.record(id)?.source.source_hash !== hash) continue;
+      if (this.world.record(id)?.source.source_hash !== hash2) continue;
       const note = this.noteFor(id);
       if (note) owners.add(note);
     }
@@ -3161,12 +3161,12 @@ function stableSegmentId(sourceUrl, start, text3, fallbackIndex = 0) {
   return `vs-${stableHash(`${normalizeSource(sourceUrl)}|${timing}|${normalizeText2(text3)}`)}`;
 }
 function stableHash(value) {
-  let hash = 2166136261;
+  let hash2 = 2166136261;
   for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
+    hash2 ^= value.charCodeAt(index);
+    hash2 = Math.imul(hash2, 16777619);
   }
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return (hash2 >>> 0).toString(16).padStart(8, "0");
 }
 function buildTimestampUrl(sourceUrl, seconds) {
   if (!sourceUrl || seconds === null || !Number.isFinite(seconds) || seconds < 0) return void 0;
@@ -3905,12 +3905,12 @@ function youTubeId(url) {
 function promptVersionFor(style) {
   const text3 = (style || "").trim();
   if (!text3) return NOTE_PROMPT_VERSION;
-  let hash = 2166136261;
+  let hash2 = 2166136261;
   for (let i = 0; i < text3.length; i += 1) {
-    hash ^= text3.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
+    hash2 ^= text3.charCodeAt(i);
+    hash2 = Math.imul(hash2, 16777619);
   }
-  return `${NOTE_PROMPT_VERSION}+style-${(hash >>> 0).toString(16)}`;
+  return `${NOTE_PROMPT_VERSION}+style-${(hash2 >>> 0).toString(16)}`;
 }
 function linkTimestamps(note, url) {
   const link = timeLinker(url);
@@ -4044,10 +4044,10 @@ function promptHash(text3) {
 }
 function validBase(value) {
   if (!value || typeof value !== "object") return null;
-  const { hash, lang, text: text3 } = value;
-  if (typeof hash !== "string" || typeof text3 !== "string" || lang !== "zh" && lang !== "en")
+  const { hash: hash2, lang, text: text3 } = value;
+  if (typeof hash2 !== "string" || typeof text3 !== "string" || lang !== "zh" && lang !== "en")
     return null;
-  return { hash, lang, text: text3 };
+  return { hash: hash2, lang, text: text3 };
 }
 function resolvePrompt({
   stored,
@@ -4063,8 +4063,8 @@ function resolvePrompt({
     lang
   };
   if (typeof stored !== "string") return fresh;
-  const hash = promptHash(stored);
-  if (hash === promptHash(defaults.zh) || hash === promptHash(defaults.en) || known.includes(hash))
+  const hash2 = promptHash(stored);
+  if (hash2 === promptHash(defaults.zh) || hash2 === promptHash(defaults.en) || known.includes(hash2))
     return { ...fresh, stale: true };
   const base = validBase(rawBase);
   if (!base) return { status: "unknown", text: stored, current: defaults[lang], lang };
@@ -4179,8 +4179,8 @@ var EDITABLE_DEFAULTS = {
 var LANG = "en";
 var PRESET_FIRST_LINE = ITHACA_NOTE_STYLE.split("\n")[0];
 var isShipped = (key, text3) => {
-  const hash = promptHash(text3);
-  return hash === promptHash(EDITABLE_DEFAULTS[key]) || SHIPPED_PROMPT_DEFAULTS[key].includes(hash);
+  const hash2 = promptHash(text3);
+  return hash2 === promptHash(EDITABLE_DEFAULTS[key]) || SHIPPED_PROMPT_DEFAULTS[key].includes(hash2);
 };
 function dropEdit(settings, key) {
   settings[key] = "";
@@ -9266,13 +9266,13 @@ function uniqueStrings2(values) {
   return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)));
 }
 function stableCourseItemId(courseId, canonicalKey) {
-  let hash = 2166136261;
+  let hash2 = 2166136261;
   const input = `${courseId}:${canonicalKey}`;
   for (let index = 0; index < input.length; index += 1) {
-    hash ^= input.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
+    hash2 ^= input.charCodeAt(index);
+    hash2 = Math.imul(hash2, 16777619);
   }
-  return `lesson-${(hash >>> 0).toString(16).padStart(8, "0")}`;
+  return `lesson-${(hash2 >>> 0).toString(16).padStart(8, "0")}`;
 }
 function progressLabel(status) {
   return {
@@ -12965,6 +12965,171 @@ function reportedChatModel(report) {
   return text2(report.backend.chat.model);
 }
 
+// core/WebhookSecrets.ts
+var WebhookSecrets = class {
+  constructor(store) {
+    this.store = store;
+    this.held = /* @__PURE__ */ new Map();
+    /** Names saved since Obsidian started: not yet known to outlast it. */
+    this.unproven = /* @__PURE__ */ new Set();
+  }
+  /**
+   * Fills in the secrets of profiles as read from data.json. `save` is true when data.json should be
+   * written again; `differing` are profiles whose secret in data.json is not the one kept here.
+   */
+  load(profiles) {
+    let save2 = false;
+    const differing = [];
+    this.held.clear();
+    for (const profile of profiles) {
+      const inFile = profile.secret;
+      const marked = profile.secretInKeychain === true;
+      const found = this.find(profile);
+      if (!found) {
+        this.held.set(profile.id, { name: "", known: "", onDisk: inFile, marked });
+        if (inFile) this.keep(profile);
+      } else {
+        const proven = !this.unproven.has(found.name);
+        let held;
+        if (inFile && proven && (marked || inFile !== found.secret)) {
+          held = { name: found.name, known: found.secret, onDisk: inFile, marked };
+          if (inFile !== found.secret) differing.push(profile);
+        } else {
+          held = {
+            name: found.name,
+            known: found.secret,
+            onDisk: proven ? "" : found.secret,
+            marked: proven
+          };
+        }
+        this.held.set(profile.id, held);
+        profile.secret = found.secret;
+      }
+      const now = this.held.get(profile.id);
+      if (now && (now.onDisk !== inFile || now.marked !== marked)) save2 = true;
+    }
+    return { save: save2, differing };
+  }
+  /** The profiles as data.json should hold them. Secrets typed since the last call go to the Keychain. */
+  forDisk(profiles) {
+    return profiles.map((profile) => {
+      const held = this.held.get(profile.id);
+      const moved = !!held?.name && !this.names(profile).includes(held.name);
+      if (!held || profile.secret !== held.known || moved) this.keep(profile);
+      const { onDisk = "", marked = false } = this.held.get(profile.id) ?? {};
+      const saved = { ...profile, secret: onDisk };
+      delete saved.secretInKeychain;
+      if (marked) saved.secretInKeychain = true;
+      return saved;
+    });
+  }
+  /** The secret this device keeps for the profile's server, after its address changed. */
+  lookUp(profile) {
+    return this.find(profile)?.secret ?? "";
+  }
+  /** The server asks for a secret that only another device has. */
+  missing(profile) {
+    const held = profile && this.held.get(profile.id);
+    return !!held && !profile.secret && !held.known && held.marked;
+  }
+  /** The address is another server now: whether that one asks for a secret is not known. */
+  serverChanged(profile) {
+    const held = this.held.get(profile.id);
+    if (held) Object.assign(held, { name: "", known: "", onDisk: "", marked: false });
+  }
+  /** Takes over what was changed in Obsidian's own Keychain page; true when a profile changed. */
+  refresh(profiles) {
+    let changed = false;
+    for (const profile of profiles) {
+      const held = this.held.get(profile.id);
+      const found = this.find(profile);
+      if (!held || !found || profile.secret !== held.known || found.secret === held.known) continue;
+      if (held.onDisk === held.known) held.onDisk = held.marked ? "" : found.secret;
+      Object.assign(held, { name: found.name, known: found.secret });
+      profile.secret = found.secret;
+      changed = true;
+    }
+    return changed;
+  }
+  forget(profile) {
+    for (const name of this.names(profile)) this.clear(name);
+    this.held.delete(profile.id);
+  }
+  keep(profile) {
+    const { secret } = profile;
+    const names = this.names(profile);
+    const before = this.held.get(profile.id);
+    if (!secret) {
+      if (before?.known && names.includes(before.name)) for (const name2 of names) this.clear(name2);
+      this.held.set(profile.id, { name: "", known: "", onDisk: "", marked: false });
+      return;
+    }
+    const held = { name: "", known: secret, onDisk: secret, marked: false };
+    this.held.set(profile.id, held);
+    const [name] = names;
+    if (!this.store || !name) return;
+    try {
+      if (this.store.getSecret(name) !== secret) {
+        this.unproven.add(name);
+        this.store.setSecret(name, secret);
+        if (this.store.getSecret(name) !== secret) return;
+      }
+      held.name = name;
+      if (!this.unproven.has(name)) Object.assign(held, { onDisk: "", marked: true });
+    } catch {
+    }
+  }
+  clear(name) {
+    try {
+      if (this.store?.getSecret(name)) {
+        this.unproven.add(name);
+        this.store.setSecret(name, "");
+      }
+    } catch {
+    }
+  }
+  find(profile) {
+    for (const name of this.names(profile)) {
+      try {
+        const secret = this.store?.getSecret(name);
+        if (secret) return { name, secret };
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+  /** Keychain names for the profile's server: where to save first, then where else to look. */
+  names(profile) {
+    const address = (profile.url || profile.secretServer || "").trim();
+    let url;
+    try {
+      url = new URL(address);
+    } catch {
+      return [];
+    }
+    if (!url.hostname) return [];
+    const host = isLocalEndpoint(address) ? "localhost" : url.hostname.toLowerCase();
+    const readable = host.replace(/[^a-z0-9]+/g, "-").slice(0, 30);
+    const name = (scheme) => `video-summary-${readable}-${hash(`${profile.id}
+${scheme}
+${host}`)}`;
+    return url.protocol === "https:" ? [name("https"), name("http")] : [name("http")];
+  }
+};
+function hash(text3) {
+  let a = 3735928559;
+  let b = 1103547991;
+  for (let index = 0; index < text3.length; index++) {
+    const code = text3.charCodeAt(index);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909);
+  b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+
 // utils/CacheManager.ts
 var CacheManager = class {
   constructor(vault, pluginDataPath) {
@@ -13023,12 +13188,12 @@ var CacheManager = class {
     return `${this.itemsDir}/${fingerprint.digest}.json`;
   }
   hashString(value) {
-    let hash = 0;
+    let hash2 = 0;
     for (let index = 0; index < value.length; index += 1) {
-      hash = (hash << 5) - hash + value.charCodeAt(index);
-      hash &= hash;
+      hash2 = (hash2 << 5) - hash2 + value.charCodeAt(index);
+      hash2 &= hash2;
     }
-    return Math.abs(hash).toString(36);
+    return Math.abs(hash2).toString(36);
   }
   async loadIndex() {
     try {
@@ -13534,12 +13699,12 @@ function buildLegacyCacheKey(url, mode, language2) {
   return `${url}|${mode}|${language2}`;
 }
 function legacyCacheFileStem(key) {
-  let hash = 0;
+  let hash2 = 0;
   for (let index = 0; index < key.length; index += 1) {
-    hash = (hash << 5) - hash + key.charCodeAt(index);
-    hash &= hash;
+    hash2 = (hash2 << 5) - hash2 + key.charCodeAt(index);
+    hash2 &= hash2;
   }
-  return Math.abs(hash).toString(36);
+  return Math.abs(hash2).toString(36);
 }
 function stableSerialize(value) {
   return serializeStable(value, /* @__PURE__ */ new Set(), false);
@@ -13841,6 +14006,13 @@ function producesFor(mode, item) {
   }
   return false;
 }
+function secretMissingText() {
+  return tr(
+    "\u8FD9\u53F0\u8BBE\u5907\u7684\u94A5\u5319\u4E32\u91CC\u6CA1\u6709\u540E\u7AEF\u7684\u9274\u6743 Secret\uFF0C\u6240\u4EE5\u6CA1\u6709\u53D1\u9001\u3002\u8BF7\u5230\u201C\u8BBE\u7F6E \u2192 Video Summary \u2192 \u8FDE\u63A5 \u2192 \u540E\u7AEF\u201D\u586B\u4E00\u6B21\uFF1B\u94A5\u5319\u4E32\u4E0D\u968F\u5E93\u540C\u6B65\uFF0C\u6BCF\u53F0\u8BBE\u5907\u5404\u586B\u4E00\u6B21\u3002",
+    "This device\u2019s Keychain has no auth secret for the backend, so nothing was sent. Enter it once in Settings \u2192 Video Summary \u2192 Connection \u2192 Backend; the Keychain does not sync, so every device needs it once.",
+    "\u3053\u306E\u7AEF\u672B\u306E\u30AD\u30FC\u30C1\u30A7\u30FC\u30F3\u306B\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9\u306E\u8A8D\u8A3C Secret \u304C\u306A\u3044\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002Settings \u2192 Video Summary \u2192 Connection \u2192 Backend \u3067\u4E00\u5EA6\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u30AD\u30FC\u30C1\u30A7\u30FC\u30F3\u306F\u540C\u671F\u3055\u308C\u306A\u3044\u306E\u3067\u3001\u7AEF\u672B\u3054\u3068\u306B\u5FC5\u8981\u3067\u3059\u3002"
+  );
+}
 var _VideoSummaryAPI = class _VideoSummaryAPI {
   constructor(webhookUrl, vault, pluginDataPath, payloadKeys, webhookAuth, timeoutMinutes = 30) {
     this.debugMode = false;
@@ -13893,7 +14065,8 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   setWebhookAuth(auth) {
     this.webhookAuth = {
       headerName: auth?.headerName?.trim() || DEFAULT_WEBHOOK_AUTH_HEADER,
-      secret: typeof auth?.secret === "string" ? auth.secret : ""
+      secret: typeof auth?.secret === "string" ? auth.secret : "",
+      missing: auth?.missing === true
     };
   }
   buildN8nHeaders() {
@@ -13904,6 +14077,7 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
       "Content-Type": "application/json"
     };
     const secret = typeof auth?.secret === "string" ? auth.secret : "";
+    if (!secret && auth?.missing) throw new Error(secretMissingText());
     if (!secret) return headers;
     const headerName = auth?.headerName?.trim() || DEFAULT_WEBHOOK_AUTH_HEADER;
     if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(headerName)) {
@@ -14742,6 +14916,9 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
   async diagnose(timeoutMs = 4e3) {
     const url = (this.webhookUrl || "").trim();
     if (!url) return { ok: false, fault: "not-configured", checkedAt: Date.now() };
+    if (this.webhookAuth.missing && !this.webhookAuth.secret) {
+      return { ok: false, fault: "no-secret", checkedAt: Date.now() };
+    }
     const ask = async (wait) => {
       try {
         const response = await _VideoSummaryAPI.nativeRequest(
@@ -18677,6 +18854,8 @@ function faultReason(diagnosis, endpoint, surface = "panel") {
       );
     case "auth":
       return t("\u53E3\u4EE4\u4E0D\u5BF9", "wrong token", "\u30C8\u30FC\u30AF\u30F3\u304C\u9055\u3044\u307E\u3059");
+    case "no-secret":
+      return t("\u8FD9\u53F0\u8BBE\u5907\u6CA1\u6709\u53E3\u4EE4", "no token on this device", "\u3053\u306E\u7AEF\u672B\u306B\u30C8\u30FC\u30AF\u30F3\u304C\u3042\u308A\u307E\u305B\u3093");
     case "timeout":
       return t("\u6CA1\u6709\u5E94\u7B54", "no answer", "\u5FDC\u7B54\u304C\u3042\u308A\u307E\u305B\u3093");
     case "http":
@@ -18736,6 +18915,12 @@ function faultNextStep(diagnosis, endpoint, canStart) {
         "\u91CD\u65B0\u8FD0\u884C\u542F\u52A8\u811A\u672C\uFF0C\u628A\u5B83\u663E\u793A\u7684\u8FDE\u63A5\u7801\u7C98\u8D34\u5230\u8BBE\u7F6E\u91CC\u3002",
         "Run the start script again and paste the connection code it shows into settings.",
         "\u8D77\u52D5\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\u3057\u3001\u8868\u793A\u3055\u308C\u305F\u63A5\u7D9A\u30B3\u30FC\u30C9\u3092\u8A2D\u5B9A\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002"
+      );
+    case "no-secret":
+      return tr(
+        "\u94A5\u5319\u4E32\u4E0D\u968F\u5E93\u540C\u6B65\uFF1A\u5728\u8FD9\u53F0\u8BBE\u5907\u7684\u8BBE\u7F6E\u91CC\u518D\u7C98\u8D34\u4E00\u6B21\u8FDE\u63A5\u7801\uFF0C\u6216\u586B\u4E00\u6B21\u9274\u6743 Secret\u3002",
+        "The Keychain does not sync: paste the connection code or enter the auth secret once in the settings on this device.",
+        "\u30AD\u30FC\u30C1\u30A7\u30FC\u30F3\u306F\u540C\u671F\u3055\u308C\u307E\u305B\u3093\u3002\u3053\u306E\u7AEF\u672B\u306E\u8A2D\u5B9A\u3067\u3001\u63A5\u7D9A\u30B3\u30FC\u30C9\u3092\u8CBC\u308A\u4ED8\u3051\u308B\u304B\u8A8D\u8A3C Secret \u3092\u4E00\u5EA6\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     case "timeout":
       return tr(
@@ -30824,12 +31009,12 @@ function findingId(left, right) {
   )}`;
 }
 function stableTextHash(value) {
-  let hash = 2166136261;
+  let hash2 = 2166136261;
   for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
+    hash2 ^= value.charCodeAt(index);
+    hash2 = Math.imul(hash2, 16777619);
   }
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return (hash2 >>> 0).toString(16).padStart(8, "0");
 }
 function normalizeComparable(value) {
   return cleanText(value).normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -34123,6 +34308,16 @@ var VideoSummaryPlugin = class extends import_obsidian35.Plugin {
     this.ai = createAiClient(this.app, this.settings.modelCache);
     this.noteLiteReady();
     this.initializeApiInstance();
+    if (hasSecretStorage(this.app)) {
+      this.registerEvent(
+        this.app.secretStorage.on("changed", () => {
+          if (this.webhookSecrets.refresh(this.settings.webhookProfiles)) {
+            this.reinitializeApi();
+            this.backend?.endpointChanged();
+          }
+        })
+      );
+    }
     this.register(
       installReadingView(
         this.app,
@@ -35532,9 +35727,38 @@ Suggestion: ${result.hint}`) : "";
       shouldSave = true;
     }
     if (migrateEditablePrompts(this.settings)) shouldSave = true;
+    if (this.loadWebhookSecrets()) shouldSave = true;
     if (shouldSave) {
       await this.saveSettings();
     }
+  }
+  get webhookSecrets() {
+    return this.secretsOfWebhooks ?? (this.secretsOfWebhooks = new WebhookSecrets(
+      hasSecretStorage(this.app) ? this.app.secretStorage : void 0
+    ));
+  }
+  /** true when data.json should be saved again. */
+  loadWebhookSecrets() {
+    const { save: save2, differing } = this.webhookSecrets.load(this.settings.webhookProfiles);
+    if (differing.length > 0) {
+      const names = differing.map((profile) => profile.name || profile.url).join(", ");
+      new import_obsidian35.Notice(
+        tr(
+          `Video Summary\uFF1A\u53E6\u4E00\u53F0\u8BBE\u5907\u4FDD\u5B58\u7684\u9274\u6743 Secret \u548C\u8FD9\u53F0\u94A5\u5319\u4E32\u91CC\u7684\u4E0D\u4E00\u6837\uFF08${names}\uFF09\u3002\u8FD9\u53F0\u7EE7\u7EED\u7528\u81EA\u5DF1\u7684\uFF1B\u5982\u679C\u670D\u52A1\u5668\u6362\u8FC7 Secret\uFF0C\u8BF7\u5728\u8BBE\u7F6E\u91CC\u91CD\u65B0\u586B\u3002`,
+          `Video Summary: another device saved a different auth secret than this device's Keychain has (${names}). This device keeps using its own; if the server has a new secret, enter it in settings.`
+        ),
+        15e3
+      );
+    }
+    return save2;
+  }
+  /** The active webhook needs a secret that only another device's Keychain has. */
+  webhookSecretMissing(profile = this.getActiveWebhookProfile()) {
+    return this.webhookSecrets.missing(profile);
+  }
+  /** A webhook was removed in settings: so is its secret. */
+  forgetWebhookSecret(profile) {
+    this.webhookSecrets.forget(profile);
   }
   /**
    * Sync brought in settings saved on another device. Without reading them, the next save from here
@@ -35552,6 +35776,7 @@ Suggestion: ${result.hint}`) : "";
     this.settingsCheckTimer = null;
     const { history, webhookHistory } = this.settings;
     Object.assign(this.settings, withDefaultSettings(stored), { history, webhookHistory });
+    this.loadWebhookSecrets();
     this.initializeApiInstance();
     this.noteLiteReady();
     this.settingTab?.refreshOpenPage();
@@ -35565,7 +35790,8 @@ Suggestion: ${result.hint}`) : "";
     this.trimHistory();
     this.queueHistorySave();
     if (this.settingsWriteBlocked) return;
-    const payload = this.historyOnlyInSettings ? { ...this.settings } : { ...this.settings, history: [], webhookHistory: [] };
+    const webhookProfiles = this.webhookSecrets.forDisk(this.settings.webhookProfiles);
+    const payload = this.historyOnlyInSettings ? { ...this.settings, webhookProfiles } : { ...this.settings, webhookProfiles, history: [], webhookHistory: [] };
     this.noteLiteReady();
     await this.saveData(payload);
     this.checkSettingsSaved(JSON.parse(JSON.stringify(payload)));
@@ -35753,7 +35979,8 @@ Suggestion: ${result.hint}`) : "";
       this.settings.payloadKeys,
       {
         headerName: activeWebhookProfile?.headerName,
-        secret: activeWebhookProfile?.secret
+        secret: activeWebhookProfile?.secret,
+        missing: this.webhookSecretMissing()
       },
       this.settings.timeoutMinutes ?? DEFAULT_SETTINGS.timeoutMinutes
     );
@@ -35881,18 +36108,22 @@ Suggestion: ${result.hint}`) : "";
     }
     const secretServer = profile.url || profile.secretServer || "";
     if (url) delete profile.secretServer;
-    else if (profile.secret) profile.secretServer = profile.url;
-    if (url && profile.secret && !sameServer(secretServer, url)) {
-      profile.secret = "";
-      new import_obsidian35.Notice(
-        tr(
-          "\u5730\u5740\u6362\u6210\u4E86\u53E6\u4E00\u53F0\u670D\u52A1\u5668\uFF0C\u539F\u6765\u7684\u9274\u6743 Secret \u5DF2\u6E05\u7A7A\uFF0C\u6CA1\u6709\u53D1\u8FC7\u53BB\u3002\u8BF7\u586B\u65B0\u670D\u52A1\u5668\u7684 Secret\u3002",
-          "The address is another server now, so its auth secret was cleared and not sent there. Enter the secret of the new server."
-        ),
-        1e4
-      );
-    }
+    else profile.secretServer = profile.url;
     profile.url = url;
+    if (url && !sameServer(secretServer, url)) {
+      const had = !!profile.secret;
+      this.webhookSecrets.serverChanged(profile);
+      profile.secret = this.webhookSecrets.lookUp(profile);
+      if (had && !profile.secret) {
+        new import_obsidian35.Notice(
+          tr(
+            "\u5730\u5740\u6362\u6210\u4E86\u53E6\u4E00\u53F0\u670D\u52A1\u5668\uFF0C\u539F\u6765\u7684\u9274\u6743 Secret \u5DF2\u6E05\u7A7A\uFF0C\u6CA1\u6709\u53D1\u8FC7\u53BB\u3002\u8BF7\u586B\u65B0\u670D\u52A1\u5668\u7684 Secret\u3002",
+            "The address is another server now, so its auth secret was cleared and not sent there. Enter the secret of the new server."
+          ),
+          1e4
+        );
+      }
+    }
     if (profile.id === this.settings.activeWebhookId) {
       await this.setActiveWebhook(profile.id, { silent: true });
     } else {
@@ -35933,7 +36164,7 @@ Suggestion: ${result.hint}`) : "";
   hasBackend() {
     const profile = this.getActiveWebhookProfile();
     const url = profile?.url?.trim() || "";
-    return !!url && (!!profile?.secret?.trim() || url !== DEFAULT_N8N_WEBHOOK_URL);
+    return !!url && (!!profile?.secret?.trim() || this.webhookSecretMissing(profile) || url !== DEFAULT_N8N_WEBHOOK_URL);
   }
   /** Open (or create) the demo note: a real processed result, made without any backend. */
   async openDemoNote() {
@@ -37842,7 +38073,7 @@ Suggestion: ${res.hint}`) : "";
           value: profile.secret || "",
           cls: "webhook-auth-secret-input",
           attr: {
-            placeholder: tr(
+            placeholder: this.plugin.webhookSecretMissing(profile) ? tr("\u8FD9\u53F0\u8BBE\u5907\u8FD8\u6CA1\u6709 Secret\uFF0C\u8BF7\u586B\u4E00\u6B21", "Not on this device yet: enter it once") : tr(
               "\u9274\u6743 Secret\uFF08\u9644\u5E26\u5DE5\u4F5C\u6D41\u5FC5\u586B\uFF09",
               "Auth secret (required by the bundled workflow)"
             ),
@@ -37886,6 +38117,7 @@ Suggestion: ${res.hint}`) : "";
           this.plugin.settings.webhookProfiles = this.plugin.settings.webhookProfiles.filter(
             (p) => p.id !== profile.id
           );
+          this.plugin.forgetWebhookSecret(profile);
           if (this.plugin.settings.activeWebhookId === profile.id) {
             const fallback = this.plugin.settings.webhookProfiles[0];
             await this.plugin.setActiveWebhook(fallback.id, { silent: true });

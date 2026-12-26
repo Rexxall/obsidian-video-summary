@@ -11,3 +11,5 @@ export { sameServer } from '../../core/BackendSetup';
 export { saveFrameImages } from '../../core/BilibiliImages';
 export { frameFile } from '../../core/FrameFile';
 export { NoteFactory } from '../../core/NoteFactory';
+export { VideoSummaryAPI } from '../../api/VideoSummaryAPI';
+export { DEFAULT_SETTINGS } from '../../constants';

@@ -81,6 +81,7 @@ import {
   type ConnectionCode,
   type SetupStep,
 } from './core/BackendSetup';
+import { WebhookSecrets } from './core/WebhookSecrets';
 import { VideoSummaryAPI } from './api/VideoSummaryAPI';
 import { VideoSummaryView, VIDEO_SUMMARY_VIEW_TYPE } from './views/VideoSummaryView';
 import { ConfirmModal } from './modals';
@@ -296,6 +297,16 @@ export default class VideoSummaryPlugin extends Plugin {
 
     // 初始化API
     this.initializeApiInstance();
+    if (hasSecretStorage(this.app)) {
+      this.registerEvent(
+        this.app.secretStorage.on('changed', () => {
+          if (this.webhookSecrets.refresh(this.settings.webhookProfiles)) {
+            this.reinitializeApi();
+            this.backend?.endpointChanged();
+          }
+        }),
+      );
+    }
 
     this.register(
       installReadingView(
@@ -2027,9 +2038,46 @@ export default class VideoSummaryPlugin extends Plugin {
     // Saved copies of a shipped default are dropped so they follow new defaults; edits keep their base.
     if (migrateEditablePrompts(this.settings)) shouldSave = true;
 
+    // Last, so the profiles are complete: secrets come from the Keychain, not from data.json.
+    if (this.loadWebhookSecrets()) shouldSave = true;
+
     if (shouldSave) {
       await this.saveSettings();
     }
+  }
+
+  private secretsOfWebhooks: WebhookSecrets | undefined;
+
+  private get webhookSecrets(): WebhookSecrets {
+    return (this.secretsOfWebhooks ??= new WebhookSecrets(
+      hasSecretStorage(this.app) ? this.app.secretStorage : undefined,
+    ));
+  }
+
+  /** true when data.json should be saved again. */
+  private loadWebhookSecrets(): boolean {
+    const { save, differing } = this.webhookSecrets.load(this.settings.webhookProfiles);
+    if (differing.length > 0) {
+      const names = differing.map((profile) => profile.name || profile.url).join(', ');
+      new Notice(
+        tr(
+          `Video Summary：另一台设备保存的鉴权 Secret 和这台钥匙串里的不一样（${names}）。这台继续用自己的；如果服务器换过 Secret，请在设置里重新填。`,
+          `Video Summary: another device saved a different auth secret than this device's Keychain has (${names}). This device keeps using its own; if the server has a new secret, enter it in settings.`,
+        ),
+        15000,
+      );
+    }
+    return save;
+  }
+
+  /** The active webhook needs a secret that only another device's Keychain has. */
+  webhookSecretMissing(profile = this.getActiveWebhookProfile()): boolean {
+    return this.webhookSecrets.missing(profile);
+  }
+
+  /** A webhook was removed in settings: so is its secret. */
+  forgetWebhookSecret(profile: WebhookProfile) {
+    this.webhookSecrets.forget(profile);
   }
 
   /**
@@ -2049,6 +2097,8 @@ export default class VideoSummaryPlugin extends Plugin {
     this.settingsCheckTimer = null;
     const { history, webhookHistory } = this.settings;
     Object.assign(this.settings, withDefaultSettings(stored), { history, webhookHistory });
+    // Not saved from here, or two devices would answer each other's changes.
+    this.loadWebhookSecrets();
     this.initializeApiInstance();
     this.noteLiteReady();
     this.settingTab?.refreshOpenPage();
@@ -2073,10 +2123,12 @@ export default class VideoSummaryPlugin extends Plugin {
     this.trimHistory();
     this.queueHistorySave();
     if (this.settingsWriteBlocked) return;
-    // data.json 只存配置；history / webhookHistory 落在 history.json（见 queueHistorySave）
+    // data.json 只存配置；history / webhookHistory 落在 history.json（见 queueHistorySave）；
+    // webhook 的 Secret 落在钥匙串（见 core/WebhookSecrets.ts）
+    const webhookProfiles = this.webhookSecrets.forDisk(this.settings.webhookProfiles);
     const payload = this.historyOnlyInSettings
-      ? { ...this.settings }
-      : { ...this.settings, history: [], webhookHistory: [] };
+      ? { ...this.settings, webhookProfiles }
+      : { ...this.settings, webhookProfiles, history: [], webhookHistory: [] };
     this.noteLiteReady();
     await this.saveData(payload);
     this.checkSettingsSaved(JSON.parse(JSON.stringify(payload)) as unknown);
@@ -2294,6 +2346,7 @@ export default class VideoSummaryPlugin extends Plugin {
       {
         headerName: activeWebhookProfile?.headerName,
         secret: activeWebhookProfile?.secret,
+        missing: this.webhookSecretMissing(),
       },
       this.settings.timeoutMinutes ?? DEFAULT_SETTINGS.timeoutMinutes,
     );
@@ -2430,18 +2483,23 @@ export default class VideoSummaryPlugin extends Plugin {
     // Nothing is sent to an empty address: the secret waits there for the server it belongs to.
     const secretServer = profile.url || profile.secretServer || '';
     if (url) delete profile.secretServer;
-    else if (profile.secret) profile.secretServer = profile.url;
-    if (url && profile.secret && !sameServer(secretServer, url)) {
-      profile.secret = '';
-      new Notice(
-        tr(
-          '地址换成了另一台服务器，原来的鉴权 Secret 已清空，没有发过去。请填新服务器的 Secret。',
-          'The address is another server now, so its auth secret was cleared and not sent there. Enter the secret of the new server.',
-        ),
-        10000,
-      );
-    }
+    else profile.secretServer = profile.url;
     profile.url = url;
+    if (url && !sameServer(secretServer, url)) {
+      const had = !!profile.secret;
+      this.webhookSecrets.serverChanged(profile);
+      // Back at a server this device already has the secret of.
+      profile.secret = this.webhookSecrets.lookUp(profile);
+      if (had && !profile.secret) {
+        new Notice(
+          tr(
+            '地址换成了另一台服务器，原来的鉴权 Secret 已清空，没有发过去。请填新服务器的 Secret。',
+            'The address is another server now, so its auth secret was cleared and not sent there. Enter the secret of the new server.',
+          ),
+          10000,
+        );
+      }
+    }
     if (profile.id === this.settings.activeWebhookId) {
       await this.setActiveWebhook(profile.id, { silent: true });
     } else {
@@ -2492,7 +2550,12 @@ export default class VideoSummaryPlugin extends Plugin {
   hasBackend(): boolean {
     const profile = this.getActiveWebhookProfile();
     const url = profile?.url?.trim() || '';
-    return !!url && (!!profile?.secret?.trim() || url !== DEFAULT_N8N_WEBHOOK_URL);
+    return (
+      !!url &&
+      (!!profile?.secret?.trim() ||
+        this.webhookSecretMissing(profile) ||
+        url !== DEFAULT_N8N_WEBHOOK_URL)
+    );
   }
 
   /** Open (or create) the demo note: a real processed result, made without any backend. */
@@ -4790,10 +4853,12 @@ class VideoSummarySettingTab extends PluginSettingTab {
           value: profile.secret || '',
           cls: 'webhook-auth-secret-input',
           attr: {
-            placeholder: tr(
-              '鉴权 Secret（附带工作流必填）',
-              'Auth secret (required by the bundled workflow)',
-            ),
+            placeholder: this.plugin.webhookSecretMissing(profile)
+              ? tr('这台设备还没有 Secret，请填一次', 'Not on this device yet: enter it once')
+              : tr(
+                  '鉴权 Secret（附带工作流必填）',
+                  'Auth secret (required by the bundled workflow)',
+                ),
             'aria-label': tr('Webhook 鉴权密钥', 'Webhook auth secret'),
             title: tr(
               '附带工作流必填；只有另行部署的兼容旧端点才可留空（留空时不发送鉴权 Header）',
@@ -4838,6 +4903,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
           this.plugin.settings.webhookProfiles = this.plugin.settings.webhookProfiles.filter(
             (p) => p.id !== profile.id,
           );
+          this.plugin.forgetWebhookSecret(profile);
 
           if (this.plugin.settings.activeWebhookId === profile.id) {
             const fallback = this.plugin.settings.webhookProfiles[0];

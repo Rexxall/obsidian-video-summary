@@ -162,6 +162,15 @@ function producesFor(mode: ProcessingMode, item: JsonRecord): boolean {
   return false;
 }
 
+/** The Keychain does not sync: a secret entered on one device has to be entered on the next. */
+function secretMissingText(): string {
+  return tr(
+    '这台设备的钥匙串里没有后端的鉴权 Secret，所以没有发送。请到“设置 → Video Summary → 连接 → 后端”填一次；钥匙串不随库同步，每台设备各填一次。',
+    'This device’s Keychain has no auth secret for the backend, so nothing was sent. Enter it once in Settings → Video Summary → Connection → Backend; the Keychain does not sync, so every device needs it once.',
+    'この端末のキーチェーンにバックエンドの認証 Secret がないため、送信しませんでした。Settings → Video Summary → Connection → Backend で一度入力してください。キーチェーンは同期されないので、端末ごとに必要です。',
+  );
+}
+
 export class VideoSummaryAPI {
   private webhookUrl: string;
   private timeout: number;
@@ -247,6 +256,7 @@ export class VideoSummaryAPI {
     this.webhookAuth = {
       headerName: auth?.headerName?.trim() || DEFAULT_WEBHOOK_AUTH_HEADER,
       secret: typeof auth?.secret === 'string' ? auth.secret : '',
+      missing: auth?.missing === true,
     };
   }
 
@@ -259,6 +269,7 @@ export class VideoSummaryAPI {
       'Content-Type': 'application/json',
     };
     const secret = typeof auth?.secret === 'string' ? auth.secret : '';
+    if (!secret && auth?.missing) throw new Error(secretMissingText());
     if (!secret) return headers;
 
     const headerName = auth?.headerName?.trim() || DEFAULT_WEBHOOK_AUTH_HEADER;
@@ -1338,6 +1349,10 @@ export class VideoSummaryAPI {
   async diagnose(timeoutMs = 4000): Promise<BackendDiagnosis> {
     const url = (this.webhookUrl || '').trim();
     if (!url) return { ok: false, fault: 'not-configured', checkedAt: Date.now() };
+
+    if (this.webhookAuth.missing && !this.webhookAuth.secret) {
+      return { ok: false, fault: 'no-secret', checkedAt: Date.now() };
+    }
 
     const ask = async (wait: number): Promise<WebhookAnswer> => {
       try {

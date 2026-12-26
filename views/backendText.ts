@@ -81,6 +81,8 @@ export function faultReason(
       );
     case 'auth':
       return t('口令不对', 'wrong token', 'トークンが違います');
+    case 'no-secret':
+      return t('这台设备没有口令', 'no token on this device', 'この端末にトークンがありません');
     case 'timeout':
       return t('没有应答', 'no answer', '応答がありません');
     case 'http':
@@ -148,6 +150,12 @@ export function faultNextStep(
         '重新运行启动脚本，把它显示的连接码粘贴到设置里。',
         'Run the start script again and paste the connection code it shows into settings.',
         '起動スクリプトをもう一度実行し、表示された接続コードを設定に貼り付けてください。',
+      );
+    case 'no-secret':
+      return tr(
+        '钥匙串不随库同步：在这台设备的设置里再粘贴一次连接码，或填一次鉴权 Secret。',
+        'The Keychain does not sync: paste the connection code or enter the auth secret once in the settings on this device.',
+        'キーチェーンは同期されません。この端末の設定で、接続コードを貼り付けるか認証 Secret を一度入力してください。',
       );
     case 'timeout':
       return tr(
