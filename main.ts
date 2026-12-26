@@ -76,6 +76,7 @@ import {
   interpretSetupCheck,
   parseConnectionCode,
   reportedChatModel,
+  sameServer,
   type ConnectionCode,
   type SetupStep,
 } from './core/BackendSetup';
@@ -2410,6 +2411,28 @@ export default class VideoSummaryPlugin extends Plugin {
     this.initializeApiInstance(url);
   }
 
+  /** A new address for a webhook. Its secret goes along only while the server stays the same. */
+  async changeWebhookAddress(profile: WebhookProfile, address: string): Promise<void> {
+    const url = address.trim();
+    if (url === profile.url) return;
+    if (profile.secret && !sameServer(profile.url, url)) {
+      profile.secret = '';
+      new Notice(
+        tr(
+          '地址换成了另一台服务器，原来的鉴权 Secret 已清空，没有发过去。请填新服务器的 Secret。',
+          'The address is another server now, so its auth secret was cleared and not sent there. Enter the secret of the new server.',
+        ),
+        10000,
+      );
+    }
+    profile.url = url;
+    if (profile.id === this.settings.activeWebhookId) {
+      await this.setActiveWebhook(profile.id, { silent: true });
+    } else {
+      await this.saveSettings();
+    }
+  }
+
   async setActiveWebhook(
     profileId: string,
     options: { silent?: boolean } = {},
@@ -3560,6 +3583,9 @@ class VideoSummarySettingTab extends PluginSettingTab {
   private stopPreviewFollow: (() => void) | null = null;
 
   hide(): void {
+    // A field that saves when it is left (a webhook address) is left now.
+    const focused = this.containerEl.ownerDocument.activeElement;
+    if (focused?.instanceOf(HTMLElement) && this.containerEl.contains(focused)) focused.blur();
     this.stopPreviewFollow?.();
     this.stopPreviewFollow = null;
     this.stopModelSection?.();
@@ -4711,13 +4737,11 @@ class VideoSummarySettingTab extends PluginSettingTab {
           cls: 'webhook-url-input',
           attr: { placeholder: tr('Webhook 地址', 'Webhook address') },
         });
-        urlInput.oninput = async () => {
-          profile.url = urlInput.value.trim();
-          await this.plugin.saveSettings();
-          if (profile.id === this.plugin.settings.activeWebhookId) {
-            await this.plugin.setActiveWebhook(profile.id, { silent: true });
-            refreshDropdownOptions();
-          }
+        // On change, not on every letter: a half-typed address is some other server.
+        urlInput.onchange = async () => {
+          await this.plugin.changeWebhookAddress(profile, urlInput.value);
+          secretInput.value = profile.secret;
+          refreshDropdownOptions();
         };
 
         const headerInput = row.createEl('input', {

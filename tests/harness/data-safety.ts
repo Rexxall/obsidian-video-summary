@@ -7,3 +7,4 @@ export {
   VideoSummaryPlugin,
 } from './note-safety';
 export { TFile, getFrontMatterInfo, parseYaml } from 'obsidian';
+export { sameServer } from '../../core/BackendSetup';

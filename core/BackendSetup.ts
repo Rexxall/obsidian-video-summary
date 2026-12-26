@@ -5,6 +5,7 @@
 import { DEFAULT_WEBHOOK_AUTH_HEADER, RECOMMENDED_WORKFLOW } from '../constants';
 import { isRecord, type JsonRecord } from '../utils/json';
 import { tr } from '../utils/i18n';
+import { isLocalEndpoint } from './BackendHealth';
 
 export interface ConnectionCode {
   url: string;
@@ -36,6 +37,28 @@ export function parseConnectionCode(raw: string, fallbackUrl: string): Connectio
   }
   parsed.hash = '';
   return { url: parsed.toString(), headerName, secret };
+}
+
+/**
+ * Whether a webhook secret may follow an address change: the same computer, not going from https to
+ * plain http. An old address nothing could be sent to (empty, not a URL) had no server of its own.
+ */
+export function sameServer(from: string, to: string): boolean {
+  const read = (address: string) => {
+    try {
+      const { protocol, hostname } = new URL(address.trim());
+      return {
+        secure: protocol === 'https:',
+        host: isLocalEndpoint(address) ? 'localhost' : hostname.toLowerCase(),
+      };
+    } catch {
+      return null;
+    }
+  };
+  const before = read(from);
+  if (!before) return true;
+  const after = read(to);
+  return !!after && after.host === before.host && (after.secure || !before.secure);
 }
 
 export type SetupStepState = 'ready' | 'warning' | 'missing' | 'pending';

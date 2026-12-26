@@ -103,3 +103,26 @@ test('settings another device saved are not overwritten by the next save here', 
   await made.onExternalSettingsChange();
   assert.equal(made.settings.outputFolder, 'There');
 });
+
+test("a webhook secret does not follow the address to another person's server", async () => {
+  const { made, state } = plugin({ [DATA]: { ai: AI } });
+  await made.loadSettings();
+  const [profile] = made.settings.webhookProfiles;
+  Object.assign(profile, { url: 'http://127.0.0.1:5678/webhook/a', secret: 'S3CRET' });
+
+  await made.changeWebhookAddress(profile, 'http://localhost:5679/webhook/a');
+  assert.deepEqual(state.addresses.at(-1), ['http://localhost:5679/webhook/a', 'S3CRET']);
+
+  await made.changeWebhookAddress(profile, 'https://n8n.example.com/webhook/a');
+  assert.deepEqual(state.addresses.at(-1), ['https://n8n.example.com/webhook/a', '']);
+});
+
+test('the same server is told by its host, and never from https down to http', () => {
+  const same = (from, to) => kit.sameServer(from, to);
+  assert.equal(same('', 'https://a.example/x'), true);
+  assert.equal(same('https://a.example/x', 'https://A.example:8443/y'), true);
+  assert.equal(same('http://a.example/x', 'https://a.example/x'), true);
+  assert.equal(same('https://a.example/x', 'http://a.example/x'), false);
+  assert.equal(same('https://a.example/x', 'https://a.example.evil/x'), false);
+  assert.equal(same('https://a.example/x', 'https:/'), false);
+});

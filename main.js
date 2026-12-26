@@ -12425,6 +12425,176 @@ function drawQrCode(container, text3, size = 180) {
   return canvas;
 }
 
+// core/BackendHealth.ts
+function diagnoseBackend(answer, serviceUp, checkedAt) {
+  if (answer.timedOut) return { ok: false, fault: "timeout", checkedAt };
+  if (answer.status === void 0) {
+    return { ok: false, fault: "unreachable", detail: answer.networkError, checkedAt };
+  }
+  const { status } = answer;
+  if (status === 404) {
+    return { ok: false, fault: serviceUp ? "workflow-inactive" : "http", status, checkedAt };
+  }
+  if (status === 401 || status === 403) return { ok: false, fault: "auth", status, checkedAt };
+  if (status >= 500) return { ok: false, fault: "workflow-error", status, checkedAt };
+  if (status < 200 || status >= 300) return { ok: false, fault: "http", status, checkedAt };
+  if (answer.bodyEmpty) return { ok: false, fault: "empty-response", status, checkedAt };
+  return { ok: true, status, checkedAt };
+}
+function isLocalEndpoint(url) {
+  return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|host\.docker\.internal)(?::|\/|$)/i.test(
+    (url || "").trim()
+  );
+}
+function endpointPort(url) {
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.port) return Number(parsed.port);
+    return parsed.protocol === "https:" ? 443 : 80;
+  } catch {
+    return 0;
+  }
+}
+function endpointOrigin(url) {
+  try {
+    return new URL(url.trim()).origin;
+  } catch {
+    return "";
+  }
+}
+function startingSnapshot(diagnosis, step2, settingsStep) {
+  const snapshot = { status: "starting", diagnosis, step: step2 };
+  if (settingsStep !== void 0 && settingsStep !== step2) snapshot.settingsStep = settingsStep;
+  return snapshot;
+}
+var BackendMonitor = class {
+  constructor(probe, now = Date.now) {
+    this.probe = probe;
+    this.now = now;
+    this.current = { status: "unknown" };
+    this.pending = null;
+    this.listeners = /* @__PURE__ */ new Set();
+    this.starting = false;
+  }
+  snapshot() {
+    return this.current;
+  }
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  /**
+   * Probes unless a result younger than `maxAgeMs` exists. Concurrent callers
+   * share one request.
+   */
+  check(maxAgeMs = 0) {
+    const last = this.current.diagnosis;
+    if (maxAgeMs > 0 && last && this.now() - last.checkedAt < maxAgeMs) {
+      return Promise.resolve(last);
+    }
+    if (this.pending) return this.pending;
+    if (!this.starting) this.set({ status: "checking", diagnosis: last });
+    this.pending = this.probe().catch(
+      (error) => ({
+        ok: false,
+        fault: "unreachable",
+        detail: error instanceof Error ? error.message : String(error),
+        checkedAt: this.now()
+      })
+    ).then((diagnosis) => {
+      this.pending = null;
+      this.record(diagnosis);
+      return diagnosis;
+    });
+    return this.pending;
+  }
+  /** A result learned elsewhere, for example a running job that lost its backend. */
+  record(diagnosis) {
+    if (this.starting && !diagnosis.ok) {
+      this.set(startingSnapshot(diagnosis, this.current.step, this.current.settingsStep));
+      return;
+    }
+    this.set({ status: diagnosis.ok ? "online" : "offline", diagnosis });
+  }
+  /** Forget the last result, for example after the address changed. */
+  reset() {
+    this.set({ status: "unknown" });
+  }
+  beginStart(step2, settingsStep) {
+    this.starting = true;
+    this.set(startingSnapshot(this.current.diagnosis, step2, settingsStep));
+  }
+  setStep(step2, settingsStep) {
+    if (this.starting) this.set(startingSnapshot(this.current.diagnosis, step2, settingsStep));
+  }
+  endStart() {
+    this.starting = false;
+    const diagnosis = this.current.diagnosis;
+    this.set(
+      diagnosis ? { status: diagnosis.ok ? "online" : "offline", diagnosis } : { status: "unknown" }
+    );
+  }
+  set(next) {
+    this.current = next;
+    this.listeners.forEach((listener) => {
+      try {
+        listener(next);
+      } catch (error) {
+        console.error("[BackendMonitor] listener failed", error);
+      }
+    });
+  }
+};
+function mayMeanBackendGone(message) {
+  return /无法连接|Cannot reach|空响应|empty response|没有回内容|sent nothing back|ERR_|ECONN|socket hang up|failed to fetch|network/i.test(
+    message
+  );
+}
+var BackendLostError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "BackendLostError";
+  }
+};
+function withBackendWatch(work, options) {
+  const intervalMs = options.intervalMs ?? 45e3;
+  const confirmMs = options.confirmMs ?? 5e3;
+  const setTimer = options.setTimer ?? ((callback, ms) => window.setTimeout(callback, ms));
+  const clearTimer = options.clearTimer ?? ((handle) => window.clearTimeout(handle));
+  return new Promise((resolve, reject) => {
+    let done = false;
+    let timer;
+    const finish = (settle) => {
+      if (done) return;
+      done = true;
+      clearTimer(timer);
+      settle();
+    };
+    const schedule = (ms, confirming) => {
+      timer = setTimer(() => {
+        void options.ping().catch(() => false).then((alive) => {
+          if (done) return;
+          if (alive) {
+            schedule(intervalMs, false);
+          } else if (!confirming) {
+            schedule(confirmMs, true);
+          } else {
+            finish(() => {
+              options.onLost();
+              reject(new BackendLostError(options.lostMessage));
+            });
+          }
+        });
+      }, ms);
+    };
+    schedule(intervalMs, false);
+    work.then(
+      (value) => finish(() => resolve(value)),
+      (error) => finish(() => reject(error instanceof Error ? error : new Error(String(error))))
+    );
+  });
+}
+
 // core/BackendSetup.ts
 function parseConnectionCode(raw, fallbackUrl) {
   const text3 = raw.trim().replace(/^["'<]+|[">']+$/g, "");
@@ -12446,6 +12616,23 @@ function parseConnectionCode(raw, fallbackUrl) {
   }
   parsed.hash = "";
   return { url: parsed.toString(), headerName, secret };
+}
+function sameServer(from, to) {
+  const read = (address) => {
+    try {
+      const { protocol, hostname } = new URL(address.trim());
+      return {
+        secure: protocol === "https:",
+        host: isLocalEndpoint(address) ? "localhost" : hostname.toLowerCase()
+      };
+    } catch {
+      return null;
+    }
+  };
+  const before = read(from);
+  if (!before) return true;
+  const after = read(to);
+  return !!after && after.host === before.host && (after.secure || !before.secure);
 }
 var START_SCRIPT = () => tr(
   "\u5728\u540E\u7AEF\u6587\u4EF6\u5939\u91CC\u8FD0\u884C\u542F\u52A8\u811A\u672C\uFF08macOS \u53CC\u51FB start-mac.command\uFF0CWindows \u53CC\u51FB start-windows.cmd\uFF09",
@@ -13603,176 +13790,6 @@ var SHA256_CONSTANTS = new Uint32Array([
   3204031479,
   3329325298
 ]);
-
-// core/BackendHealth.ts
-function diagnoseBackend(answer, serviceUp, checkedAt) {
-  if (answer.timedOut) return { ok: false, fault: "timeout", checkedAt };
-  if (answer.status === void 0) {
-    return { ok: false, fault: "unreachable", detail: answer.networkError, checkedAt };
-  }
-  const { status } = answer;
-  if (status === 404) {
-    return { ok: false, fault: serviceUp ? "workflow-inactive" : "http", status, checkedAt };
-  }
-  if (status === 401 || status === 403) return { ok: false, fault: "auth", status, checkedAt };
-  if (status >= 500) return { ok: false, fault: "workflow-error", status, checkedAt };
-  if (status < 200 || status >= 300) return { ok: false, fault: "http", status, checkedAt };
-  if (answer.bodyEmpty) return { ok: false, fault: "empty-response", status, checkedAt };
-  return { ok: true, status, checkedAt };
-}
-function isLocalEndpoint(url) {
-  return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|host\.docker\.internal)(?::|\/|$)/i.test(
-    (url || "").trim()
-  );
-}
-function endpointPort(url) {
-  try {
-    const parsed = new URL(url.trim());
-    if (parsed.port) return Number(parsed.port);
-    return parsed.protocol === "https:" ? 443 : 80;
-  } catch {
-    return 0;
-  }
-}
-function endpointOrigin(url) {
-  try {
-    return new URL(url.trim()).origin;
-  } catch {
-    return "";
-  }
-}
-function startingSnapshot(diagnosis, step2, settingsStep) {
-  const snapshot = { status: "starting", diagnosis, step: step2 };
-  if (settingsStep !== void 0 && settingsStep !== step2) snapshot.settingsStep = settingsStep;
-  return snapshot;
-}
-var BackendMonitor = class {
-  constructor(probe, now = Date.now) {
-    this.probe = probe;
-    this.now = now;
-    this.current = { status: "unknown" };
-    this.pending = null;
-    this.listeners = /* @__PURE__ */ new Set();
-    this.starting = false;
-  }
-  snapshot() {
-    return this.current;
-  }
-  subscribe(listener) {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-  /**
-   * Probes unless a result younger than `maxAgeMs` exists. Concurrent callers
-   * share one request.
-   */
-  check(maxAgeMs = 0) {
-    const last = this.current.diagnosis;
-    if (maxAgeMs > 0 && last && this.now() - last.checkedAt < maxAgeMs) {
-      return Promise.resolve(last);
-    }
-    if (this.pending) return this.pending;
-    if (!this.starting) this.set({ status: "checking", diagnosis: last });
-    this.pending = this.probe().catch(
-      (error) => ({
-        ok: false,
-        fault: "unreachable",
-        detail: error instanceof Error ? error.message : String(error),
-        checkedAt: this.now()
-      })
-    ).then((diagnosis) => {
-      this.pending = null;
-      this.record(diagnosis);
-      return diagnosis;
-    });
-    return this.pending;
-  }
-  /** A result learned elsewhere, for example a running job that lost its backend. */
-  record(diagnosis) {
-    if (this.starting && !diagnosis.ok) {
-      this.set(startingSnapshot(diagnosis, this.current.step, this.current.settingsStep));
-      return;
-    }
-    this.set({ status: diagnosis.ok ? "online" : "offline", diagnosis });
-  }
-  /** Forget the last result, for example after the address changed. */
-  reset() {
-    this.set({ status: "unknown" });
-  }
-  beginStart(step2, settingsStep) {
-    this.starting = true;
-    this.set(startingSnapshot(this.current.diagnosis, step2, settingsStep));
-  }
-  setStep(step2, settingsStep) {
-    if (this.starting) this.set(startingSnapshot(this.current.diagnosis, step2, settingsStep));
-  }
-  endStart() {
-    this.starting = false;
-    const diagnosis = this.current.diagnosis;
-    this.set(
-      diagnosis ? { status: diagnosis.ok ? "online" : "offline", diagnosis } : { status: "unknown" }
-    );
-  }
-  set(next) {
-    this.current = next;
-    this.listeners.forEach((listener) => {
-      try {
-        listener(next);
-      } catch (error) {
-        console.error("[BackendMonitor] listener failed", error);
-      }
-    });
-  }
-};
-function mayMeanBackendGone(message) {
-  return /无法连接|Cannot reach|空响应|empty response|没有回内容|sent nothing back|ERR_|ECONN|socket hang up|failed to fetch|network/i.test(
-    message
-  );
-}
-var BackendLostError = class extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "BackendLostError";
-  }
-};
-function withBackendWatch(work, options) {
-  const intervalMs = options.intervalMs ?? 45e3;
-  const confirmMs = options.confirmMs ?? 5e3;
-  const setTimer = options.setTimer ?? ((callback, ms) => window.setTimeout(callback, ms));
-  const clearTimer = options.clearTimer ?? ((handle) => window.clearTimeout(handle));
-  return new Promise((resolve, reject) => {
-    let done = false;
-    let timer;
-    const finish = (settle) => {
-      if (done) return;
-      done = true;
-      clearTimer(timer);
-      settle();
-    };
-    const schedule = (ms, confirming) => {
-      timer = setTimer(() => {
-        void options.ping().catch(() => false).then((alive) => {
-          if (done) return;
-          if (alive) {
-            schedule(intervalMs, false);
-          } else if (!confirming) {
-            schedule(confirmMs, true);
-          } else {
-            finish(() => {
-              options.onLost();
-              reject(new BackendLostError(options.lostMessage));
-            });
-          }
-        });
-      }, ms);
-    };
-    schedule(intervalMs, false);
-    work.then(
-      (value) => finish(() => resolve(value)),
-      (error) => finish(() => reject(error instanceof Error ? error : new Error(String(error))))
-    );
-  });
-}
 
 // api/VideoSummaryAPI.ts
 var CACHE_ARTIFACT_SCHEMA_VERSION = 3;
@@ -15729,8 +15746,8 @@ function slotFromEndpoint(old) {
   const provider = named ?? inferProviderId(url);
   const p = BY_ID.get(provider);
   const clean2 = url.replace(/\/+$/, "").replace(provider === "ollama" ? /\/v1$/ : /$^/, "");
-  const sameServer = !!clean2 && !!p.baseUrl && hostOf2(clean2) === hostOf2(p.baseUrl) && p.group !== "local";
-  const keepUrl = !!clean2 && !sameServer && clean2 !== p.baseUrl;
+  const sameServer2 = !!clean2 && !!p.baseUrl && hostOf2(clean2) === hostOf2(p.baseUrl) && p.group !== "local";
+  const keepUrl = !!clean2 && !sameServer2 && clean2 !== p.baseUrl;
   const secret = old.secretName?.trim();
   return {
     provider,
@@ -35822,6 +35839,27 @@ Suggestion: ${result.hint}`) : "";
   reinitializeApi(url) {
     this.initializeApiInstance(url);
   }
+  /** A new address for a webhook. Its secret goes along only while the server stays the same. */
+  async changeWebhookAddress(profile, address) {
+    const url = address.trim();
+    if (url === profile.url) return;
+    if (profile.secret && !sameServer(profile.url, url)) {
+      profile.secret = "";
+      new import_obsidian35.Notice(
+        tr(
+          "\u5730\u5740\u6362\u6210\u4E86\u53E6\u4E00\u53F0\u670D\u52A1\u5668\uFF0C\u539F\u6765\u7684\u9274\u6743 Secret \u5DF2\u6E05\u7A7A\uFF0C\u6CA1\u6709\u53D1\u8FC7\u53BB\u3002\u8BF7\u586B\u65B0\u670D\u52A1\u5668\u7684 Secret\u3002",
+          "The address is another server now, so its auth secret was cleared and not sent there. Enter the secret of the new server."
+        ),
+        1e4
+      );
+    }
+    profile.url = url;
+    if (profile.id === this.settings.activeWebhookId) {
+      await this.setActiveWebhook(profile.id, { silent: true });
+    } else {
+      await this.saveSettings();
+    }
+  }
   async setActiveWebhook(profileId, options = {}) {
     const profile = this.settings.webhookProfiles.find((p) => p.id === profileId);
     if (!profile) {
@@ -36772,6 +36810,8 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
     if (this.host) this.renderPage(this.host);
   }
   hide() {
+    const focused = this.containerEl.ownerDocument.activeElement;
+    if (focused?.instanceOf(HTMLElement) && this.containerEl.contains(focused)) focused.blur();
     this.stopPreviewFollow?.();
     this.stopPreviewFollow = null;
     this.stopModelSection?.();
@@ -37729,13 +37769,10 @@ Suggestion: ${res.hint}`) : "";
           cls: "webhook-url-input",
           attr: { placeholder: tr("Webhook \u5730\u5740", "Webhook address") }
         });
-        urlInput.oninput = async () => {
-          profile.url = urlInput.value.trim();
-          await this.plugin.saveSettings();
-          if (profile.id === this.plugin.settings.activeWebhookId) {
-            await this.plugin.setActiveWebhook(profile.id, { silent: true });
-            refreshDropdownOptions();
-          }
+        urlInput.onchange = async () => {
+          await this.plugin.changeWebhookAddress(profile, urlInput.value);
+          secretInput.value = profile.secret;
+          refreshDropdownOptions();
         };
         const headerInput = row.createEl("input", {
           type: "text",
