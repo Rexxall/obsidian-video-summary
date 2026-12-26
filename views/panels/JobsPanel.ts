@@ -918,6 +918,7 @@ function showWebhookEntryActions(ctx: ViewContext, entry: WebhookHistoryEntry, e
         await ctx.plugin.jobService.createNoteFromJson(
           JSON.stringify({ ...entry.result, input: entry.input }),
           entry.language,
+          true,
         );
         ctx.renderPanels();
       },

@@ -126,3 +126,36 @@ test('the same server is told by its host, and never from https down to http', (
   assert.equal(same('https://a.example/x', 'https://a.example.evil/x'), false);
   assert.equal(same('https://a.example/x', 'https:/'), false);
 });
+
+test('"New note" on an earlier result leaves the note this video already has alone', async () => {
+  const memory = kit.memoryVault();
+  const { app, vault, text, add } = memory;
+  vault.create = async (path, content) => add(path, content);
+  const old = `---\nlink: ${LINK}\n---\nMy finished note\n`;
+  add('Old.md', old);
+  const store = new kit.JobStore();
+  const host = {
+    app,
+    manifest: { id: 'video-summary', dir: 'plugin' },
+    settings: { batchConcurrency: 1, successStatusValue: 'success', outputFolder: '' },
+    register: () => undefined,
+    onLiteReadyChange: () => () => undefined,
+    liteReady: () => false,
+    createNoteProcessor: () => new kit.NoteProcessor(vault),
+    noteLinks: { ready: Promise.resolve() },
+    noteRecords: { recordIdFor: () => undefined, noteForVideo: () => 'Old.md' },
+    api: { normalizeWebhookPayload: (value) => value },
+    jobs: store,
+  };
+  const service = new kit.JobService(host, store);
+  service.persistArtifact = async () => ({ artifact_id: 'record' });
+  const json = JSON.stringify({ video_title: 'Talk', note: 'New text', input: { url: LINK } });
+
+  const created = await service.createNoteFromJson(json, 'en', true);
+  assert.notEqual(created.path, 'Old.md');
+  assert.equal(text['Old.md'], old);
+  assert.match(text[created.path], /New text/);
+
+  // Pasting the JSON itself still updates the video's note.
+  assert.equal((await service.createNoteFromJson(json, 'en')).path, 'Old.md');
+});

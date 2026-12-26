@@ -751,7 +751,15 @@ export class JobService {
       );
   }
 
-  async createNoteFromJson(jsonText: string, language: SupportedLanguage): Promise<TFile | null> {
+  /**
+   * A note from a result pasted as JSON. A video that already has a note gets it updated, unless
+   * `asNewNote` asks for a new one.
+   */
+  async createNoteFromJson(
+    jsonText: string,
+    language: SupportedLanguage,
+    asNewNote = false,
+  ): Promise<TFile | null> {
     let parsed: unknown;
     let result: ProcessingResult;
     let input: VideoInput;
@@ -779,7 +787,8 @@ export class JobService {
       // The note that owns the video's record (NoteRecords), or the one note that owns a record of
       // this video (an earlier import went to it); none, or several, means a new note.
       await this.plugin.noteLinks.ready;
-      const ownerPath = videoId ? this.plugin.noteRecords.noteForVideo(videoId) : undefined;
+      const ownerPath =
+        videoId && !asNewNote ? this.plugin.noteRecords.noteForVideo(videoId) : undefined;
       const owner = ownerPath ? this.plugin.app.vault.getAbstractFileByPath(ownerPath) : null;
       const existingFile = owner instanceof TFile ? owner : null;
       const file =

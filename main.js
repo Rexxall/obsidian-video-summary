@@ -20842,7 +20842,8 @@ function showWebhookEntryActions(ctx, entry, event) {
       onClick: async () => {
         await ctx.plugin.jobService.createNoteFromJson(
           JSON.stringify({ ...entry.result, input: entry.input }),
-          entry.language
+          entry.language,
+          true
         );
         ctx.renderPanels();
       }
@@ -27558,7 +27559,11 @@ ${buildInsertionContent(result)}`
         )
       );
   }
-  async createNoteFromJson(jsonText, language2) {
+  /**
+   * A note from a result pasted as JSON. A video that already has a note gets it updated, unless
+   * `asNewNote` asks for a new one.
+   */
+  async createNoteFromJson(jsonText, language2, asNewNote = false) {
     let parsed;
     let result;
     let input;
@@ -27579,7 +27584,7 @@ ${buildInsertionContent(result)}`
     try {
       const videoId = hasPreNoteArtifactIdentity(input, result) ? (await resolveArtifactPersistenceIdentity({ jobInput: input, result })).artifactId : result.artifact?.artifact_id;
       await this.plugin.noteLinks.ready;
-      const ownerPath = videoId ? this.plugin.noteRecords.noteForVideo(videoId) : void 0;
+      const ownerPath = videoId && !asNewNote ? this.plugin.noteRecords.noteForVideo(videoId) : void 0;
       const owner = ownerPath ? this.plugin.app.vault.getAbstractFileByPath(ownerPath) : null;
       const existingFile = owner instanceof import_obsidian26.TFile ? owner : null;
       const file = existingFile || await this.noteFactory.createNoteFromResult(
