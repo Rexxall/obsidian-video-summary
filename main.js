@@ -16716,14 +16716,31 @@ async function fetchModels(provider, key, transport, signal) {
   if (res.status < 200 || res.status >= 300) throw toError(res, provider.name);
   return normaliseModels(provider, res.json);
 }
+function family(id) {
+  const m = /^(\D*)(\d{1,2})(?:[.-](\d{1,2}))?(\D.*)?$/.exec(id);
+  return m ? { name: `${m[1]}#${m[4] ?? ""}`, major: Number(m[2]), minor: Number(m[3] ?? 0) } : null;
+}
+function currentPicks(provider, live) {
+  return provider.picks.map((pick) => {
+    const own = family(pick.id);
+    if (!own) return pick;
+    let best = { id: pick.id, major: own.major, minor: own.minor };
+    for (const { id } of live ?? []) {
+      const f = family(id);
+      if (f && f.name === own.name && (f.major > best.major || f.major === best.major && f.minor > best.minor)) best = { id, major: f.major, minor: f.minor };
+    }
+    return best.id === pick.id ? pick : { id: best.id, scene: pick.scene };
+  });
+}
 function pickerRows(provider, live, prefer = "balanced") {
   const order = [prefer, ...["cheap", "balanced", "strong"].filter((s) => s !== prefer)];
-  const picks = [...provider.picks].sort((a, b) => order.indexOf(a.scene) - order.indexOf(b.scene));
+  const picks = currentPicks(provider, live).sort((a, b) => order.indexOf(a.scene) - order.indexOf(b.scene));
   const ids = new Set(picks.map((p) => p.id));
   return [...picks.map((pick) => ({ id: pick.id, pick })), ...(live ?? []).filter((m) => !ids.has(m.id)).map((m) => ({ id: m.id }))];
 }
 function defaultModel(provider, prefer = "balanced", live) {
-  return provider.picks.find((p) => p.scene === prefer)?.id ?? provider.picks[0]?.id ?? live?.[0]?.id ?? "";
+  const picks = currentPicks(provider, live);
+  return picks.find((p) => p.scene === prefer)?.id ?? picks[0]?.id ?? live?.[0]?.id ?? "";
 }
 var ModelCache = class {
   constructor(saved, ttlMs = 24 * 60 * 60 * 1e3, now = Date.now) {
