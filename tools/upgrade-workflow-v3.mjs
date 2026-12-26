@@ -1012,6 +1012,9 @@ async function mediaCommandRunner() {
         'https://www.bilibili.com/',
         '--add-header',
         'Accept-Language: zh-CN,zh;q=0.9,en;q=0.8',
+        // Some hosts answer HTTP 567 to a request for a whole file; by ranges, they send it.
+        '--http-chunk-size',
+        '10M',
       );
     }
     return args;

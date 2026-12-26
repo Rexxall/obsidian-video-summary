@@ -14,6 +14,7 @@ import {
   placeScreenBlocks,
   stripScreenBlocks,
 } from './ScreenPlacement';
+import { pictureDownloadArgs } from './VisualDownload';
 import {
   type ReadMoment,
   CANDIDATE_OFFSETS,
@@ -330,34 +331,12 @@ export class VisualReader {
       const download = await exec(
         [
           'yt-dlp',
-          '--ignore-config',
-          '--js-runtimes',
-          'node',
-          '--no-playlist',
-          '--quiet',
-          '--no-progress',
-          '--socket-timeout',
-          '20',
-          ...(hasCookie ? ['--cookies', cookie] : []),
-          ...(platform === 'bilibili'
-            ? [
-                '--referer',
-                'https://www.bilibili.com/',
-                '--user-agent',
-                'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125 Safari/537.36',
-              ]
-            : []),
-          '-f',
-          'bv*[height<=720]+ba/b[height<=720]/bv*+ba/b',
-          '-S',
-          'res:720,vcodec:h264',
-          '--merge-output-format',
-          'mp4',
-          '--max-filesize',
-          '1G',
-          '-o',
-          `${inside}/video.mp4`,
-          sourceUrl,
+          ...pictureDownloadArgs({
+            platform,
+            url: sourceUrl,
+            output: `${inside}/video.mp4`,
+            cookies: hasCookie ? cookie : undefined,
+          }),
         ],
         30 * 60_000,
       );

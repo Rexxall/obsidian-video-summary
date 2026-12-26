@@ -208,6 +208,11 @@ test('TikTok uses the original caption, never a machine translation, before tran
   );
 });
 
+test('Bilibili media is fetched by ranges, which its hosts accept', () => {
+  const platformArgs = MEDIA_RUNNER_PROGRAM.match(/function platformArgs[\s\S]*?\n {2}\}\n/)[0];
+  assert.match(platformArgs, /=== 'bilibili'[\s\S]*'--http-chunk-size',\s*'10M'/);
+});
+
 test('cookie upload keeps only lines for the chosen platform and rejects other formats', () => {
   const code = codeOf(mainWorkflow(), 'Code: Prepare Cookie File');
   const upload = (platform, cookies) =>

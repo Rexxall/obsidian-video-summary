@@ -26919,6 +26919,42 @@ function frameFile(app, stem, clock3, notePath, noteText) {
   }
 }
 
+// core/VisualDownload.ts
+function pictureDownloadArgs(options) {
+  return [
+    "--ignore-config",
+    "--js-runtimes",
+    "node",
+    "--no-playlist",
+    "--quiet",
+    "--no-progress",
+    "--socket-timeout",
+    "20",
+    ...options.cookies ? ["--cookies", options.cookies] : [],
+    ...options.platform === "bilibili" ? [
+      "--referer",
+      "https://www.bilibili.com/",
+      "--user-agent",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125 Safari/537.36",
+      // Some of Bilibili's hosts answer HTTP 567 to a request for a whole file, however often
+      // it is retried; asked for a range at a time, they send it.
+      "--http-chunk-size",
+      "10M"
+    ] : [],
+    "-f",
+    "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b",
+    "-S",
+    "res:720,vcodec:h264",
+    "--merge-output-format",
+    "mp4",
+    "--max-filesize",
+    "1G",
+    "-o",
+    options.output,
+    options.url
+  ];
+}
+
 // core/VisualReader.ts
 var DOWNLOADABLE = /* @__PURE__ */ new Set(["youtube", "bilibili", "douyin", "tiktok", "x"]);
 var COOKIE_FILES = {
@@ -27155,32 +27191,12 @@ var VisualReader = class {
       const download = await exec(
         [
           "yt-dlp",
-          "--ignore-config",
-          "--js-runtimes",
-          "node",
-          "--no-playlist",
-          "--quiet",
-          "--no-progress",
-          "--socket-timeout",
-          "20",
-          ...hasCookie ? ["--cookies", cookie] : [],
-          ...platform === "bilibili" ? [
-            "--referer",
-            "https://www.bilibili.com/",
-            "--user-agent",
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125 Safari/537.36"
-          ] : [],
-          "-f",
-          "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b",
-          "-S",
-          "res:720,vcodec:h264",
-          "--merge-output-format",
-          "mp4",
-          "--max-filesize",
-          "1G",
-          "-o",
-          `${inside}/video.mp4`,
-          sourceUrl
+          ...pictureDownloadArgs({
+            platform,
+            url: sourceUrl,
+            output: `${inside}/video.mp4`,
+            cookies: hasCookie ? cookie : void 0
+          })
         ],
         30 * 6e4
       );
