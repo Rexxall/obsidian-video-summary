@@ -14,7 +14,7 @@ import {
   placeScreenBlocks,
   stripScreenBlocks,
 } from './ScreenPlacement';
-import { pictureDownloadArgs } from './VisualDownload';
+import { pictureDownloadArgs, watchCopyArgs } from './VisualDownload';
 import {
   type ReadMoment,
   CANDIDATE_OFFSETS,
@@ -351,8 +351,34 @@ export class VisualReader {
       }
 
       step(tr('看视频', 'watching'));
-      const reply = await agy(momentsPrompt(video, this.deps.language()));
-      const moments = parseMoments(reply);
+      const probe = await exec(
+        [
+          'ffprobe',
+          '-v',
+          'error',
+          '-show_entries',
+          'format=duration',
+          '-of',
+          'csv=p=0',
+          `${inside}/${video}`,
+        ],
+        60_000,
+      );
+      const seconds = Number.parseFloat(probe.stdout) || 0;
+      // agy refuses a large file, so it watches a small copy; without one, the download itself.
+      const copy = 'watch.mp4';
+      const shrunk =
+        seconds > 0 &&
+        (
+          await exec(
+            ['ffmpeg', ...watchCopyArgs(`${inside}/${video}`, `${inside}/${copy}`, seconds)],
+            20 * 60_000,
+          )
+        ).code === 0;
+      const reply = await agy(
+        momentsPrompt(shrunk ? copy : video, this.deps.language(), seconds || undefined),
+      );
+      const moments = parseMoments(reply, seconds || undefined);
       if (!moments) {
         throw new VisualError(
           tr(
@@ -399,6 +425,7 @@ export class VisualReader {
       }
       // The images are read next; the video in the same folder would only distract.
       fs.rmSync(path.join(hostDir, video), { recursive: false, force: true });
+      fs.rmSync(path.join(hostDir, copy), { recursive: false, force: true });
       if (!candidates.some((taken) => taken.length)) {
         throw new VisualError(tr('截图没截下来。', 'No frames could be taken.'));
       }

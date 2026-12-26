@@ -26551,9 +26551,14 @@ function firstJsonObject(text3) {
   }
 }
 var languageName = (language2) => language2 === "en" ? "English" : language2 === "ja" ? "Japanese" : "Simplified Chinese";
-function momentsPrompt(file, language2) {
+function momentsPrompt(file, language2, seconds) {
   return [
     `Watch the video file ${file} in this folder, with its sound. Do not use any tool to extract frames, transcode or zoom; watch the video itself.`,
+    // agy reads a minute at a time unless told otherwise (its times are milliseconds), and counts
+    // the whole file every time.
+    ...seconds ? [
+      `It lasts ${Math.floor(seconds)} seconds. Read it with one read_file call from start to end (StartTime 0, EndTime ${Math.floor(seconds * 1e3)}, in milliseconds), not in windows: every read counts the whole file again, and later ones come back empty.`
+    ] : [],
     "Find the moments where the screen carries information the speech does not fully say: code, commands, settings and menus, slides, formulas, tables, diagrams, on-screen lists and numbers. Skip talking heads, b-roll, the platform logo and burned-in subtitles.",
     `Return up to ${MAX_MOMENTS} moments in time order, each at a second when that screen is fully shown and steady. Two moments showing the same screen count as one.`,
     "Reply with one JSON object and nothing else:",
@@ -26971,6 +26976,48 @@ function pictureDownloadArgs(options) {
     options.url
   ];
 }
+var WATCH_BYTES = 4e7;
+function watchCopyArgs(input, output, seconds) {
+  const total = WATCH_BYTES * 8 / Math.max(seconds, 1) / 1e3;
+  const audio = Math.round(Math.min(48, Math.max(12, total * 0.45)));
+  const video = Math.round(Math.min(600, Math.max(12, total * 0.9 - audio)));
+  return [
+    "-loglevel",
+    "error",
+    "-y",
+    "-i",
+    input,
+    "-map",
+    "0:v:0",
+    "-map",
+    "0:a:0?",
+    "-vf",
+    "fps=1,scale=-2:'min(480,ih)'",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "30",
+    "-maxrate",
+    `${video}k`,
+    "-bufsize",
+    `${video * 10}k`,
+    "-g",
+    "10",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-ac",
+    "1",
+    "-b:a",
+    `${audio}k`,
+    "-movflags",
+    "+faststart",
+    output
+  ];
+}
 
 // core/VisualReader.ts
 var DOWNLOADABLE = /* @__PURE__ */ new Set(["youtube", "bilibili", "douyin", "tiktok", "x"]);
@@ -27225,8 +27272,29 @@ var VisualReader = class {
         );
       }
       step2(tr("\u770B\u89C6\u9891", "watching"));
-      const reply = await agy(momentsPrompt(video, this.deps.language()));
-      const moments = parseMoments(reply);
+      const probe = await exec(
+        [
+          "ffprobe",
+          "-v",
+          "error",
+          "-show_entries",
+          "format=duration",
+          "-of",
+          "csv=p=0",
+          `${inside}/${video}`
+        ],
+        6e4
+      );
+      const seconds = Number.parseFloat(probe.stdout) || 0;
+      const copy = "watch.mp4";
+      const shrunk = seconds > 0 && (await exec(
+        ["ffmpeg", ...watchCopyArgs(`${inside}/${video}`, `${inside}/${copy}`, seconds)],
+        20 * 6e4
+      )).code === 0;
+      const reply = await agy(
+        momentsPrompt(shrunk ? copy : video, this.deps.language(), seconds || void 0)
+      );
+      const moments = parseMoments(reply, seconds || void 0);
       if (!moments) {
         throw new VisualError(
           tr(
@@ -27241,8 +27309,8 @@ var VisualReader = class {
       for (const [index, moment] of moments.entries()) {
         const taken = [];
         for (const [k, offset] of CANDIDATE_OFFSETS.entries()) {
-          const seconds = Math.max(0, moment.seconds + offset);
-          if (taken.some((shot2) => shot2.seconds === seconds)) continue;
+          const seconds2 = Math.max(0, moment.seconds + offset);
+          if (taken.some((shot2) => shot2.seconds === seconds2)) continue;
           const name = candidateName(index, k);
           const shot = await exec(
             [
@@ -27251,7 +27319,7 @@ var VisualReader = class {
               "error",
               "-y",
               "-ss",
-              String(seconds),
+              String(seconds2),
               "-i",
               `${inside}/${video}`,
               "-frames:v",
@@ -27265,11 +27333,12 @@ var VisualReader = class {
             6e4
           );
           if (shot.code === 0 && fs.readdirSync(hostDir).includes(name))
-            taken.push({ seconds, name });
+            taken.push({ seconds: seconds2, name });
         }
         candidates.push(taken);
       }
       fs.rmSync(path.join(hostDir, video), { recursive: false, force: true });
+      fs.rmSync(path.join(hostDir, copy), { recursive: false, force: true });
       if (!candidates.some((taken) => taken.length)) {
         throw new VisualError(tr("\u622A\u56FE\u6CA1\u622A\u4E0B\u6765\u3002", "No frames could be taken."));
       }

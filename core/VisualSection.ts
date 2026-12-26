@@ -89,9 +89,16 @@ export function firstJsonObject(text: string): unknown {
 const languageName = (language: string) =>
   language === 'en' ? 'English' : language === 'ja' ? 'Japanese' : 'Simplified Chinese';
 
-export function momentsPrompt(file: string, language: string): string {
+export function momentsPrompt(file: string, language: string, seconds?: number): string {
   return [
     `Watch the video file ${file} in this folder, with its sound. Do not use any tool to extract frames, transcode or zoom; watch the video itself.`,
+    // agy reads a minute at a time unless told otherwise (its times are milliseconds), and counts
+    // the whole file every time.
+    ...(seconds
+      ? [
+          `It lasts ${Math.floor(seconds)} seconds. Read it with one read_file call from start to end (StartTime 0, EndTime ${Math.floor(seconds * 1000)}, in milliseconds), not in windows: every read counts the whole file again, and later ones come back empty.`,
+        ]
+      : []),
     'Find the moments where the screen carries information the speech does not fully say: code, commands, settings and menus, slides, formulas, tables, diagrams, on-screen lists and numbers. Skip talking heads, b-roll, the platform logo and burned-in subtitles.',
     `Return up to ${MAX_MOMENTS} moments in time order, each at a second when that screen is fully shown and steady. Two moments showing the same screen count as one.`,
     'Reply with one JSON object and nothing else:',
