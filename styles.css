@@ -348,14 +348,14 @@
 .vs-settings .checkbox-container.is-enabled:not(.is-disabled):active {
   --vs-knob-left: -6px;
 }
-.vs-settings.ap .checkbox-container.checkbox-container {
+.vs-settings.ap.ap .checkbox-container.checkbox-container {
   width: 40px;
   height: 24px;
   border-radius: var(--ap-r-pill);
   background: var(--ap-fill-strong);
   box-shadow: none;
 }
-.vs-settings.ap .checkbox-container.checkbox-container.is-enabled {
+.vs-settings.ap.ap .checkbox-container.checkbox-container.is-enabled {
   background: var(--ap-accent);
 }
 /* Repeated classes outrank the pressed rules of Obsidian and of those plugins. */
