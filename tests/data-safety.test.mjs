@@ -172,3 +172,84 @@ test('a new note has readable properties whatever its title holds', async () => 
     assert.equal(kit.parseYaml(frontmatter).video_title, title);
   }
 });
+
+/** Pictures in memory; a link resolves to the picture in the note's own folder first. */
+function pictures(paths) {
+  const files = paths.map((path) =>
+    Object.assign(new kit.TFile(), { path, name: path.split('/').pop() }),
+  );
+  const writes = [];
+  const folder = (path) => path.split('/').slice(0, -1).join('/');
+  const app = {
+    vault: {
+      getFiles: () => files,
+      createBinary: async (path) => void writes.push(['create', path]),
+      modifyBinary: async (file) => void writes.push(['modify', file.path]),
+    },
+    fileManager: { getAvailablePathForAttachment: async (name) => `Attachments/new-${name}` },
+    metadataCache: {
+      getFirstLinkpathDest: (link, from) =>
+        files.find((file) => file.path === link) ??
+        files.find((file) => file.name === link && folder(file.path) === folder(from)) ??
+        files.find((file) => file.name === link) ??
+        null,
+    },
+  };
+  return { app, writes };
+}
+
+test("a note's frame never takes the place of another note's frame of the same name", () => {
+  const { app } = pictures(['A/Talk-画面-0012.jpg']);
+  const embed = 'Slide · ![[Talk-画面-0012.jpg]]';
+  // The same title in another folder, with nothing of its own yet.
+  assert.deepEqual(kit.frameFile(app, 'Talk', '0012', 'B/Talk.md', ''), {
+    name: 'Talk 2-画面-0012.jpg',
+  });
+  // Reading the first note again still replaces its own picture.
+  const again = kit.frameFile(app, 'Talk', '0012', 'A/Talk.md', embed);
+  assert.equal(again.existing.path, 'A/Talk-画面-0012.jpg');
+  assert.deepEqual(kit.frameFile(app, 'Talk', '0013', 'A/Talk.md', embed), {
+    name: 'Talk-画面-0013.jpg',
+  });
+});
+
+test('full-size Bilibili frames do not replace pictures an earlier note shows', async () => {
+  const { app, writes } = pictures(['Old/BV1Jgf6YvE8e-p1-1.jpg']);
+  const url = 'https://www.bilibili.com/video/BV1Jgf6YvE8e';
+  const saved = await kit.saveFrameImages(app, url, 'New.md', [{ t: 9, bytes: new Uint8Array(4) }]);
+  assert.deepEqual(writes, [['create', 'Attachments/new-BV1Jgf6YvE8e-p1-1.jpg']]);
+  assert.deepEqual(JSON.parse(saved), [{ p: 'Attachments/new-BV1Jgf6YvE8e-p1-1.jpg', t: 9 }]);
+});
+
+test('capturing a video again saves no second set of frames', async () => {
+  const jpeg = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3));
+  const url = 'https://www.bilibili.com/video/BV1Jgf6YvE8e';
+  const captured = async (properties) => {
+    const memory = kit.memoryVault();
+    const { app, writes } = pictures([]);
+    memory.add('c.md', `---\nlink: ${url}\n${properties}---\n`);
+    Object.assign(memory.vault, app.vault);
+    Object.assign(memory.app.fileManager, app.fileManager);
+    const made = Object.assign(Object.create(kit.VideoSummaryPlugin.prototype), {
+      app: memory.app,
+      settings: { outputFolder: '' },
+      jobService: { sentFromPage: () => undefined, transcriptWritten: () => undefined },
+      noteProcessor: new kit.NoteProcessor(memory.vault),
+      captureInbox: {
+        capture: async () => ({
+          status: 'existing',
+          should_process: false,
+          entry: { path: 'c.md' },
+        }),
+      },
+    });
+    const frame_images = JSON.stringify([{ t: 9, d: jpeg }]);
+    await made.handleProtocolRequest(
+      { url, transcript: 'words', frame_images },
+      { background: true },
+    );
+    return writes.length;
+  };
+  assert.equal(await captured(''), 1);
+  assert.equal(await captured(`video_frame_files: '[{"p":"a.jpg","t":3}]'\n`), 0);
+});

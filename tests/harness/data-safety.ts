@@ -8,4 +8,6 @@ export {
 } from './note-safety';
 export { TFile, getFrontMatterInfo, parseYaml } from 'obsidian';
 export { sameServer } from '../../core/BackendSetup';
+export { saveFrameImages } from '../../core/BilibiliImages';
+export { frameFile } from '../../core/FrameFile';
 export { NoteFactory } from '../../core/NoteFactory';

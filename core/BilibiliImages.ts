@@ -60,8 +60,9 @@ async function save(app: App, name: string, notePath: string, data: ArrayBuffer)
 
 /**
  * Saves the full-size frames the extension took, next to the capture note, under the names the
- * preview-sheet cuts would get; an older picture of the same name is replaced. Returns what
- * goes into the note's properties, or '' when nothing was saved.
+ * preview-sheet cuts would get. A picture of that name already in the vault is left as it is: an
+ * earlier note may show it, with another time under it. Returns what goes into the note's
+ * properties, or '' when nothing was saved.
  */
 export async function saveFrameImages(
   app: App,
@@ -76,15 +77,8 @@ export async function saveFrameImages(
   for (let n = 0; n < frames.length; n += 1) {
     const name = `${stem}-${n + 1}.jpg`;
     const data = frames[n].bytes.slice().buffer;
-    const existing = app.vault.getFiles().find((file) => file.name === name);
-    let path: string;
-    if (existing instanceof TFile) {
-      await app.vault.modifyBinary(existing, data);
-      path = existing.path;
-    } else {
-      path = await app.fileManager.getAvailablePathForAttachment(name, notePath);
-      await app.vault.createBinary(path, data);
-    }
+    const path = await app.fileManager.getAvailablePathForAttachment(name, notePath);
+    await app.vault.createBinary(path, data);
     saved.push({ p: path, t: frames[n].t });
   }
   return JSON.stringify(saved);

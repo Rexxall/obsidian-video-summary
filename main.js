@@ -10709,15 +10709,8 @@ async function saveFrameImages(app, url, notePath, frames) {
   for (let n = 0; n < frames.length; n += 1) {
     const name = `${stem}-${n + 1}.jpg`;
     const data = frames[n].bytes.slice().buffer;
-    const existing = app.vault.getFiles().find((file) => file.name === name);
-    let path;
-    if (existing instanceof import_obsidian11.TFile) {
-      await app.vault.modifyBinary(existing, data);
-      path = existing.path;
-    } else {
-      path = await app.fileManager.getAvailablePathForAttachment(name, notePath);
-      await app.vault.createBinary(path, data);
-    }
+    const path = await app.fileManager.getAvailablePathForAttachment(name, notePath);
+    await app.vault.createBinary(path, data);
     saved.push({ p: path, t: frames[n].t });
   }
   return JSON.stringify(saved);
@@ -26618,6 +26611,20 @@ function linkTargets(text3) {
   return targets;
 }
 
+// core/FrameFile.ts
+function frameFile(app, stem, clock3, notePath, noteText) {
+  const files = app.vault.getFiles();
+  const links = linkTargets(noteText);
+  for (let n = 1; ; n += 1) {
+    const name = `${stem}${n > 1 ? ` ${n}` : ""}-\u753B\u9762-${clock3}.jpg`;
+    const found = files.filter((file) => file.name === name);
+    if (found.length === 0) return { name };
+    const own = links.filter((link) => link.split("/").pop() === name).map((link) => app.metadataCache.getFirstLinkpathDest(link, notePath)?.path);
+    const existing = found.find((file) => own.includes(file.path));
+    if (existing) return { name, existing };
+  }
+}
+
 // core/VisualReader.ts
 var DOWNLOADABLE = /* @__PURE__ */ new Set(["youtube", "bilibili", "douyin", "tiktok", "x"]);
 var COOKIE_FILES = {
@@ -26953,17 +26960,23 @@ var VisualReader = class {
         )
       );
       const stem = frameStem(file.basename);
+      const noteText = await this.deps.app.vault.read(file);
       const read = [];
       for (const [index, moment] of moments.entries()) {
         const choice = choices.get(index + 1);
         const shot = choice && candidates[index].find((item) => item.name === choice.file);
         if (!choice || !shot) continue;
         const clock3 = formatTimestamp(shot.seconds).replace(/:/g, "");
-        const imageName = `${stem}-\u753B\u9762-${clock3}.jpg`;
         const data = fs.readFileSync(path.join(hostDir, shot.name)).slice().buffer;
-        const existing = this.deps.app.vault.getFiles().find((item) => item.name === imageName);
+        const { name: imageName, existing } = frameFile(
+          this.deps.app,
+          stem,
+          clock3,
+          file.path,
+          noteText
+        );
         let image;
-        if (existing instanceof import_obsidian25.TFile) {
+        if (existing) {
           await this.deps.app.vault.modifyBinary(existing, data);
           image = existing.path;
         } else {
@@ -36618,7 +36631,11 @@ Suggestion: ${result.hint}`) : "";
       const captured = canonicalSourceIdentity({ url: rawUrl });
       if (transcript && rawUrl && captured && await this.readNoteSourceIdentity(file) === captured) {
         const details = pageVideoDetails(params);
-        if (options.background && params.frame_images) {
+        const hasFrames = !!frontmatterScalarValue(
+          await this.app.vault.read(file),
+          "video_frame_files"
+        );
+        if (options.background && params.frame_images && !hasFrames) {
           try {
             const saved = await saveFrameImages(
               this.app,

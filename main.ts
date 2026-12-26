@@ -3369,7 +3369,11 @@ export default class VideoSummaryPlugin extends Plugin {
       ) {
         const details = pageVideoDetails(params);
         // Full-size Bilibili frames come only over the background channel (too large for a link).
-        if (options.background && params.frame_images) {
+        const hasFrames = !!frontmatterScalarValue(
+          await this.app.vault.read(file),
+          'video_frame_files',
+        );
+        if (options.background && params.frame_images && !hasFrames) {
           try {
             const saved = await saveFrameImages(
               this.app,

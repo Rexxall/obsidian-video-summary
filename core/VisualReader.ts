@@ -4,6 +4,7 @@ import { tr } from '../utils/i18n';
 import { desktopRequire, runProgram } from '../utils/desktop';
 import { locateContainer } from './BackendLauncher';
 import { endpointPort, isLocalEndpoint } from './BackendHealth';
+import { frameFile } from './FrameFile';
 import { formatTimestamp } from './KnowledgeModel';
 import { detectPlatform } from './Platform';
 import {
@@ -438,6 +439,7 @@ export class VisualReader {
       );
 
       const stem = frameStem(file.basename);
+      const noteText = await this.deps.app.vault.read(file);
       const read: ReadMoment[] = [];
       for (const [index, moment] of moments.entries()) {
         const choice = choices.get(index + 1);
@@ -446,12 +448,17 @@ export class VisualReader {
         // keep a sentence nothing on screen backs up.
         if (!choice || !shot) continue;
         const clock = formatTimestamp(shot.seconds).replace(/:/g, '');
-        const imageName = `${stem}-画面-${clock}.jpg`;
         const data = fs.readFileSync(path.join(hostDir, shot.name)).slice().buffer;
         // A second run over the same note replaces its frames instead of piling up copies.
-        const existing = this.deps.app.vault.getFiles().find((item) => item.name === imageName);
+        const { name: imageName, existing } = frameFile(
+          this.deps.app,
+          stem,
+          clock,
+          file.path,
+          noteText,
+        );
         let image: string;
-        if (existing instanceof TFile) {
+        if (existing) {
           await this.deps.app.vault.modifyBinary(existing, data);
           image = existing.path;
         } else {
