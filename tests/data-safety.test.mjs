@@ -84,3 +84,22 @@ test('job history moving out of data.json stays there until history.json holds i
     console.error = quiet;
   }
 });
+
+test('settings another device saved are not overwritten by the next save here', async () => {
+  const { made, memory, stored } = plugin({
+    [DATA]: { ai: AI, outputFolder: 'Here' },
+    [HISTORY]: { history: [RECORD], webhookHistory: [] },
+  });
+  await made.loadSettings();
+  memory.data.set(DATA, JSON.stringify({ ...stored(DATA), outputFolder: 'There' }));
+  await made.onExternalSettingsChange();
+  made.settings.enableDebugMode = true;
+  await made.saveSettings();
+  assert.equal(stored(DATA).outputFolder, 'There');
+  assert.equal(stored(DATA).enableDebugMode, true);
+  assert.equal(made.settings.history.length, 1);
+
+  memory.data.set(DATA, '{"outputFolder": "Th');
+  await made.onExternalSettingsChange();
+  assert.equal(made.settings.outputFolder, 'There');
+});

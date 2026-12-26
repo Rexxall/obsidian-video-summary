@@ -35494,6 +35494,26 @@ Suggestion: ${result.hint}`) : "";
       await this.saveSettings();
     }
   }
+  /**
+   * Sync brought in settings saved on another device. Without reading them, the next save from here
+   * would write this device's older settings over them. Job history lives in history.json and stays.
+   */
+  async onExternalSettingsChange() {
+    let stored;
+    try {
+      stored = JSON.parse(await this.app.vault.adapter.read(`${this.pluginDir}/data.json`));
+    } catch {
+      return;
+    }
+    if (!isRecord2(stored) || !isRecord2(stored.ai)) return;
+    if (this.settingsCheckTimer !== null) window.clearTimeout(this.settingsCheckTimer);
+    this.settingsCheckTimer = null;
+    const { history, webhookHistory } = this.settings;
+    Object.assign(this.settings, withDefaultSettings(stored), { history, webhookHistory });
+    this.initializeApiInstance();
+    this.noteLiteReady();
+    this.settingTab?.refreshOpenPage();
+  }
   /** Saves after the writing style or quote format changed, and hands the style to new jobs. */
   async editablePromptsChanged() {
     this.api.setAnalysisDefaults({ noteStyle: editableText(this.settings, "noteStyle") });
@@ -36743,6 +36763,10 @@ var VideoSummarySettingTab = class extends import_obsidian35.PluginSettingTab {
   /** A row of buttons outside any group, ending on the same right line as the controls. */
   buttonRow(parent, build) {
     build(new import_obsidian35.ButtonComponent(parent.createDiv({ cls: "ap-button-row" })));
+  }
+  /** Shows settings that changed outside this page, when it is open. */
+  refreshOpenPage() {
+    if (this.host?.isConnected) this.redraw();
   }
   redraw() {
     if (this.host) this.renderPage(this.host);

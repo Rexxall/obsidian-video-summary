@@ -2030,6 +2030,28 @@ export default class VideoSummaryPlugin extends Plugin {
     }
   }
 
+  /**
+   * Sync brought in settings saved on another device. Without reading them, the next save from here
+   * would write this device's older settings over them. Job history lives in history.json and stays.
+   */
+  async onExternalSettingsChange(): Promise<void> {
+    let stored: unknown;
+    try {
+      stored = JSON.parse(await this.app.vault.adapter.read(`${this.pluginDir}/data.json`));
+    } catch {
+      return; // Half written or damaged: the next start sets it aside (readStoredData).
+    }
+    // Settings from before 2.14 have no model slot: only a start migrates those.
+    if (!isRecord(stored) || !isRecord(stored.ai)) return;
+    if (this.settingsCheckTimer !== null) window.clearTimeout(this.settingsCheckTimer);
+    this.settingsCheckTimer = null;
+    const { history, webhookHistory } = this.settings;
+    Object.assign(this.settings, withDefaultSettings(stored), { history, webhookHistory });
+    this.initializeApiInstance();
+    this.noteLiteReady();
+    this.settingTab?.refreshOpenPage();
+  }
+
   /** Saves after the writing style or quote format changed, and hands the style to new jobs. */
   async editablePromptsChanged(): Promise<void> {
     this.api.setAnalysisDefaults({ noteStyle: editableText(this.settings, 'noteStyle') });
@@ -3511,6 +3533,11 @@ class VideoSummarySettingTab extends PluginSettingTab {
   /** A row of buttons outside any group, ending on the same right line as the controls. */
   private buttonRow(parent: HTMLElement, build: (button: ButtonComponent) => unknown) {
     build(new ButtonComponent(parent.createDiv({ cls: 'ap-button-row' })));
+  }
+
+  /** Shows settings that changed outside this page, when it is open. */
+  refreshOpenPage() {
+    if (this.host?.isConnected) this.redraw();
   }
 
   private redraw() {
