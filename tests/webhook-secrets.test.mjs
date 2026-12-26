@@ -554,6 +554,25 @@ test('an address changed and changed back still asks for the secret', async () =
   assert.equal((await start(file, phone)).made.webhookSecretMissing(), false);
 });
 
+test('https changed to http and back finds the secret again, or asks for it', async () => {
+  const file = shared(settings({ secret: 'S3CRET' }));
+  const mac = keychain();
+  await start(file, mac);
+  await start(file, mac);
+  const plain = URL_A.replace('https:', 'http:');
+  for (const [chain, secret] of [
+    [mac, 'S3CRET'],
+    [keychain(), ''],
+  ]) {
+    const { made, profile } = await start(file, chain);
+    await made.changeWebhookAddress(profile(), plain);
+    assert.equal(profile().secret, '');
+    await made.changeWebhookAddress(profile(), URL_A);
+    assert.equal(profile().secret, secret);
+    assert.equal(made.webhookSecretMissing(), !secret);
+  }
+});
+
 test('a difference is told once', async () => {
   const file = shared(settings({ secret: 'mine' }));
   const chain = keychain();

@@ -2491,7 +2491,9 @@ export default class VideoSummaryPlugin extends Plugin {
     if (url) delete profile.secretServer;
     else profile.secretServer = profile.url;
     profile.url = url;
-    if (url && !sameServer(secretServer, url)) {
+    // From http to https is the same server, but its secret may have been left at the https address.
+    const upgraded = /^http:/i.test(secretServer) && /^https:/i.test(url);
+    if (url && (!sameServer(secretServer, url) || (upgraded && !profile.secret))) {
       const had = !!profile.secret;
       this.webhookSecrets.serverChanged(profile);
       // Back at a server this device already has the secret of.

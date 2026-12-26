@@ -36216,7 +36216,8 @@ Suggestion: ${result.hint}`) : "";
     if (url) delete profile.secretServer;
     else profile.secretServer = profile.url;
     profile.url = url;
-    if (url && !sameServer(secretServer, url)) {
+    const upgraded = /^http:/i.test(secretServer) && /^https:/i.test(url);
+    if (url && (!sameServer(secretServer, url) || upgraded && !profile.secret)) {
       const had = !!profile.secret;
       this.webhookSecrets.serverChanged(profile);
       profile.secret = this.webhookSecrets.lookUp(profile);
