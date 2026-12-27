@@ -559,6 +559,13 @@ export class JobService {
     }
   }
 
+  /** The text writeResult would put into the note. */
+  previewText(job: Job): string {
+    if (!job.result) return '';
+    const link = job.input.url || job.input.sourceUrl;
+    return this.noteProcessor.previewText(job.result, link, job.notePath);
+  }
+
   /** 预览确认后写入笔记 */
   async writeResult(job: Job): Promise<boolean> {
     if (!job.result) return false;

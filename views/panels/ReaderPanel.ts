@@ -615,12 +615,13 @@ function createBilibiliPlayer(
     },
   });
   const listeners = new Set<(seconds: number) => void>();
-  const loadAt = (seconds: number) => {
+  // This player starts by itself unless told not to; only a time the person picked plays.
+  const loadAt = (seconds: number, play: boolean) => {
     iframe.src = `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
       bvid,
-    )}&page=${page}&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
+    )}&page=${page}&high_quality=1&danmaku=0&autoplay=${play ? 1 : 0}&t=${Math.max(0, Math.floor(seconds))}`;
   };
-  loadAt(startAt ?? 0);
+  loadAt(startAt ?? 0, startAt !== undefined);
   if (startAt !== undefined)
     window.setTimeout(() => listeners.forEach((listener) => listener(startAt)), 0);
   return {
@@ -631,7 +632,7 @@ function createBilibiliPlayer(
       'Bilibili は再生位置を返しません。行を押すと移動しますが、再生には追従しません',
     ),
     seek(seconds) {
-      loadAt(seconds);
+      loadAt(seconds, true);
       listeners.forEach((listener) => listener(seconds));
     },
     onTimeChange(listener) {

@@ -2574,51 +2574,6 @@ body {
   font-size: var(--font-ui-smaller);
 }
 
-/* ── 详情 ─────────────────────────────────────── */
-.video-summary-view .vs-banner {
-  position: relative;
-  height: 110px;
-  overflow: hidden;
-  border-radius: var(--vs-radius-l);
-  background: var(--vs-hover);
-}
-.video-summary-view .vs-banner-img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.video-summary-view button.vs-banner-back {
-  position: absolute;
-  left: 12px;
-  top: 12px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(10, 10, 16, 0.55);
-  color: #fff;
-}
-.video-summary-view button.vs-banner-back:hover {
-  background: rgba(10, 10, 16, 0.75);
-  color: #fff;
-}
-.video-summary-view .vs-banner-time {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: rgba(0, 0, 0, 0.65);
-  color: #fff;
-  font-family: var(--font-monospace);
-  font-size: var(--font-ui-smaller);
-}
-.video-summary-view .vs-banner .vs-pill {
-  position: absolute;
-  left: 12px;
-  bottom: 10px;
-}
 .video-summary-view .vs-detail-main {
   padding-top: 12px;
 }
@@ -2785,6 +2740,8 @@ body {
 }
 .video-summary-view .vs-detail-bar {
   display: flex;
+  box-sizing: content-box;
+  min-height: 28px;
   align-items: center;
   gap: 6px;
   margin: 0 -6px;
@@ -4852,25 +4809,6 @@ body {
 /* Phones: Obsidian drops the modal's own padding, so give the sheet content an inset */
 .is-phone .modal.ap-modal > .modal-content {
   padding: var(--ap-s4);
-}
-
-/* Detail banner without a cover: platform tint and a play icon instead of a grey block */
-.video-summary-view .vs-banner-icon {
-  display: none;
-}
-.video-summary-view .vs-banner.is-empty {
-  background: color-mix(in srgb, var(--vs-pf) 12%, var(--ap-page));
-}
-.video-summary-view .vs-banner.is-empty .vs-banner-icon {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--vs-pf);
-}
-.video-summary-view .vs-banner.is-empty .vs-banner-icon svg {
-  width: 32px;
-  height: 32px;
 }
 
 /* 扫码登录 B 站 */

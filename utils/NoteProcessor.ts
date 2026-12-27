@@ -296,6 +296,26 @@ export class NoteProcessor {
     return !!(metadata.video_title || metadata.video_author || metadata.video_duration);
   }
 
+  /** The model's note as it is written: times linked, dead links undone, tables and bold repaired. */
+  private noteText(result: ProcessingResult, link: string | undefined, path: string): string {
+    const { linkExists } = this.prefs();
+    const note = linkExists
+      ? unlinkMissingNotes(result.note || '', (linkpath) => linkExists(linkpath, path))
+      : result.note || '';
+    // [12:34] becomes a link to that second of the video. When the backend sent the transcript in
+    // segments with no times (speech-to-text without timing), any [mm:ss] the writer put in is a
+    // guess, so it stays out of the note. Plain transcripts and custom workflows keep their times.
+    const timed = result.transcript_untimed ? dropTimestamps(note) : linkTimestamps(note, link);
+    return closeCjkBold(quietInlineQueries(separateTables(timed)));
+  }
+
+  /** The body a result would get in a note, for reading before it is written. */
+  previewText(result: ProcessingResult, link: string | undefined, path = ''): string {
+    if (!result.note) return quietInlineQueries(result.summary || '');
+    const note = this.noteText(result, link, path);
+    return this.prefs().themeMarks ? markNoteBody(note, result.tldr, readExistingMarks('')) : note;
+  }
+
   /**
    * 更新笔记内容
    */
@@ -350,27 +370,8 @@ export class NoteProcessor {
       video_title: result.video_title,
       author: result.video_author,
     });
-    const linkExists = prefs.linkExists;
-    if (linkExists && result.note) {
-      result = {
-        ...result,
-        note: unlinkMissingNotes(result.note, (linkpath) => linkExists(linkpath, file.path)),
-      };
-    }
-    if (result.note) {
-      // [12:34] becomes a link to that second of the video.
-      const link = typeof fm.link === 'string' ? fm.link : undefined;
-      // The backend sent the transcript in segments with no times (speech-to-text without
-      // timing): any [mm:ss] the writer put in is a guess, so it stays out of the note. Plain
-      // transcripts and custom workflows keep their times.
-      const note = result.transcript_untimed
-        ? dropTimestamps(result.note)
-        : linkTimestamps(result.note, link);
-      result = {
-        ...result,
-        note: closeCjkBold(quietInlineQueries(separateTables(note))),
-      };
-    }
+    const link = typeof fm.link === 'string' ? fm.link : undefined;
+    if (result.note) result = { ...result, note: this.noteText(result, link, file.path) };
     if (prefs.themeMarks) {
       addDoneStamp(fm);
       if (result.note) {

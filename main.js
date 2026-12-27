@@ -21729,6 +21729,49 @@ function filterForDisplayStatus(status) {
 // views/panels/DetailPanel.ts
 var import_obsidian23 = require("obsidian");
 
+// core/NotePreview.ts
+var PLAIN_TAGS = new Set(
+  "b big br del details div em h1 h2 h3 h4 h5 h6 hr i ins kbd li mark ol p rp rt ruby s small span strong sub summary sup table tbody td th thead tr u ul".split(" ")
+);
+var FENCE = /^([ \t>*+\-\d.)]*(?:`{3,}|~{3,}))[ \t]*([^\s{`]*)[^\n`]*$/gm;
+var CODE = /^[ \t>]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t>]*\1[ \t]*$|(?<![\\`])(`+)(?!`)[^\n]*?[^`\n]\2(?!`)/gm;
+var IMAGE = /^!\[[^\][]*\]\(\s*<?([^)\s<>]+)>?(?:\s[^)]*)?\)/;
+var ZERO_WIDTH = "\u200B";
+function notePreviewMarkdown(note) {
+  const text3 = note.replace(
+    FENCE,
+    (_line, open, language2) => !language2 || language2.toLowerCase() === "mermaid" ? `${open}${language2}` : `${open}text`
+  );
+  const parts3 = [];
+  let from = 0;
+  for (const match of text3.matchAll(CODE)) {
+    parts3.push(plainMarkup(text3.slice(from, match.index)), inertCode(match[0]));
+    from = match.index + match[0].length;
+  }
+  parts3.push(plainMarkup(text3.slice(from)));
+  return parts3.join("").trim();
+}
+function inertCode(code) {
+  return code.replace(/<(?=[a-z/!])(?!\/?(?:br|b|i)\b)/gi, `<${ZERO_WIDTH}`).replace(/!(?=\[)/g, `!${ZERO_WIDTH}`);
+}
+function plainMarkup(text3) {
+  return text3.replace(/<!--[\s\S]*?-->/g, "").replace(
+    /<(\/?)([a-z][\w-]*)([^>]*)(>?)/gi,
+    (tag, slash, name, attributes, close) => {
+      if (/^(?:https?|mailto)$/i.test(name) && attributes.startsWith(":")) return tag;
+      if (!close || !PLAIN_TAGS.has(name.toLowerCase())) return `&lt;${tag.slice(1)}`;
+      const classes = (/\sclass="([^"]*)"/i.exec(attributes)?.[1] ?? "").split(/\s+/).filter((item) => /^(?:ih|is)-[\w-]+$/.test(item));
+      return `<${slash}${name}${classes.length && !slash ? ` class="${classes.join(" ")}"` : ""}>`;
+    }
+  ).replace(/!\[(?!\[)/g, (open, at2, whole) => {
+    const url = IMAGE.exec(whole.slice(at2))?.[1];
+    return url && isPreviewImage(url) ? open : "[";
+  });
+}
+function isPreviewImage(url) {
+  return Boolean(safeRemoteImageUrl(url)) || !/[:&\\]|^\/\//.test(url);
+}
+
 // views/panels/ReaderPanel.ts
 var import_obsidian19 = require("obsidian");
 var PAGE_SIZE2 = 240;
@@ -22225,12 +22268,12 @@ function createBilibiliPlayer(container, bvid, startAt, page = 1) {
     }
   });
   const listeners = /* @__PURE__ */ new Set();
-  const loadAt = (seconds) => {
+  const loadAt = (seconds, play) => {
     iframe.src = `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
       bvid
-    )}&page=${page}&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
+    )}&page=${page}&high_quality=1&danmaku=0&autoplay=${play ? 1 : 0}&t=${Math.max(0, Math.floor(seconds))}`;
   };
-  loadAt(startAt ?? 0);
+  loadAt(startAt ?? 0, startAt !== void 0);
   if (startAt !== void 0)
     window.setTimeout(() => listeners.forEach((listener) => listener(startAt)), 0);
   return {
@@ -22241,7 +22284,7 @@ function createBilibiliPlayer(container, bvid, startAt, page = 1) {
       "Bilibili \u306F\u518D\u751F\u4F4D\u7F6E\u3092\u8FD4\u3057\u307E\u305B\u3093\u3002\u884C\u3092\u62BC\u3059\u3068\u79FB\u52D5\u3057\u307E\u3059\u304C\u3001\u518D\u751F\u306B\u306F\u8FFD\u5F93\u3057\u307E\u305B\u3093"
     ),
     seek(seconds) {
-      loadAt(seconds);
+      loadAt(seconds, true);
       listeners.forEach((listener) => listener(seconds));
     },
     onTimeChange(listener) {
@@ -23026,52 +23069,35 @@ function renderDetailPanel(container, ctx) {
   }
   renderRecordDetail(container, ctx, record);
 }
-function renderBanner(container, ctx, options) {
-  const banner = container.createDiv({
-    cls: `vs-banner ${platformClass(options.platform)}`
-  });
-  (0, import_obsidian23.setIcon)(banner.createSpan({ cls: "vs-banner-icon", attr: { "aria-hidden": "true" } }), "play");
-  if (options.cover) {
-    const img = banner.createEl("img", {
-      cls: "vs-banner-img",
-      attr: {
-        src: options.cover,
-        alt: "",
-        decoding: "async",
-        referrerpolicy: "no-referrer"
-      }
-    });
-    let src = options.cover;
-    const drop = () => {
-      const smaller = smallerCover(src);
-      if (smaller) {
-        src = smaller;
-        img.src = smaller;
-        return;
-      }
-      img.remove();
-      banner.addClass("is-empty");
-    };
-    img.addEventListener("error", drop);
-    img.addEventListener("load", () => {
-      if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
-    });
-  } else {
-    banner.addClass("is-empty");
-  }
+function renderPlainHead(container, ctx, cover) {
+  const head = container.createDiv({ cls: "vs-detail-head" });
+  const bar = head.createDiv({ cls: "vs-detail-bar" });
   iconButton(
-    banner,
+    bar,
     "arrow-left",
     tr("\u8FD4\u56DE\u5217\u8868", "Back to list", "\u4E00\u89A7\u306B\u623B\u308B"),
-    () => ctx.closeDetail(),
-    "vs-banner-back"
+    () => ctx.closeDetail()
   );
-  statusPill(banner, options.status, { label: statusMeta(options.status).label }).addClass(
-    "vs-banner-pill"
-  );
-  if (options.duration) {
-    banner.createSpan({ text: options.duration, cls: "vs-banner-time" });
-  }
+  if (!cover) return;
+  const box = head.createDiv({ cls: "vs-reader-player" });
+  const img = box.createEl("img", {
+    cls: "vs-reader-player-cover",
+    attr: { src: cover, alt: "", decoding: "async", referrerpolicy: "no-referrer" }
+  });
+  let src = cover;
+  const drop = () => {
+    const smaller = smallerCover(src);
+    if (smaller) {
+      src = smaller;
+      img.src = smaller;
+      return;
+    }
+    box.remove();
+  };
+  img.addEventListener("error", drop);
+  img.addEventListener("load", () => {
+    if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
+  });
 }
 function renderJobDetail(container, ctx, job, persistedArtifact = false) {
   if (job.result && job.state !== "error") {
@@ -23079,21 +23105,20 @@ function renderJobDetail(container, ctx, job, persistedArtifact = false) {
     return;
   }
   const entry = job.notePath ? ctx.plugin.noteIndex.get(job.notePath) : void 0;
-  const duration = job.result?.video_duration || entry?.duration;
   const resultCover = safeCoverUrl2(job.result?.video_cover);
   if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
   if (!resultCover && !entry?.cover && job.input.url) {
     ctx.plugin.noteIndex.ensureCoverForUrl(job.input.url);
   }
-  renderBanner(container, ctx, {
-    status: job.state,
-    platform: job.platform || entry?.platform,
-    cover: resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(job.input.url),
-    duration
-  });
+  renderPlainHead(
+    container,
+    ctx,
+    resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(job.input.url)
+  );
   const body = container.createDiv({ cls: "vs-detail-main" });
   body.createDiv({ text: job.title, cls: "vs-detail-title" });
   const meta = body.createDiv({ cls: "vs-meta-line" });
+  statusPill(meta, job.state, { label: statusMeta(job.state).label });
   const platformPill = meta.createSpan({ cls: "vs-meta-pill" });
   platformPill.createSpan({
     text: jobSourceLabel({ platform: job.platform || entry?.platform, input: job.input }),
@@ -23581,20 +23606,7 @@ function renderPreview(body, ctx, job) {
       cls: "vs-hint"
     });
   }
-  const markdown = sanitizeGeneratedMarkdownActiveResources(
-    [
-      result.summary ? tr(`## \u603B\u7ED3
-
-${result.summary}`, `## Summary
-
-${result.summary}`) : "",
-      result.note ? tr(`## \u7B14\u8BB0
-
-${result.note}`, `## Notes
-
-${result.note}`) : ""
-    ].filter(Boolean).join("\n\n")
-  );
+  const markdown = notePreviewMarkdown(ctx.plugin.jobService.previewText(job));
   const markdownEl = body.createDiv({ cls: "vs-markdown" });
   if (!markdown) {
     markdownEl.setText(
@@ -23608,7 +23620,7 @@ ${result.note}`) : ""
   }
   void import_obsidian23.MarkdownRenderer.render(
     ctx.plugin.app,
-    markdown.slice(0, 6e3),
+    markdown,
     markdownEl,
     job.notePath || "",
     panelComponent(ctx)
@@ -23618,15 +23630,11 @@ function renderRecordDetail(container, ctx, record) {
   const entry = ctx.plugin.noteIndex.getAll().find((item) => item.basename === record.file);
   if (entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
   if (!entry?.cover && record.url) ctx.plugin.noteIndex.ensureCoverForUrl(record.url);
-  renderBanner(container, ctx, {
-    status: record.result,
-    platform: record.platform || entry?.platform,
-    cover: entry?.cover || ctx.plugin.noteIndex.coverForUrl(record.url),
-    duration: entry?.duration
-  });
+  renderPlainHead(container, ctx, entry?.cover || ctx.plugin.noteIndex.coverForUrl(record.url));
   const body = container.createDiv({ cls: "vs-detail-main" });
   body.createDiv({ text: record.file, cls: "vs-detail-title" });
   const meta = body.createDiv({ cls: "vs-meta-line" });
+  statusPill(meta, record.result, { label: statusMeta(record.result).label });
   if (record.platform || entry?.platform) {
     const pill = meta.createSpan({ cls: "vs-meta-pill" });
     pill.createSpan({
@@ -24744,6 +24752,19 @@ ${body}`;
     const metadata = this.extractMetadata(content);
     return !!(metadata.video_title || metadata.video_author || metadata.video_duration);
   }
+  /** The model's note as it is written: times linked, dead links undone, tables and bold repaired. */
+  noteText(result, link, path) {
+    const { linkExists } = this.prefs();
+    const note = linkExists ? unlinkMissingNotes(result.note || "", (linkpath) => linkExists(linkpath, path)) : result.note || "";
+    const timed = result.transcript_untimed ? dropTimestamps(note) : linkTimestamps(note, link);
+    return closeCjkBold(quietInlineQueries(separateTables(timed)));
+  }
+  /** The body a result would get in a note, for reading before it is written. */
+  previewText(result, link, path = "") {
+    if (!result.note) return quietInlineQueries(result.summary || "");
+    const note = this.noteText(result, link, path);
+    return this.prefs().themeMarks ? markNoteBody(note, result.tldr, readExistingMarks("")) : note;
+  }
   /**
    * 更新笔记内容
    */
@@ -24778,21 +24799,8 @@ ${body}`;
       video_title: result.video_title,
       author: result.video_author
     });
-    const linkExists = prefs.linkExists;
-    if (linkExists && result.note) {
-      result = {
-        ...result,
-        note: unlinkMissingNotes(result.note, (linkpath) => linkExists(linkpath, file.path))
-      };
-    }
-    if (result.note) {
-      const link = typeof fm.link === "string" ? fm.link : void 0;
-      const note = result.transcript_untimed ? dropTimestamps(result.note) : linkTimestamps(result.note, link);
-      result = {
-        ...result,
-        note: closeCjkBold(quietInlineQueries(separateTables(note)))
-      };
-    }
+    const link = typeof fm.link === "string" ? fm.link : void 0;
+    if (result.note) result = { ...result, note: this.noteText(result, link, file.path) };
     if (prefs.themeMarks) {
       addDoneStamp(fm);
       if (result.note) {
@@ -28200,6 +28208,12 @@ var JobService = class {
       await this.noteProcessor.setProcessingStatus(file, "pending");
       await this.updateCourseProgressForFile(file, "pending", 0);
     }
+  }
+  /** The text writeResult would put into the note. */
+  previewText(job) {
+    if (!job.result) return "";
+    const link = job.input.url || job.input.sourceUrl;
+    return this.noteProcessor.previewText(job.result, link, job.notePath);
   }
   /** 预览确认后写入笔记 */
   async writeResult(job) {

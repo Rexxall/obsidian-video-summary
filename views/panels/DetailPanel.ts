@@ -19,7 +19,7 @@ import {
   textButton,
 } from '../ui';
 import { jobSourceLabel, normalizeRemoteCoverUrl, platformLabel } from '../../core/NoteIndex';
-import { sanitizeGeneratedMarkdownActiveResources } from '../../core/KnowledgeMarkdown';
+import { notePreviewMarkdown } from '../../core/NotePreview';
 import { mountPlayer, renderTranscriptPage } from './ReaderPanel';
 import { renderPointsPage } from './PointsPage';
 import { hasPoints } from '../../core/PointList';
@@ -76,60 +76,35 @@ export function renderDetailPanel(container: HTMLElement, ctx: ViewContext) {
   renderRecordDetail(container, ctx, record);
 }
 
-/** 封面横幅：返回、状态、时长都压在图上，省掉一整行 chrome */
-function renderBanner(
-  container: HTMLElement,
-  ctx: ViewContext,
-  options: { status: string; platform?: string; cover?: string; duration?: string },
-) {
-  const banner = container.createDiv({
-    cls: `vs-banner ${platformClass(options.platform)}`,
+/** The top of a page without a player: the same bar as a result, and the cover when there is one. */
+function renderPlainHead(container: HTMLElement, ctx: ViewContext, cover?: string) {
+  const head = container.createDiv({ cls: 'vs-detail-head' });
+  const bar = head.createDiv({ cls: 'vs-detail-bar' });
+  iconButton(bar, 'arrow-left', tr('返回列表', 'Back to list', '一覧に戻る'), () =>
+    ctx.closeDetail(),
+  );
+  if (!cover) return;
+  const box = head.createDiv({ cls: 'vs-reader-player' });
+  const img = box.createEl('img', {
+    cls: 'vs-reader-player-cover',
+    attr: { src: cover, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' },
   });
-  // Shown only when there is no usable cover (.is-empty)
-  setIcon(banner.createSpan({ cls: 'vs-banner-icon', attr: { 'aria-hidden': 'true' } }), 'play');
-  if (options.cover) {
-    const img = banner.createEl('img', {
-      cls: 'vs-banner-img',
-      attr: {
-        src: options.cover,
-        alt: '',
-        decoding: 'async',
-        referrerpolicy: 'no-referrer',
-      },
-    });
-    let src = options.cover;
-    // A YouTube cover too large for this video: try the next size before giving up.
-    const drop = () => {
-      const smaller = smallerCover(src);
-      if (smaller) {
-        src = smaller;
-        img.src = smaller;
-        return;
-      }
-      img.remove();
-      banner.addClass('is-empty');
-    };
-    img.addEventListener('error', drop);
-    // YouTube's grey 120×90 stand-in is not a cover
-    img.addEventListener('load', () => {
-      if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
-    });
-  } else {
-    banner.addClass('is-empty');
-  }
-  iconButton(
-    banner,
-    'arrow-left',
-    tr('返回列表', 'Back to list', '一覧に戻る'),
-    () => ctx.closeDetail(),
-    'vs-banner-back',
-  );
-  statusPill(banner, options.status, { label: statusMeta(options.status).label }).addClass(
-    'vs-banner-pill',
-  );
-  if (options.duration) {
-    banner.createSpan({ text: options.duration, cls: 'vs-banner-time' });
-  }
+  let src = cover;
+  // A YouTube cover too large for this video: try the next size before giving up.
+  const drop = () => {
+    const smaller = smallerCover(src);
+    if (smaller) {
+      src = smaller;
+      img.src = smaller;
+      return;
+    }
+    box.remove();
+  };
+  img.addEventListener('error', drop);
+  // YouTube's grey 120×90 stand-in is not a cover
+  img.addEventListener('load', () => {
+    if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
+  });
 }
 
 function renderJobDetail(
@@ -143,24 +118,23 @@ function renderJobDetail(
     return;
   }
   const entry = job.notePath ? ctx.plugin.noteIndex.get(job.notePath) : undefined;
-  const duration = job.result?.video_duration || entry?.duration;
   const resultCover = safeCoverUrl(job.result?.video_cover);
   if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
   if (!resultCover && !entry?.cover && job.input.url) {
     ctx.plugin.noteIndex.ensureCoverForUrl(job.input.url);
   }
 
-  renderBanner(container, ctx, {
-    status: job.state,
-    platform: job.platform || entry?.platform,
-    cover: resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(job.input.url),
-    duration,
-  });
+  renderPlainHead(
+    container,
+    ctx,
+    resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(job.input.url),
+  );
 
   const body = container.createDiv({ cls: 'vs-detail-main' });
   body.createDiv({ text: job.title, cls: 'vs-detail-title' });
 
   const meta = body.createDiv({ cls: 'vs-meta-line' });
+  statusPill(meta, job.state, { label: statusMeta(job.state).label });
   const platformPill = meta.createSpan({ cls: 'vs-meta-pill' });
   platformPill.createSpan({
     text: jobSourceLabel({ platform: job.platform || entry?.platform, input: job.input }),
@@ -696,14 +670,7 @@ function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job) {
     });
   }
 
-  const markdown = sanitizeGeneratedMarkdownActiveResources(
-    [
-      result.summary ? tr(`## 总结\n\n${result.summary}`, `## Summary\n\n${result.summary}`) : '',
-      result.note ? tr(`## 笔记\n\n${result.note}`, `## Notes\n\n${result.note}`) : '',
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
-  );
+  const markdown = notePreviewMarkdown(ctx.plugin.jobService.previewText(job));
 
   const markdownEl = body.createDiv({ cls: 'vs-markdown' });
   if (!markdown) {
@@ -718,7 +685,7 @@ function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job) {
   }
   void MarkdownRenderer.render(
     ctx.plugin.app,
-    markdown.slice(0, 6000),
+    markdown,
     markdownEl,
     job.notePath || '',
     panelComponent(ctx),
@@ -729,17 +696,13 @@ function renderRecordDetail(container: HTMLElement, ctx: ViewContext, record: Pr
   const entry = ctx.plugin.noteIndex.getAll().find((item) => item.basename === record.file);
   if (entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
   if (!entry?.cover && record.url) ctx.plugin.noteIndex.ensureCoverForUrl(record.url);
-  renderBanner(container, ctx, {
-    status: record.result,
-    platform: record.platform || entry?.platform,
-    cover: entry?.cover || ctx.plugin.noteIndex.coverForUrl(record.url),
-    duration: entry?.duration,
-  });
+  renderPlainHead(container, ctx, entry?.cover || ctx.plugin.noteIndex.coverForUrl(record.url));
 
   const body = container.createDiv({ cls: 'vs-detail-main' });
   body.createDiv({ text: record.file, cls: 'vs-detail-title' });
 
   const meta = body.createDiv({ cls: 'vs-meta-line' });
+  statusPill(meta, record.result, { label: statusMeta(record.result).label });
   if (record.platform || entry?.platform) {
     const pill = meta.createSpan({ cls: 'vs-meta-pill' });
     pill.createSpan({

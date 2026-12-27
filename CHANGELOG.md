@@ -9,8 +9,9 @@ All notable changes to this project are documented here.
 - Fixed: agy could not watch videos over about 50 MB; it now gets a small copy.
 - Fixed: Bilibili videos that failed to download with error 567.
 - Options in the side panel are tidier: every control sits on the same right edge, and the transcript, file name and episode range are folded into one row that says what is filled in.
-- A result opens with its video on top and two pages below: the points and the transcript. Press a point or a line to play from there; both follow the video. Copying data, study cards and the run's log are in the ··· menu, and the evidence and attention scores are gone. A result not yet written to a note also shows its text.
+- A result opens with its video on top and two pages below: the points and the transcript. Press a point or a line to play from there; both follow the video. Copying data, study cards and the run's log are in the ··· menu, and the evidence and attention scores are gone. A result not yet written to a note also shows its text, drawn the way the note will look.
 - An open video keeps playing while other jobs and notes change.
+- Fixed: opening a result from a Bilibili video no longer starts playing it.
 - The Library no longer marks finished notes; only failed, pending and running ones carry a status.
 - Fixed: themes that outline every button no longer draw rings around tabs, icons, filters, status labels and the Options row.
 

@@ -82,3 +82,16 @@ test('only doubtful points are marked, and a missing transcript is not held agai
   const bare = pointsInOrder(result({ video_segments: [] }));
   assert.ok(bare.every((item) => item.sourced));
 });
+
+test('a failed job has the same bar as a result, and no empty box where a cover would be', () => {
+  const detail = source('views/panels/DetailPanel.ts');
+  assert.doesNotMatch(detail + source('styles.css'), /vs-banner/);
+  assert.match(detail, /if \(!cover\) return;/);
+});
+
+test('the Bilibili player waits for the person before it plays', () => {
+  assert.match(
+    source('views/panels/ReaderPanel.ts'),
+    /loadAt\(startAt \?\? 0, startAt !== undefined\)/,
+  );
+});
