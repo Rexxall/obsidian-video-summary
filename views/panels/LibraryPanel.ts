@@ -342,25 +342,27 @@ function renderRow(
     body.click();
   });
 
-  // 状态胶囊即筛选：点一下就把列表收敛到同状态
-  const statePill = statusPill(row, displayStatus, {
-    onClick: async () => {
-      ctx.state.libraryFilter = filterStatus;
-      ctx.plugin.settings.statusFilterValue = filterStatus;
-      await ctx.plugin.saveSettings();
-      resetLibraryPaging();
-      ctx.renderPanels();
-    },
-    title:
-      entry.status === 'running'
-        ? tr('只看进行中或已中断', 'Only running or interrupted', '実行中・中断のみ')
-        : tr(
-            `只看${displayStatus === 'success' ? '已完成' : displayStatus === 'error' ? '失败' : '待处理'}`,
-            `Only ${displayStatus === 'success' ? 'done' : displayStatus === 'error' ? 'failed' : 'pending'}`,
-            `${displayStatus === 'success' ? '完了' : displayStatus === 'error' ? '失敗' : '未処理'}のみ`,
-          ),
-  });
-  statePill.addClass('vs-row-status');
+  // 状态胶囊即筛选：点一下就把列表收敛到同状态。已完成是常态，不标。
+  if (displayStatus !== 'success') {
+    const statePill = statusPill(row, displayStatus, {
+      onClick: async () => {
+        ctx.state.libraryFilter = filterStatus;
+        ctx.plugin.settings.statusFilterValue = filterStatus;
+        await ctx.plugin.saveSettings();
+        resetLibraryPaging();
+        ctx.renderPanels();
+      },
+      title:
+        entry.status === 'running'
+          ? tr('只看进行中或已中断', 'Only running or interrupted', '実行中・中断のみ')
+          : tr(
+              `只看${displayStatus === 'error' ? '失败' : '待处理'}`,
+              `Only ${displayStatus === 'error' ? 'failed' : 'pending'}`,
+              `${displayStatus === 'error' ? '失敗' : '未処理'}のみ`,
+            ),
+    });
+    statePill.addClass('vs-row-status');
+  }
 
   const actions = row.createDiv({ cls: 'vs-row-actions' });
   const liveJob = liveJobForNote(ctx.plugin.jobs, entry.path);

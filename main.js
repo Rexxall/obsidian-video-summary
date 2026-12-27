@@ -21505,21 +21505,23 @@ function renderRow(listEl, ctx, entry, observer) {
     event.preventDefault();
     body.click();
   });
-  const statePill = statusPill(row, displayStatus, {
-    onClick: async () => {
-      ctx.state.libraryFilter = filterStatus;
-      ctx.plugin.settings.statusFilterValue = filterStatus;
-      await ctx.plugin.saveSettings();
-      resetLibraryPaging();
-      ctx.renderPanels();
-    },
-    title: entry.status === "running" ? tr("\u53EA\u770B\u8FDB\u884C\u4E2D\u6216\u5DF2\u4E2D\u65AD", "Only running or interrupted", "\u5B9F\u884C\u4E2D\u30FB\u4E2D\u65AD\u306E\u307F") : tr(
-      `\u53EA\u770B${displayStatus === "success" ? "\u5DF2\u5B8C\u6210" : displayStatus === "error" ? "\u5931\u8D25" : "\u5F85\u5904\u7406"}`,
-      `Only ${displayStatus === "success" ? "done" : displayStatus === "error" ? "failed" : "pending"}`,
-      `${displayStatus === "success" ? "\u5B8C\u4E86" : displayStatus === "error" ? "\u5931\u6557" : "\u672A\u51E6\u7406"}\u306E\u307F`
-    )
-  });
-  statePill.addClass("vs-row-status");
+  if (displayStatus !== "success") {
+    const statePill = statusPill(row, displayStatus, {
+      onClick: async () => {
+        ctx.state.libraryFilter = filterStatus;
+        ctx.plugin.settings.statusFilterValue = filterStatus;
+        await ctx.plugin.saveSettings();
+        resetLibraryPaging();
+        ctx.renderPanels();
+      },
+      title: entry.status === "running" ? tr("\u53EA\u770B\u8FDB\u884C\u4E2D\u6216\u5DF2\u4E2D\u65AD", "Only running or interrupted", "\u5B9F\u884C\u4E2D\u30FB\u4E2D\u65AD\u306E\u307F") : tr(
+        `\u53EA\u770B${displayStatus === "error" ? "\u5931\u8D25" : "\u5F85\u5904\u7406"}`,
+        `Only ${displayStatus === "error" ? "failed" : "pending"}`,
+        `${displayStatus === "error" ? "\u5931\u6557" : "\u672A\u51E6\u7406"}\u306E\u307F`
+      )
+    });
+    statePill.addClass("vs-row-status");
+  }
   const actions = row.createDiv({ cls: "vs-row-actions" });
   const liveJob = liveJobForNote(ctx.plugin.jobs, entry.path);
   if (displayStatus === "queued" || displayStatus === "running") {

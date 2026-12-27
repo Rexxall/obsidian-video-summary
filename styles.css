@@ -6690,6 +6690,39 @@ body.vs-notebook-style
   background: none;
   box-shadow: none;
 }
+/* The Library filters, the next step under a failed row and the status in Settings are text too. */
+:is(.video-summary-view, .vs-modal, .vs-settings)
+  :is(button.vs-filter-chip, .vs-next-step button.vs-text-btn, button.vs-settings-pill):not(
+    .clickable-icon,
+    :focus-visible
+  ) {
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+:is(.video-summary-view, .vs-modal) button.vs-filter-chip.is-active:not(.clickable-icon) {
+  box-shadow: inset 0 -2px 0 var(--vs-accent);
+}
+/* Selected tabs and the filled button keep their fill and lose the edge. */
+:is(.video-summary-view, .vs-modal, .vs-settings)
+  button:is(.vs-seg-item.is-active, .vs-primary-btn, .is-primary):not(
+    .clickable-icon,
+    :focus-visible
+  ) {
+  border: none;
+  box-shadow: none;
+}
+:is(.video-summary-view, .vs-modal, .vs-settings)
+  button.vs-seg-item.is-active:not(.clickable-icon, :focus-visible) {
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.14);
+}
+/* A status is a tinted pill whether or not it can be clicked. */
+:is(.video-summary-view, .vs-modal)
+  button.vs-pill.is-clickable:not(.clickable-icon, :focus-visible) {
+  border: none;
+  box-shadow: none;
+}
 /* Segments, icon buttons and the Options rows have their own shape: a theme that outlines every
    button must not draw a ring around each of them. The keyboard focus ring stays. */
 :is(.video-summary-view, .vs-modal, .vs-settings)
