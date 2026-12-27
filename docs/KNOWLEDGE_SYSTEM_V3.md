@@ -57,6 +57,11 @@ note's artifact by the note path the artifact records (older notes that still ca
 `video_artifact_id` keep working). The transcript is a folded `> [!quote]-` callout at the
 end of the note body, not a property.
 
+Which note each captured video went into is kept in `<plugin-dir>/data/captured-notes.json`, by
+source hash, and follows renames and deletions. Without it (lost data, another device) a capture
+finds the note by the `video_source_hash` older notes carry, then by the note that owns the
+video's artifact, then by the `link` or `local_file` of a note with `video_summary: true`.
+
 Learning attempts, mastery, and review schedules are user-owned state stored separately in:
 
 ```text

@@ -140,6 +140,12 @@ import {
   CaptureNoteDraft,
   protocolCaptureAction,
 } from './core/CaptureInbox';
+import {
+  CapturedNotes,
+  isCaptureTarget,
+  statedIdentities,
+  stillCaptured,
+} from './core/CapturedNotes';
 import { normalizeVideoSummaryBaseFolder, upsertVideoSummaryBase } from './core/BasesGenerator';
 import { restoreReprocessPayload } from './core/ReproducibilityManifest';
 import { ReproducibilityStore } from './core/ReproducibilityStore';
@@ -258,7 +264,7 @@ export default class VideoSummaryPlugin extends Plugin {
   courseStore: CourseStore;
   captureInbox: CaptureInbox;
   private readonly captureLocks = new Map<string, Promise<CaptureInboxRepositoryResult>>();
-  private readonly capturedEntries = new Map<string, CaptureInboxEntry>();
+  private capturedNotes: CapturedNotes;
   private readonly captureProcessingLocks = new Map<string, Promise<void>>();
 
   // history.json 延迟写入
@@ -352,6 +358,10 @@ export default class VideoSummaryPlugin extends Plugin {
     this.courseStore = new CourseStore(
       this.app.vault.adapter,
       `${pluginDir}/data/course-manifests`,
+    );
+    this.capturedNotes = new CapturedNotes(
+      this.app.vault.adapter,
+      `${pluginDir}/data/captured-notes.json`,
     );
     this.captureInbox = new CaptureInbox({
       putIfAbsent: (sourceHash, draft) => this.putCaptureIfAbsent(sourceHash, draft),
@@ -3105,21 +3115,32 @@ export default class VideoSummaryPlugin extends Plugin {
     const active = this.captureLocks.get(sourceHash);
     if (active) return active;
     const operation = (async () => {
-      const remembered = this.capturedEntries.get(sourceHash);
+      const identity = draft.source.identity;
+      const remember = (file: TFile) =>
+        this.capturedNotes.set(sourceHash, {
+          path: file.path,
+          identity,
+          created: file.stat?.ctime,
+        });
+      const remembered = await this.capturedNotes.get(sourceHash);
       if (remembered) {
-        const rememberedFile = this.app.vault.getAbstractFileByPath(remembered.path);
+        const file = this.app.vault.getAbstractFileByPath(remembered.path);
         if (
-          rememberedFile instanceof TFile &&
-          (await this.noteIsAbout(rememberedFile, draft.source.identity))
+          file instanceof TFile &&
+          stillCaptured(remembered, await this.readStatedIdentities(file), file.stat?.ctime)
         ) {
-          return { created: false, entry: { ...remembered } };
+          return {
+            created: false,
+            entry: { path: file.path, source_hash: sourceHash, source_identity: identity },
+          };
         }
-        this.capturedEntries.delete(sourceHash);
+        await this.capturedNotes.forget(sourceHash);
       }
 
-      const existing = await this.findCapturedEntry(sourceHash, draft.source.identity);
+      const existing = await this.findCapturedEntry(sourceHash, identity);
       if (existing) {
-        this.capturedEntries.set(sourceHash, existing);
+        const file = this.app.vault.getAbstractFileByPath(existing.path);
+        if (file instanceof TFile) await remember(file);
         return { created: false, entry: existing };
       }
 
@@ -3135,10 +3156,10 @@ export default class VideoSummaryPlugin extends Plugin {
       const entry: CaptureInboxEntry = {
         path: file.path,
         source_hash: sourceHash,
-        source_identity: draft.source.identity,
+        source_identity: identity,
         status: String(draft.properties.video_summary_status || ''),
       };
-      this.capturedEntries.set(sourceHash, entry);
+      await remember(file);
       return { created: true, entry };
     })();
     this.captureLocks.set(sourceHash, operation);
@@ -3155,35 +3176,36 @@ export default class VideoSummaryPlugin extends Plugin {
    */
   private async readNoteSourceIdentity(file: TFile): Promise<string> {
     const content = await this.app.vault.cachedRead(file);
-    const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    let frontmatter: unknown;
-    try {
-      frontmatter = block ? parseYaml(block[1] ?? '') : undefined;
-    } catch {
-      frontmatter = undefined;
-    }
-    const source = noteSourceFrom(
-      frontmatter && typeof frontmatter === 'object'
-        ? (frontmatter as Record<string, unknown>)
-        : undefined,
-      bodyVideoUrl(content),
-    );
+    const source = noteSourceFrom(parsedProperties(content), bodyVideoUrl(content));
     return source ? canonicalSourceIdentity(source) : '';
+  }
+
+  private async readStatedIdentities(file: TFile): Promise<Set<string>> {
+    const content = await this.app.vault.cachedRead(file);
+    return statedIdentities(captureProperties(content), bodyVideoUrl(content));
   }
 
   /** Whether a note is about the source with this identity (a note giving no video is). */
   private async noteIsAbout(file: TFile, sourceIdentity: string): Promise<boolean> {
     if (!sourceIdentity) return true;
-    const identity = await this.readNoteSourceIdentity(file);
-    return !identity || identity === sourceIdentity;
+    const stated = await this.readStatedIdentities(file);
+    return stated.size === 0 || stated.has(sourceIdentity);
   }
 
+  /**
+   * The note a video is already in, when the plugin's own data does not say: a note from an older
+   * version by its video_source_hash, then the owner of a stored record, then a video note by its
+   * link (new notes on another device, or after the plugin's data was lost).
+   */
   private async findCapturedEntry(
     sourceHash: string,
     sourceIdentity: string,
   ): Promise<CaptureInboxEntry | undefined> {
+    const linked: TFile[] = [];
     for (const file of this.app.vault.getMarkdownFiles()) {
       const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      let properties: Record<string, unknown> | undefined = frontmatter;
+      let bodyUrl: string | undefined;
       let storedHash = String(frontmatter?.video_source_hash || '').trim();
       let storedIdentity = String(frontmatter?.video_source_identity || '').trim();
       let storedStatus = String(frontmatter?.video_summary_status || '').trim();
@@ -3194,10 +3216,19 @@ export default class VideoSummaryPlugin extends Plugin {
         storedHash = frontmatterScalarValue(content, 'video_source_hash');
         storedIdentity ||= frontmatterScalarValue(content, 'video_source_identity');
         storedStatus ||= frontmatterScalarValue(content, 'video_summary_status');
+        properties = /^video_summary:/m.test(content) ? captureProperties(content) : undefined;
+        bodyUrl = properties && bodyVideoUrl(content);
       }
       // A copied note keeps the capture properties; it counts only while it is still about this
       // source (its link may have been changed to another video).
-      if (storedHash !== sourceHash || !(await this.noteIsAbout(file, sourceIdentity))) continue;
+      if (storedHash !== sourceHash || !(await this.noteIsAbout(file, sourceIdentity))) {
+        if (
+          isCaptureTarget(properties) &&
+          statedIdentities(properties, bodyUrl).has(sourceIdentity)
+        )
+          linked.push(file);
+        continue;
+      }
       return {
         path: file.path,
         source_hash: sourceHash,
@@ -3211,13 +3242,20 @@ export default class VideoSummaryPlugin extends Plugin {
       .filter((item) => item.source.source_hash === sourceHash)
       .map((item) => this.noteRecords.noteFor(item.artifact_id))
       .find((path): path is string => !!path);
-    return ownerPath
-      ? {
-          path: ownerPath,
-          source_hash: sourceHash,
-          source_identity: sourceIdentity,
-          status: 'success',
-        }
+    if (ownerPath) {
+      return {
+        path: ownerPath,
+        source_hash: sourceHash,
+        source_identity: sourceIdentity,
+        status: 'success',
+      };
+    }
+    // Several notes of one video (a re-run copy): the first one made.
+    const first = linked.sort(
+      (a, b) => (a.stat?.ctime ?? 0) - (b.stat?.ctime ?? 0) || a.path.localeCompare(b.path),
+    )[0];
+    return first
+      ? { path: first.path, source_hash: sourceHash, source_identity: sourceIdentity }
       : undefined;
   }
 
@@ -3259,10 +3297,12 @@ export default class VideoSummaryPlugin extends Plugin {
 
   private async handleVideoNoteRenamed(file: TFile, oldPath: string): Promise<void> {
     if (oldPath === file.path) return;
+    await this.capturedNotes.follow(oldPath, file.path);
     await this.relinkPersistedNotePath(oldPath, file.path, file.stat?.ctime);
   }
 
   private async handleVideoNoteDeleted(path: string, created?: number): Promise<void> {
+    await this.capturedNotes.follow(path);
     await this.relinkPersistedNotePath(path, undefined, created);
   }
 
@@ -3353,12 +3393,6 @@ export default class VideoSummaryPlugin extends Plugin {
         await syncCourseIndexAtomic(this.app.vault, this.courseStore, saved.course_id, false);
       }
     }
-
-    for (const [sourceHash, entry] of this.capturedEntries) {
-      if (entry.path !== oldPath) continue;
-      if (newPath) this.capturedEntries.set(sourceHash, { ...entry, path: newPath });
-      else this.capturedEntries.delete(sourceHash);
-    }
   }
 
   private async ensureVaultFolder(folder: string): Promise<void> {
@@ -3436,7 +3470,6 @@ export default class VideoSummaryPlugin extends Plugin {
           (params.folder || '').trim() ||
           normalizeVideoSummaryBaseFolder(this.settings.outputFolder) ||
           undefined,
-        captured_at: (params.captured_at || '').trim() || undefined,
       });
       const file = this.app.vault.getAbstractFileByPath(result.entry.path);
       if (!(file instanceof TFile)) {
@@ -6293,6 +6326,29 @@ function isSupportedProtocolVideoUrl(value: string): boolean {
 
 function isSupportedLocalMediaPath(value: string): boolean {
   return /\.(?:mp4|m4v|mov|mkv|webm|avi|mp3|m4a|wav|flac|aac|ogg|opus)$/i.test(value.trim());
+}
+
+/** A note's properties read from its text; undefined when it has none or they are not valid YAML. */
+function parsedProperties(content: string): Record<string, unknown> | undefined {
+  const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1];
+  try {
+    const parsed: unknown = block ? parseYaml(block) : undefined;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The properties that say what a note captured, also from a block whose YAML does not parse. */
+function captureProperties(content: string): Record<string, unknown> {
+  const parsed = parsedProperties(content);
+  if (parsed) return parsed;
+  const read: Record<string, unknown> = {};
+  for (const key of ['video_summary', 'source_type', 'link', 'local_file']) {
+    const value = frontmatterScalarValue(content, key);
+    if (value && value !== 'null') read[key] = value;
+  }
+  return read;
 }
 
 function frontmatterScalarValue(content: string, key: string): string {

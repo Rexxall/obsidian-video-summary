@@ -20,6 +20,12 @@ void test('a re-run copy does not keep a question it will have no answer for', (
     video_question: 'Why compost?',
     question: 'mine',
     video_artifact_id: 'a1',
+    // From a note an older version captured.
+    video_source_identity: 'youtube:x',
+    video_source_hash: 'h',
+    video_expected_artifact_id: 'vka-h',
+    video_capture_action: 'capture-only',
+    video_captured_at: '2026-07-29T10:00:00.000Z',
     link: 'https://youtu.be/x',
   };
   rerunCopyFrontmatter(fm, '> [!question] My question: Why compost?\n> **Answer:** Clay.');

@@ -44,7 +44,7 @@ For a note command, open the exact file first, for example `obsidian open path="
 
 A capture-only link opens the new or existing note. Supply an encoded `url` (alias `link`) or `local_file` (alias `localFile`). For example, `obsidian://video-summary?url=https%3A%2F%2Fexample.org%2Ftalk&title=Workshop&folder=Clips` saves a source without dispatching it.
 
-Optional parameters are `title`, vault-relative `folder`, `captured_at` and `transcript`. With matching URL and transcript, page metadata can include `author`, `duration`, `cover` and `frames` (a JSON array of validated storyboard frames). Use `process=1` for immediate processing of a supported video URL. Obsidian reserves `action` for the handler name. The optional `mode` is `summary`, `transcript-only` or `info-only`. Generic URLs and local media paths can be captured. For backend processing of a recording, stage the authorized file in the backend’s `uploads/` and supply its filename in a note.
+Optional parameters are `title`, vault-relative `folder` and `transcript`. With matching URL and transcript, page metadata can include `author`, `duration`, `cover` and `frames` (a JSON array of validated storyboard frames). Use `process=1` for immediate processing of a supported video URL. Obsidian reserves `action` for the handler name. The optional `mode` is `summary`, `transcript-only` or `info-only`. Generic URLs and local media paths can be captured. For backend processing of a recording, stage the authorized file in the backend’s `uploads/` and supply its filename in a note.
 
 ## Files and formats
 

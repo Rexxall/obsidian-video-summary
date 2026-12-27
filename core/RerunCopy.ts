@@ -6,6 +6,12 @@ export const COPY_DROPS = [
   'video_course_item_id',
   'video_course_position',
   'video_review_due',
+  // Notes made by older versions carry these; which note holds a video is the plugin's to keep.
+  'video_source_identity',
+  'video_source_hash',
+  'video_expected_artifact_id',
+  'video_capture_action',
+  'video_captured_at',
 ];
 
 /** The answer block the plugin writes at the top of a note for a question brought to the video. */

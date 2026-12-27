@@ -5575,7 +5575,13 @@ var COPY_DROPS = [
   "video_course_ids",
   "video_course_item_id",
   "video_course_position",
-  "video_review_due"
+  "video_review_due",
+  // Notes made by older versions carry these; which note holds a video is the plugin's to keep.
+  "video_source_identity",
+  "video_source_hash",
+  "video_expected_artifact_id",
+  "video_capture_action",
+  "video_captured_at"
 ];
 var PLUGIN_QUESTION_BLOCK = /^> \[!question\] (?:我的问题：|My question: |私の問い：)/m;
 function hasPluginQuestionBlock(body) {
@@ -33803,7 +33809,6 @@ var CaptureInbox = class {
 };
 async function createCaptureNoteDraft(input) {
   validateAction(input.action);
-  const capturedAt = normalizeIso3(input.captured_at);
   const source = await canonicalizeCaptureSource(input);
   const title2 = normalizeTitle(input.title, source);
   const status = "inbox";
@@ -33814,13 +33819,6 @@ async function createCaptureNoteDraft(input) {
     video_review_due: null,
     video_title: title2,
     video_platform: source.platform,
-    video_source_identity: source.identity,
-    video_source_hash: source.source_hash,
-    // A predicted id is useful for queue hand-off. The real record id is kept by the
-    // plugin (NoteArtifactLinks), not in the note.
-    video_expected_artifact_id: source.artifact_id,
-    video_capture_action: input.action,
-    video_captured_at: capturedAt,
     link: source.canonical_url || "",
     local_file: source.local_file || null,
     tags: ["video-summary/inbox"]
@@ -33970,12 +33968,6 @@ function normalizeLocalPath3(value) {
 function isAbsolutePath(value) {
   return value.startsWith("/") || /^[A-Za-z]:\//.test(value);
 }
-function normalizeIso3(value) {
-  if (!value) return (/* @__PURE__ */ new Date()).toISOString();
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) throw new CaptureInboxError("captured_at \u5FC5\u987B\u662F\u6709\u6548\u65E5\u671F");
-  return new Date(timestamp).toISOString();
-}
 function validateAction(value) {
   if (value !== "capture-only" && value !== "capture-and-process") {
     throw new CaptureInboxError(`\u4E0D\u652F\u6301\u7684 action: ${String(value)}`);
@@ -33999,8 +33991,109 @@ function protocolCaptureAction(params) {
   return wants(params.process) || wants(params.action) ? "capture-and-process" : "capture-only";
 }
 
+// core/CapturedNotes.ts
+var CapturedNotes = class {
+  constructor(adapter, path) {
+    this.adapter = adapter;
+    this.path = path;
+    this.notes = /* @__PURE__ */ new Map();
+    this.loading = null;
+    this.writing = Promise.resolve();
+    /** The file could be neither read nor set aside: leave it as it is. */
+    this.writeBlocked = false;
+  }
+  /** Read on first use, not at start-up. */
+  ready() {
+    return this.loading ?? (this.loading = this.load());
+  }
+  async load() {
+    const read = await readJsonGuarded(this.adapter, this.path);
+    if (read.state === "unreadable") this.writeBlocked = !read.backup;
+    if (read.state !== "ok") return;
+    const stored = read.value?.notes;
+    if (!stored || typeof stored !== "object") return;
+    for (const [hash2, note] of Object.entries(stored)) {
+      if (typeof note?.path !== "string" || typeof note.identity !== "string") continue;
+      this.notes.set(hash2, {
+        path: note.path,
+        identity: note.identity,
+        created: typeof note.created === "number" ? note.created : void 0
+      });
+    }
+  }
+  async get(hash2) {
+    await this.ready();
+    return this.notes.get(hash2);
+  }
+  async set(hash2, note) {
+    await this.ready();
+    const known = this.notes.get(hash2);
+    if (known?.path === note.path && known.identity === note.identity && known.created === note.created)
+      return;
+    this.notes.set(hash2, { ...note });
+    await this.save();
+  }
+  async forget(hash2) {
+    await this.ready();
+    if (this.notes.delete(hash2)) await this.save();
+  }
+  /** A note was renamed or moved (`newPath`) or deleted (no `newPath`). */
+  async follow(oldPath, newPath) {
+    await this.ready();
+    let changed = false;
+    for (const [hash2, note] of this.notes) {
+      if (note.path !== oldPath) continue;
+      if (newPath) this.notes.set(hash2, { ...note, path: newPath });
+      else this.notes.delete(hash2);
+      changed = true;
+    }
+    if (changed) await this.save();
+  }
+  /** A failed save is not a failed capture: the note's link still finds it. */
+  save() {
+    this.writing = this.writing.then(async () => {
+      if (this.writeBlocked) return;
+      try {
+        const folder = this.path.slice(0, this.path.lastIndexOf("/"));
+        if (folder && !await this.adapter.exists(folder)) await this.adapter.mkdir(folder);
+        const file = { version: 1, notes: Object.fromEntries(this.notes) };
+        await writeJsonChecked(this.adapter, this.path, JSON.stringify(file));
+      } catch (error) {
+        console.warn("[Video Summary] \u6536\u5F55\u8BB0\u5F55\u5199\u5165\u5931\u8D25", error);
+      }
+    });
+    return this.writing;
+  }
+};
+function statedIdentities(frontmatter, bodyUrl) {
+  const found = /* @__PURE__ */ new Set();
+  const add = (source) => {
+    try {
+      const identity = canonicalSourceIdentity(source);
+      if (identity) found.add(identity);
+    } catch {
+    }
+  };
+  add(noteSourceFrom(frontmatter, bodyUrl));
+  const link = frontmatter?.link;
+  if (typeof link === "string" && /^https?:\/\//i.test(link.trim())) add({ url: link.trim() });
+  const local = frontmatter?.local_file;
+  if (typeof local === "string" && local.trim()) add({ local_file: local.trim() });
+  return found;
+}
+function stillCaptured(note, stated, created) {
+  if (stated.size > 0) return stated.has(note.identity);
+  return note.created !== void 0 && note.created === created;
+}
+function isCaptureTarget(frontmatter) {
+  const marked = frontmatter?.video_summary;
+  if (marked !== true && marked !== "true") return false;
+  const type = frontmatter?.source_type;
+  return type === void 0 || type === null || type === "video";
+}
+
 // core/BasesGenerator.ts
-var VIDEO_SUMMARY_BASE_VERSION = 1;
+var VIDEO_SUMMARY_BASE_VERSION = 2;
 var VIDEO_SUMMARY_BASE_MARKER = "# video-summary-base: managed";
 function generateVideoSummaryBase(options = {}) {
   const body = buildBaseBody(options);
@@ -34118,8 +34211,6 @@ function buildBaseBody(options) {
     "    displayName: Title",
     "  video_platform:",
     "    displayName: Platform",
-    "  video_expected_artifact_id:",
-    "    displayName: Expected Artifact",
     "  link:",
     "    displayName: Source",
     "views:"
@@ -34891,7 +34982,6 @@ var VideoSummaryPlugin = class extends import_obsidian37.Plugin {
     /** Renames and deletes of notes are handled one at a time, in the order they happened. */
     this.noteEventQueue = Promise.resolve();
     this.captureLocks = /* @__PURE__ */ new Map();
-    this.capturedEntries = /* @__PURE__ */ new Map();
     this.captureProcessingLocks = /* @__PURE__ */ new Map();
     // history.json 延迟写入
     this.historySaveTimer = null;
@@ -34987,6 +35077,10 @@ var VideoSummaryPlugin = class extends import_obsidian37.Plugin {
     this.courseStore = new CourseStore(
       this.app.vault.adapter,
       `${pluginDir}/data/course-manifests`
+    );
+    this.capturedNotes = new CapturedNotes(
+      this.app.vault.adapter,
+      `${pluginDir}/data/captured-notes.json`
     );
     this.captureInbox = new CaptureInbox({
       putIfAbsent: (sourceHash, draft) => this.putCaptureIfAbsent(sourceHash, draft)
@@ -37245,17 +37339,27 @@ Suggestion: ${result.hint}`) : "";
     const active = this.captureLocks.get(sourceHash);
     if (active) return active;
     const operation = (async () => {
-      const remembered = this.capturedEntries.get(sourceHash);
+      const identity = draft.source.identity;
+      const remember = (file2) => this.capturedNotes.set(sourceHash, {
+        path: file2.path,
+        identity,
+        created: file2.stat?.ctime
+      });
+      const remembered = await this.capturedNotes.get(sourceHash);
       if (remembered) {
-        const rememberedFile = this.app.vault.getAbstractFileByPath(remembered.path);
-        if (rememberedFile instanceof import_obsidian37.TFile && await this.noteIsAbout(rememberedFile, draft.source.identity)) {
-          return { created: false, entry: { ...remembered } };
+        const file2 = this.app.vault.getAbstractFileByPath(remembered.path);
+        if (file2 instanceof import_obsidian37.TFile && stillCaptured(remembered, await this.readStatedIdentities(file2), file2.stat?.ctime)) {
+          return {
+            created: false,
+            entry: { path: file2.path, source_hash: sourceHash, source_identity: identity }
+          };
         }
-        this.capturedEntries.delete(sourceHash);
+        await this.capturedNotes.forget(sourceHash);
       }
-      const existing = await this.findCapturedEntry(sourceHash, draft.source.identity);
+      const existing = await this.findCapturedEntry(sourceHash, identity);
       if (existing) {
-        this.capturedEntries.set(sourceHash, existing);
+        const file2 = this.app.vault.getAbstractFileByPath(existing.path);
+        if (file2 instanceof import_obsidian37.TFile) await remember(file2);
         return { created: false, entry: existing };
       }
       const folder = draft.path.split("/").slice(0, -1).join("/");
@@ -37270,10 +37374,10 @@ Suggestion: ${result.hint}`) : "";
       const entry = {
         path: file.path,
         source_hash: sourceHash,
-        source_identity: draft.source.identity,
+        source_identity: identity,
         status: String(draft.properties.video_summary_status || "")
       };
-      this.capturedEntries.set(sourceHash, entry);
+      await remember(file);
       return { created: true, entry };
     })();
     this.captureLocks.set(sourceHash, operation);
@@ -37289,28 +37393,30 @@ Suggestion: ${result.hint}`) : "";
    */
   async readNoteSourceIdentity(file) {
     const content = await this.app.vault.cachedRead(file);
-    const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    let frontmatter;
-    try {
-      frontmatter = block ? (0, import_obsidian37.parseYaml)(block[1] ?? "") : void 0;
-    } catch {
-      frontmatter = void 0;
-    }
-    const source = noteSourceFrom(
-      frontmatter && typeof frontmatter === "object" ? frontmatter : void 0,
-      bodyVideoUrl(content)
-    );
+    const source = noteSourceFrom(parsedProperties(content), bodyVideoUrl(content));
     return source ? canonicalSourceIdentity(source) : "";
+  }
+  async readStatedIdentities(file) {
+    const content = await this.app.vault.cachedRead(file);
+    return statedIdentities(captureProperties(content), bodyVideoUrl(content));
   }
   /** Whether a note is about the source with this identity (a note giving no video is). */
   async noteIsAbout(file, sourceIdentity) {
     if (!sourceIdentity) return true;
-    const identity = await this.readNoteSourceIdentity(file);
-    return !identity || identity === sourceIdentity;
+    const stated = await this.readStatedIdentities(file);
+    return stated.size === 0 || stated.has(sourceIdentity);
   }
+  /**
+   * The note a video is already in, when the plugin's own data does not say: a note from an older
+   * version by its video_source_hash, then the owner of a stored record, then a video note by its
+   * link (new notes on another device, or after the plugin's data was lost).
+   */
   async findCapturedEntry(sourceHash, sourceIdentity) {
+    const linked = [];
     for (const file of this.app.vault.getMarkdownFiles()) {
       const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      let properties = frontmatter;
+      let bodyUrl;
       let storedHash = String(frontmatter?.video_source_hash || "").trim();
       let storedIdentity = String(frontmatter?.video_source_identity || "").trim();
       let storedStatus = String(frontmatter?.video_summary_status || "").trim();
@@ -37319,8 +37425,14 @@ Suggestion: ${result.hint}`) : "";
         storedHash = frontmatterScalarValue(content, "video_source_hash");
         storedIdentity || (storedIdentity = frontmatterScalarValue(content, "video_source_identity"));
         storedStatus || (storedStatus = frontmatterScalarValue(content, "video_summary_status"));
+        properties = /^video_summary:/m.test(content) ? captureProperties(content) : void 0;
+        bodyUrl = properties && bodyVideoUrl(content);
       }
-      if (storedHash !== sourceHash || !await this.noteIsAbout(file, sourceIdentity)) continue;
+      if (storedHash !== sourceHash || !await this.noteIsAbout(file, sourceIdentity)) {
+        if (isCaptureTarget(properties) && statedIdentities(properties, bodyUrl).has(sourceIdentity))
+          linked.push(file);
+        continue;
+      }
       return {
         path: file.path,
         source_hash: sourceHash,
@@ -37330,12 +37442,18 @@ Suggestion: ${result.hint}`) : "";
     }
     await this.noteLinks.ready;
     const ownerPath = (await this.artifactStore.list()).filter((item) => item.source.source_hash === sourceHash).map((item) => this.noteRecords.noteFor(item.artifact_id)).find((path) => !!path);
-    return ownerPath ? {
-      path: ownerPath,
-      source_hash: sourceHash,
-      source_identity: sourceIdentity,
-      status: "success"
-    } : void 0;
+    if (ownerPath) {
+      return {
+        path: ownerPath,
+        source_hash: sourceHash,
+        source_identity: sourceIdentity,
+        status: "success"
+      };
+    }
+    const first = linked.sort(
+      (a, b) => (a.stat?.ctime ?? 0) - (b.stat?.ctime ?? 0) || a.path.localeCompare(b.path)
+    )[0];
+    return first ? { path: first.path, source_hash: sourceHash, source_identity: sourceIdentity } : void 0;
   }
   /** Records saved before creation times were kept: stamp them with their note's, when certain. */
   async stampRecordCreation(artifacts) {
@@ -37370,9 +37488,11 @@ Suggestion: ${result.hint}`) : "";
   }
   async handleVideoNoteRenamed(file, oldPath) {
     if (oldPath === file.path) return;
+    await this.capturedNotes.follow(oldPath, file.path);
     await this.relinkPersistedNotePath(oldPath, file.path, file.stat?.ctime);
   }
   async handleVideoNoteDeleted(path, created) {
+    await this.capturedNotes.follow(path);
     await this.relinkPersistedNotePath(path, void 0, created);
   }
   /**
@@ -37441,11 +37561,6 @@ Suggestion: ${result.hint}`) : "";
         await syncCourseIndexAtomic(this.app.vault, this.courseStore, saved.course_id, false);
       }
     }
-    for (const [sourceHash, entry] of this.capturedEntries) {
-      if (entry.path !== oldPath) continue;
-      if (newPath) this.capturedEntries.set(sourceHash, { ...entry, path: newPath });
-      else this.capturedEntries.delete(sourceHash);
-    }
   }
   async ensureVaultFolder(folder) {
     const parts3 = folder.split("/").filter(Boolean);
@@ -37511,8 +37626,7 @@ Suggestion: ${result.hint}`) : "";
         action,
         // The extension's own folder first, else the output folder set here: "Video Inbox" only
         // when neither is set.
-        output_folder: (params.folder || "").trim() || normalizeVideoSummaryBaseFolder(this.settings.outputFolder) || void 0,
-        captured_at: (params.captured_at || "").trim() || void 0
+        output_folder: (params.folder || "").trim() || normalizeVideoSummaryBaseFolder(this.settings.outputFolder) || void 0
       });
       const file = this.app.vault.getAbstractFileByPath(result.entry.path);
       if (!(file instanceof import_obsidian37.TFile)) {
@@ -39755,6 +39869,25 @@ function isSupportedProtocolVideoUrl(value) {
 }
 function isSupportedLocalMediaPath(value) {
   return /\.(?:mp4|m4v|mov|mkv|webm|avi|mp3|m4a|wav|flac|aac|ogg|opus)$/i.test(value.trim());
+}
+function parsedProperties(content) {
+  const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1];
+  try {
+    const parsed = block ? (0, import_obsidian37.parseYaml)(block) : void 0;
+    return parsed && typeof parsed === "object" ? parsed : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function captureProperties(content) {
+  const parsed = parsedProperties(content);
+  if (parsed) return parsed;
+  const read = {};
+  for (const key of ["video_summary", "source_type", "link", "local_file"]) {
+    const value = frontmatterScalarValue(content, key);
+    if (value && value !== "null") read[key] = value;
+  }
+  return read;
 }
 function frontmatterScalarValue(content, key) {
   const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];

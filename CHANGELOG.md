@@ -13,6 +13,7 @@ All notable changes to this project are documented here.
 - An open video keeps playing while other jobs and notes change.
 - Fixed: opening a result from a Bilibili video no longer starts playing it.
 - The Library no longer marks finished notes; only failed, pending and running ones carry a status.
+- New notes no longer carry five properties only the plugin used (`video_source_identity`, `video_source_hash`, `video_expected_artifact_id`, `video_capture_action`, `video_captured_at`). The plugin keeps track of which note a video is in by itself, and falls back to the note's link. Notes you already have are not changed.
 - Fixed: themes that outline every button no longer draw rings around tabs, icons, filters, status labels and the Options row.
 
 ## 2.18.1

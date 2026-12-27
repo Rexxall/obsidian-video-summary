@@ -1,6 +1,6 @@
 import { stableHash } from './KnowledgeModel';
 
-export const VIDEO_SUMMARY_BASE_VERSION = 1;
+export const VIDEO_SUMMARY_BASE_VERSION = 2;
 export const VIDEO_SUMMARY_BASE_MARKER = '# video-summary-base: managed';
 
 export type BaseUpsertStrategy = 'preserve-user' | 'replace-managed' | 'force';
@@ -162,8 +162,6 @@ function buildBaseBody(options: VideoSummaryBaseOptions): string {
     '    displayName: Title',
     '  video_platform:',
     '    displayName: Platform',
-    '  video_expected_artifact_id:',
-    '    displayName: Expected Artifact',
     '  link:',
     '    displayName: Source',
     'views:',

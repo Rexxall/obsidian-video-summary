@@ -177,7 +177,7 @@ The plugin does not include client-side telemetry, analytics, advertising or a s
 
 **Clipboard.** It writes to the clipboard only when you press a copy action: a note's video link, a transcript quote, a job's error or raw result. It reads the clipboard only when you press **Paste from clipboard** in first-run setup, to take the connection code.
 
-**Local cache.** Processing results, evidence, learning progress and Bilibili cover addresses are kept as files under the plugin's `data/` folder (results and covers in `data/cache/`), not in `data.json` and not in the browser's local storage. **Clear all** in the cache settings removes cached results.
+**Local cache.** Processing results, evidence, learning progress, which note each captured video went into, and Bilibili cover addresses are kept as files under the plugin's `data/` folder (results and covers in `data/cache/`), not in `data.json` and not in the browser's local storage. **Clear all** in the cache settings removes cached results. If the list of captured videos is lost, or you open the vault on another device, capturing a video again still finds its note by the note's `link`.
 
 **Local port for the browser extension.** Off until you turn on **Receive in the background**. Then, on desktop, the plugin listens on `127.0.0.1` (port 27183 by default, changeable) so the browser extension can hand it a video without bringing Obsidian forward. It accepts a request only with the pairing code shown under **Settings → Video Summary → Advanced**, refuses requests from web pages, and does nothing but what an `obsidian://video-summary` link does. Turn it off there.
 

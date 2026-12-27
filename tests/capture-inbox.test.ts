@@ -12,8 +12,6 @@ import {
   protocolCaptureAction,
 } from '../core/CaptureInbox';
 
-const CAPTURED_AT = '2026-07-29T10:00:00.000Z';
-
 void test('equivalent URLs dedupe to existing and never create a second note', async () => {
   const repository = new MemoryCaptureRepository();
   const inbox = new CaptureInbox(repository);
@@ -21,13 +19,11 @@ void test('equivalent URLs dedupe to existing and never create a second note', a
     url: 'https://youtu.be/dQw4w9WgXcQ?t=42&utm_source=share',
     title: 'Canonical video',
     action: 'capture-only',
-    captured_at: CAPTURED_AT,
   });
   const duplicate = await inbox.capture({
     url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=share',
     title: 'Same source, different title',
     action: 'capture-and-process',
-    captured_at: CAPTURED_AT,
   });
 
   assert.equal(first.status, 'created');
@@ -50,26 +46,30 @@ void test('capture actions emit standard Properties and stay inbox until a real 
     title: 'Offline capture',
     action: 'capture-only',
     output_folder: 'Video Inbox',
-    captured_at: CAPTURED_AT,
   });
   const process = await createCaptureNoteDraft({
     url: 'https://offline.invalid/video/456',
     title: 'Process now',
     action: 'capture-and-process',
-    captured_at: CAPTURED_AT,
   });
   const frontmatter = parseFrontmatter(captured.content);
 
   assert.equal(captured.properties.video_summary_status, 'inbox');
   assert.equal(process.properties.video_summary_status, 'inbox');
-  assert.equal(process.properties.video_capture_action, 'capture-and-process');
   assert.equal(frontmatter.video_summary, true);
   assert.equal(frontmatter.source_type, 'video');
   assert.equal(frontmatter.video_summary_status, 'inbox');
   assert.equal(frontmatter.video_review_due, null);
   assert.equal('video_artifact_id' in frontmatter, false);
-  assert.match(String(frontmatter.video_expected_artifact_id), /^vka-[a-f0-9]{32}$/);
-  assert.equal(frontmatter.video_capture_action, 'capture-only');
+  // Only what a person can use: the plugin keeps its own bookkeeping out of the note.
+  for (const key of [
+    'video_source_identity',
+    'video_source_hash',
+    'video_expected_artifact_id',
+    'video_capture_action',
+    'video_captured_at',
+  ])
+    assert.equal(key in frontmatter, false, key);
   assert.match(String(frontmatter.link), /offline\.invalid\/video\/123\?a=1&b=2$/);
   assert.doesNotMatch(String(frontmatter.link), /utm_/);
   assert.match(captured.path, /^Video Inbox\//);
@@ -98,7 +98,6 @@ void test('canonicalization works offline for generic, Bilibili and local source
   const localDraft = await createCaptureNoteDraft({
     local_file: '/Users/example/Videos/lesson.mp4',
     action: 'capture-and-process',
-    captured_at: CAPTURED_AT,
   });
   assert.equal(localDraft.properties.local_file, '/Users/example/Videos/lesson.mp4');
   assert.equal(localDraft.properties.link, '');

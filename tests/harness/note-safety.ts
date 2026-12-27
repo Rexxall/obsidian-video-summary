@@ -9,6 +9,10 @@ export { Notice };
 export { BatchProcessingModal } from '../../BatchProcessingModal';
 export { JobService } from '../../core/JobService';
 export { JobStore } from '../../core/JobStore';
+export { ArtifactStore } from '../../core/ArtifactStore';
+export { CaptureInbox, createCaptureNoteDraft } from '../../core/CaptureInbox';
+export { CapturedNotes } from '../../core/CapturedNotes';
+export { NoteArtifactLinks } from '../../core/NoteArtifactLinks';
 export { NoteRecords } from '../../core/NoteRecords';
 export { default as VideoSummaryPlugin } from '../../main';
 export { VideoSummaryAPI } from '../../api/VideoSummaryAPI';
@@ -23,6 +27,7 @@ export function memoryVault() {
   const text: Record<string, string> = {};
   const files: Record<string, TFile> = {};
   const data = new Map<string, string>();
+  let created = 1000;
   let onRename: ((from: string, file: TFile) => void) | undefined;
   const adapter = {
     exists: async (path: string) => data.has(path),
@@ -60,6 +65,8 @@ export function memoryVault() {
       delete text[from];
       onRename?.(from, file);
     },
+    create: async (path: string, content: string) => add(path, content, ++created),
+    createFolder: async () => undefined,
     getAbstractFileByPath: (path: string) => files[path] ?? null,
     getFileByPath: (path: string) => files[path] ?? null,
     getMarkdownFiles: () => Object.values(files),
@@ -102,6 +109,10 @@ export function memoryVault() {
     data,
     text,
     add,
+    remove: (path: string) => {
+      delete files[path];
+      delete text[path];
+    },
     onRename: (listener: typeof onRename) => (onRename = listener),
   };
 }

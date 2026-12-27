@@ -12,7 +12,6 @@ export interface CaptureInboxInput {
   title?: string;
   action: CaptureInboxAction;
   output_folder?: string;
-  captured_at?: string;
 }
 
 export interface CanonicalCaptureSource {
@@ -97,13 +96,13 @@ export class CaptureInbox {
 
 export async function createCaptureNoteDraft(input: CaptureInboxInput): Promise<CaptureNoteDraft> {
   validateAction(input.action);
-  const capturedAt = normalizeIso(input.captured_at);
   const source = await canonicalizeCaptureSource(input);
   const title = normalizeTitle(input.title, source);
   // Capture succeeds before a backend job exists. JobService changes the
   // status only once a queued job really starts, so an offline backend cannot
   // leave this note permanently claiming it is processing.
   const status: CaptureStatus = 'inbox';
+  // Only what a person can use. Which note holds which video is kept in CapturedNotes.
   const properties: Record<string, CapturePropertyValue> = {
     video_summary: true,
     source_type: 'video',
@@ -111,13 +110,6 @@ export async function createCaptureNoteDraft(input: CaptureInboxInput): Promise<
     video_review_due: null,
     video_title: title,
     video_platform: source.platform,
-    video_source_identity: source.identity,
-    video_source_hash: source.source_hash,
-    // A predicted id is useful for queue hand-off. The real record id is kept by the
-    // plugin (NoteArtifactLinks), not in the note.
-    video_expected_artifact_id: source.artifact_id,
-    video_capture_action: input.action,
-    video_captured_at: capturedAt,
     link: source.canonical_url || '',
     local_file: source.local_file || null,
     tags: ['video-summary/inbox'],
@@ -321,13 +313,6 @@ function normalizeLocalPath(value: string): string {
 
 function isAbsolutePath(value: string): boolean {
   return value.startsWith('/') || /^[A-Za-z]:\//.test(value);
-}
-
-function normalizeIso(value: string | undefined): string {
-  if (!value) return new Date().toISOString();
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) throw new CaptureInboxError('captured_at 必须是有效日期');
-  return new Date(timestamp).toISOString();
 }
 
 function validateAction(value: CaptureInboxAction): void {
