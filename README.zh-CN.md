@@ -1,26 +1,37 @@
 <p align="right"><a href="README.md">English</a> · <a href="README.ja.md">日本語</a></p>
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.png">
-  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Video Summary：贴一个视频链接，拿到一篇写好的笔记。一条胶片，画框里印着一篇写好的总结笔记。">
+  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Video Summary：贴一个视频链接，拿到一篇写好的笔记。一条胶片，画框里印着一篇真实总结笔记的开头。">
 </picture>
+</p>
+
+<p align="center">把视频写成 Obsidian 库里的一篇笔记：先是总结，再是要点，点时间就回到视频里的那一刻。</p>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/video-summary"><b>在 Obsidian 里安装</b></a> · <a href="https://rexxall.github.io/video-summary/">看它怎么用</a></p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-zh-dark.svg">
-  <img src="assets/readme/demo-zh-light.svg" width="100%" alt="Video Summary 三步：在侧栏贴一个视频链接，旁边是开始按钮；写好的笔记最上面是总结；按说话人分开的一节。">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-zh-dark.png">
+  <img src="assets/readme/note-zh-light.png" width="100%" alt="一篇写好的笔记：标题和总结，下面是两款月球车的对比表和几条要点，每条都带视频里的时间链接。">
 </picture>
 
-## 两种用法，选一种
+<p align="center"><sub>真实笔记，截了其中两段。视频：<a href="https://www.youtube.com/watch?v=Zezt6EsG9WE">NASA 月球基地漫游车</a>，9 分 17 秒，公有领域。模型：Claude Code 的 Sonnet。用时：从文稿到笔记 63 秒。</sub></p>
 
-|            | **A. 不装后端**                           | **B. 装后端**                                                  |
-| ---------- | ----------------------------------------- | -------------------------------------------------------------- |
-| **能处理** | 有字幕的 YouTube 和 B 站视频；粘贴的文稿  | 另外还有没字幕的视频、本地音视频、抖音、TikTok、X、小红书      |
-| **要准备** | 一个总结模型                              | A 的全部，加 Docker Desktop 或 OrbStack                        |
-| **要多久** | 已有密钥约 5 分钟；现注册再加约 5–15 分钟 | Docker 已在运行、已有密钥约 10 分钟；什么都没有按 30–60 分钟算 |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-zh-dark.svg">
+  <img src="assets/readme/demo-zh-light.svg" width="100%" alt="Video Summary 三步：在侧栏贴一个视频链接，旁边是开始按钮；写好的笔记最上面是总结；一节要点，每条后面都带视频里的时间。">
+</picture>
+
+<p align="center"><sub>贴链接要 <a href="#b-装后端">装后端</a>。不装的话，在视频页按 ⌘⇧S。</sub></p>
+
+## 安装
+
+有字幕的 YouTube、B 站视频和粘贴的文稿，做完 A 就能用。没字幕的视频、本地音视频、抖音、TikTok、X、小红书，还要 [装后端](#b-装后端)。
 
 ### A. 不装后端
+
+要准备一个总结模型。已有密钥约 5 分钟；现注册再加约 5–15 分钟。
 
 1. 在“设置 → 第三方插件 → 浏览”里搜索 **Video Summary**，安装并启用。想先看成品，在命令面板运行“打开示例笔记”，不用先设置。
 2. 打开“设置 → Video Summary → 连接 → 模型”，选 **服务商**，在 **API 密钥** 里添一把密钥（存进 Obsidian 的钥匙串）。服务商的密钥按用量收费：我们实测 DeepSeek 8 次总结共约 0.4 元人民币（2026-10-29），Gemini 有免费额度。本机的模型不用密钥：在 **本机** 一组里选已登录的 Claude Code、Codex，或用 Antigravity（agy）跑 Gemini；选 Ollama、LM Studio 的，还要在 **模型** 里选或填一个已经下载好的模型。**轻量档** 保持打开。
@@ -32,6 +43,11 @@
 
 ### B. 装后端
 
+要准备 A 的全部，加 Docker Desktop 或 OrbStack。Docker 已在运行、已有密钥约 10 分钟；什么都没有按 30–60 分钟算。
+
+<details>
+<summary><b>后端安装步骤</b></summary>
+
 后端自己取字幕和音频、转写语音，还能读它 `uploads/` 文件夹里的文件。
 
 1. 照 A 的第 1、2 步做，用服务商的密钥。后端跑在 Docker 里，用不了本机的 Claude Code 和 Codex。
@@ -40,9 +56,11 @@
 4. macOS：在“连接 → 后端”里点 **安装并启动**，在弹出的终端窗口里按一次回车，下载约 550 MB 的后端镜像。之后的检查和试跑自动完成。Windows、Linux 用 [启动脚本](INSTALL.md#windows或者想用脚本安装)。
 5. 在侧栏贴一个链接，点 **开始**。
 
+</details>
+
 **需要** 桌面版 Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END --> 或更新。**费用** 插件和后端不要钱；模型由服务商收费。详细步骤见 [安装教程](INSTALL.md)。
 
-截图和动图是英文界面。Obsidian 设为中文时，插件界面也是中文。
+下面的功能截图是英文界面。Obsidian 设为中文时，插件界面也是中文。
 
 ## 其余内容
 

@@ -1,26 +1,37 @@
 <p align="right"><a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a></p>
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
-  <img src="assets/readme/hero-light.png" width="100%" alt="Video Summary: a film strip with a finished summary note printed in its frame.">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Video Summary: a film strip with the opening of a real summary note printed in its frame.">
 </picture>
+</p>
+
+<p align="center">Turns a video into an Obsidian note: the summary first, then the points, with links back to the video.</p>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/video-summary"><b>Install from Obsidian</b></a> · <a href="https://rexxall.github.io/video-summary/">See how it works</a></p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Video Summary: a video link pasted into the side panel next to Start; the summary at the top of the finished note; a section that gives one speaker's advice.">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-dark.png">
+  <img src="assets/readme/note-light.png" width="100%" alt="A finished note: the title and summary, then a table comparing two lunar vehicles and a list of points. Each entry links to its time in the video.">
 </picture>
 
-## Two ways to start
+<p align="center"><sub>Two parts of a real note. Video: <a href="https://www.youtube.com/watch?v=Zezt6EsG9WE">NASA, Moon Base rovers</a>, 9:17, public domain. Model: Claude Code with Sonnet. Transcript to note: 32 seconds.</sub></p>
 
-|              | **A. No backend**                                                      | **B. With the backend**                                                                   |
-| ------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| **Works on** | YouTube and Bilibili videos with captions, and transcripts you paste   | Also videos without captions, local audio and video, Douyin, TikTok, X, Xiaohongshu       |
-| **You need** | One summary model                                                      | A, plus Docker Desktop or OrbStack                                                        |
-| **Time**     | About 5 minutes with a key; signing up for one adds about 5–15 minutes | About 10 minutes with Docker running and a key; allow 30–60 minutes starting from nothing |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Video Summary: a video link pasted into the side panel next to Start; the summary at the top of the finished note; a list of points, each with its time in the video.">
+</picture>
+
+<p align="center"><sub>Pasting a link needs <a href="#b-with-the-backend">the backend</a>. Without it, press ⌘⇧S on the video page.</sub></p>
+
+## Install
+
+YouTube and Bilibili videos with captions, and transcripts you paste, need only path A. Videos without captions, local audio and video, Douyin, TikTok, X and Xiaohongshu also need [the backend](#b-with-the-backend).
 
 ### A. No backend
+
+You need one summary model. About 5 minutes with a key; signing up for one adds about 5–15 minutes.
 
 1. Install **Video Summary** from _Settings → Community plugins → Browse_ and enable it. To see a finished note before setting anything up, run **Open the example note** from the command palette.
 2. In _Settings → Video Summary → Connection → Model_, choose a **Provider** and add its **API key** (kept in Obsidian's Keychain). Provider keys are billed by usage: in our test DeepSeek charged about CNY 0.4 for eight summaries (2026-10-29), and Gemini has a free tier. A model on this computer needs no key: under **On this computer**, pick a signed-in Claude Code or Codex, or Antigravity (agy) for Gemini, or pick Ollama or LM Studio and choose or type a model you have downloaded under **Model**. Keep **Light tier** on.
@@ -32,6 +43,11 @@
 
 ### B. With the backend
 
+You need A plus Docker Desktop or OrbStack. About 10 minutes with Docker running and a key; allow 30–60 minutes starting from nothing.
+
+<details>
+<summary><b>Set up the backend</b></summary>
+
 The backend fetches subtitles and audio itself, transcribes speech and reads files in its `uploads/` folder.
 
 1. Do steps 1 and 2 of path A with a provider key. The backend runs in Docker and does not use Claude Code or Codex on this computer.
@@ -39,6 +55,8 @@ The backend fetches subtitles and audio itself, transcribes speech and reads fil
 3. Install [OrbStack](https://orbstack.dev) or [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it.
 4. On macOS, press **Install and start** under _Connection → Backend_, then press Return in the Terminal window that opens; it downloads the 550 MB backend image. The check and a trial run follow by themselves. On Windows and Linux, use the [start script](docs/INSTALL.en.md#with-the-start-script-windows-linux-or-by-choice).
 5. Paste a link into the side panel and press **Start**.
+
+</details>
 
 **Needs** Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END -->+ on desktop. **Costs** nothing for the plugin and the backend; the model provider bills you. Full guide: [English](docs/INSTALL.en.md) · [中文](INSTALL.md) · [日本語](docs/INSTALL.ja.md).
 

@@ -1,28 +1,37 @@
 <p align="right"><a href="README.md">English</a> · <a href="README.zh-CN.md">中文</a></p>
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-ja-dark.png">
-  <img src="assets/readme/hero-ja-light.png" width="100%" alt="Video Summary：動画のリンクを貼れば、ノートが仕上がる。フィルムのコマに、仕上がった要約ノートが写っている。">
+  <img src="assets/readme/hero-ja-light.png" width="100%" alt="Video Summary：動画のリンクを貼れば、ノートが仕上がる。フィルムのコマに、実際の要約ノートの冒頭が写っている。">
 </picture>
+</p>
+
+<p align="center">動画を Obsidian のノートにします。まず要約、続いて要点。時刻をクリックすると動画のその場面に戻れます。</p>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/video-summary"><b>Obsidian からインストール</b></a> · <a href="https://rexxall.github.io/video-summary/">使い方を見る</a></p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-ja-dark.svg">
-  <img src="assets/readme/demo-ja-light.svg" width="100%" alt="Video Summary の 3 ステップ：サイドパネルに動画のリンクを貼る。横に開始ボタン。仕上がったノートの冒頭に要約。話し手ごとに分かれた節。">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-ja-dark.png">
+  <img src="assets/readme/note-ja-light.png" width="100%" alt="仕上がったノート：タイトルと要約、その下に月面車 2 台の比較表と要点。それぞれに動画内の時刻リンクが付いている。">
 </picture>
 
-Obsidian が中国語以外の設定のとき、プラグインの画面は英語で表示されます。
+<p align="center"><sub>実際のノートの抜粋。動画：<a href="https://www.youtube.com/watch?v=Zezt6EsG9WE">NASA の月面基地ローバー</a>（9 分 17 秒、パブリックドメイン）。モデル：Claude Code の Sonnet。所要時間：文字起こしからノートまで 34 秒。</sub></p>
 
-## はじめかた：二つの道から選ぶ
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-ja-dark.svg">
+  <img src="assets/readme/demo-ja-light.svg" width="100%" alt="Video Summary の 3 ステップ：サイドパネルに動画のリンクを貼る。横に開始ボタン。仕上がったノートの冒頭に要約。要点の一節。それぞれに動画内の時刻が付く。">
+</picture>
 
-|                | **A. バックエンドなし**                                    | **B. バックエンドあり**                                                         |
-| -------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| **使えるもの** | 字幕のある YouTube・Bilibili の動画、貼り付けた文字起こし  | さらに字幕のない動画、手元の録音・録画、Douyin、TikTok、X、小紅書               |
-| **必要なもの** | 要約モデルが一つ                                           | A に加えて Docker Desktop か OrbStack                                           |
-| **かかる時間** | キーがあれば約 5 分。これから登録するならさらに約 5〜15 分 | Docker が動いていてキーもあれば約 10 分。何もない状態からなら 30〜60 分を見込む |
+<p align="center"><sub>リンクの貼り付けには <a href="#b-バックエンドあり">バックエンド</a> が必要です。ない場合は動画ページで ⌘⇧S を押します。</sub></p>
+
+## インストール
+
+字幕のある YouTube・Bilibili の動画と、貼り付けた文字起こしは、A だけで使えます。字幕のない動画、手元の録音・録画、Douyin、TikTok、X、小紅書には [バックエンド](#b-バックエンドあり) も必要です。
 
 ### A. バックエンドなし
+
+必要なものは要約モデル一つです。キーがあれば約 5 分。これから登録するならさらに約 5〜15 分かかります。
 
 1. **設定 → コミュニティプラグイン → 閲覧** で **Video Summary** を検索し、インストールして有効にします。先に仕上がりを見たいときは、コマンドパレットで **サンプルノートを開く** を実行します。設定は要りません。
 2. **Settings → Video Summary → Connection → Model**（接続 → モデル）で **Provider**（サービス）を選び、**API key** にキーを追加します（Obsidian のキーチェーンに保存されます）。サービスのキーは従量課金です。私たちの計測では DeepSeek で要約 8 本が約 0.4 人民元でした（2026-10-29）。Gemini には無料枠があります。この PC で動くモデルならキーは要りません。**On this computer**（この PC）の中からログイン済みの Claude Code か Codex、または Gemini を動かす Antigravity（agy）を選びます。Ollama か LM Studio を選んだときは、**Model**（モデル）でダウンロード済みのモデルを選ぶか、名前を入力します。**Light tier**（ライトティア）はオンのままにします。
@@ -34,6 +43,11 @@ Obsidian が中国語以外の設定のとき、プラグインの画面は英�
 
 ### B. バックエンドあり
 
+A に加えて Docker Desktop か OrbStack が必要です。Docker が動いていてキーもあれば約 10 分。何もない状態からなら 30〜60 分を見込んでください。
+
+<details>
+<summary><b>バックエンドの導入手順</b></summary>
+
 バックエンドが字幕や音声を自分で取りに行き、音声を文字に起こし、`uploads/` フォルダーのファイルも読みます。
 
 1. A の 1・2 をサービスのキーで済ませます。バックエンドは Docker の中で動くので、この PC の Claude Code や Codex は使えません。
@@ -42,7 +56,11 @@ Obsidian が中国語以外の設定のとき、プラグインの画面は英�
 4. macOS では **Connection → Backend**（接続 → バックエンド）の **Install and start** を押し、開いたターミナルで Return を一度押すと、約 550 MB のバックエンドをダウンロードします。チェックと試運転は自動で進みます。Windows と Linux は[起動スクリプト](docs/INSTALL.ja.md)を使います。
 5. サイドパネルにリンクを貼り、**開始** を押します。
 
-デスクトップ版 Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END --> 以降が必要です。詳しくは[インストールガイド](docs/INSTALL.ja.md)。
+</details>
+
+デスクトップ版 Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END --> 以降が必要です。プラグインとバックエンドは無料で、モデルの料金は提供元から請求されます。詳しくは[インストールガイド](docs/INSTALL.ja.md)。
+
+Obsidian を日本語にすると、サイドパネルは日本語、設定画面は英語で表示されます。
 
 ## 主な機能
 
