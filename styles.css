@@ -3048,6 +3048,12 @@ body {
   color: var(--vs-ink);
   text-align: left;
 }
+.video-summary-view .vs-reader-transcript.is-untimed button.vs-reader-segment {
+  grid-template-columns: minmax(0, 1fr) 20px;
+}
+.video-summary-view .vs-reader-transcript.is-untimed .vs-reader-time {
+  display: none;
+}
 .video-summary-view .vs-reader-transcript button.vs-reader-segment:hover {
   background: var(--vs-hover);
 }

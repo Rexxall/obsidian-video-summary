@@ -21842,6 +21842,10 @@ function renderTranscriptPage(container, ctx, job, player) {
   }
   if (player.hint) reader.createDiv({ text: player.hint, cls: "vs-hint" });
   const list2 = reader.createDiv({ cls: "vs-reader-transcript" });
+  list2.toggleClass(
+    "is-untimed",
+    segments.every((segment) => segment.start === null || segment.timing_quality === "none")
+  );
   const footer = reader.createDiv({ cls: "vs-reader-footer" });
   const highlights = /* @__PURE__ */ new Set();
   let visibleCount2 = Math.min(PAGE_SIZE2, segments.length);

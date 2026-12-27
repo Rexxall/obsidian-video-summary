@@ -121,6 +121,11 @@ export function renderTranscriptPage(
   if (player.hint) reader.createDiv({ text: player.hint, cls: 'vs-hint' });
 
   const list = reader.createDiv({ cls: 'vs-reader-transcript' });
+  // With no time on any line, the time column would only repeat --:--.
+  list.toggleClass(
+    'is-untimed',
+    segments.every((segment) => segment.start === null || segment.timing_quality === 'none'),
+  );
   const footer = reader.createDiv({ cls: 'vs-reader-footer' });
   const highlights = new Set<string>();
   let visibleCount = Math.min(PAGE_SIZE, segments.length);
