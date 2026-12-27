@@ -58,6 +58,8 @@ In Obsidian desktop, enable **Settings → General → Command line interface**.
 
 Something not working? See [Troubleshooting](docs/INSTALL.en.md#troubleshooting) in the install guide, or use **Report a problem** at the end of the plugin's settings.
 
+Stuck? Give this page and the install guide to your AI assistant (Claude Code, Codex, …), paste the error, and let it look on your machine. Leave out API keys and passwords.
+
 </details>
 
 <details>
