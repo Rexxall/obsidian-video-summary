@@ -30,12 +30,14 @@ Sources are in `src/`: `store.html?lang=ja&shot=2` (render at 1280×800), `tile.
 Press ⌘⇧S (Ctrl+Shift+S) on a YouTube or Bilibili video. The extension reads the captions the page's player has loaded and sends them, with the link and the current time, to your Obsidian vault. The Video Summary plugin for Obsidian then writes the note with the model and key you set there: a summary, timestamped key points, and the full transcript folded at the end. No server and no account; an hour-long lecture takes about a minute.
 
 - Captions in the spoken language come first, written ones before automatic ones. On a dubbed video it takes the original audio's language.
-- Queue videos, scan a page for video links, copy a link to the current moment, or append links to a reading list in your vault.
+- Right-click a video thumbnail and send that video without opening it.
+- Queue several videos and send them together; those with captions need no backend.
+- Scan a page for video links, copy a link to the current moment, or append links to a reading list in your vault.
 - Optional, off by default: pair it with the plugin and Obsidian stays in the background while the note is written.
 - For videos without captions, send the link to a Video Summary backend you run yourself.
 - Follows your browser's language (English, 简体中文, 日本語) and light or dark mode.
 
-Works with the free, open-source Video Summary plugin for Obsidian. The extension reads a page only when you use it there and sends nothing to its developer or to anyone else.
+Works with the free, open-source Video Summary plugin for Obsidian. The extension reads a page only when you use it there. When you send a thumbnail or a queued video, it opens that video's page in a muted background tab to read the captions, then closes it; Chrome asks you for access to that site first. Nothing goes to the developer or to anyone else.
 
 Obsidian, YouTube and Bilibili are trademarks of their respective owners. This extension is not made or endorsed by them.
 
@@ -44,12 +46,14 @@ Obsidian, YouTube and Bilibili are trademarks of their respective owners. This e
 在 YouTube 或 B 站视频页按 ⌘⇧S（Windows 上是 Ctrl+Shift+S），扩展读取播放器已经加载的字幕，连同链接和当前时间一起送进你的 Obsidian 库。Obsidian 的 Video Summary 插件用你在插件里设好的模型和密钥写成笔记：摘要、带时间戳的要点，末尾折叠着完整文稿。不用服务器，不用注册，一小时的讲座大约一分钟出笔记。
 
 - 优先取原声语言的字幕，人工字幕优先于自动字幕；多语配音的视频取原声那一种。
-- 把视频加入队列、扫描页面里的视频链接、复制当前时刻的链接，或把链接追加到库里的待看清单。
+- 右键点视频缩略图，不用打开就能发送那个视频。
+- 把几个视频加入队列一起发送，有字幕的不需要后端。
+- 扫描页面里的视频链接、复制当前时刻的链接，或把链接追加到库里的待看清单。
 - 可选，默认关闭：和插件配对后，Obsidian 留在后台写笔记，不打断你看视频。
 - 没有字幕的视频，可以把链接送到你自己运行的 Video Summary 后端。
 - 界面跟随浏览器语言（English、简体中文、日本語）和浅色、深色模式。
 
-配合免费开源的 Obsidian 插件 Video Summary 使用。扩展只在你使用的那个页面上读取内容，不向开发者或任何第三方发送数据。
+配合免费开源的 Obsidian 插件 Video Summary 使用。扩展只在你使用的那个页面上读取内容。发送缩略图或队列里的视频时，它会在静音的后台标签页里打开那个视频页读取字幕，读完就关闭；第一次会由 Chrome 询问你是否允许访问该网站。不向开发者或任何第三方发送数据。
 
 Obsidian、YouTube 和哔哩哔哩是其各自所有者的商标，本扩展并非由它们制作或认可。
 
@@ -58,12 +62,14 @@ Obsidian、YouTube 和哔哩哔哩是其各自所有者的商标，本扩展并�
 YouTube や bilibili の動画ページで ⌘⇧S（Windows では Ctrl+Shift+S）を押すと、プレーヤーが読み込んだ字幕を、リンクと再生位置と一緒に Obsidian の保管庫へ送ります。Obsidian 用プラグイン Video Summary が、プラグインで設定したモデルとキーでノートを書きます。要約、タイムスタンプ付きの要点、末尾に折りたたんだ全文。サーバーもアカウントも不要で、1 時間の講義ならおよそ 1 分です。
 
 - 話されている言語の字幕を優先し、手動字幕を自動字幕より先に使います。吹き替えのある動画では元の音声の言語を選びます。
-- 動画をキューに追加、ページ内の動画リンクを検索、今の再生位置へのリンクをコピー、保管庫の「あとで見る」リストへリンクを追記できます。
+- 動画のサムネイルを右クリックすれば、開かずにその動画を送れます。
+- 複数の動画をキューに入れてまとめて送れます。字幕のある動画ならバックエンドは不要です。
+- ページ内の動画リンクを検索、今の再生位置へのリンクをコピー、保管庫の「あとで見る」リストへリンクを追記できます。
 - 任意（初期設定はオフ）：プラグインとペアリングすれば、Obsidian は裏でノートを書き、動画の視聴を邪魔しません。
 - 字幕のない動画は、ご自身で動かす Video Summary バックエンドへリンクを送れます。
 - 表示はブラウザの言語（English、简体中文、日本語）とライト／ダークモードに合わせます。
 
-無料のオープンソース Obsidian プラグイン Video Summary と一緒に使います。拡張機能は使ったページだけを読み取り、開発者やほかの誰にもデータを送りません。
+無料のオープンソース Obsidian プラグイン Video Summary と一緒に使います。拡張機能は使ったページだけを読み取ります。サムネイルやキューの動画を送るときは、その動画のページをミュートしたバックグラウンドのタブで開いて字幕を読み取り、すぐに閉じます。初回は Chrome がサイトへのアクセス許可を確認します。開発者やほかの誰にもデータを送りません。
 
 Obsidian、YouTube、bilibili はそれぞれの所有者の商標です。この拡張機能はそれらの企業が作成または承認したものではありません。
 
