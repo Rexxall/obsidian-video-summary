@@ -88,6 +88,13 @@ export function showMenu(event: MouseEvent, items: MenuItemSpec[]) {
       item.onClick(fire(spec.onClick));
     });
   });
+  // A key press has no pointer position: open under the button instead of in the corner.
+  const button = event.type === 'click' && event.detail === 0 ? event.currentTarget : null;
+  if (button instanceof HTMLElement) {
+    const box = button.getBoundingClientRect();
+    menu.showAtPosition({ x: box.right, y: box.bottom + 4, left: true });
+    return;
+  }
   menu.showAtMouseEvent(event);
 }
 

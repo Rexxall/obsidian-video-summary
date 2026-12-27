@@ -41,7 +41,7 @@ export class VideoSummaryView extends ItemView {
       localFileDraft: '',
       tab: plugin.settings.activePanelTab || 'jobs',
       detail: null,
-      detailTab: 'preview',
+      detailTab: 'auto',
       librarySearch: '',
       libraryFilter: (plugin.settings.statusFilterValue as ViewState['libraryFilter']) || 'all',
       librarySort: plugin.settings.fileListSortBy || 'mtime-desc',
@@ -75,6 +75,7 @@ export class VideoSummaryView extends ItemView {
       const width = entry?.contentRect.width ?? container.clientWidth;
       container.toggleClass('is-narrow', width <= 520);
       container.toggleClass('is-tiny', width <= 260);
+      container.toggleClass('is-short', (entry?.contentRect.height ?? 0) < 520);
     });
     this.resizeObserver.observe(container);
     container.toggleClass('is-narrow', container.clientWidth <= 520);
@@ -167,11 +168,12 @@ export class VideoSummaryView extends ItemView {
   openArtifact(notePath: string, artifactId: string, seekSeconds?: number): void {
     this.state.tab = 'library';
     this.state.detail = { kind: 'note', path: notePath, artifactId };
-    this.state.detailTab = 'reader';
     this.state.readerSeekSeconds =
       typeof seekSeconds === 'number' && Number.isFinite(seekSeconds)
         ? Math.max(0, seekSeconds)
         : undefined;
+    // A time pressed in the note opens on the words spoken then.
+    this.state.detailTab = this.state.readerSeekSeconds === undefined ? 'auto' : 'transcript';
     this.renderPanels();
   }
 
@@ -188,7 +190,7 @@ export class VideoSummaryView extends ItemView {
       openNote: (path: string) => this.openNote(path),
       openDetail: (ref: DetailRef) => {
         this.state.detail = ref;
-        this.state.detailTab = ref.kind === 'note' ? 'reader' : 'preview';
+        this.state.detailTab = 'auto';
         this.renderPanels();
       },
       closeDetail: () => {
@@ -278,8 +280,27 @@ export class VideoSummaryView extends ItemView {
     this.renderQueued = true;
     nextFrame(() => {
       this.renderQueued = false;
+      // Jobs and the note index change all the time; redrawing an open result for that would
+      // restart its video and lose the place in the transcript.
+      if (this.state.detail && this.detailDrawn === this.detailKey()) return;
       this.renderPanels();
     });
+  }
+
+  private detailDrawn = '';
+
+  /** What an open detail page shows, so a change elsewhere does not redraw it. */
+  private detailKey(): string {
+    const ref = this.state.detail;
+    if (!ref) return '';
+    if (ref.kind === 'note') {
+      const exists = this.app.vault.getAbstractFileByPath(ref.path) instanceof TFile;
+      return JSON.stringify([ref, exists]);
+    }
+    const job = ref.kind === 'job' ? this.plugin.jobs.get(ref.id) : undefined;
+    // Only a finished job stands still.
+    if (!job?.result || (job.state !== 'success' && job.state !== 'review')) return '';
+    return JSON.stringify([ref, job.state, job.notePath, job.endedAt]);
   }
 
   private renderPanels() {
@@ -291,11 +312,14 @@ export class VideoSummaryView extends ItemView {
     panel.empty();
 
     this.syncHeaderVisibility();
+    this.containerEl.children[1]?.toggleClass('is-detail', this.state.detail !== null);
+    this.detailDrawn = '';
     if (this.headerStale && !this.actionHeaderEl?.hasAttribute('hidden')) this.renderHeaderNow();
 
     if (this.state.detail) {
       panel.scrollTop = 0;
       renderDetailPanel(panel, this.context());
+      this.detailDrawn = this.detailKey() || 'live';
       return;
     }
 

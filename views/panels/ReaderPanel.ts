@@ -15,31 +15,80 @@ import { showMenu } from '../ui';
 import { errorMessage } from '../../utils/errors';
 import { asRecord } from '../../utils/json';
 import { tr } from '../../utils/i18n';
-interface PlayerController {
+export interface PlayerController {
   seek(seconds: number): void;
   /** The player was created at the requested second (embedded players), so no seek is needed. */
   startsAtRequest?: boolean;
+  /** False when nothing here can jump to a time, so times are shown as plain text. */
+  canSeek?: boolean;
+  /** Said once above the transcript: what this player cannot do. */
+  hint?: string;
   onTimeChange(listener: (seconds: number) => void): () => void;
   destroy(): void;
 }
 
-const PAGE_SIZE = 240;
+export interface TranscriptPage {
+  /** Marks the passage spoken at this second and, while the page shows, keeps it in sight. */
+  follow(seconds: number): void;
+  /** The page came to the front: bring the current passage into sight. */
+  shown(): void;
+  openSearch(): void;
+}
 
-export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job: Job) {
-  const segments = job.result?.video_segments || [];
-  const sourceUrl = job.input.url || job.result?.artifact?.source_url || '';
-  const reader = container.createDiv({ cls: 'vs-reader' });
-  const playerHost = reader.createDiv({ cls: 'vs-reader-player' });
+const PAGE_SIZE = 240;
+/** After someone scrolls by hand, following waits this long before it moves the list again. */
+const HAND_SCROLL_MS = 5000;
+
+/** The player for a result, started at the second another place asked for. */
+export function mountPlayer(
+  host: HTMLElement,
+  ctx: ViewContext,
+  job: Job,
+  cover?: string,
+): PlayerController {
   const requested = ctx.state.readerSeekSeconds;
   const initialSeek =
     typeof requested === 'number' && Number.isFinite(requested) ? requested : undefined;
   ctx.state.readerSeekSeconds = undefined;
   // Embedded players are told where to start when they load; a seek sent before the player inside
   // the frame is ready would be lost.
-  const player = createPlayer(playerHost, ctx, job, sourceUrl, initialSeek);
+  const player = createPlayer(host, ctx, job, sourceUrlOf(job), initialSeek, cover);
   ctx.registerPanelCleanup(() => player.destroy());
   if (initialSeek !== undefined && !player.startsAtRequest) {
     window.setTimeout(() => player.seek(initialSeek), 0);
+  }
+  return player;
+}
+
+function sourceUrlOf(job: Job): string {
+  return job.input.url || job.result?.artifact?.source_url || '';
+}
+
+export function renderTranscriptPage(
+  container: HTMLElement,
+  ctx: ViewContext,
+  job: Job,
+  player: PlayerController,
+): TranscriptPage {
+  const segments = job.result?.video_segments || [];
+  const sourceUrl = sourceUrlOf(job);
+  const reader = container.createDiv({ cls: 'vs-reader' });
+
+  if (segments.length === 0) {
+    const text = job.result?.video_transcript?.trim();
+    if (text) {
+      reader.createDiv({ text, cls: 'vs-reader-plain' });
+    } else {
+      reader.createDiv({
+        text: tr(
+          '这次没有返回文稿',
+          'No transcript came back this time',
+          '今回は文字起こしが返ってきませんでした',
+        ),
+        cls: 'vs-hint',
+      });
+    }
+    return { follow: () => undefined, shown: () => undefined, openSearch: () => undefined };
   }
 
   const toolbar = reader.createDiv({ cls: 'vs-reader-toolbar' });
@@ -51,38 +100,38 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
       'aria-label': tr('搜索文稿', 'Search the transcript', '文字起こしを検索'),
     },
   });
-  const count = toolbar.createSpan({
-    text: tr(
-      `${segments.length.toLocaleString()} 段`,
-      `${segments.length.toLocaleString()} segments`,
-      `${segments.length.toLocaleString()} 区間`,
-    ),
-    cls: 'vs-reader-count',
-  });
-  void count;
-
-  if (segments.length === 0) {
+  const timing = job.result?.timing_quality;
+  if (timing === 'none' || timing === 'estimated') {
     reader.createDiv({
-      text: tr(
-        '当前结果没有结构化时间轴。重新处理时选择“证据模式”即可生成。',
-        'This result has no structured timeline. Process it again in "Evidence" mode to get one.',
-        'この結果には構造化されたタイムラインがありません。「根拠付き」モードでもう一度処理すると作られます。',
-      ),
+      text:
+        timing === 'none'
+          ? tr(
+              '这份文稿没有可靠的时间点',
+              'This transcript has no reliable times',
+              'この文字起こしには信頼できる時刻がありません',
+            )
+          : tr(
+              '时间是估算的，引用前对一下视频',
+              'Times are estimates; check the video before quoting',
+              '時刻は推定です。引用する前に動画で確認してください',
+            ),
       cls: 'vs-hint',
     });
-    return;
   }
+  if (player.hint) reader.createDiv({ text: player.hint, cls: 'vs-hint' });
 
   const list = reader.createDiv({ cls: 'vs-reader-transcript' });
   const footer = reader.createDiv({ cls: 'vs-reader-footer' });
   const highlights = new Set<string>();
   let visibleCount = Math.min(PAGE_SIZE, segments.length);
   let activeId = '';
-  // A jump within the same record re-renders the panel; the search typed there stays.
+  let handScrolledAt = 0;
+  // Opening the same record again keeps the search typed there.
   const recordId = ctx.state.detail?.kind === 'note' ? ctx.state.detail.artifactId : '';
   const kept =
     recordId && ctx.state.readerQuery?.artifactId === recordId ? ctx.state.readerQuery.text : '';
   if (kept) search.value = kept;
+  toolbar.hidden = !kept;
   let query = kept.trim().toLocaleLowerCase();
 
   const renderRows = () => {
@@ -105,11 +154,18 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
           type: 'button',
           'data-segment-id': segment.id,
           draggable: 'true',
-          title: tr(
-            '点击跳到这里 · 右键复制引用 · 拖进笔记插入引用',
-            'Click to jump here · right-click to copy a quote · drag into a note to insert a quote',
-            'クリックでここへ移動 · 右クリックで引用をコピー · ノートへドラッグで引用を挿入',
-          ),
+          title:
+            player.canSeek === false
+              ? tr(
+                  '右键复制引用 · 拖进笔记插入引用',
+                  'Right-click to copy a quote · drag into a note to insert a quote',
+                  '右クリックで引用をコピー · ノートへドラッグで引用を挿入',
+                )
+              : tr(
+                  '点击跳到这里 · 右键复制引用 · 拖进笔记插入引用',
+                  'Click to jump here · right-click to copy a quote · drag into a note to insert a quote',
+                  'クリックでここへ移動 · 右クリックで引用をコピー · ノートへドラッグで引用を挿入',
+                ),
         },
       });
       const time = row.createSpan({
@@ -148,7 +204,7 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
           'aria-pressed': String(highlighted),
         },
       });
-      setIcon(star, highlighted ? 'star' : 'star-off');
+      setIcon(star, 'star');
       const activateHighlight = (event: Event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -198,8 +254,8 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
           return;
         }
         activeId = segment.id;
-        player.seek(segment.start);
         markActiveRow(list, activeId);
+        player.seek(segment.start);
       });
     });
 
@@ -230,13 +286,31 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
     }
   };
 
-  const offTime = player.onTimeChange((seconds) => {
-    const active = activeSegmentAt(segments, seconds);
-    if (!active || active.id === activeId) return;
-    activeId = active.id;
-    markActiveRow(list, activeId, true);
+  const showActive = () => {
+    // Playback went past the rows drawn so far.
+    const index = segments.findIndex((segment) => segment.id === activeId);
+    if (!query && index >= visibleCount) {
+      visibleCount = Math.min(index + PAGE_SIZE, segments.length);
+      renderRows();
+    }
+    const inSight = Date.now() - handScrolledAt > HAND_SCROLL_MS;
+    markActiveRow(list, activeId, inSight && container.isShown());
+  };
+  const onHandScroll = () => {
+    handScrolledAt = Date.now();
+  };
+  container.addEventListener('wheel', onHandScroll, { passive: true });
+  container.addEventListener('touchmove', onHandScroll, { passive: true });
+
+  // One Tab stop per row would be hundreds of them: arrows move between rows.
+  list.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const row = (event.target as HTMLElement).closest('.vs-reader-segment');
+    const next = event.key === 'ArrowDown' ? row?.nextElementSibling : row?.previousElementSibling;
+    if (!(next instanceof HTMLElement)) return;
+    event.preventDefault();
+    next.focus();
   });
-  ctx.registerPanelCleanup(offTime);
 
   let searchTimer = 0;
   search.addEventListener('input', () => {
@@ -247,6 +321,20 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
       renderRows();
     }, 120);
   });
+  search.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    window.clearTimeout(searchTimer);
+    search.value = '';
+    query = '';
+    ctx.state.readerQuery = undefined;
+    toolbar.hidden = true;
+    renderRows();
+    showActive();
+    const row = list.querySelector<HTMLElement>('.vs-reader-segment.is-active');
+    (row || list.querySelector<HTMLElement>('.vs-reader-segment'))?.focus({ preventScroll: true });
+  });
   ctx.registerPanelCleanup(() => window.clearTimeout(searchTimer));
 
   void loadHighlights(ctx, job).then((stored) => {
@@ -256,18 +344,40 @@ export function renderReaderPanel(container: HTMLElement, ctx: ViewContext, job:
       (highlight) => highlight.needs_review || !segmentIds.has(highlight.segment_id),
     ).length;
     if (needsReview > 0) {
-      toolbar.createSpan({
-        text: tr(
-          `${needsReview} 个旧重点待重新定位`,
-          `${needsReview} older highlights need relocating`,
-          `以前のハイライト ${needsReview} 件の位置を合わせ直す必要があります`,
+      list.before(
+        createHint(
+          tr(
+            `${needsReview} 个旧重点待重新定位`,
+            `${needsReview} older highlights need relocating`,
+            `以前のハイライト ${needsReview} 件の位置を合わせ直す必要があります`,
+          ),
         ),
-        cls: 'vs-hint is-warning',
-      });
+      );
     }
     renderRows();
   });
   renderRows();
+
+  return {
+    follow(seconds) {
+      const active = activeSegmentAt(segments, seconds);
+      if (!active || active.id === activeId) return;
+      activeId = active.id;
+      showActive();
+    },
+    shown() {
+      handScrolledAt = 0;
+      if (activeId) showActive();
+    },
+    openSearch() {
+      toolbar.hidden = false;
+      search.focus();
+    },
+  };
+}
+
+function createHint(text: string): HTMLElement {
+  return createDiv({ text, cls: 'vs-hint is-warning' });
 }
 
 function quoteFor(ctx: ViewContext, job: Job, sourceUrl: string, segment: VideoSegment): string {
@@ -312,6 +422,7 @@ function createPlayer(
   job: Job,
   sourceUrl: string,
   startAt?: number,
+  cover?: string,
 ): PlayerController {
   const localSource = resolveLocalSource(ctx, job.input.localFile);
   if (localSource) return createHtmlPlayer(container, localSource);
@@ -324,20 +435,14 @@ function createPlayer(
     return createBilibiliPlayer(container, bilibiliId, startAt, bilibiliPage(sourceUrl));
 
   const fallback = container.createDiv({ cls: 'vs-reader-player-fallback' });
-  const icon = fallback.createDiv({ cls: 'vs-reader-player-icon' });
-  setIcon(icon, 'external-link');
-  fallback.createDiv({
-    text: tr(
-      '当前平台使用外部播放器',
-      'This platform uses an external player',
-      'このプラットフォームは外部プレーヤーを使います',
-    ),
-    cls: 'vs-reader-player-title',
-  });
+  renderExternalPlayer(container, fallback, job, safeExternalHttpUrl(sourceUrl) || '', cover);
   let listener: ((seconds: number) => void) | null = null;
+  // Most of these sites have no link to a moment: opening the page again would start from zero.
+  const canSeek = Boolean(buildTimestampUrl(sourceUrl, 1));
   return {
+    canSeek,
     seek(seconds) {
-      const url = safeExternalHttpUrl(buildTimestampUrl(sourceUrl, seconds) || sourceUrl);
+      const url = canSeek ? safeExternalHttpUrl(buildTimestampUrl(sourceUrl, seconds)) : '';
       if (url) window.open(url, '_blank', 'noopener,noreferrer');
       listener?.(seconds);
     },
@@ -353,6 +458,49 @@ function createPlayer(
   };
 }
 
+/** A platform without an embedded player: its cover opens the video in the browser. */
+function renderExternalPlayer(
+  container: HTMLElement,
+  card: HTMLElement,
+  job: Job,
+  url: string,
+  cover?: string,
+) {
+  container.addClass('is-external');
+  if (!url) {
+    card.createSpan({
+      text: job.input.localFile
+        ? tr(
+            '视频文件不在这个库里，这里放不了',
+            'The video file is not in this vault, so it cannot play here',
+            '動画ファイルがこの保管庫にないため、ここでは再生できません',
+          )
+        : tr(
+            '这份文稿没有视频',
+            'This transcript has no video',
+            'この文字起こしには動画がありません',
+          ),
+      cls: 'vs-reader-player-title',
+    });
+    return;
+  }
+  const label = tr('在浏览器里播放', 'Play in the browser', 'ブラウザで再生');
+  const open = card.createEl('button', { cls: 'vs-reader-player-open', attr: { type: 'button' } });
+  setIcon(open.createSpan({ cls: 'vs-reader-player-icon' }), 'external-link');
+  open.createSpan({ text: label });
+  open.addEventListener('click', () => window.open(url, '_blank', 'noopener,noreferrer'));
+  if (!cover) return;
+  const img = card.createEl('img', {
+    cls: 'vs-reader-player-cover',
+    attr: { src: cover, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' },
+  });
+  container.addClass('has-cover');
+  img.addEventListener('error', () => {
+    img.remove();
+    container.removeClass('has-cover');
+  });
+}
+
 function createHtmlPlayer(container: HTMLElement, source: string): PlayerController {
   const video = container.createEl('video', {
     cls: 'vs-reader-video',
@@ -361,6 +509,10 @@ function createHtmlPlayer(container: HTMLElement, source: string): PlayerControl
   const listeners = new Set<(seconds: number) => void>();
   const onTimeUpdate = () => listeners.forEach((listener) => listener(video.currentTime));
   video.addEventListener('timeupdate', onTimeUpdate);
+  // A recording has no picture: only its controls are worth the room.
+  video.addEventListener('loadedmetadata', () =>
+    container.toggleClass('is-audio', video.videoWidth === 0),
+  );
   return {
     seek(seconds) {
       video.currentTime = seconds;
@@ -462,14 +614,6 @@ function createBilibiliPlayer(
       allowfullscreen: 'true',
     },
   });
-  container.createDiv({
-    text: tr(
-      'B站嵌入播放器不提供稳定的播放时间事件：点击文稿可跳转，播放时暂不自动跟随。',
-      'The Bilibili embedded player has no reliable playback time: clicking the transcript jumps, but it does not follow along while playing.',
-      'Bilibili の埋め込みプレーヤーは再生位置を正しく返しません。文字起こしをクリックすると移動しますが、再生中は追従しません。',
-    ),
-    cls: 'vs-hint is-warning',
-  });
   const listeners = new Set<(seconds: number) => void>();
   const loadAt = (seconds: number) => {
     iframe.src = `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
@@ -477,8 +621,15 @@ function createBilibiliPlayer(
     )}&page=${page}&high_quality=1&danmaku=0&t=${Math.max(0, Math.floor(seconds))}`;
   };
   loadAt(startAt ?? 0);
+  if (startAt !== undefined)
+    window.setTimeout(() => listeners.forEach((listener) => listener(startAt)), 0);
   return {
     startsAtRequest: startAt !== undefined,
+    hint: tr(
+      'B 站的播放器不报进度：点文稿能跳转，播放时不会自动跟着走',
+      'Bilibili does not report progress: a line jumps there, but the transcript does not follow',
+      'Bilibili は再生位置を返しません。行を押すと移動しますが、再生には追従しません',
+    ),
     seek(seconds) {
       loadAt(seconds);
       listeners.forEach((listener) => listener(seconds));
@@ -561,7 +712,16 @@ function markActiveRow(list: HTMLElement, activeId: string, scroll = false) {
   );
   if (!row) return;
   row.addClass('is-active');
-  if (scroll) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (!scroll) return;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Not scrollIntoView: it would also move the panels around this page.
+  const pane = row.closest<HTMLElement>('.vs-detail-scroll');
+  if (!pane || pane.scrollHeight <= pane.clientHeight) return;
+  const offset = row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  pane.scrollTo({
+    top: pane.scrollTop + offset - pane.clientHeight * 0.3,
+    behavior: still ? 'auto' : 'smooth',
+  });
 }
 
 async function loadHighlights(ctx: ViewContext, job: Job): Promise<UserHighlight[]> {

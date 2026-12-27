@@ -107,6 +107,8 @@ export function platformLabel(platform?: string): string {
       return 'X';
     case 'wechat':
       return tr('公众号', 'WeChat');
+    case 'local':
+      return tr('本地文件', 'Local file', 'ローカルファイル');
     default:
       return tr('链接', 'Link');
   }

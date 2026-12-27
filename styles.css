@@ -1545,16 +1545,6 @@ body {
   margin: 8px auto 0;
 }
 
-:is(.video-summary-view, .vs-modal) .vs-btn-icon,
-:is(.video-summary-view, .vs-modal) .vs-btn-caret {
-  display: inline-flex;
-}
-:is(.video-summary-view, .vs-modal) .vs-btn-icon svg,
-:is(.video-summary-view, .vs-modal) .vs-btn-caret svg {
-  width: 13px;
-  height: 13px;
-}
-
 /* 分段：一行文字，当前项下面一道强调色 */
 :is(.video-summary-view, .vs-modal, .vs-settings) .vs-seg {
   display: inline-flex;
@@ -2588,8 +2578,8 @@ body {
 .video-summary-view .vs-banner {
   position: relative;
   height: 110px;
-  margin: 0 -16px;
   overflow: hidden;
+  border-radius: var(--vs-radius-l);
   background: var(--vs-hover);
 }
 .video-summary-view .vs-banner-img {
@@ -2598,14 +2588,6 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-.video-summary-view .vs-banner-bar {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--vs-pf);
 }
 .video-summary-view button.vs-banner-back {
   position: absolute;
@@ -2665,38 +2647,11 @@ body {
 .video-summary-view .vs-detail-main > .vs-seg {
   margin-top: 12px;
 }
-.video-summary-view .vs-detail-body {
-  margin-top: 10px;
-}
 .video-summary-view .vs-detail-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
   margin-top: 14px;
-}
-
-.video-summary-view .vs-write-card {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 7px 9px;
-  border-left: 2px solid var(--vs-ok);
-  background: var(--vs-ok-soft);
-  border-radius: 0 var(--vs-radius) var(--vs-radius) 0;
-}
-.video-summary-view .vs-write-icon {
-  display: flex;
-  padding-top: 1px;
-  color: var(--vs-ok);
-}
-.video-summary-view .vs-write-icon svg {
-  width: 13px;
-  height: 13px;
-}
-.video-summary-view .vs-write-text {
-  color: var(--vs-ink-2);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.6;
 }
 
 :is(.video-summary-view, .vs-modal) .vs-markdown {
@@ -2712,32 +2667,14 @@ body {
 :is(.video-summary-view, .vs-modal) .vs-markdown p {
   margin: 0 0 6px;
 }
-.video-summary-view .vs-evidence-map blockquote {
-  margin-inline: 0;
-}
-:is(.video-summary-view, .vs-modal) .vs-pre {
-  max-height: 320px;
-  overflow: auto;
-  padding: 10px;
-  border: 1px solid var(--vs-line);
-  border-radius: var(--vs-radius);
-  background: var(--vs-surface);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
 :is(.video-summary-view, .vs-modal) .vs-error-box {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   margin-top: 12px;
   padding: 8px 10px;
-  border-left: 2px solid var(--vs-err);
   background: var(--vs-err-soft);
-  border-radius: 0 var(--vs-radius) var(--vs-radius) 0;
+  border-radius: var(--vs-radius);
 }
 :is(.video-summary-view, .vs-modal) .vs-error-icon {
   display: flex;
@@ -2787,7 +2724,6 @@ body {
   overflow-y: auto;
   margin-top: 12px;
   padding: 8px 10px;
-  border: 1px solid var(--vs-line);
   border-radius: var(--vs-radius);
   background: var(--vs-surface);
 }
@@ -2807,93 +2743,260 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* 观看判断、路由信号 */
-.video-summary-view .vs-knowledge-signals {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 10px;
+/* 详情：视频和页签不动，只有下面那一页滚动 */
+.video-summary-view.is-detail {
+  overflow: hidden;
 }
-.video-summary-view .vs-signal {
-  display: inline-flex;
+.video-summary-view.is-detail .vs-panels {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 0;
+}
+.video-summary-view .vs-detail {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+.video-summary-view .vs-detail-head {
+  flex: none;
+}
+.video-summary-view .vs-detail-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0 -16px;
+  padding: 2px 16px 48px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Too low for a fixed video and a list: everything scrolls together. */
+.video-summary-view.is-short .vs-detail {
+  height: auto;
+}
+.video-summary-view.is-short .vs-detail-scroll {
+  flex: none;
+  overflow: visible;
+}
+.video-summary-view .vs-detail-page[hidden],
+.video-summary-view .vs-reader-toolbar[hidden],
+.video-summary-view .vs-point-quotes[hidden] {
+  display: none;
+}
+.video-summary-view .vs-detail-bar {
+  display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  margin: 0 -6px;
+  padding-bottom: 8px;
+}
+.video-summary-view .vs-detail-bar button.vs-text-btn {
+  margin-left: auto;
+}
+.video-summary-view .vs-detail-bar button.vs-icon-btn:last-child:not(:first-child) {
+  margin-left: 0;
+}
+.video-summary-view .vs-detail-bar button.vs-icon-btn:first-child {
+  margin-right: auto;
+}
+.video-summary-view .vs-detail-head .vs-detail-title {
+  display: -webkit-box;
+  margin-top: 10px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.video-summary-view .vs-detail-meta {
+  margin-top: 2px;
+  overflow: hidden;
   color: var(--vs-ink-2);
   font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.video-summary-view .vs-signal-icon,
-.video-summary-view .vs-signal-icon svg {
-  width: 12px;
-  height: 12px;
-}
-.video-summary-view :is(.vs-signal.is-watch, .vs-signal.is-visual) {
-  color: var(--vs-ok);
-}
-.video-summary-view .vs-signal.is-skim {
-  color: var(--vs-warn);
-}
-.video-summary-view .vs-signal.is-skip {
-  color: var(--vs-mute);
-}
-.video-summary-view .vs-signal.is-learning {
-  color: var(--vs-accent-text);
-}
-.video-summary-view .vs-attention-card {
-  margin-top: 9px;
-  padding: 9px 11px;
-  border-left: 2px solid var(--vs-mute);
-  background: var(--vs-surface);
-  border-radius: 0 var(--vs-radius) var(--vs-radius) 0;
-}
-.video-summary-view .vs-attention-card.is-watch {
-  border-left-color: var(--vs-ok);
-}
-.video-summary-view .vs-attention-card.is-skim {
-  border-left-color: var(--vs-warn);
-}
-.video-summary-view .vs-attention-heading {
+.video-summary-view .vs-detail-tabs {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  min-height: 30px;
+  margin: 10px 0 6px;
+}
+.video-summary-view .vs-detail-tabs button.vs-detail-search {
+  margin-left: auto;
+}
+:is(.video-summary-view, .vs-modal) .vs-page-heading {
+  margin: 20px 0 4px;
   color: var(--vs-ink);
-  font-weight: var(--font-semibold);
-}
-.video-summary-view :is(.vs-attention-confidence, .vs-attention-ranges) {
-  color: var(--vs-mute);
-  font-size: var(--font-ui-smaller);
-  font-weight: var(--font-normal);
-}
-.video-summary-view .vs-attention-rationale {
-  margin-top: 4px;
-  color: var(--vs-ink-2);
-  line-height: 1.55;
-}
-.video-summary-view .vs-attention-ranges {
-  margin-top: 6px;
-}
-.video-summary-view .vs-signal-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 8px;
+  font: var(--font-semibold) var(--font-ui-small) / 1.4 var(--vs-head);
 }
 
-/* 陪读：视频＋可点的时间轴文稿 */
+/* 要点：一条一行，点开是原话 */
+.video-summary-view .vs-points {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -8px;
+}
+.video-summary-view .vs-point {
+  border-radius: 10px;
+}
+.video-summary-view .vs-point:is(.is-active, .is-open) {
+  background: var(--vs-hover);
+}
+.video-summary-view .vs-point button.vs-point-main:not(.clickable-icon) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  justify-content: stretch;
+  width: 100%;
+  height: auto;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  box-shadow: none;
+  color: var(--vs-ink);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-normal);
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+}
+.video-summary-view .vs-point button.vs-point-main:not(.clickable-icon):hover {
+  background: var(--vs-hover);
+}
+.video-summary-view .vs-reader-player.is-audio {
+  max-width: none;
+  height: 54px;
+  aspect-ratio: auto;
+}
+.video-summary-view .is-audio .vs-reader-video {
+  background: none;
+}
+.video-summary-view .vs-detail-tabs .vs-page-heading {
+  margin: 0;
+}
+.video-summary-view .vs-detail-head button.vs-icon-btn:not(:hover) {
+  background: none;
+}
+.video-summary-view .vs-points.is-untimed .vs-reader-time {
+  display: none;
+}
+.video-summary-view .vs-points.is-untimed button.vs-point-main:not(.clickable-icon) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.video-summary-view .vs-points.is-untimed .vs-point-quotes {
+  padding-left: 8px;
+}
+.video-summary-view .vs-point .vs-reader-time {
+  min-width: 34px;
+  line-height: inherit;
+}
+.video-summary-view .vs-point-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.video-summary-view .vs-point-doubt {
+  color: color-mix(in srgb, var(--vs-warn) 50%, var(--text-normal));
+  font-size: var(--font-ui-smaller);
+}
+.video-summary-view .vs-point-quotes {
+  padding: 0 8px 9px 52px;
+}
+.video-summary-view .vs-point-quotes blockquote {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--vs-ink-2);
+  font-size: var(--font-ui-small);
+  font-style: normal;
+  line-height: 1.5;
+  user-select: text;
+}
+.video-summary-view .vs-point-quotes blockquote + blockquote {
+  margin-top: 6px;
+}
+.video-summary-view .vs-point-quote-time {
+  margin-left: 6px;
+  color: var(--vs-mute);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+.video-summary-view :is(.vs-point-frame, .vs-point-frame-link) {
+  display: block;
+  width: calc(100% - 60px);
+  margin: 0 8px 9px 52px;
+  border-radius: 8px;
+  font-size: var(--font-ui-smaller);
+}
+.video-summary-view .vs-verdict-why {
+  margin: 0;
+  color: var(--vs-ink-2);
+  font-size: var(--font-ui-small);
+  line-height: 1.55;
+}
+.video-summary-view .vs-verdict-ranges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 4px;
+  color: var(--vs-ink-2);
+  font-size: var(--font-ui-small);
+}
+.video-summary-view .vs-verdict-ranges button.vs-link-btn:not(.clickable-icon) {
+  color: var(--vs-accent-text);
+  font-size: inherit;
+}
+
+/* Rows and icon buttons draw no edge of their own, so the keyboard needs one. */
+.video-summary-view
+  .vs-detail
+  button:is(.vs-icon-btn, .vs-point-main, .vs-reader-segment, .vs-reader-player-open):not(
+    .clickable-icon
+  ):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--vs-accent);
+}
+.video-summary-view .vs-reader-highlight:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--vs-accent);
+}
+
+/* 文稿 */
+.video-summary-view .vs-detail-page .vs-hint {
+  margin-top: 0;
+}
 .video-summary-view .vs-reader {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+}
+.video-summary-view .vs-reader-plain {
+  color: var(--vs-ink);
+  font-size: var(--font-ui-small);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
 }
 .video-summary-view .vs-reader-player {
   position: relative;
   width: 100%;
+  max-width: calc(38vh * 16 / 9);
+  margin-inline: auto;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  border: 1px solid var(--vs-line);
   border-radius: var(--vs-radius-l);
   background: var(--vs-hover);
+}
+.video-summary-view .vs-reader-player.is-external:not(.has-cover) {
+  max-width: none;
+  aspect-ratio: auto;
 }
 .video-summary-view :is(.vs-reader-video, .vs-reader-iframe) {
   display: block;
@@ -2905,57 +3008,80 @@ body {
 .video-summary-view .vs-reader-player-fallback {
   display: flex;
   height: 100%;
-  flex-direction: column;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 16px;
-  text-align: center;
   color: var(--vs-ink-2);
-}
-.video-summary-view .vs-reader-player-icon {
-  width: 22px;
-  height: 22px;
-  color: var(--vs-mute);
+  font-size: var(--font-ui-small);
 }
 .video-summary-view .vs-reader-player-title {
+  padding: 8px 14px;
+  text-align: center;
+}
+.video-summary-view .vs-reader-player-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.video-summary-view button.vs-reader-player-open:not(.clickable-icon) {
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--vs-pill);
+  background: none;
+  box-shadow: none;
   color: var(--vs-ink);
-  font-weight: var(--font-semibold);
+  font-size: var(--font-ui-smaller);
+}
+.video-summary-view .has-cover button.vs-reader-player-open:not(.clickable-icon) {
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+}
+.video-summary-view .vs-reader-player-icon {
+  display: inline-flex;
+}
+.video-summary-view .vs-reader-player-icon svg {
+  width: 14px;
+  height: 14px;
 }
 .video-summary-view .vs-reader-toolbar {
   display: flex;
-  align-items: center;
-  gap: 8px;
 }
-.video-summary-view .vs-reader-search {
+.video-summary-view input.vs-reader-search {
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
+  height: 30px;
+  border: none;
+  border-radius: var(--vs-pill);
+  background: var(--vs-hover);
+  box-shadow: none;
   font-size: var(--font-ui-smaller);
 }
-.video-summary-view .vs-reader-count {
-  flex: none;
-  color: var(--vs-mute);
-  font-size: var(--font-ui-smaller);
+.video-summary-view input.vs-reader-search:focus {
+  box-shadow: inset 0 0 0 1.5px var(--vs-accent);
 }
 .video-summary-view .vs-reader-transcript {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: min(52vh, 560px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  margin: 0 -8px;
 }
 .video-summary-view .vs-reader-transcript button.vs-reader-segment {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 20px;
-  gap: 7px;
+  grid-template-columns: 34px minmax(0, 1fr) 20px;
+  gap: 10px;
   align-items: start;
   width: 100%;
   flex: none;
   height: auto;
   min-height: 0;
-  padding: 6px;
+  padding: 6px 8px;
   border: none;
   box-shadow: none;
   background: none;
@@ -2970,10 +3096,6 @@ body {
 }
 .video-summary-view .vs-reader-transcript button.vs-reader-segment.is-active {
   background: var(--vs-accent-soft);
-  box-shadow: inset 2px 0 0 var(--vs-accent);
-}
-.video-summary-view .vs-reader-transcript button.vs-reader-segment.is-highlighted {
-  box-shadow: inset 2px 0 0 var(--vs-warn);
 }
 .video-summary-view .vs-reader-time {
   padding-top: 1px;
@@ -3017,12 +3139,31 @@ body {
   background: none;
   box-shadow: none;
   color: var(--vs-mute);
+  opacity: 0;
+}
+.video-summary-view .vs-reader-highlight svg {
+  width: 14px;
+  height: 14px;
+}
+.video-summary-view
+  button.vs-reader-segment:is(:hover, :focus-visible, :focus-within)
+  .vs-reader-highlight {
+  opacity: 1;
 }
 .video-summary-view
   .vs-reader-transcript
   button.vs-reader-segment.is-highlighted
   .vs-reader-highlight {
   color: var(--vs-warn);
+  opacity: 1;
+}
+.video-summary-view button.vs-reader-segment.is-highlighted .vs-reader-highlight svg {
+  fill: currentcolor;
+}
+@media (pointer: coarse) {
+  .video-summary-view .vs-reader-highlight {
+    opacity: 0.55;
+  }
 }
 .video-summary-view .vs-reader-footer {
   display: flex;
@@ -3051,8 +3192,10 @@ body {
     padding-left: 12px;
     padding-right: 12px;
   }
-  .video-summary-view .vs-banner {
+  .video-summary-view .vs-detail-scroll {
     margin: 0 -12px;
+    padding-left: 12px;
+    padding-right: 12px;
   }
   .video-summary-view .vs-row {
     grid-template-columns: auto minmax(0, 1fr) 48px;
@@ -6726,10 +6869,13 @@ body.vs-notebook-style
 /* Segments, icon buttons and the Options rows have their own shape: a theme that outlines every
    button must not draw a ring around each of them. The keyboard focus ring stays. */
 :is(.video-summary-view, .vs-modal, .vs-settings)
-  button:is(.vs-seg-item:not(.is-active), .vs-icon-btn, .vs-fold-toggle, .vs-sources-toggle):not(
-    .clickable-icon,
-    :focus-visible
-  ) {
+  button:is(
+    .vs-seg-item:not(.is-active),
+    .vs-icon-btn,
+    .vs-text-btn,
+    .vs-fold-toggle,
+    .vs-sources-toggle
+  ):not(.clickable-icon, :focus-visible) {
   border: none;
   box-shadow: none;
 }
@@ -7093,4 +7239,40 @@ body.vs-notebook-style
 }
 .ap.ap-settings .setting-item.vs-setting-sub:not(.setting-item-heading)::before {
   left: calc(var(--ap-inset) + var(--size-4-6));
+}
+
+/* 处理记录 */
+.vs-run-modal .vs-run-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+}
+.vs-run-modal .vs-run-facts dt {
+  color: var(--text-muted);
+}
+.vs-run-modal .vs-run-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.vs-run-modal ul {
+  margin: 0;
+  padding-inline-start: 18px;
+}
+.vs-run-modal .vs-run-log {
+  max-height: 40vh;
+  overflow-y: auto;
+  user-select: text;
+}
+.vs-run-modal .vs-log-line {
+  display: flex;
+  gap: 8px;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.6;
+}
+.vs-run-modal .vs-log-time {
+  flex: none;
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
 }

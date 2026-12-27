@@ -3,7 +3,8 @@ import { SubmitOptions } from '../core/JobService';
 
 export type PanelTab = 'jobs' | 'library';
 export type LibraryFilter = 'all' | 'pending' | 'running' | 'success' | 'error';
-export type DetailTab = 'reader' | 'evidence' | 'preview' | 'transcript' | 'meta' | 'logs';
+/** 'auto' opens the first page that has something: the unwritten text, the points, the transcript. */
+export type DetailTab = 'auto' | 'body' | 'points' | 'transcript';
 
 export type DetailRef =
   | { kind: 'job'; id: string }
