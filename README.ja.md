@@ -3,7 +3,7 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-ja-dark.png">
-  <img src="assets/readme/hero-ja-light.png" width="100%" alt="Video Summary：動画のリンクを貼れば、ノートが仕上がる。フィルムのコマに、実際の要約ノートの冒頭が写っている。">
+  <img src="assets/readme/hero-ja-light.png" width="100%" alt="Video Summary：動画のリンクを貼れば、ノートが仕上がる。フィルムのコマに、実際の要約ノートの一部が写っている。">
 </picture>
 </p>
 
@@ -13,10 +13,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-ja-dark.png">
-  <img src="assets/readme/note-ja-light.png" width="100%" alt="仕上がったノート：タイトルと要約、その下に月面車 2 台の比較表と要点。それぞれに動画内の時刻リンクが付いている。">
+  <img src="assets/readme/note-ja-light.png" width="100%" alt="仕上がったノート：タイトル、写真のように貼られた 4 枚の場面、要約。その下に要点と小さな表。それぞれに動画内の時刻リンクが付いている。">
 </picture>
 
-<p align="center"><sub>実際のノートの抜粋。動画：<a href="https://www.youtube.com/watch?v=Zezt6EsG9WE">NASA の月面基地ローバー</a>（9 分 17 秒、パブリックドメイン）。モデル：Claude Code の Sonnet。所要時間：文字起こしからノートまで 34 秒。</sub></p>
+<p align="center"><sub>実際のノートの抜粋。動画と画像：<a href="https://www.youtube.com/watch?v=ygulQJoIe2Y">NASA ゴダード、サハラの塵がアマゾンへ</a>（2 分 13 秒）。モデル：Claude Code の Sonnet。所要時間：文字起こしからノートまで 18 秒。写真、消印、書体は作者のテーマとプロンプトによるもので、初期設定ではお使いのテーマに沿った普通のノートになります。</sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-ja-dark.svg">

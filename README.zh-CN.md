@@ -3,7 +3,7 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.png">
-  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Video Summary：贴一个视频链接，拿到一篇写好的笔记。一条胶片，画框里印着一篇真实总结笔记的开头。">
+  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Video Summary：贴一个视频链接，拿到一篇写好的笔记。一条胶片，画框里印着一篇真实总结笔记的一段。">
 </picture>
 </p>
 
@@ -13,10 +13,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-zh-dark.png">
-  <img src="assets/readme/note-zh-light.png" width="100%" alt="一篇写好的笔记：标题和总结，下面是两款月球车的对比表和几条要点，每条都带视频里的时间链接。">
+  <img src="assets/readme/note-zh-light.png" width="100%" alt="一篇写好的笔记：标题、四张像照片一样贴着的画面和总结，下面是几条要点和一张便签，每条都带视频里的时间链接。">
 </picture>
 
-<p align="center"><sub>真实笔记，截了其中两段。视频：<a href="https://www.youtube.com/watch?v=Zezt6EsG9WE">NASA 月球基地漫游车</a>，9 分 17 秒，公有领域。模型：Claude Code 的 Sonnet。用时：从文稿到笔记 63 秒。</sub></p>
+<p align="center"><sub>真实笔记，截了其中两段。视频和画面：<a href="https://www.youtube.com/watch?v=ygulQJoIe2Y">NASA 戈达德中心，撒哈拉沙尘飞到亚马逊</a>，2 分 13 秒。模型：Claude Code 的 Sonnet。用时：从文稿到笔记 18 秒。照片墙、邮戳和字体来自我自己的主题和提示词；默认是一篇普通笔记，跟随你的主题。</sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-zh-dark.svg">

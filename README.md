@@ -3,7 +3,7 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
-  <img src="assets/readme/hero-light.png" width="100%" alt="Video Summary: a film strip with the opening of a real summary note printed in its frame.">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Video Summary: a film strip with part of a real summary note printed in its frame.">
 </picture>
 </p>
 
@@ -13,10 +13,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-dark.png">
-  <img src="assets/readme/note-light.png" width="100%" alt="A finished note: the title and summary, then a table comparing two lunar vehicles and a list of points. Each entry links to its time in the video.">
+  <img src="assets/readme/note-light.png" width="100%" alt="A finished note: the title, four stills pinned like photos and the summary, then a list of points and a small table. Each entry links to its time in the video.">
 </picture>
 
-<p align="center"><sub>Two parts of a real note. Video: <a href="https://www.youtube.com/watch?v=Zezt6EsG9WE">NASA, Moon Base rovers</a>, 9:17, public domain. Model: Claude Code with Sonnet. Transcript to note: 32 seconds.</sub></p>
+<p align="center"><sub>Two parts of a real note. Video and stills: <a href="https://www.youtube.com/watch?v=ygulQJoIe2Y">NASA Goddard, Saharan dust to the Amazon</a>, 2:13. Model: Claude Code with Sonnet. Transcript to note: 34 seconds. The photos, stamps and type come from my own theme and prompt; by default you get a plain note in your theme.</sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
