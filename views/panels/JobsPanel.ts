@@ -673,6 +673,7 @@ function renderNextStep(container: HTMLElement, ctx: ViewContext, row: HistoryRo
     }
     ctx.state.inputDraft = url;
     ctx.state.advancedOpen = true;
+    ctx.state.sourcesOpen = true;
     ctx.renderAll();
     window.setTimeout(() => {
       document.querySelector<HTMLTextAreaElement>('.vs-fold .vs-transcript-input')?.focus();

@@ -38,8 +38,10 @@ export interface ViewState {
   librarySort: string;
   /** 忽略缓存（强制重跑），只作用于本次会话 */
   ignoreCache: boolean;
-  /** 高级输入区（文稿 / 本地文件 / 分P）是否展开 */
+  /** “选项”是否展开 */
   advancedOpen: boolean;
+  /** 选项里的“文稿、文件和分集”是否展开 */
+  sourcesOpen?: boolean;
   /** 分P范围，展开时才用 */
   partsEnabled: boolean;
   partsStart: number;

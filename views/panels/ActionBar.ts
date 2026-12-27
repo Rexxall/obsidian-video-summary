@@ -161,38 +161,8 @@ export function renderActionBar(container: HTMLElement, ctx: ViewContext) {
   });
   const foldBody = fold.createDiv({ cls: 'vs-fold-body' });
 
-  // 处理方式与理解深度在下面的默认值里各一行，这里只放学习卡开关
-  const controls = foldBody.createDiv({ cls: 'vs-add-controls' });
-  const learn = controls.createEl('label', { cls: 'vs-check' });
-  const learnBox = learn.createEl('input', { attr: { type: 'checkbox' } });
-  learnBox.checked = ctx.plugin.settings.generateLearningArtifacts;
-  learn.createSpan({ text: tr('学习卡', 'Learning cards', '学習カード') });
-  // Only shown with learning cards on; off by default, so their notes stay as they were.
-  if (ctx.plugin.settings.generateLearningArtifacts) {
-    const quiz = controls.createEl('label', { cls: 'vs-check' });
-    const quizBox = quiz.createEl('input', { attr: { type: 'checkbox' } });
-    quizBox.checked = ctx.plugin.settings.learningSelfTestQuestions;
-    quiz.createSpan({ text: tr('简答题', 'Short answers', '記述問題') });
-    quizBox.addEventListener(
-      'change',
-      fire(async () => {
-        ctx.plugin.settings.learningSelfTestQuestions = quizBox.checked;
-        await ctx.plugin.saveSettings();
-      }),
-    );
-  }
-  learnBox.addEventListener(
-    'change',
-    fire(async () => {
-      ctx.plugin.settings.generateLearningArtifacts = learnBox.checked;
-      ctx.plugin.api.setAnalysisDefaults({ generateLearning: learnBox.checked });
-      await ctx.plugin.saveSettings();
-      ctx.renderAll();
-    }),
-  );
-
   renderOptions(foldBody, ctx);
-  const advancedFields = renderAdvanced(foldBody, ctx, input);
+  const advancedFields = renderAdvanced(renderSources(foldBody, ctx), ctx, input);
   // Sent here from the no-backend card: the Start at the top is scrolled away, so one more sits
   // under the transcript field until the next Start.
   if (state.pasteFromCard) {
@@ -471,6 +441,7 @@ async function loadSubtitleFile(ctx: ViewContext, sources: SubtitleSource[], vie
   ctx.state.transcriptFile = source.name;
   ctx.state.transcriptFileText = text;
   ctx.state.advancedOpen = true;
+  ctx.state.sourcesOpen = true;
   // The transcript field sits low in the options, away from the Start at the top: put a Start
   // under it (as Paste a transcript on the no-backend card does) and bring it into view.
   ctx.state.pasteFromCard = true;
@@ -844,6 +815,27 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
     ).open();
   });
 
+  const profiles = settings.webhookProfiles || [];
+  if (profiles.length > 1) {
+    const backendSelect = row(tr('处理后端', 'Backend', 'バックエンド')).createEl('select', {
+      cls: 'dropdown',
+    });
+    profiles.forEach((profile) => {
+      backendSelect.createEl('option', {
+        text: profile.name || profile.url,
+        attr: { value: profile.id },
+      });
+    });
+    backendSelect.value = settings.activeWebhookId || profiles[0]?.id || '';
+    backendSelect.addEventListener(
+      'change',
+      fire(async () => {
+        await plugin.setActiveWebhook(backendSelect.value, { silent: false });
+        ctx.renderAll();
+      }),
+    );
+  }
+
   const toggles = container.createDiv({ cls: 'vs-opt-checks' });
   const check = (
     label: string,
@@ -851,12 +843,38 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
     value: boolean,
     onChange: (value: boolean) => Promise<void>,
   ) => {
-    const el = toggles.createEl('label', { cls: 'vs-check', attr: { title } });
+    const el = toggles.createEl('label', { cls: 'vs-check', attr: title ? { title } : {} });
     const box = el.createEl('input', { attr: { type: 'checkbox' } });
     box.checked = value;
     el.createSpan({ text: label });
-    box.addEventListener('change', () => void onChange(box.checked));
+    box.addEventListener(
+      'change',
+      fire(() => onChange(box.checked)),
+    );
   };
+  check(
+    tr('学习卡', 'Learning cards', '学習カード'),
+    '',
+    settings.generateLearningArtifacts,
+    async (value) => {
+      settings.generateLearningArtifacts = value;
+      plugin.api.setAnalysisDefaults({ generateLearning: value });
+      await plugin.saveSettings();
+      ctx.renderAll();
+    },
+  );
+  // Only shown with learning cards on; off by default, so their notes stay as they were.
+  if (settings.generateLearningArtifacts) {
+    check(
+      tr('简答题', 'Short answers', '記述問題'),
+      '',
+      settings.learningSelfTestQuestions,
+      async (value) => {
+        settings.learningSelfTestQuestions = value;
+        await plugin.saveSettings();
+      },
+    );
+  }
   check(
     tr('先预览再写入', 'Preview before writing', '書き込む前にプレビュー'),
     tr(
@@ -885,7 +903,7 @@ function renderOptions(container: HTMLElement, ctx: ViewContext) {
     },
   );
   check(
-    tr('这次跳过缓存', 'Skip the cache this time', '今回はキャッシュを使わない'),
+    tr('这次跳过缓存', 'Skip cache once', '今回は再処理'),
     tr(
       '强制重新处理，只对本次打开的侧栏有效',
       'Process again from scratch; applies only to this sidebar session',
@@ -906,36 +924,59 @@ interface AdvancedFields {
   partsEnd: HTMLInputElement;
 }
 
+/**
+ * The less used inputs (transcript, file name, episode range) behind one row of the options. Closed,
+ * the row still names what is filled in, because a hidden transcript goes with the next Start.
+ */
+function renderSources(container: HTMLElement, ctx: ViewContext): HTMLElement {
+  const { state } = ctx;
+  const toggle = container.createEl('button', {
+    cls: 'vs-sources-toggle',
+    attr: { type: 'button' },
+  });
+  toggle.createSpan({
+    text: tr('文稿、文件和分集', 'Transcript, file, episodes', '文字起こし・ファイル・話数'),
+    cls: 'vs-fold-title',
+  });
+  const filled = toggle.createSpan({ cls: 'vs-fold-value' });
+  setIcon(toggle.createSpan({ cls: 'vs-fold-chevron' }), 'chevron-right');
+  const body = container.createDiv({ cls: 'vs-sources' });
+  const paint = () => {
+    const open = !!state.sourcesOpen;
+    toggle.toggleClass('is-open', open);
+    toggle.setAttr('aria-expanded', open ? 'true' : 'false');
+    body.toggleClass('is-open', open);
+    filled.setText(
+      open
+        ? ''
+        : [
+            state.transcriptDraft.trim() ? tr('有文稿', 'Transcript', '文字起こし') : '',
+            state.localFileDraft.trim() ? tr('有文件', 'File', 'ファイル') : '',
+            state.partsEnabled
+              ? tr(
+                  `第 ${state.partsStart}–${state.partsEnd} 集`,
+                  `Ep. ${state.partsStart}–${state.partsEnd}`,
+                  `第 ${state.partsStart}–${state.partsEnd} 話`,
+                )
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+    );
+  };
+  paint();
+  toggle.addEventListener('click', () => {
+    state.sourcesOpen = !state.sourcesOpen;
+    paint();
+  });
+  return body;
+}
+
 function renderAdvanced(
   container: HTMLElement,
   ctx: ViewContext,
   mainInput: HTMLTextAreaElement,
 ): AdvancedFields {
-  const { plugin } = ctx;
-  const profiles = plugin.settings.webhookProfiles || [];
-  if (profiles.length > 1) {
-    const backendRow = container.createDiv({ cls: 'vs-field' });
-    backendRow.createEl('label', {
-      text: tr('处理后端', 'Backend', 'バックエンド'),
-      cls: 'vs-field-label',
-    });
-    const backendSelect = backendRow.createEl('select', { cls: 'vs-field-input' });
-    profiles.forEach((profile) => {
-      backendSelect.createEl('option', {
-        text: profile.name || profile.url,
-        attr: { value: profile.id },
-      });
-    });
-    backendSelect.value = plugin.settings.activeWebhookId || profiles[0]?.id || '';
-    backendSelect.addEventListener(
-      'change',
-      fire(async () => {
-        await plugin.setActiveWebhook(backendSelect.value, { silent: false });
-        ctx.renderAll();
-      }),
-    );
-  }
-
   const transcriptRow = container.createDiv({ cls: 'vs-field' });
   const transcriptLabel = transcriptRow.createEl('label', {
     text: tr('手动文稿', 'Manual transcript', '文字起こし（手動）'),
@@ -1037,8 +1078,16 @@ function renderAdvanced(
     cls: 'vs-num-input',
     attr: { type: 'number', min: '1', max: '1000', value: String(ctx.state.partsEnd) },
   });
+  const keepParts = () => {
+    ctx.state.partsStart = parseInt(partsStart.value, 10) || 1;
+    ctx.state.partsEnd = parseInt(partsEnd.value, 10) || ctx.state.partsStart;
+  };
+  partsStart.addEventListener('input', keepParts);
+  partsEnd.addEventListener('input', keepParts);
+  partsRow.toggleClass('is-off', !partsToggle.checked);
   partsToggle.addEventListener('change', () => {
     ctx.state.partsEnabled = partsToggle.checked;
+    partsRow.toggleClass('is-off', !partsToggle.checked);
     if (!partsToggle.checked) return;
     // 链接里带 ?p=N 时，起点自动跟上（旧版的"从当前P往后处理"就是这个意思）
     const url = (mainInput.value.match(/https?:\/\/\S+/) || [])[0];
@@ -1046,6 +1095,7 @@ function renderAdvanced(
     if (currentPart) {
       partsStart.value = String(currentPart);
       partsEnd.value = String(currentPart + 4);
+      keepParts();
     }
   });
 
@@ -1157,7 +1207,7 @@ async function submit(
   if (looksAccidental) {
     new Notice(
       tr(
-        `"${raw}" 不像链接或文件名。要当作文稿处理，请把内容贴进高级选项里的「手动文稿」。`,
+        `"${raw}" 不像链接或文件名。要当作文稿处理，请把内容贴进选项里的「手动文稿」。`,
         `"${raw}" does not look like a link or file name. To process it as a transcript, paste it into "Manual transcript" under the advanced options.`,
         `「${raw}」はリンクやファイル名ではないようです。文字起こしとして処理するなら、オプションの「文字起こし（手動）」に貼り付けてください。`,
       ),

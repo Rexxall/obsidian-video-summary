@@ -8,6 +8,8 @@ All notable changes to this project are documented here.
 - Read the screen can use Codex as well as agy, or Codex only when agy fails. Codex notices more on screen and takes longer.
 - Fixed: agy could not watch videos over about 50 MB; it now gets a small copy.
 - Fixed: Bilibili videos that failed to download with error 567.
+- Options in the side panel are tidier: every control sits on the same right edge, and the transcript, file name and episode range are folded into one row that says what is filled in.
+- Fixed: themes that outline every button no longer draw rings around tabs, icons and the Options row.
 
 ## 2.18.1
 

@@ -4606,7 +4606,7 @@ body {
   gap: var(--ap-s2);
   width: 100%;
   min-height: 40px;
-  padding: 0 var(--ap-s3) 0 var(--ap-s4);
+  padding: 0 var(--ap-s4);
   border-radius: 0;
   color: var(--ap-label);
   font: var(--ap-body);
@@ -4635,7 +4635,7 @@ body {
   width: 14px;
   height: 14px;
 }
-.video-summary-view .vs-fold.is-open .vs-fold-chevron {
+.video-summary-view .vs-fold.is-open > .vs-fold-toggle .vs-fold-chevron {
   transform: rotate(90deg);
 }
 .video-summary-view .vs-fold-body {
@@ -6690,6 +6690,125 @@ body.vs-notebook-style
   background: none;
   box-shadow: none;
 }
+/* Segments, icon buttons and the Options rows have their own shape: a theme that outlines every
+   button must not draw a ring around each of them. The keyboard focus ring stays. */
+:is(.video-summary-view, .vs-modal, .vs-settings)
+  button:is(.vs-seg-item:not(.is-active), .vs-icon-btn, .vs-fold-toggle, .vs-sources-toggle):not(
+    .clickable-icon,
+    :focus-visible
+  ) {
+  border: none;
+  box-shadow: none;
+}
+.video-summary-view button:is(.vs-fold-toggle, .vs-sources-toggle):not(.clickable-icon) {
+  border-radius: 0;
+  color: var(--ap-label);
+  font-weight: var(--font-normal);
+}
+
+/* ── Options: label left, control on one right edge ──────── */
+.video-summary-view .vs-fold.is-open > .vs-fold-toggle .vs-fold-value {
+  display: none;
+}
+.video-summary-view .vs-fold.is-open .vs-fold-body {
+  gap: 10px;
+  padding-top: 2px;
+}
+.video-summary-view .vs-fold-body .vs-opt {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 28px;
+}
+.video-summary-view .vs-fold-body :is(.vs-opt-label, .vs-check, .vs-field-label) {
+  color: var(--ap-label);
+  font: var(--ap-callout);
+}
+.video-summary-view .vs-opt-value {
+  display: flex;
+  justify-content: flex-end;
+  max-width: 100%;
+  margin-left: auto;
+}
+:is(.video-summary-view, .vs-modal, .vs-settings)
+  button.vs-seg-item:not(.is-active):not(.clickable-icon) {
+  color: var(--vs-ink-2);
+}
+.video-summary-view .vs-fold-body .vs-opt-value button.vs-link-btn:not(.clickable-icon) {
+  color: var(--ap-label);
+  font: var(--ap-callout);
+}
+.video-summary-view .vs-fold-body .vs-opt-value button.vs-link-btn:not(.clickable-icon):hover {
+  color: var(--vs-accent-text);
+}
+.video-summary-view .vs-fold-body select {
+  color: var(--ap-label);
+  height: 28px;
+  border: 0;
+  border-radius: var(--ap-r-pill);
+  background-color: var(--ap-fill);
+  box-shadow: none;
+  font: var(--ap-callout);
+}
+.video-summary-view .vs-fold-body .vs-opt-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  padding: 4px 0 2px;
+}
+.video-summary-view .vs-fold-body .vs-check {
+  gap: 7px;
+  white-space: normal;
+}
+.video-summary-view button.vs-sources-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--ap-s2);
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding: 0;
+  background: none;
+  font: var(--ap-callout);
+}
+.video-summary-view .vs-sources-toggle.is-open .vs-fold-chevron {
+  transform: rotate(90deg);
+}
+.video-summary-view .vs-sources {
+  display: none;
+}
+.video-summary-view .vs-sources.is-open {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.video-summary-view .vs-sources :is(.vs-field-input, .vs-num-input) {
+  border: 0;
+  border-radius: 8px;
+  background: var(--ap-page);
+  box-shadow: var(--ap-hair);
+}
+.video-summary-view .vs-sources :is(.vs-field-input, .vs-num-input):focus {
+  box-shadow: inset 0 0 0 1.5px var(--ap-accent);
+}
+.video-summary-view .vs-sources textarea.vs-transcript-input.is-drop {
+  outline: 1.5px dashed var(--ap-accent);
+  background: var(--vs-accent-soft);
+}
+.video-summary-view .vs-sources .vs-field-inline {
+  min-height: 28px;
+}
+.video-summary-view .vs-sources .vs-field-inline input[type='checkbox'] {
+  margin: 0;
+}
+.video-summary-view .vs-sources .vs-field-inline .vs-field-label {
+  margin-right: auto;
+}
+.video-summary-view .vs-sources .vs-field-inline.is-off :is(.vs-num-input, .vs-field-hint) {
+  display: none;
+}
+
 /* The playing line sits on an accent tint; its time takes a step toward the body colour there. */
 .video-summary-view .vs-reader-transcript button.vs-reader-segment.is-active .vs-reader-time {
   color: color-mix(in srgb, var(--vs-accent-text) 70%, var(--text-normal));

@@ -18623,6 +18623,7 @@ function pasteTranscript(container, ctx, away) {
       )
     );
     ctx.state.advancedOpen = true;
+    ctx.state.sourcesOpen = true;
     ctx.renderAll();
     view?.querySelector(".vs-transcript-input")?.focus();
     return;
@@ -18631,6 +18632,7 @@ function pasteTranscript(container, ctx, away) {
     ctx.state.inputDraft = plan.link;
     if (input) input.value = plan.link;
     ctx.state.advancedOpen = true;
+    ctx.state.sourcesOpen = true;
     ctx.state.pasteFromCard = true;
     ctx.plugin.jobs.setTurnedAway(plan.rest);
     ctx.renderAll();
@@ -18650,6 +18652,7 @@ function pasteTranscript(container, ctx, away) {
   const manual = view?.querySelector(".vs-transcript-input");
   if (manual?.value.trim() || ctx.state.transcriptDraft?.trim()) {
     ctx.state.advancedOpen = true;
+    ctx.state.sourcesOpen = true;
     ctx.renderAll();
     const field2 = view?.querySelector(".vs-transcript-input");
     field2?.focus();
@@ -19358,35 +19361,8 @@ function renderActionBar(container, ctx) {
     ctx.renderAll();
   });
   const foldBody = fold.createDiv({ cls: "vs-fold-body" });
-  const controls = foldBody.createDiv({ cls: "vs-add-controls" });
-  const learn = controls.createEl("label", { cls: "vs-check" });
-  const learnBox = learn.createEl("input", { attr: { type: "checkbox" } });
-  learnBox.checked = ctx.plugin.settings.generateLearningArtifacts;
-  learn.createSpan({ text: tr("\u5B66\u4E60\u5361", "Learning cards", "\u5B66\u7FD2\u30AB\u30FC\u30C9") });
-  if (ctx.plugin.settings.generateLearningArtifacts) {
-    const quiz = controls.createEl("label", { cls: "vs-check" });
-    const quizBox = quiz.createEl("input", { attr: { type: "checkbox" } });
-    quizBox.checked = ctx.plugin.settings.learningSelfTestQuestions;
-    quiz.createSpan({ text: tr("\u7B80\u7B54\u9898", "Short answers", "\u8A18\u8FF0\u554F\u984C") });
-    quizBox.addEventListener(
-      "change",
-      fire(async () => {
-        ctx.plugin.settings.learningSelfTestQuestions = quizBox.checked;
-        await ctx.plugin.saveSettings();
-      })
-    );
-  }
-  learnBox.addEventListener(
-    "change",
-    fire(async () => {
-      ctx.plugin.settings.generateLearningArtifacts = learnBox.checked;
-      ctx.plugin.api.setAnalysisDefaults({ generateLearning: learnBox.checked });
-      await ctx.plugin.saveSettings();
-      ctx.renderAll();
-    })
-  );
   renderOptions(foldBody, ctx);
-  const advancedFields = renderAdvanced(foldBody, ctx, input);
+  const advancedFields = renderAdvanced(renderSources(foldBody, ctx), ctx, input);
   if (state.pasteFromCard) {
     const again = advancedFields.transcript.insertAdjacentElement(
       "afterend",
@@ -19624,6 +19600,7 @@ async function loadSubtitleFile(ctx, sources, view) {
   ctx.state.transcriptFile = source.name;
   ctx.state.transcriptFileText = text3;
   ctx.state.advancedOpen = true;
+  ctx.state.sourcesOpen = true;
   ctx.state.pasteFromCard = true;
   ctx.renderAll();
   view?.querySelector(".vs-transcript-start")?.scrollIntoView({ block: "center" });
@@ -19947,14 +19924,59 @@ function renderOptions(container, ctx) {
       })
     ).open();
   });
+  const profiles = settings.webhookProfiles || [];
+  if (profiles.length > 1) {
+    const backendSelect = row(tr("\u5904\u7406\u540E\u7AEF", "Backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9")).createEl("select", {
+      cls: "dropdown"
+    });
+    profiles.forEach((profile) => {
+      backendSelect.createEl("option", {
+        text: profile.name || profile.url,
+        attr: { value: profile.id }
+      });
+    });
+    backendSelect.value = settings.activeWebhookId || profiles[0]?.id || "";
+    backendSelect.addEventListener(
+      "change",
+      fire(async () => {
+        await plugin.setActiveWebhook(backendSelect.value, { silent: false });
+        ctx.renderAll();
+      })
+    );
+  }
   const toggles = container.createDiv({ cls: "vs-opt-checks" });
   const check = (label, title2, value, onChange) => {
-    const el = toggles.createEl("label", { cls: "vs-check", attr: { title: title2 } });
+    const el = toggles.createEl("label", { cls: "vs-check", attr: title2 ? { title: title2 } : {} });
     const box = el.createEl("input", { attr: { type: "checkbox" } });
     box.checked = value;
     el.createSpan({ text: label });
-    box.addEventListener("change", () => void onChange(box.checked));
+    box.addEventListener(
+      "change",
+      fire(() => onChange(box.checked))
+    );
   };
+  check(
+    tr("\u5B66\u4E60\u5361", "Learning cards", "\u5B66\u7FD2\u30AB\u30FC\u30C9"),
+    "",
+    settings.generateLearningArtifacts,
+    async (value) => {
+      settings.generateLearningArtifacts = value;
+      plugin.api.setAnalysisDefaults({ generateLearning: value });
+      await plugin.saveSettings();
+      ctx.renderAll();
+    }
+  );
+  if (settings.generateLearningArtifacts) {
+    check(
+      tr("\u7B80\u7B54\u9898", "Short answers", "\u8A18\u8FF0\u554F\u984C"),
+      "",
+      settings.learningSelfTestQuestions,
+      async (value) => {
+        settings.learningSelfTestQuestions = value;
+        await plugin.saveSettings();
+      }
+    );
+  }
   check(
     tr("\u5148\u9884\u89C8\u518D\u5199\u5165", "Preview before writing", "\u66F8\u304D\u8FBC\u3080\u524D\u306B\u30D7\u30EC\u30D3\u30E5\u30FC"),
     tr(
@@ -19983,7 +20005,7 @@ function renderOptions(container, ctx) {
     }
   );
   check(
-    tr("\u8FD9\u6B21\u8DF3\u8FC7\u7F13\u5B58", "Skip the cache this time", "\u4ECA\u56DE\u306F\u30AD\u30E3\u30C3\u30B7\u30E5\u3092\u4F7F\u308F\u306A\u3044"),
+    tr("\u8FD9\u6B21\u8DF3\u8FC7\u7F13\u5B58", "Skip cache once", "\u4ECA\u56DE\u306F\u518D\u51E6\u7406"),
     tr(
       "\u5F3A\u5236\u91CD\u65B0\u5904\u7406\uFF0C\u53EA\u5BF9\u672C\u6B21\u6253\u5F00\u7684\u4FA7\u680F\u6709\u6548",
       "Process again from scratch; applies only to this sidebar session",
@@ -19995,31 +20017,44 @@ function renderOptions(container, ctx) {
     }
   );
 }
-function renderAdvanced(container, ctx, mainInput) {
-  const { plugin } = ctx;
-  const profiles = plugin.settings.webhookProfiles || [];
-  if (profiles.length > 1) {
-    const backendRow = container.createDiv({ cls: "vs-field" });
-    backendRow.createEl("label", {
-      text: tr("\u5904\u7406\u540E\u7AEF", "Backend", "\u30D0\u30C3\u30AF\u30A8\u30F3\u30C9"),
-      cls: "vs-field-label"
-    });
-    const backendSelect = backendRow.createEl("select", { cls: "vs-field-input" });
-    profiles.forEach((profile) => {
-      backendSelect.createEl("option", {
-        text: profile.name || profile.url,
-        attr: { value: profile.id }
-      });
-    });
-    backendSelect.value = plugin.settings.activeWebhookId || profiles[0]?.id || "";
-    backendSelect.addEventListener(
-      "change",
-      fire(async () => {
-        await plugin.setActiveWebhook(backendSelect.value, { silent: false });
-        ctx.renderAll();
-      })
+function renderSources(container, ctx) {
+  const { state } = ctx;
+  const toggle = container.createEl("button", {
+    cls: "vs-sources-toggle",
+    attr: { type: "button" }
+  });
+  toggle.createSpan({
+    text: tr("\u6587\u7A3F\u3001\u6587\u4EF6\u548C\u5206\u96C6", "Transcript, file, episodes", "\u6587\u5B57\u8D77\u3053\u3057\u30FB\u30D5\u30A1\u30A4\u30EB\u30FB\u8A71\u6570"),
+    cls: "vs-fold-title"
+  });
+  const filled2 = toggle.createSpan({ cls: "vs-fold-value" });
+  (0, import_obsidian16.setIcon)(toggle.createSpan({ cls: "vs-fold-chevron" }), "chevron-right");
+  const body = container.createDiv({ cls: "vs-sources" });
+  const paint = () => {
+    const open = !!state.sourcesOpen;
+    toggle.toggleClass("is-open", open);
+    toggle.setAttr("aria-expanded", open ? "true" : "false");
+    body.toggleClass("is-open", open);
+    filled2.setText(
+      open ? "" : [
+        state.transcriptDraft.trim() ? tr("\u6709\u6587\u7A3F", "Transcript", "\u6587\u5B57\u8D77\u3053\u3057") : "",
+        state.localFileDraft.trim() ? tr("\u6709\u6587\u4EF6", "File", "\u30D5\u30A1\u30A4\u30EB") : "",
+        state.partsEnabled ? tr(
+          `\u7B2C ${state.partsStart}\u2013${state.partsEnd} \u96C6`,
+          `Ep. ${state.partsStart}\u2013${state.partsEnd}`,
+          `\u7B2C ${state.partsStart}\u2013${state.partsEnd} \u8A71`
+        ) : ""
+      ].filter(Boolean).join(" \xB7 ")
     );
-  }
+  };
+  paint();
+  toggle.addEventListener("click", () => {
+    state.sourcesOpen = !state.sourcesOpen;
+    paint();
+  });
+  return body;
+}
+function renderAdvanced(container, ctx, mainInput) {
   const transcriptRow = container.createDiv({ cls: "vs-field" });
   const transcriptLabel = transcriptRow.createEl("label", {
     text: tr("\u624B\u52A8\u6587\u7A3F", "Manual transcript", "\u6587\u5B57\u8D77\u3053\u3057\uFF08\u624B\u52D5\uFF09"),
@@ -20111,14 +20146,23 @@ function renderAdvanced(container, ctx, mainInput) {
     cls: "vs-num-input",
     attr: { type: "number", min: "1", max: "1000", value: String(ctx.state.partsEnd) }
   });
+  const keepParts = () => {
+    ctx.state.partsStart = parseInt(partsStart.value, 10) || 1;
+    ctx.state.partsEnd = parseInt(partsEnd.value, 10) || ctx.state.partsStart;
+  };
+  partsStart.addEventListener("input", keepParts);
+  partsEnd.addEventListener("input", keepParts);
+  partsRow.toggleClass("is-off", !partsToggle.checked);
   partsToggle.addEventListener("change", () => {
     ctx.state.partsEnabled = partsToggle.checked;
+    partsRow.toggleClass("is-off", !partsToggle.checked);
     if (!partsToggle.checked) return;
     const url = (mainInput.value.match(/https?:\/\/\S+/) || [])[0];
     const currentPart = url ? VideoUtils.extractCurrentPFromUrl(url) : null;
     if (currentPart) {
       partsStart.value = String(currentPart);
       partsEnd.value = String(currentPart + 4);
+      keepParts();
     }
   });
   return { transcript, localFile, partsToggle, partsStart, partsEnd };
@@ -20208,7 +20252,7 @@ async function submit(ctx, input, fields, questionField = null) {
   if (looksAccidental) {
     new import_obsidian16.Notice(
       tr(
-        `"${raw}" \u4E0D\u50CF\u94FE\u63A5\u6216\u6587\u4EF6\u540D\u3002\u8981\u5F53\u4F5C\u6587\u7A3F\u5904\u7406\uFF0C\u8BF7\u628A\u5185\u5BB9\u8D34\u8FDB\u9AD8\u7EA7\u9009\u9879\u91CC\u7684\u300C\u624B\u52A8\u6587\u7A3F\u300D\u3002`,
+        `"${raw}" \u4E0D\u50CF\u94FE\u63A5\u6216\u6587\u4EF6\u540D\u3002\u8981\u5F53\u4F5C\u6587\u7A3F\u5904\u7406\uFF0C\u8BF7\u628A\u5185\u5BB9\u8D34\u8FDB\u9009\u9879\u91CC\u7684\u300C\u624B\u52A8\u6587\u7A3F\u300D\u3002`,
         `"${raw}" does not look like a link or file name. To process it as a transcript, paste it into "Manual transcript" under the advanced options.`,
         `\u300C${raw}\u300D\u306F\u30EA\u30F3\u30AF\u3084\u30D5\u30A1\u30A4\u30EB\u540D\u3067\u306F\u306A\u3044\u3088\u3046\u3067\u3059\u3002\u6587\u5B57\u8D77\u3053\u3057\u3068\u3057\u3066\u51E6\u7406\u3059\u308B\u306A\u3089\u3001\u30AA\u30D7\u30B7\u30E7\u30F3\u306E\u300C\u6587\u5B57\u8D77\u3053\u3057\uFF08\u624B\u52D5\uFF09\u300D\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002`
       ),
@@ -20927,6 +20971,7 @@ function renderNextStep(container, ctx, row) {
     }
     ctx.state.inputDraft = url;
     ctx.state.advancedOpen = true;
+    ctx.state.sourcesOpen = true;
     ctx.renderAll();
     window.setTimeout(() => {
       document.querySelector(".vs-fold .vs-transcript-input")?.focus();

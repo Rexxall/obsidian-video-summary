@@ -206,6 +206,7 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
       ),
     );
     ctx.state.advancedOpen = true;
+    ctx.state.sourcesOpen = true;
     ctx.renderAll();
     view?.querySelector<HTMLTextAreaElement>('.vs-transcript-input')?.focus();
     return;
@@ -214,6 +215,7 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
     ctx.state.inputDraft = plan.link;
     if (input) input.value = plan.link;
     ctx.state.advancedOpen = true;
+    ctx.state.sourcesOpen = true;
     ctx.state.pasteFromCard = true;
     ctx.plugin.jobs.setTurnedAway(plan.rest);
     ctx.renderAll();
@@ -239,6 +241,7 @@ function pasteTranscript(container: HTMLElement, ctx: ViewContext, away: TurnedA
   const manual = view?.querySelector<HTMLTextAreaElement>('.vs-transcript-input');
   if (manual?.value.trim() || ctx.state.transcriptDraft?.trim()) {
     ctx.state.advancedOpen = true;
+    ctx.state.sourcesOpen = true;
     ctx.renderAll();
     const field = view?.querySelector<HTMLTextAreaElement>('.vs-transcript-input');
     field?.focus();
