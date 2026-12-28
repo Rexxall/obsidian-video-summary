@@ -13,7 +13,7 @@ try {
   await run(process.execPath, [
     join(projectRoot.pathname, 'node_modules/typescript/bin/tsc'),
     '-p',
-    join(projectRoot.pathname, 'tsconfig.test.json'),
+    join(projectRoot.pathname, 'tests/tsconfig.json'),
   ]);
 
   const testFiles = await readdir(testsDirectory);

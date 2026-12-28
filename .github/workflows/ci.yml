@@ -50,8 +50,5 @@ jobs:
       - name: Validate bundled workflow
         run: node tools/upgrade-workflow-v3.mjs --check
 
-      - name: Build and verify committed bundle
+      - name: Build
         run: npm run build
-
-      - name: Reject generated drift
-        run: git diff --exit-code -- main.js

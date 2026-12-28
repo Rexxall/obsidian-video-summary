@@ -1,7 +1,8 @@
 # Dependencies
 node_modules/
 
-# Build source maps (keep main.js for Obsidian plugin release)
+# Build output; releases carry the built main.js
+/main.js
 main.js.map
 
 # IDE files

@@ -13,24 +13,24 @@ npm run lint                              # eslint and stylelint, no warnings al
 npm run format                            # prettier --check over the whole repository, Markdown included
 node tools/upgrade-workflow-v3.mjs --check
 npm run build
-git diff --exit-code -- main.js
 ```
 
-`npm test` reads the committed `main.js` (the three `*.test.mjs` files at the repository root). After changing TypeScript, run `npm run build` first and commit the rebuilt `main.js` with the source.
+`npm test` builds `main.js` first, because some tests read it. `main.js` is not committed; releases carry it.
+
+Keep the repository root to what a visitor or a tool needs there: source in `src/`, tests in `tests/`, scripts and tool configuration in `tools/`, documents in `docs/`.
 
 ## Generated files: change the source, rerun the generator
 
 | Output                                                             | Source                                                                                    | Regenerate                                                       |
 | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `main.js` (committed)                                              | the TypeScript                                                                            | `npm run build`                                                  |
-| `browser-extension/vendor/`                                        | `shared/`                                                                                 | `node tools/sync-extension-shared.mjs`                           |
+| `browser-extension/vendor/`                                        | `src/shared/`                                                                             | `node tools/sync-extension-shared.mjs`                           |
 | `backend/workflows/*.json`                                         | `tools/upgrade-workflow-v3.mjs` and the modules it imports, applied to the committed JSON | `node tools/upgrade-workflow-v3.mjs`                             |
 | rex-ai-kit block in `styles.css`                                   | `src/vendor/rex-ai-kit/rex-ai-kit.css`                                                    | `node tools/sync-ai-kit-style.mjs`                               |
-| notebook style block in `styles.css`                               | `styles/notebook/*.css`                                                                   | `node tools/build-notebook-style.mjs`                            |
+| notebook style block in `styles.css`                               | `src/styles/notebook/*.css`                                                               | `node tools/build-notebook-style.mjs`                            |
 | `src/core/PromptDefaultsShipped.ts`                                | the editable defaults in `src/core/EditablePrompts.ts`                                    | `node tools/record-prompt-defaults.mjs`, after a default changes |
 | README text between `<!-- DOCS-SYNC:START … -->` and `END` markers | `manifest.json`                                                                           | `node tools/docs-sync.mjs`                                       |
 
-Do not edit these at all: `src/vendor/rex-ai-kit/` (copied from the upstream rex-ai-kit package), and `styles/ap-signature.css` with its copy in `styles.css`, which match the same file in other plugins byte for byte.
+Do not edit these at all: `src/vendor/rex-ai-kit/` (copied from the upstream rex-ai-kit package), and `src/styles/ap-signature.css` with its copy in `styles.css`, which match the same file in other plugins byte for byte.
 
 A workflow change also explains the migration for people who imported an older workflow into their own n8n (CONTRIBUTING.md).
 

@@ -6533,7 +6533,7 @@ body.vs-notebook-style
 }
 /* ---- end of Ithaca notebook style ---- */
 
-/* ---- Signature layer (copied from styles/ap-signature.css, same file in every plugin) ---- */
+/* ---- Signature layer (copied from src/styles/ap-signature.css, same file in every plugin) ---- */
 /* ==========================================================================
    Signature layer, shared by the plugins (same file in every repo).
    1. Serif numbers: one number per panel, in Didot italic. The plugin puts

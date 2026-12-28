@@ -4,14 +4,15 @@
   "description": "Turn video links, local recordings and transcripts into notes with a summary, a timestamped transcript and key points, processed by a backend you run.",
   "main": "main.js",
   "scripts": {
-    "dev": "node esbuild.config.mjs",
-    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "dev": "node tools/build.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node tools/build.mjs production",
+    "pretest": "node tools/build.mjs production",
     "test": "node tools/sync-extension-shared.mjs --check && node tools/sync-ai-kit-style.mjs --check && node tools/build-notebook-style.mjs --check && node tests/run-tests.mjs",
     "version": "node tools/version-bump.mjs && git add manifest.json versions.json backend/compose.yaml",
-    "lint": "eslint --ext .ts . --max-warnings 0 && stylelint styles.css",
-    "lint:fix": "eslint --ext .ts . --fix",
-    "format": "prettier --check .",
-    "format:fix": "prettier --write ."
+    "lint": "eslint --no-eslintrc --config tools/eslintrc.cjs --ext .ts . --max-warnings 0 && stylelint styles.css",
+    "lint:fix": "eslint --no-eslintrc --config tools/eslintrc.cjs --ext .ts . --fix",
+    "format": "prettier --check . --ignore-path tools/prettierignore",
+    "format:fix": "prettier --write . --ignore-path tools/prettierignore"
   },
   "keywords": [
     "obsidian",
@@ -49,5 +50,23 @@
   },
   "dependencies": {
     "qrcode-generator": "^2.0.4"
+  },
+  "prettier": {
+    "singleQuote": true,
+    "semi": true,
+    "trailingComma": "all",
+    "printWidth": 100
+  },
+  "stylelint": {
+    "rules": {
+      "declaration-no-important": true,
+      "property-disallowed-list": [
+        "all"
+      ],
+      "selector-pseudo-class-disallowed-list": [
+        "has"
+      ],
+      "declaration-block-no-duplicate-properties": true
+    }
   }
 }
