@@ -25,12 +25,16 @@
 </picture>
 </p>
 
-<p>
+<details>
+<summary><b>The rest of this note: timeline, table, quotes</b></summary>
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-more-dark.webp">
   <img src="assets/readme/note-more-light.webp" width="100%" alt="Further down the same note: a timeline, a table of what each colour means, pinned reminders, and two quotes printed like receipts.">
 </picture>
-</p>
+
+</details>
 
 <p align="center"><sub>One real note, in my own theme. Video: <a href="https://www.youtube.com/watch?v=wySmu7mOA3k">NASA Goddard, Tour Stunning Hubble Nebulae Images</a>.</sub></p>
 
@@ -42,12 +46,16 @@
 
 The speaker names two telescopes, Hubble and Webb. The other four, and the light each one sees, were only on screen. The note has all six.
 
-<p>
+<details>
+<summary><b>See this frame in the note</b></summary>
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/screen-dark.webp">
   <img src="assets/readme/screen-light.webp" width="100%" alt="The frame at 2:08, opened in the note: six paper telescopes, each labelled with its wavelengths. Below it, the table the note made from those labels.">
 </picture>
-</p>
+
+</details>
 
 <p align="center"><sub>Needs <a href="#b-with-the-backend">the backend</a>, plus Codex or Gemini on this computer. Off until you turn it on. Video: <a href="https://www.youtube.com/watch?v=_1mpHBAXh1c">NASA Goddard, Spectroscopy, Explained</a>.</sub></p>
 
@@ -55,12 +63,16 @@ The speaker names two telescopes, Hubble and Webb. The other four, and the light
 
 Turn on study cards, and flashcards and a self-test wait at the end of the note. Open an answer to see it, with the second it comes from. One command starts a review of every card that is due.
 
-<p>
+<details>
+<summary><b>See the flashcards</b></summary>
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-dark.webp">
   <img src="assets/readme/cards-light.webp" width="100%" alt="Flashcards at the end of the note. The first answer is open and shows its evidence, 1:49.">
 </picture>
-</p>
+
+</details>
 
 ### It runs on the AI you already pay for
 

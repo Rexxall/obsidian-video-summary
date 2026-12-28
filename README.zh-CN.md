@@ -25,12 +25,16 @@
 </picture>
 </p>
 
-<p>
+<details>
+<summary><b>这篇笔记的后半页：要点、摘录、便签</b></summary>
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-more-zh-dark.webp">
   <img src="assets/readme/note-more-zh-light.webp" width="100%" alt="同一篇笔记往下：要点、摘录、图钉便签，还有两张像小票一样的原话。">
 </picture>
-</p>
+
+</details>
 
 <p align="center"><sub>一篇真实笔记，用的是我自己的主题。视频：<a href="https://www.youtube.com/watch?v=wySmu7mOA3k">NASA 戈达德，哈勃星云之旅</a>。</sub></p>
 
@@ -42,12 +46,16 @@
 
 讲解里只念了哈勃和韦布两台望远镜。另外四台，还有它们各看哪种光，只出现在画面上。笔记里六台都有。
 
-<p>
+<details>
+<summary><b>看笔记里的这一画面</b></summary>
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/screen-zh-dark.webp">
   <img src="assets/readme/screen-zh-light.webp" width="100%" alt="笔记里展开的 2:08 画面：六台纸做的望远镜，各标着观测波段。下面是笔记根据这些标签列出的表。">
 </picture>
-</p>
+
+</details>
 
 <p align="center"><sub>需要 <a href="#b-装后端">后端</a>，以及这台电脑上的 Codex 或 Gemini；默认关闭，想用再开。视频：<a href="https://www.youtube.com/watch?v=_1mpHBAXh1c">NASA Goddard，Spectroscopy, Explained</a>。</sub></p>
 
@@ -55,12 +63,16 @@
 
 打开学习卡，笔记末尾就有闪卡和自测题。答案点开才显示，并写明出自第几秒。一条命令，就能开始复习所有到期的卡片。
 
-<p>
+<details>
+<summary><b>看闪卡长什么样</b></summary>
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-zh-dark.webp">
   <img src="assets/readme/cards-zh-light.webp" width="100%" alt="笔记末尾的闪卡。第一张的答案已点开，证据写着 1:49。">
 </picture>
-</p>
+
+</details>
 
 ### 用你已经在付费的 AI
 

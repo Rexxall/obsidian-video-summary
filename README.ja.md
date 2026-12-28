@@ -25,12 +25,16 @@
 </picture>
 </p>
 
-<p>
+<details>
+<summary><b>このノートの続き：年表、表、引用</b></summary>
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-more-ja-dark.webp">
   <img src="assets/readme/note-more-ja-light.webp" width="100%" alt="同じノートの続き：年表、色の意味の表、ピン留めのメモ、レシート風の引用 2 枚。">
 </picture>
-</p>
+
+</details>
 
 <p align="center"><sub>実際のノートです。テーマは自作のもの。動画：<a href="https://www.youtube.com/watch?v=wySmu7mOA3k">NASA Goddard、Tour Stunning Hubble Nebulae Images</a>。</sub></p>
 
@@ -42,12 +46,16 @@
 
 話の中で名前が出るのは、ハッブルとウェッブの 2 機だけ。残りの 4 機と、それぞれが見る光は、画面にしか出てきません。ノートには 6 機すべてが載ります。
 
-<p>
+<details>
+<summary><b>ノートの中のこの画面を見る</b></summary>
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/screen-ja-dark.webp">
   <img src="assets/readme/screen-ja-light.webp" width="100%" alt="ノートで開いた 2:08 の画面。紙で作った 6 機の望遠鏡に、それぞれの波長帯が書いてある。その下は、ラベルから作られた表。">
 </picture>
-</p>
+
+</details>
 
 <p align="center"><sub><a href="#b-バックエンドあり">バックエンド</a> と、この PC の Codex か Gemini が必要です。最初はオフです。動画：<a href="https://www.youtube.com/watch?v=_1mpHBAXh1c">NASA Goddard、Spectroscopy, Explained</a>。</sub></p>
 
@@ -55,12 +63,16 @@
 
 学習カードをオンにすると、ノートの最後に暗記カードと確認問題が付きます。答えは開くまで隠れていて、動画の何秒が根拠かも分かります。期限の来たカードは、コマンド一つでまとめて復習できます。
 
-<p>
+<details>
+<summary><b>暗記カードを見る</b></summary>
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-ja-dark.webp">
   <img src="assets/readme/cards-ja-light.webp" width="100%" alt="ノートの最後にある暗記カード。1 枚目の答えが開いていて、根拠は 1:43 と 1:49。">
 </picture>
-</p>
+
+</details>
 
 ### もう契約している AI で動く
 
