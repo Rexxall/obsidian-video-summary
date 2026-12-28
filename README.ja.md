@@ -3,7 +3,7 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-ja-dark.png">
-  <img src="assets/readme/hero-ja-light.png" width="100%" alt="Video Summary：動画のリンクを貼れば、ノートが仕上がる。フィルムのコマに、実際の要約ノートの一部が写っている。">
+  <img src="assets/readme/hero-ja-light.png" width="100%" alt="Video Summary：動画のリンクを貼れば、ノートが仕上がる。フィルムのコマに太陽の噴出が写り、それについて実際のノートが書いた一項目が重なっている。">
 </picture>
 </p>
 
@@ -11,12 +11,9 @@
 
 <p align="center"><a href="https://community.obsidian.md/plugins/video-summary"><b>Obsidian からインストール</b></a> · <a href="https://rexxall.github.io/video-summary/">使い方を見る</a></p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-ja-dark.png">
-  <img src="assets/readme/note-ja-light.png" width="100%" alt="仕上がったノート：タイトル、写真のように貼られた 4 枚の場面、要約。その下に要点と小さな表。それぞれに動画内の時刻リンクが付いている。">
-</picture>
+<img src="assets/readme/note-ja.webp" width="100%" alt="実際のノートの 4 項目を、それぞれが述べる場面に重ねたもの：太陽の緑色の波、プラズマの噴出、紫色のフレア、黒い点となって太陽の前を通る金星。各項目の末尾に動画内の時刻が付いている。">
 
-<p align="center"><sub>実際のノートの抜粋。動画と画像：<a href="https://www.youtube.com/watch?v=ygulQJoIe2Y">NASA ゴダード、サハラの塵がアマゾンへ</a>（2 分 13 秒）。モデル：Claude Code の Sonnet。所要時間：文字起こしからノートまで 18 秒。写真、消印、書体は作者のテーマとプロンプトによるもので、初期設定ではお使いのテーマに沿った普通のノートになります。</sub></p>
+<p align="center"><sub>実際のノートから 4 項目を、それぞれの場面に重ねました。ノートでは時刻をクリックすると動画に戻れます。動画：<a href="https://www.youtube.com/watch?v=mvPH_gDMarw">NASA ゴダード宇宙飛行センター、SDO の 10 年</a>（5 分 13 秒）。モデル：Claude Code の Sonnet。所要時間：文字起こしからノートまで 50 秒。カードと書体は作者のテーマとプロンプトによるもので、初期設定ではお使いのテーマに沿った普通のノートになります。</sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-ja-dark.svg">

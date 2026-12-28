@@ -3,7 +3,7 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
-  <img src="assets/readme/hero-light.png" width="100%" alt="Video Summary: a film strip with part of a real summary note printed in its frame.">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Video Summary: a film strip whose frame shows an eruption on the Sun, with the entry a real note wrote about it.">
 </picture>
 </p>
 
@@ -11,12 +11,9 @@
 
 <p align="center"><a href="https://community.obsidian.md/plugins/video-summary"><b>Install from Obsidian</b></a> · <a href="https://rexxall.github.io/video-summary/">See how it works</a></p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-dark.png">
-  <img src="assets/readme/note-light.png" width="100%" alt="A finished note: the title, four stills pinned like photos and the summary, then a list of points and a small table. Each entry links to its time in the video.">
-</picture>
+<img src="assets/readme/note.webp" width="100%" alt="Four entries from a real note, each laid over its moment in the video: green waves on the Sun, a plasma eruption, a purple flare, and Venus as a black dot crossing the Sun. Each entry ends with its time.">
 
-<p align="center"><sub>Two parts of a real note. Video and stills: <a href="https://www.youtube.com/watch?v=ygulQJoIe2Y">NASA Goddard, Saharan dust to the Amazon</a>, 2:13. Model: Claude Code with Sonnet. Transcript to note: 34 seconds. The photos, stamps and type come from my own theme and prompt; by default you get a plain note in your theme.</sub></p>
+<p align="center"><sub>Four entries from a real note, laid over the moments they describe; in the note, each time is a link. Video: <a href="https://www.youtube.com/watch?v=mvPH_gDMarw">NASA’s Goddard Space Flight Center, 10 years of SDO</a>, 5:13. Model: Claude Code with Sonnet. Transcript to note: 32 seconds. The cards and type come from my own theme and prompt; by default you get a plain note in your theme.</sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">

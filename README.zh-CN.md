@@ -3,7 +3,7 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.png">
-  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Video Summary：贴一个视频链接，拿到一篇写好的笔记。一条胶片，画框里印着一篇真实总结笔记的一段。">
+  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Video Summary：贴一个视频链接，拿到一篇写好的笔记。一条胶片，画框里是一次太阳爆发，上面贴着真实笔记里写它的那一条。">
 </picture>
 </p>
 
@@ -11,12 +11,9 @@
 
 <p align="center"><a href="https://community.obsidian.md/plugins/video-summary"><b>在 Obsidian 里安装</b></a> · <a href="https://rexxall.github.io/video-summary/">看它怎么用</a></p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-zh-dark.png">
-  <img src="assets/readme/note-zh-light.png" width="100%" alt="一篇写好的笔记：标题、四张像照片一样贴着的画面和总结，下面是几条要点和一张便签，每条都带视频里的时间链接。">
-</picture>
+<img src="assets/readme/note-zh.webp" width="100%" alt="真实笔记里的四条，各自放在它说的那一刻上：太阳上的绿色波浪、一次等离子体爆发、紫色的耀斑、像黑点一样经过太阳的金星。每条末尾是视频里的时间。">
 
-<p align="center"><sub>真实笔记，截了其中两段。视频和画面：<a href="https://www.youtube.com/watch?v=ygulQJoIe2Y">NASA 戈达德中心，撒哈拉沙尘飞到亚马逊</a>，2 分 13 秒。模型：Claude Code 的 Sonnet。用时：从文稿到笔记 18 秒。照片墙、邮戳和字体来自我自己的主题和提示词；默认是一篇普通笔记，跟随你的主题。</sub></p>
+<p align="center"><sub>真实笔记里的四条，放在它们各自说的画面上；在笔记里，点时间就回到视频。视频：<a href="https://www.youtube.com/watch?v=mvPH_gDMarw">NASA 戈达德太空飞行中心，SDO 的十年</a>，5 分 13 秒。模型：Claude Code 的 Sonnet。从文稿到笔记 27 秒。卡片和字体来自我自己的主题和提示词；默认是普通笔记，跟随你的主题。</sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-zh-dark.svg">
