@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## 2.19.1
+
+- Fixed: when the plugin read the screen, a frame under about 32 KB could be saved broken, and its file could carry stray data from the app's memory, such as text from a note. Frames are now saved exactly as they were taken. To replace a broken one, run **Read the screen into the current note** on it again.
+- Fixed: a note could fail when the AI's reply was missing one opening quote.
+- The title of a screen block no longer repeats the time.
+- The install guide has a picture for every step.
+
 ## 2.19.0
 
 - A result opens with its video on top and two pages below: the points and the transcript. Press a point or a line to play from there; both follow the video. Copying data, study cards and the run's log are in the ··· menu, and the evidence and attention scores are gone. A result not yet written to a note also shows its text, drawn the way the note will look.
