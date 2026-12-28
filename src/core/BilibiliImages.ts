@@ -8,6 +8,7 @@ import {
   parseSheetFrames,
   type FrameImage,
 } from './BilibiliRef';
+import { ownBuffer } from '../utils/bytes';
 
 /**
  * Pictures of a Bilibili video for its note: the cover and three frames, saved into the vault.
@@ -76,7 +77,7 @@ export async function saveFrameImages(
   const saved: { p: string; t: number }[] = [];
   for (let n = 0; n < frames.length; n += 1) {
     const name = `${stem}-${n + 1}.jpg`;
-    const data = frames[n].bytes.slice().buffer;
+    const data = ownBuffer(frames[n].bytes);
     const path = await app.fileManager.getAvailablePathForAttachment(name, notePath);
     await app.vault.createBinary(path, data);
     saved.push({ p: path, t: frames[n].t });

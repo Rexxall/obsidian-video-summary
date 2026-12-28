@@ -1,5 +1,6 @@
 import { type App, Notice, TFile } from 'obsidian';
 
+import { ownBuffer } from '../utils/bytes';
 import { tr } from '../utils/i18n';
 import { desktopRequire, runProgram } from '../utils/desktop';
 import { locateContainer } from './BackendLauncher';
@@ -527,7 +528,7 @@ export class VisualReader {
         // keep a sentence nothing on screen backs up.
         if (!choice || !shot) continue;
         const clock = formatTimestamp(shot.seconds).replace(/:/g, '');
-        const data = fs.readFileSync(path.join(dir, shot.name)).slice().buffer;
+        const data = ownBuffer(fs.readFileSync(path.join(dir, shot.name)));
         // A second run over the same note replaces its frames instead of piling up copies.
         const { name: imageName, existing } = frameFile(
           this.deps.app,
