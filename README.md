@@ -36,6 +36,46 @@
 
 <p align="center"><sub>Pasting a link needs <a href="#b-with-the-backend">the backend</a>. Without it, press ⌘⇧S on the video page.</sub></p>
 
+## What makes it different
+
+### It watches the screen, not just the captions
+
+The speaker names two telescopes, Hubble and Webb. The other four, and the light each one sees, were only on screen. The note has all six.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/screen-dark.webp">
+  <img src="assets/readme/screen-light.webp" width="100%" alt="The frame at 2:08, opened in the note: six paper telescopes, each labelled with its wavelengths. Below it, the table the note made from those labels.">
+</picture>
+</p>
+
+<p align="center"><sub>Needs <a href="#b-with-the-backend">the backend</a>, plus Codex or Gemini on this computer. Off until you turn it on. Video: <a href="https://www.youtube.com/watch?v=_1mpHBAXh1c">NASA Goddard, Spectroscopy, Explained</a>.</sub></p>
+
+### It gives you something to review
+
+Turn on study cards, and flashcards and a self-test wait at the end of the note. Open an answer to see it, with the second it comes from. One command starts a review of every card that is due.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-dark.webp">
+  <img src="assets/readme/cards-light.webp" width="100%" alt="Flashcards at the end of the note. The first answer is open and shows its evidence, 1:49.">
+</picture>
+</p>
+
+### It runs on the AI you already pay for
+
+Signed in to Claude Code, Codex or Gemini (Antigravity) on this computer? The plugin writes notes with it: no API key, no separate bill, just your plan's allowance. API keys and local models in Ollama or LM Studio work too.
+
+### And the rest
+
+- **One shortcut.** Press ⌘⇧S on a YouTube or Bilibili page and the note lands in your vault. The extension can also collect every video link on a page.
+- **Captions first.** It uses the video's own captions, and turns speech into text only when there are none.
+- **Shaped by the video.** A course, an interview, a tutorial, the news, a meeting and a review each get their own structure.
+- **Yours to change.** Settings open on a sample note: click any part of it to change how that part is written.
+- **Tidy as it grows.** Search every transcript at once, set what several videos claim side by side, turn a playlist into a course.
+- **A backend you can open.** It is an n8n workflow on your own computer. Edit any step, or connect your own.
+- **No sign-up for the plugin, no telemetry.** Notes are plain Markdown, and your keys stay on your computer.
+
 ## Install
 
 **First time?** Follow the [step-by-step guide](docs/INSTALL.en.md), with a picture for every step.

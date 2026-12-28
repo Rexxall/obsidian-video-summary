@@ -36,6 +36,46 @@
 
 <p align="center"><sub>贴链接要 <a href="#b-装后端">装后端</a>。不装的话，在视频页按 ⌘⇧S。</sub></p>
 
+## 它有什么不一样
+
+### 不只读字幕，还看画面
+
+讲解里只念了哈勃和韦布两台望远镜。另外四台，还有它们各看哪种光，只出现在画面上。笔记里六台都有。
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/screen-zh-dark.webp">
+  <img src="assets/readme/screen-zh-light.webp" width="100%" alt="笔记里展开的 2:08 画面：六台纸做的望远镜，各标着观测波段。下面是笔记根据这些标签列出的表。">
+</picture>
+</p>
+
+<p align="center"><sub>需要 <a href="#b-装后端">后端</a>，以及这台电脑上的 Codex 或 Gemini；默认关闭，想用再开。视频：<a href="https://www.youtube.com/watch?v=_1mpHBAXh1c">NASA Goddard，Spectroscopy, Explained</a>。</sub></p>
+
+### 看完还能复习
+
+打开学习卡，笔记末尾就有闪卡和自测题。答案点开才显示，并写明出自第几秒。一条命令，就能开始复习所有到期的卡片。
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-zh-dark.webp">
+  <img src="assets/readme/cards-zh-light.webp" width="100%" alt="笔记末尾的闪卡。第一张的答案已点开，证据写着 1:49。">
+</picture>
+</p>
+
+### 用你已经在付费的 AI
+
+这台电脑登录了 Claude Code、Codex 或 Gemini（Antigravity），就直接用它写笔记：不用 API 密钥，不另外花钱，用的是你套餐里的额度。也可以用 API 密钥，或者 Ollama、LM Studio 里的本地模型。
+
+### 还有这些
+
+- **一个快捷键。** 在 YouTube、B 站的视频页按 ⌘⇧S，笔记就进库。浏览器插件还能把一页里的视频链接全收走。
+- **字幕优先。** 先用视频自带的字幕，没有才转写语音。
+- **按视频类型写。** 课程、访谈、教程、新闻、会议、评测，各有各的结构。
+- **样子由你定。** 设置打开就是一篇示例笔记，点哪里，就改哪里的写法。
+- **越攒越好找。** 所有文稿一次搜完，几个视频的说法并排比，播放列表整理成课程。
+- **后端随你改。** 它是你自己电脑上的 n8n 工作流，哪一步都能改，也能接你自己的。
+- **插件不用注册，也没有遥测。** 笔记是普通 Markdown，密钥留在你的电脑上。
+
 ## 安装
 
 **第一次装？** 照着 [图文教程](INSTALL.md) 做，每一步都有截图。
