@@ -4498,10 +4498,10 @@ function wrapWrittenFrames(el) {
     const embed = embeds[0];
     if (!FRAME.test(embed.getAttribute("src") ?? "")) continue;
     const rest = Array.from(p.childNodes).filter((node) => node !== embed);
-    const plain3 = rest.every(
+    const plain4 = rest.every(
       (node) => node.nodeType === Node.TEXT_NODE && !node.textContent?.trim() || node instanceof HTMLElement && node.tagName === "A" || node instanceof HTMLElement && node.tagName === "BR"
     );
-    if (!plain3) continue;
+    if (!plain4) continue;
     const callout = createDiv({ cls: ["callout", "is-bare"], attr: { "data-callout": "screen" } });
     const inner = callout.createDiv({ cls: "callout-title" }).createDiv({ cls: "callout-title-inner" });
     inner.appendText(tr("\u5C4F\u5E55", "Screen"));
@@ -6174,8 +6174,8 @@ function yamlKey(key) {
 function yamlScalar(value) {
   if (value === null) return "null";
   if (typeof value !== "string") return String(value);
-  const plain3 = value.length > 0 && value === value.trim() && !YAML_AMBIGUOUS.test(value) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(value) && !/[\n\r\t]|: | #|:$/.test(value);
-  return plain3 ? value : JSON.stringify(value);
+  const plain4 = value.length > 0 && value === value.trim() && !YAML_AMBIGUOUS.test(value) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(value) && !/[\n\r\t]|: | #|:$/.test(value);
+  return plain4 ? value : JSON.stringify(value);
 }
 function renderGeneratedMarkdown(result) {
   return sanitizeGeneratedMarkdownActiveResources(result.note || result.summary || "").trim();
@@ -24257,6 +24257,58 @@ var FileProcessor = class {
   }
 };
 
+// core/VideoOEmbed.ts
+function isPlaceholderTitle(title2, url) {
+  const text3 = (title2 || "").trim();
+  if (!text3) return true;
+  if (!url) return false;
+  const id = youTubeVideoId(url);
+  return text3 === titleForUrl(url) || !!id && text3.includes(id);
+}
+async function youTubeOEmbed(url, get) {
+  const id = youTubeVideoId(url);
+  if (!id) return {};
+  const endpoint = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(
+    `https://www.youtube.com/watch?v=${id}`
+  )}`;
+  try {
+    const json = await get(endpoint);
+    const text3 = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
+    const info = {};
+    const title2 = text3(json?.title);
+    const author = text3(json?.author_name);
+    if (title2) info.title = title2;
+    if (author) info.author = author;
+    return info;
+  } catch {
+    return {};
+  }
+}
+
+// utils/noteName.ts
+var plain2 = (text3) => text3.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+var NEW_NOTE = /^(?:untitled|未命名|無題のファイル|無題)(?: \d+)?$/i;
+function withoutSuffix(name, source) {
+  const base = name.replace(/ (?:\(\d+\)|\d+|\d{4}-\d{2}-\d{2})$/, "").replace(/_\d{13}$/, "");
+  const id = base.match(/ - ([\w-]{6,})$/)?.[1];
+  if (!id || !(source.includes(id) || /^[0-9a-f]{10}$/.test(id))) return base;
+  return base.slice(0, -id.length - 3);
+}
+function namedByPerson(name, fm, body) {
+  if (NEW_NOTE.test(name.trim())) return false;
+  const text3 = (value) => typeof value === "string" ? value.trim() : "";
+  const link = text3(fm.link);
+  const written = body.includes("<!-- video-summary");
+  const title2 = text3(fm.video_title) || (written ? bodyTitle(body) || "" : "");
+  if (!title2) return false;
+  if (link && isPlaceholderTitle(name, link) && !plain2(name).startsWith(plain2(title2))) {
+    if (/^(?:youtube|bilibili|b站)/i.test(name)) return false;
+  }
+  const is = plain2(title2);
+  if ([name, withoutSuffix(name, link)].some((candidate) => plain2(candidate) === is)) return false;
+  return !(name.length >= 100 && (plain2(name).startsWith(is) || is.startsWith(plain2(name))));
+}
+
 // utils/NoteProcessor.ts
 var import_obsidian26 = require("obsidian");
 
@@ -24788,6 +24840,7 @@ ${body}`;
     );
     if (mode === "info-only") result = videoInfoOf(result);
     const { fm, body } = this.propertiesForWrite(content);
+    const ownName = options?.autoRename === true && namedByPerson(file.basename, fm, body);
     const keepsTranscript = transcriptEdited || !result.video_transcript?.trim();
     const keptProperty = keepsTranscript ? fm.video_transcript : void 0;
     if (transcriptEdited) result = { ...result, video_transcript: void 0 };
@@ -24857,7 +24910,7 @@ ${body}`;
       if (current !== content) throw new Error("\u7B14\u8BB0\u5728\u5904\u7406\u671F\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\uFF1B\u4F60\u7684\u4FEE\u6539\u5DF2\u4FDD\u7559\u3002");
       return newContent;
     });
-    if (options?.autoRename) {
+    if (options?.autoRename && !ownName) {
       await this.renameFileToVideoTitle(
         file,
         result.video_title || "",
@@ -25600,34 +25653,6 @@ function kitChat(client, slot, lang) {
       throw new Error(explainError(error, lang));
     }
   };
-}
-
-// core/VideoOEmbed.ts
-function isPlaceholderTitle(title2, url) {
-  const text3 = (title2 || "").trim();
-  if (!text3) return true;
-  if (!url) return false;
-  const id = youTubeVideoId(url);
-  return text3 === titleForUrl(url) || !!id && text3.includes(id);
-}
-async function youTubeOEmbed(url, get) {
-  const id = youTubeVideoId(url);
-  if (!id) return {};
-  const endpoint = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(
-    `https://www.youtube.com/watch?v=${id}`
-  )}`;
-  try {
-    const json = await get(endpoint);
-    const text3 = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
-    const info = {};
-    const title2 = text3(json?.title);
-    const author = text3(json?.author_name);
-    if (title2) info.title = title2;
-    if (author) info.author = author;
-    return info;
-  } catch {
-    return {};
-  }
 }
 
 // core/AttentionEngine.ts
@@ -29660,8 +29685,8 @@ function folderOwnedByPlugin(folder) {
   return folder.hasInstallScript && composeWritable(folder.compose);
 }
 function composeEdited(current, next) {
-  const plain3 = (text3) => text3.replace(/(video-summary-backend:)\d+\.\d+\.\d+(?=})/g, "$1VERSION").replace(/\r\n/g, "\n").trim();
-  return plain3(current) !== plain3(next);
+  const plain4 = (text3) => text3.replace(/(video-summary-backend:)\d+\.\d+\.\d+(?=})/g, "$1VERSION").replace(/\r\n/g, "\n").trim();
+  return plain4(current) !== plain4(next);
 }
 function managedCompose(pluginVersion) {
   return `${MANAGED_COMPOSE_MARK} Settings are in .env next to this file.
@@ -30936,7 +30961,7 @@ function drawModelRows(root, host, options) {
 
 // views/NotePreview.ts
 var SAMPLE_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
-var plain2 = (md) => md.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, "$1").replace(/^>\s?/gm, "");
+var plain3 = (md) => md.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, "$1").replace(/^>\s?/gm, "");
 function parts2(settings) {
   const props = (settings.defaultNoteProperties ?? "").split("\n").map((l) => l.trim()).filter((l) => /^[^:#][^:]*:/.test(l)).slice(0, 3);
   return [
@@ -31031,7 +31056,7 @@ function parts2(settings) {
           title: "Me at the zoo",
           notePath: "Me at the zoo.md"
         });
-        el.createDiv({ cls: "vs-preview-quote", text: plain2(quote) });
+        el.createDiv({ cls: "vs-preview-quote", text: plain3(quote) });
       }
     }
   ];
@@ -34924,8 +34949,8 @@ function resolveHistoryPath(record, lookup) {
   if (record.path && lookup.exists(record.path)) return record.path;
   const name = (record.file || "").normalize("NFC").trim();
   if (!name || GENERIC_NAME.test(name)) return record.url ? lookup.byUrl(record.url) : void 0;
-  const plain3 = baseName(name);
-  return lookup.byName(name) ?? lookup.byTitle(name) ?? (plain3 !== name ? lookup.byName(plain3) ?? lookup.byTitle(plain3) : void 0) ?? (record.url ? lookup.byUrl(record.url) : void 0);
+  const plain4 = baseName(name);
+  return lookup.byName(name) ?? lookup.byTitle(name) ?? (plain4 !== name ? lookup.byName(plain4) ?? lookup.byTitle(plain4) : void 0) ?? (record.url ? lookup.byUrl(record.url) : void 0);
 }
 function followRename(history, oldPath, newPath, newName) {
   const oldName = oldPath.replace(/^.*\//, "").replace(/\.md$/, "");
@@ -35568,7 +35593,7 @@ var VideoSummaryPlugin = class extends import_obsidian37.Plugin {
         await this.noteProcessor.assertOrigin(file, "info-only", origin);
         await this.jobService.persistExternalResult(artifactContext, result);
         await this.noteProcessor.updateNote(file, result, "info-only", {
-          autoRename: forceRename,
+          autoRename: forceRename && "always",
           conflictStrategy: this.settings.renameConflictStrategy,
           origin
         });

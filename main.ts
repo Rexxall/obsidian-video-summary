@@ -963,7 +963,7 @@ export default class VideoSummaryPlugin extends Plugin {
         await this.jobService.persistExternalResult(artifactContext, result);
 
         await this.noteProcessor.updateNote(file, result, 'info-only', {
-          autoRename: forceRename,
+          autoRename: forceRename && 'always',
           conflictStrategy: this.settings.renameConflictStrategy,
           origin,
         });

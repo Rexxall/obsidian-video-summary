@@ -2,6 +2,7 @@ import { UnreadablePropertiesError, frontmatterBlock } from '../core/Frontmatter
 import { tr } from './i18n';
 import { hasPluginQuestionBlock } from '../core/RerunCopy';
 import { bodyTitle, fileTitle } from './fileTitle';
+import { namedByPerson } from './noteName';
 import { TFile, Vault, parseYaml, stringifyYaml } from 'obsidian';
 import { ProcessingResult, NoteMetadata, VideoInput, ProcessingMode } from '../types';
 import { SUPPORTED_PLATFORMS } from '../constants';
@@ -324,7 +325,8 @@ export class NoteProcessor {
     result: ProcessingResult,
     mode: ProcessingMode,
     options?: {
-      autoRename?: boolean;
+      /** true keeps a name the person gave the note; 'always' is for a command that says rename. */
+      autoRename?: boolean | 'always';
       conflictStrategy?: 'skip' | 'append-number' | 'append-date';
       /** What the note's source was when the run started; a note that changed since is not written. */
       origin?: NoteOrigin;
@@ -345,6 +347,7 @@ export class NoteProcessor {
     // none of that may replace what the note has.
     if (mode === 'info-only') result = videoInfoOf(result);
     const { fm, body } = this.propertiesForWrite(content);
+    const ownName = options?.autoRename === true && namedByPerson(file.basename, fm, body);
     // A result can come back without a transcript: the note's own is then the only one there is.
     const keepsTranscript = transcriptEdited || !result.video_transcript?.trim();
     const keptProperty = keepsTranscript ? fm.video_transcript : undefined;
@@ -432,7 +435,7 @@ export class NoteProcessor {
     });
 
     // 自动重命名（受开关控制）
-    if (options?.autoRename) {
+    if (options?.autoRename && !ownName) {
       await this.renameFileToVideoTitle(
         file,
         result.video_title || '',

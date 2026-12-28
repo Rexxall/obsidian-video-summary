@@ -211,6 +211,32 @@ test('two jobs on one note do not take each other for edits', async () => {
   assert.equal(store.get(second.id).notePath, 'Renamed.md');
 });
 
+test('running again keeps the name the person gave the note', async () => {
+  const memory = kit.memoryVault();
+  const file = memory.add('n.md', `---\nlink: ${VIDEO_A}\n---\n`);
+  let title = 'First title';
+  const { service, store } = jobService(memory, {
+    answer: async () => ({ ...SUMMARY, video_title: title }),
+    settings: { autoRenameEnabled: true },
+  });
+  const run = async () => {
+    const { id } = await service.submitFile(file, RUN);
+    assert.equal((await store.waitFor(id)).state, 'success');
+  };
+  await run();
+  assert.equal(file.path, 'First title.md');
+  title = 'Second title';
+  await run();
+  assert.equal(file.path, 'Second title.md', 'a name the plugin made follows the title');
+  await memory.vault.rename(file, 'Mine.md');
+  await run();
+  assert.equal(file.path, 'Mine.md');
+  assert.match(memory.text['Mine.md'], /Summary of A/);
+  const notes = new kit.NoteProcessor(memory.vault);
+  await notes.updateNote(file, { video_title: title }, 'info-only', { autoRename: 'always' });
+  assert.equal(file.path, 'Second title.md', 'the rename command still renames');
+});
+
 /** The plugin's capture entry (browser extension, obsidian:// link) over a note already there. */
 async function captureAgain(content, transcript) {
   const memory = kit.memoryVault();
