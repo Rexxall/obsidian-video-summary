@@ -168,7 +168,7 @@ export function buildNotePrompt(input) {
     "- Bold the key terms; when the note is in another language than the video, give a term's original form in parentheses.",
     '- Write 3 to 6 central concepts as [[wiki links]] the first time they appear (links to notes the reader does not have are turned back into text).',
     '- Put the time like [12:34] after the bullet or line it supports, when the transcript has times.',
-    '- Put a space between Chinese or Japanese text and Latin words or numbers. Formulas in $...$; code in fenced blocks with the language named.',
+    '- Put a space between Chinese or Japanese text and Latin words or numbers, and punctuate that text in full width: ，。、：；？！（）, never , : ; ? ! ( ). Formulas in $...$; code in fenced blocks with the language named.',
     '- Length: about ' +
       String(budget) +
       ' Chinese or Japanese characters (' +

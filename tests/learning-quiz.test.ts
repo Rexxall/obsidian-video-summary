@@ -164,12 +164,12 @@ void test('the note prompt for learning off and for the backend is word for word
         }),
       )
       .digest('hex');
-  const off = '5cd4c61bc7382aa9d2e18c0223559d3c0d8ed5284b196099016fdc92286400e7';
+  const off = '10077ac71bd5b500a6a90112124e0fe89428cdb46ea045a158498c0d57feaf02';
   assert.equal(hash({ content_type: 'auto', generate_learning: false }), off);
   assert.equal(hash({}), off);
   assert.equal(
     hash({ content_type: 'auto', generate_learning: true }),
-    'f99317760d2c2bf90ad929959f824d087c5371599e4794f109f864098f11a442',
+    '886f357aa9d15d67491cf971f26ae6136accdd8811d0b3954cf720886a9971b5',
   );
 });
 
@@ -262,7 +262,7 @@ void test('light tier, learning on, self-test off: prompt and note are what firs
     const { prompt, result } = await lightLearningRun(flag);
     assert.equal(
       sha256(prompt),
-      '94fd4aaf20f7edb083e8bda139fd03abc24f7aa93f1f98f1b67966d9331063ac',
+      '817bbe636454349da30f94608bad2866eac9c1ae024171398fa82924caad7a5f',
       'prompt',
     );
     assert.match(prompt, /"questions":\[\]/);

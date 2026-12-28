@@ -16,6 +16,7 @@ All notable changes to this project are documented here.
 - New notes no longer carry five properties only the plugin used (`video_source_identity`, `video_source_hash`, `video_expected_artifact_id`, `video_capture_action`, `video_captured_at`). The plugin keeps track of which note a video is in by itself, and falls back to the note's link. Notes you already have are not changed.
 - Running a video again keeps the name you gave its note. Only a name the plugin made follows the video's title; **Update video info and rename** still renames any note.
 - Fixed: themes that outline every button no longer draw rings around tabs, icons, filters, status labels and the Options row.
+- Fixed: Chinese and Japanese notes could come out with half-width commas and colons.
 
 ## 2.18.1
 

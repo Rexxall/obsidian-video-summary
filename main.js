@@ -17339,7 +17339,7 @@ function buildNotePrompt(input) {
     "- Bold the key terms; when the note is in another language than the video, give a term's original form in parentheses.",
     "- Write 3 to 6 central concepts as [[wiki links]] the first time they appear (links to notes the reader does not have are turned back into text).",
     "- Put the time like [12:34] after the bullet or line it supports, when the transcript has times.",
-    "- Put a space between Chinese or Japanese text and Latin words or numbers. Formulas in $...$; code in fenced blocks with the language named.",
+    "- Put a space between Chinese or Japanese text and Latin words or numbers, and punctuate that text in full width: \uFF0C\u3002\u3001\uFF1A\uFF1B\uFF1F\uFF01\uFF08\uFF09, never , : ; ? ! ( ). Formulas in $...$; code in fenced blocks with the language named.",
     "- Length: about " + String(budget) + " Chinese or Japanese characters (" + String(Math.round(budget * 0.6)) + " English words) of text; diagrams and tables are not counted. Use the room for substance, not padding.",
     "- Keep every concrete story, example, case or number the speaker uses to make a point, each with its time; these are what make the note worth rereading. Cut repetition and filler before cutting them.",
     screens.length ? "- The SCREEN list below is all that is known about the picture. Use it as described there; describe nothing else on screen." : "- The workflow does not receive video frames. Describe scenes, slides, code on screen or music only when the speaker describes them, and say that it is the speaker's description.",
