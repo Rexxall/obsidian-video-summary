@@ -1,54 +1,119 @@
 # Installation
 
-[中文（完整版）](../INSTALL.md) · [日本語](INSTALL.ja.md)
+[中文](../INSTALL.md) · [日本語](INSTALL.ja.md)
 
-Video Summary has two parts: the Obsidian plugin, and a backend that runs on your own computer in
-Docker and fetches subtitles or audio, transcribes, and asks a model for the summary. A start script
-sets the backend up; no coding is needed.
+Follow the pictures. ①②③ in the text are the numbers in the picture.
 
-Captioned YouTube and Bilibili videos and pasted transcripts need no backend: one summary model
-and the browser extension are enough, see [path A in the README](../README.md#a-no-backend).
+| What you want to summarize                                                     | Steps       | Time                                                  |
+| ------------------------------------------------------------------------------ | ----------- | ----------------------------------------------------- |
+| YouTube and Bilibili videos with captions, or a transcript you have            | 1 to 5      | About 5 minutes with a key in hand                    |
+| Videos without captions, local audio and video, TikTok, X, Douyin, Xiaohongshu | then 6 to 8 | About 10 minutes more; longer if Docker is new to you |
 
-**How long:** about 10 minutes with Docker running and a key in hand; the backend image is about
-550 MB and usually downloads in 1–5 minutes. Starting from nothing (installing Docker, signing up
-with a model provider and paying), allow 30–60 minutes. If the image cannot be downloaded and is
-built locally instead, add about 10 minutes.
+## Step 1: Install the plugin
 
-## On macOS: set it up from the settings page
+In Obsidian's settings, open ① **Community plugins**. If Restricted mode is on, turn it off. Then press ② **Browse**.
 
-Tested on macOS only. On Windows and Linux use the start script below.
+<img src="tutorial/1-browse-en.webp" width="800" alt="The Community plugins page: 1 Community plugins, 2 Browse">
 
-1. Install the plugin and [OrbStack](https://orbstack.dev) or
-   [Docker Desktop](https://www.docker.com/products/docker-desktop/), and open Docker. If it is
-   missing or not running, the settings page says so and links to the downloads.
-2. Open **Settings → Video Summary → Connection** (press **Manage** if it is folded). Under
-   **Model**, choose a **Provider**: a new install preselects Anthropic, or the first of Anthropic,
-   OpenAI, Gemini and DeepSeek whose key is already in the Keychain. For a low bill, choose DeepSeek
-   (what it cost us: [README](../README.md#a-no-backend)). The backend runs in Docker and cannot use
-   Claude Code or Codex on this computer, so pick a provider. Add its **API key**, then the
-   **Speech-to-text key** from [SiliconFlow](https://cloud.siliconflow.cn/account/ak) (China site),
-   used only for videos without captions and for local audio and video; its free model is refused
-   while the balance is zero, so top up a small amount once, or leave the key empty for now. Keys
-   are kept in Obsidian's secret storage (Obsidian 1.11.4 or newer), not in the vault and not in
-   `data.json`.
-3. Press **Install and start**. The plugin writes the backend folder (`~/video-summary-backend`:
-   `compose.yaml`, `.env` with a random token, `uploads`, `cookies`) and remembers the address and
-   token itself, so there is no connection code to copy. It then opens a Terminal window that
-   shows the command it will run, `docker compose pull && docker compose up -d`, and **waits for
-   you to press Return** before downloading the backend image (about 550 MB). Obsidian does not
-   let a plugin download or update the programs it depends on, so this one step is yours to
-   confirm. The plugin never downloads or updates anything by itself.
-4. Go back to Obsidian. The page carries on alone: it hands the model and keys to the backend,
-   runs the full check and a trial run on a short sample, along one progress line. Then paste a
-   link into the side panel and press **Start**.
+① Search for **Video Summary**, ② choose the one by rexxall, ③ press **Install**, then **Enable** in the same place.
 
-Afterwards, the same page has the model, the keys, Bilibili login, **Start with the computer**,
-and the **Check**, **Stop** and, when the plugin is newer than the backend, **Update backend**
-buttons. Update opens Terminal the same way. Changing the model or a key there reaches the backend
-in about half a minute; `.env` is not involved. The plugin hands keys to the backend with
-`docker exec` on standard input, so they appear in no command line, HTTP request or n8n execution
-record; the backend keeps them in its own Docker volume. Other backends, the port, the backend
-folder and a mirror for the image are under **Advanced**.
+<img src="tutorial/2-install-en.webp" width="840" alt="The plugin browser: 1 search, 2 select Video Summary, 3 Install">
+
+To see a finished note first, open the command palette (⌘P, or Ctrl+P on Windows) and run **Open the example note**. It needs no key.
+
+## Step 2: Choose a model and add its key
+
+A language model writes the summary, so you need a key from a model provider. The picture shows DeepSeek, which is cheap (eight summaries cost us about CNY 0.4 in total, October 2026) but needs a small top-up before first use. To try it for free, choose Gemini, which has a free tier.
+
+Open **Settings → Video Summary**. Under Model, ① choose the provider, ② press **Get a key**, sign in on its site, create a key and copy it, then ③ come back and press **Link...**.
+
+<img src="tutorial/3-model-en.webp" width="711" alt="Model settings: 1 Provider, 2 Get a key, 3 Link">
+
+If a list of keys opens first, press **Add secret...**. Then ① name the key, ② paste it, ③ press **Save**. The key goes into Obsidian's Keychain, never into your notes.
+
+<img src="tutorial/4-key-en.webp" width="608" alt="Add secret: 1 name, 2 paste the key, 3 Save">
+
+Press **Check**. **Key works** means you are done. **Key rejected** usually means part of the key was not copied; press **Change**, then **Add secret...**, and save it again.
+
+<img src="tutorial/5-check-en.webp" width="711" alt="The key is selected; press Check">
+
+If Claude Code or Codex is already signed in on this computer, choose it as the provider and skip the key. The backend in steps 6 to 8 cannot use them and still needs a key.
+
+## Step 3: Add the browser extension
+
+In Chrome, Edge or Brave, open [Video Summary Capture in the Chrome Web Store](https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn) and press **Add to Chrome**.
+
+<details>
+<summary>If the store does not open</summary>
+
+Download `video-summary-capture-<version>.zip` under **Other downloads** in the [latest release](https://github.com/Rexxall/obsidian-video-summary/releases/latest) and unzip it. Open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose the unzipped folder.
+
+</details>
+
+## Step 4: Press ⌘⇧S on a video
+
+Open a YouTube or Bilibili video with captions in the language being spoken (translated captions do not count) and press **⌘⇧S** (Ctrl+Shift+S on Windows and Linux).
+
+The first time, the extension opens its settings. Type your vault's name in **Vault** and press Enter. The video is then sent automatically; there is no need to press the shortcut again. The name is at the bottom left of Obsidian and has to match exactly. If the settings do not open, click the extension's icon in the toolbar.
+
+<img src="tutorial/6-vault-en.webp" width="380" alt="Extension settings: enter the vault name">
+
+From then on the shortcut sends the video at once. You can also click the extension's icon and press **Summarize in Obsidian**.
+
+<img src="tutorial/7-send-en.webp" width="380" alt="The extension: press Summarize in Obsidian">
+
+For Bilibili's AI captions, sign in to bilibili.com in this browser first.
+
+## Step 5: Read the note
+
+The note opens by itself and fills in as it is written. Click a red timestamp to play the video from that point.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/readme/note-dark.webp">
+  <img src="../assets/readme/note-light.webp" width="100%" alt="A finished note: title, frames from the video, summary and a diagram.">
+</picture>
+
+<sub>Shown in my own theme.</sub>
+
+If you already have a transcript, you do not need the extension: run **Open the Video Summary side panel** from the command palette, paste the text or drop an `.srt`, `.vtt` or `.txt` file into the input, and press **Start**.
+
+**For videos with captions, you are done.**
+
+## Step 6: Install Docker
+
+The backend is a small service on your own computer. It runs in Docker, downloads the audio of videos without captions, and sends it to SiliconFlow to be transcribed, so step 7 needs a SiliconFlow key as well.
+
+Install [OrbStack](https://orbstack.dev) (Mac, lighter) or [Docker Desktop](https://www.docker.com/products/docker-desktop/), open it, and wait until it says it is running.
+
+On Windows and Linux, continue with the [start script](#with-the-start-script-windows-linux-or-by-choice). Step 7 has been tested on macOS only.
+
+## Step 7: Install the backend
+
+Back in **Settings → Video Summary**, ① press **Link...** next to **Speech-to-text key**, choose **Add secret...** in the list, and save a [SiliconFlow key](https://cloud.siliconflow.cn/account/ak) the way you did in step 2. The site is in Chinese. Its speech model is free, but requests fail while the balance is zero, so add CNY 1 or 2 first. ② Press **Install and start**.
+
+<img src="tutorial/8-backend-en.webp" width="726" alt="Backend settings: 1 Speech-to-text key, 2 Install and start">
+
+A Terminal window opens and shows the command it will run. **Press Return once** to start the download, about 550 MB, usually 1 to 5 minutes.
+
+<img src="tutorial/9-return-en.webp" width="760" alt="Terminal waiting for Return">
+
+Then go back to Obsidian. Set-up, check and trial run finish by themselves; if one fails, the page says what to change.
+
+<img src="tutorial/10-progress-en.webp" width="679" alt="Install progress: download, set-up and check done, trial running">
+
+If you watch Bilibili, also press **Scan to log in** and scan the code with its phone app, so its own subtitles are used.
+
+## Step 8: Paste a link
+
+Run **Open the Video Summary side panel** from the command palette, ① paste the link of a video without captions, ② press **Start**. Download and transcription run automatically.
+
+<img src="tutorial/11-start-en.webp" width="406" alt="Side panel: 1 paste a link, 2 Start">
+
+## Changing things later
+
+The same settings page has the model, the keys, **Start with the computer**, and the **Check**, **Stop** and, when the plugin is newer than the backend, **Update backend** buttons. Update opens Terminal the same way. For start-up at login, also set OrbStack or Docker Desktop to open at login. A changed model or key reaches the backend in about half a minute.
+
+The plugin never downloads or updates anything by itself. It hands keys to the backend with `docker exec` on standard input, so they appear in no command line, HTTP request or n8n execution record; the backend keeps them in its own Docker volume. Other backends, the port, the backend folder (by default `~/video-summary-backend`) and a mirror for the image are under **Advanced**.
 
 ## With the start script (Windows, Linux, or by choice)
 

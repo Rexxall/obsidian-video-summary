@@ -2,51 +2,114 @@
 
 [English](docs/INSTALL.en.md) · [日本語](docs/INSTALL.ja.md)
 
-视频总结由两部分组成：Obsidian 插件，和在你自己电脑上运行的后端。后端跑在 Docker 里，负责取字幕或音频、转文字、调用模型写总结。在 macOS 上，除了装 Docker，其余都在插件设置页里完成。
+照着图一步一步做。图里的 ①②③ 就是文字里的 ①②③。
 
-只处理有字幕的 YouTube、B 站视频和粘贴的文稿，不用装后端：一个总结模型加浏览器扩展就够，见 [README 的 A](README.zh-CN.md#a-不装后端)。
+| 你要处理的                                        | 做哪几步      | 要多久                             |
+| ------------------------------------------------- | ------------- | ---------------------------------- |
+| 有字幕的 YouTube、B 站视频，或者手里的文稿        | 第 1–5 步     | 已有密钥约 5 分钟                  |
+| 没字幕的视频、本地音视频、抖音、小红书、TikTok、X | 再做第 6–8 步 | 再加约 10 分钟，从零装 Docker 更久 |
 
-**要多久：** Docker 已在运行、手里有密钥，约 10 分钟，其中后端镜像约 550 MB，通常 1–5 分钟下载完。从零开始（装 Docker、注册并充值模型服务商）按 30–60 分钟算；镜像下载不了、改为本机构建时再加约 10 分钟。
+## 第 1 步：装插件
 
-## 四步装好（macOS）
+打开 Obsidian 的设置，点 ① **第三方插件**。安全模式开着的话先关掉，再点 ② **浏览**。
 
-Windows 和 Linux 用[启动脚本](#windows或者想用脚本安装)。下面的流程只在 macOS 上实测过。
+<img src="docs/tutorial/1-browse-zh.webp" width="800" alt="设置里的第三方插件页：1 第三方插件，2 浏览">
 
-### 1. 装插件和 Docker
+① 搜 **Video Summary**，② 选作者是 rexxall 的这一个，③ 点 **安装**，装完在同一个位置点 **启用**。
 
-- **插件：** Obsidian 里打开 **设置 → 第三方插件 → 浏览**，搜 **Video Summary**，安装并启用。商店里暂时搜不到时，从 [最新 Release](https://github.com/Rexxall/obsidian-video-summary/releases/latest) 下载 `main.js`、`manifest.json`、`styles.css` 三个文件，放进 `<你的库>/.obsidian/plugins/video-summary/`。
-- **Docker：** 装 [OrbStack](https://orbstack.dev)（较轻）或 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，打开它，等它显示正在运行。没装或没打开时，设置页会直接告诉你，并给下载链接。
+<img src="docs/tutorial/2-install-zh.webp" width="840" alt="插件市场：1 搜索，2 选中 Video Summary，3 安装">
 
-### 2. 在设置页选模型、填密钥
+想先看成品长什么样，按 ⌘P（Windows 是 Ctrl+P）打开命令面板，运行“打开示例笔记”，不用密钥。
 
-打开 **设置 → Video Summary → 连接**（收起时点“管理”），在 **模型** 里：
+## 第 2 步：选模型，填密钥
 
-- **服务商：** 新装时预选 Anthropic；钥匙串里已经有 Anthropic、OpenAI、Gemini 或 DeepSeek 的密钥时，预选其中第一家有密钥的。想省钱可以选 DeepSeek，费用见下文。后端跑在 Docker 里，用不了 **本机** 一组里的 Claude Code 和 Codex，要选服务商。
-- **API 密钥：** 在 Obsidian 的钥匙串里新建一把，粘贴这家服务商的密钥，例如 [DeepSeek 的密钥](https://platform.deepseek.com/api_keys)。
-- **语音转写密钥：** 同样新建一把，粘贴 [硅基流动的密钥](https://cloud.siliconflow.cn/account/ak)。只在没有字幕的视频（包括没登录时、没有 UP 主字幕的 B 站视频）和本地音视频时用，有字幕的视频用不到，可以先空着。余额为 0 时连免费模型也会被拒绝，充值一两元即可。
+总结由大模型来写，所以要一把模型服务商的密钥。图里选的是 DeepSeek，便宜，国内能直接付款，用之前先充值几元；想先免费试，可以选 Gemini，它有免费额度。各项价格见 [准备什么、花多少钱](#准备什么花多少钱)。
 
-密钥存在 Obsidian 的钥匙串里（需要 Obsidian 1.11.4 或更新），不写进笔记库，也不写进 `data.json`。费用见 [准备什么、花多少钱](#准备什么花多少钱)。
+打开 **设置 → Video Summary**，在“模型”里：① 选服务商，② 点 **获取密钥**，到它的网站登录、新建一把密钥并复制，③ 回来点 **链接…**。
 
-### 3. 点“安装并启动”，在终端里按一次回车
+<img src="docs/tutorial/3-model-zh.webp" width="711" alt="模型设置：1 服务商，2 获取密钥，3 链接">
 
-点 **安装并启动**。插件会：
+如果先弹出密钥列表，点 **添加密钥…**。然后 ① 给密钥起个名字，② 粘贴刚才复制的密钥，③ 点 **保存**。密钥存在 Obsidian 的钥匙串里，不会写进笔记。
 
-1. 在 `~/video-summary-backend` 写好后端文件夹（`compose.yaml`、带随机口令的 `.env`、`uploads` 和 `cookies`），并自己记下地址和口令，不用你复制连接码；
-2. 打开一个终端窗口。窗口里先写明要运行的命令 `docker compose pull && docker compose up -d`，**等你按回车**才开始下载后端镜像（约 550 MB，通常 1–5 分钟）。
+<img src="docs/tutorial/4-key-zh.webp" width="608" alt="添加密钥：1 名字，2 粘贴密钥，3 保存">
 
-下载这一步由你在终端里确认，是因为 Obsidian 不允许插件自己下载或更新它依赖的程序。插件不会自己下载或更新任何东西。
+点 **检查**。显示“密钥可用”就对了；显示“密钥被拒绝”，多半是没复制完整，点 **更改**，再点 **添加密钥…** 重新存一把。
 
-下载完成后回到 Obsidian，不用再点什么：设置页会自己把模型和密钥交给后端、做一次完整检查、用一段短文稿试跑一次，进度在同一条线上走完。哪一步不对，会写出怎么改。
+<img src="docs/tutorial/5-check-zh.webp" width="711" alt="密钥已选好，点检查">
 
-**哔哩哔哩登录**是可选的：点“扫码登录”，用 B 站手机客户端扫码后，B 站视频会直接用字幕（包括 AI 字幕），不用转写。
+电脑上已经登录 Claude Code 或 Codex 的，可以在服务商里直接选它，不用密钥，这一步就做完了。第 6–8 步的后端用不了它们，仍要一把密钥。
 
-### 4. 总结第一个视频
+## 第 3 步：装浏览器扩展
 
-在右侧栏的输入框里粘贴视频链接，点“开始”。几十秒后笔记就写好了：开头是摘要和要点，后面是分节整理和带时间的文稿。
+用 Chrome、Edge 或 Brave 打开 [Chrome 应用商店里的 Video Summary Capture](https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn)，点“添加至 Chrome”。
 
-<img src="docs/screenshots/install-5-note.jpg" width="860" alt="第一篇视频笔记：摘要、要点和分节">
+<details>
+<summary>打不开应用商店</summary>
 
-也可以在笔记属性里写 `link: 链接`，再运行命令“快速总结当前笔记”。不同输入怎么处理：
+到 [最新 Release](https://github.com/Rexxall/obsidian-video-summary/releases/latest) 的 **Other downloads** 下载 `video-summary-capture-<版本>.zip` 并解压。打开 `chrome://extensions`，开 **开发者模式**，点 **加载已解压的扩展程序**，选解压出来的文件夹。
+
+</details>
+
+## 第 4 步：在视频页按 ⌘⇧S
+
+打开一个有原语言字幕的 YouTube 或 B 站视频（只有翻译字幕的不算），按 **⌘⇧S**（Windows、Linux 是 Ctrl+Shift+S）。
+
+第一次会自动打开扩展的设置，在 **库名** 里填你的 Obsidian 库的名字，按回车，刚才的视频会自动送过去，不用再按一次。库名写在 Obsidian 左下角，要一字不差。设置没弹出来，就点浏览器右上角的扩展图标。
+
+<img src="docs/tutorial/6-vault-zh.webp" width="380" alt="扩展设置：填库名">
+
+以后按快捷键就直接送。也可以点浏览器右上角的扩展图标，再点 **送去总结**。
+
+<img src="docs/tutorial/7-send-zh.webp" width="380" alt="扩展窗口：点“送去总结”">
+
+B 站的 AI 字幕要先在这个浏览器里登录 bilibili.com。
+
+## 第 5 步：看笔记
+
+笔记会自己打开，边写边显示。点红色的时间，视频就从那一秒开始放。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-zh-dark.webp">
+  <img src="assets/readme/note-zh-light.webp" width="100%" alt="写好的笔记：标题、视频画面、摘要和结构图。">
+</picture>
+
+<sub>图里用的是我自己的主题。</sub>
+
+手里有文稿或字幕文件，不用扩展：在命令面板运行“打开视频总结侧栏”，把文稿贴进输入框，或者把 `.srt`、`.vtt`、`.txt` 拖进去，点 **开始**。
+
+**只处理有字幕的视频，到这里就装好了。**
+
+## 第 6 步：装 Docker
+
+后端是一个在你自己电脑上运行的小服务，跑在 Docker 里。它下载没字幕视频的声音，发给硅基流动转成文字，所以第 7 步还要一把硅基流动的密钥。
+
+装 [OrbStack](https://orbstack.dev)（Mac，较轻）或 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，打开它，等它显示正在运行。
+
+Windows 和 Linux 装好 Docker 后，改走 [启动脚本](#windows或者想用脚本安装)。第 7 步只在 macOS 上实测过。
+
+## 第 7 步：安装后端
+
+回到 **设置 → Video Summary**。① **语音转写密钥** 点 **链接…**，在弹出的密钥列表里点 **添加密钥…**，照第 2 步的办法存一把 [硅基流动的密钥](https://cloud.siliconflow.cn/account/ak)；它的转写模型免费，但余额为 0 会被拒绝，充一两元即可。② 点 **安装并启动**。
+
+<img src="docs/tutorial/8-backend-zh.webp" width="726" alt="后端设置：1 语音转写密钥，2 安装并启动">
+
+会弹出一个终端窗口，写着将要运行的命令。**按一次回车**，它就开始下载，约 550 MB，通常 1–5 分钟。
+
+<img src="docs/tutorial/9-return-zh.webp" width="760" alt="终端窗口在等你按回车">
+
+下载完回到 Obsidian，不用再点。设置、检查、试跑会自己走完；哪一步不对，会写出怎么改。
+
+<img src="docs/tutorial/10-progress-zh.webp" width="679" alt="安装进度：下载、设置、检查都完成，正在试跑">
+
+常看 B 站的，再点一次“扫码登录”，用手机客户端扫码，之后能直接用 B 站的字幕和 AI 字幕。
+
+## 第 8 步：贴链接
+
+在命令面板运行“打开视频总结侧栏”，① 贴没字幕视频的链接，② 点 **开始**，下载和转写会自动进行。
+
+<img src="docs/tutorial/11-start-zh.webp" width="406" alt="侧栏：1 贴链接，2 开始">
+
+不同输入怎么处理：
 
 | 输入                        | 后端怎么做                                                                                                                     |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -76,7 +139,7 @@ Windows 和 Linux 用[启动脚本](#windows或者想用脚本安装)。下面�
 
 ## 平台说明
 
-- **B 站：** 优先使用。顺序是“UP 主上传的字幕 → B 站 AI 字幕 → 语音转写”。AI 字幕需要先完成第 3 步的扫码登录。
+- **B 站：** 优先使用。顺序是“UP 主上传的字幕 → B 站 AI 字幕 → 语音转写”。AI 字幕需要先扫码登录（第 7 步末尾）。
 - **YouTube：** 在中国大陆需要代理。在后端的 `.env` 里填 `VS_HTTP_PROXY`（例如 `http://host.docker.internal:7890`），再运行一次启动脚本。
 - **字幕一律用原文：** 取视频音频本身语言的字幕，不用翻译字幕；没有原文字幕时下载音频按原语言转写。笔记仍按你设的语言写，证据引用保留原话。TikTok 自带字幕时也直接用。
 - **抖音、小红书、TikTok：** 尽力而为。平台经常改接口，失败时多半要换新版后端（新版带新的下载器，见下面的“升级到新版本”）或导入登录 cookie；实在不行，就把文案复制出来走“粘贴文稿”。
@@ -153,7 +216,7 @@ Windows 上还没有实测过插件里的“安装并启动”，请用启动脚
 | 现象                                                                                    | 原因                                            | 怎么办                                                                                                                   |
 | --------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | 启动脚本说“没有找到 Docker”或“Docker 没有在运行”                                        | Docker 没装或没打开                             | 打开 Docker Desktop／OrbStack，等它显示运行中，再运行启动脚本                                                            |
-| macOS 提示“Apple 无法验证”或“来自身份不明的开发者”                                      | 系统对下载文件的保护                            | 系统设置 → 隐私与安全 → “仍要打开”，见第 2 步                                                                            |
+| macOS 提示“Apple 无法验证”或“来自身份不明的开发者”                                      | 系统对下载文件的保护                            | 系统设置 → 隐私与安全 → “仍要打开”，见 [启动脚本](#windows或者想用脚本安装)                                              |
 | 下载后端镜像很慢或失败                                                                  | 连不上 GitHub 的镜像仓库                        | 脚本会自动改为本机构建（约 10 分钟）；在国内可在 `.env` 设 `VS_MIRROR=cn`，直接用国内镜像构建                            |
 | “端口 5678 已被占用，改用 5679”                                                         | 电脑上已有别的 n8n                              | 不用管，连接码里已经是新端口                                                                                             |
 | 检查显示“连不上后端”                                                                    | 后端没在运行                                    | 点“启动后端”；用脚本装的也可以打开 Docker 后再运行启动脚本                                                               |

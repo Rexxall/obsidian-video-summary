@@ -38,6 +38,8 @@
 
 ## Install
 
+**First time?** Follow the [step-by-step guide](docs/INSTALL.en.md), with a picture for every step.
+
 YouTube and Bilibili videos with captions, and transcripts you paste, need only path A. Videos without captions, local audio and video, Douyin, TikTok, X and Xiaohongshu also need [the backend](#b-with-the-backend).
 
 ### A. No backend

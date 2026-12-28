@@ -1,23 +1,117 @@
 # インストール
 
-[中文（完整版）](../INSTALL.md) · [English](INSTALL.en.md)
+[中文](../INSTALL.md) · [English](INSTALL.en.md)
 
-Video Summary は、Obsidian プラグインと、自分のパソコンの Docker で動くバックエンドの二つでできています。バックエンドは起動スクリプトだけで用意でき、プログラミングは不要です。
+画像のとおりに進めてください。文中の ①②③ は画像の番号と同じです。
 
-字幕のある YouTube・Bilibili の動画と、貼り付けた文字起こしだけなら、バックエンドは要りません。要約モデル一つとブラウザ拡張機能で足ります（[README の A](../README.ja.md#a-バックエンドなし)）。
+| 要約したいもの                                                   | 手順        | かかる時間                                    |
+| ---------------------------------------------------------------- | ----------- | --------------------------------------------- |
+| 字幕のある YouTube・Bilibili の動画、手元の文字起こし            | 手順 1〜5   | キーがあれば約 5 分                           |
+| 字幕のない動画、手元の音声・動画、TikTok、X、Douyin、Xiaohongshu | 続けて 6〜8 | さらに約 10 分。Docker を初めて入れるなら長め |
 
-**かかる時間：** Docker が動いていてキーも手元にあれば約 10 分です。バックエンドのイメージは約 550 MB で、ダウンロードは通常 1〜5 分です。何もない状態から（Docker を入れ、要約モデルのサービスに登録して支払いを設定する）なら 30〜60 分を見込んでください。イメージが落とせず手元でビルドする場合は、さらに約 10 分かかります。
+## 手順 1：プラグインを入れる
 
-## macOS：設定ページからセットアップ
+Obsidian の設定で ① **コミュニティプラグイン** を開きます。制限モードが有効なら無効にしてから、② **閲覧** を押します。
 
-macOS でのみ検証しています。Windows と Linux は下の起動スクリプトを使ってください。
+<img src="tutorial/1-browse-ja.webp" width="800" alt="コミュニティプラグインのページ：1 コミュニティプラグイン、2 閲覧">
 
-1. プラグインと [OrbStack](https://orbstack.dev) または [Docker Desktop](https://www.docker.com/products/docker-desktop/) を入れ、Docker を起動します。入っていない、または動いていないときは、設定ページがその旨とダウンロード先を表示します。
-2. **Settings → Video Summary → Connection**（接続。たたまれていれば **Manage**）を開き、**Model** で **Provider** を選びます。新規インストールでは Anthropic が選ばれています（Anthropic、OpenAI、Gemini、DeepSeek のどれかのキーがすでにキーチェーンにあれば、その最初のもの）。安く済ませるなら DeepSeek です。バックエンドは Docker の中で動くので、この PC の Claude Code や Codex は使えません。サービスを選んでください。続いて **API key** と、**Speech-to-text key**（[SiliconFlow](https://cloud.siliconflow.cn/account/ak)、中国のサイト）を追加します。音声認識キーは字幕のない動画と手元の録音・録画にだけ使います。無料のモデルでも残高が 0 だと断られるので一度だけ少額をチャージするか、いまは空けておきます。キーは Obsidian のシークレットストレージに保存され（Obsidian 1.11.4 以降）、保管庫や `data.json` には入りません。
-3. **Install and start** を押します。プラグインがバックエンドのフォルダ（`~/video-summary-backend`）を書き出し、アドレスとトークンを自分で記憶するので、接続コードを貼る必要はありません。続いてターミナルが開き、実行するコマンド `docker compose pull && docker compose up -d` を表示して、**Return を押すまで待ちます**。押すと約 550 MB のイメージをダウンロードします。Obsidian はプラグイン自身が依存プログラムをダウンロード・更新することを認めていないため、この一手だけは利用者が確認します。プラグインが自分でダウンロードや更新をすることはありません。
-4. Obsidian に戻ると、モデルとキーの受け渡し、フルチェック、試運転まで自動で進みます。あとはサイドパネルにリンクを貼って **開始** を押します。
+① **Video Summary** を検索し、② 開発者が rexxall のものを選び、③ **インストール** を押します。終わったら同じ場所の **有効化** を押します。
 
-以後、モデルやキーの変更、**Check**、**Stop**、**Update backend**（プラグインの方が新しいときだけ表示。同じくターミナルで確認します）は同じページで行います。キーは `docker exec` の標準入力でバックエンドに渡され、コマンドライン・HTTP リクエスト・n8n の実行記録には残りません。
+<img src="tutorial/2-install-ja.webp" width="840" alt="プラグイン一覧：1 検索、2 Video Summary を選ぶ、3 インストール">
+
+先に完成したノートを見たいときは、コマンドパレット（⌘P、Windows は Ctrl+P）で「サンプルノートを開く」を実行します。キーは要りません。
+
+## 手順 2：モデルを選び、キーを入れる
+
+要約は言語モデルが書くので、モデルのサービスのキーが一つ必要です。画像の DeepSeek は安く、実測では要約 8 回で合計約 0.4 元でしたが（2026 年 10 月）、使う前に少額のチャージが必要です。無料で試すなら、無料枠のある Gemini を選べます。
+
+**設定 → Video Summary** を開きます（プラグインの項目は英語、キーの選択など Obsidian 側のボタンは日本語で表示されます）。**Model** で ① サービスを選び、② **Get a key** からサイトにログインしてキーを作ってコピーし、③ 戻って **リンク…** を押します。
+
+<img src="tutorial/3-model-ja.webp" width="711" alt="モデルの設定：1 Provider、2 Get a key、3 リンク">
+
+キーの一覧が先に開いたら、シークレットの追加を選びます。続いて ① キーに名前を付け、② コピーしたキーを貼り付け、③ **保存** を押します。キーは Obsidian のキーチェーンに保存され、ノートには書かれません。
+
+<img src="tutorial/4-key-ja.webp" width="608" alt="シークレットを追加：1 名前、2 キーを貼り付け、3 保存">
+
+**Check** を押します。**Key works** と出れば完了です。**Key rejected** と出たら、コピーが途中で切れていることが多いので、**変更** を押し、シークレットの追加からもう一度保存してください。
+
+<img src="tutorial/5-check-ja.webp" width="711" alt="キーを選んだ状態。Check を押す">
+
+このパソコンで Claude Code か Codex にログイン済みなら、Provider でそれを選べばキーは要りません。ただし手順 6〜8 のバックエンドでは使えず、キーが必要です。
+
+## 手順 3：ブラウザ拡張機能を入れる
+
+Chrome、Edge、Brave のどれかで [Chrome ウェブストアの Video Summary Capture](https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn) を開き、「Chrome に追加」を押します。
+
+<details>
+<summary>ストアが開けないとき</summary>
+
+[最新リリース](https://github.com/Rexxall/obsidian-video-summary/releases/latest)の **Other downloads** から `video-summary-capture-<バージョン>.zip` をダウンロードして展開します。`chrome://extensions` を開き、**デベロッパー モード** をオンにして、**パッケージ化されていない拡張機能を読み込む** から展開したフォルダを選びます。
+
+</details>
+
+## 手順 4：動画のページで ⌘⇧S を押す
+
+話されている言語の字幕がある YouTube か Bilibili の動画を開き（翻訳字幕だけの動画は対象外です）、**⌘⇧S**（Windows・Linux は Ctrl+Shift+S）を押します。
+
+初回は拡張機能の設定が開きます。**保管庫** に Obsidian の保管庫の名前を入れて Enter を押すと、開いていた動画が自動で送られます。ショートカットを押し直す必要はありません。名前は Obsidian の左下にあります。一字一句同じにしてください。設定が開かないときは、ツールバーの拡張機能アイコンを押します。
+
+<img src="tutorial/6-vault-ja.webp" width="380" alt="拡張機能の設定：保管庫の名前を入れる">
+
+次からはショートカットだけで送れます。拡張機能のアイコンから **Obsidian で要約** を押しても同じです。
+
+<img src="tutorial/7-send-ja.webp" width="380" alt="拡張機能：「Obsidian で要約」を押す">
+
+Bilibili の AI 字幕を使うには、先にこのブラウザで bilibili.com にログインしておきます。
+
+## 手順 5：ノートを読む
+
+ノートは自動で開き、書かれるそばから表示されます。赤いタイムスタンプをクリックすると、動画のその位置から再生されます。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/readme/note-ja-dark.webp">
+  <img src="../assets/readme/note-ja-light.webp" width="100%" alt="完成したノート：タイトル、動画の画面、要約、構成図。">
+</picture>
+
+<sub>画像は私自身のテーマで表示しています。</sub>
+
+文字起こしが手元にあるなら、拡張機能は要りません。コマンドパレットで「Open the Video Summary side panel」を実行し、入力欄に本文を貼るか、`.srt`、`.vtt`、`.txt` をドロップして **開始** を押します。
+
+**字幕のある動画だけなら、ここまでで完了です。**
+
+## 手順 6：Docker を入れる
+
+バックエンドは自分のパソコンで動く小さなサービスです。Docker の中で動き、字幕のない動画の音声をダウンロードして SiliconFlow に送り、文字にします。そのため手順 7 では SiliconFlow のキーも必要です。
+
+[OrbStack](https://orbstack.dev)（Mac 用、軽量）か [Docker Desktop](https://www.docker.com/products/docker-desktop/) を入れて開き、動作中と表示されるまで待ちます。
+
+Windows と Linux は、このあと[起動スクリプト](#起動スクリプトを使う場合windowslinuxまたは好みで)に進んでください。手順 7 は macOS でのみ検証しています。
+
+## 手順 7：バックエンドを入れる
+
+**設定 → Video Summary** に戻ります。① **Speech-to-text key** の **リンク…** を押し、一覧からシークレットの追加を選んで、手順 2 と同じように [SiliconFlow のキー](https://cloud.siliconflow.cn/account/ak)（中国のサイト）を保存します。音声認識モデルは無料ですが、残高が 0 元だと使えないので、先に 1〜2 元をチャージします。② **Install and start** を押します。
+
+<img src="tutorial/8-backend-ja.webp" width="711" alt="バックエンドの設定：1 Speech-to-text key、2 Install and start">
+
+ターミナルが開き、これから実行するコマンドが表示されます。**Return を一度押す** とダウンロードが始まります。約 550 MB で、通常 1〜5 分です。
+
+<img src="tutorial/9-return-ja.webp" width="760" alt="ターミナルが Return を待っている">
+
+終わったら Obsidian に戻ります。設定、チェック、試運転は自動で進み、問題があれば直し方が表示されます。
+
+<img src="tutorial/10-progress-ja.webp" width="679" alt="進み具合：ダウンロード、設定、チェックが終わり、試運転中">
+
+Bilibili をよく見るなら、**Scan to log in** を押してスマホのアプリで読み取ると、Bilibili の字幕がそのまま使われます。
+
+## 手順 8：リンクを貼る
+
+コマンドパレットで「Open the Video Summary side panel」を実行し、① 字幕のない動画のリンクを貼り、② **開始** を押します。ダウンロードと文字起こしは自動で進みます。
+
+<img src="tutorial/11-start-ja.webp" width="406" alt="サイドパネル：1 リンクを貼る、2 開始">
+
+## あとから変えるとき
+
+モデルやキーの変更、**Check**、**Stop**、**Update backend**（プラグインの方が新しいときだけ表示。同じくターミナルで確認します）は同じページで行います。ログイン時に自動で起動するには、**Start with the computer** をオンにし、OrbStack か Docker Desktop もログイン時に開くように設定します。プラグインが自分で何かをダウンロード・更新することはありません。キーは `docker exec` の標準入力でバックエンドに渡され、コマンドライン・HTTP リクエスト・n8n の実行記録には残りません。
 
 ## 起動スクリプトを使う場合（Windows、Linux、または好みで）
 
