@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Constraints for anyone changing this repository, coding agents included. Setup, pull request rules and the release flow are in [CONTRIBUTING.md](CONTRIBUTING.md); backend safety is in [backend/SECURITY.md](backend/SECURITY.md). This page lists what the code does not tell you on its own.
+Constraints for anyone changing this repository, coding agents included. Setup, pull request rules and the release flow are in [CONTRIBUTING.md](.github/CONTRIBUTING.md); backend safety is in [backend/SECURITY.md](backend/SECURITY.md). This page lists what the code does not tell you on its own.
 
 ## A change is done when
 
@@ -8,7 +8,7 @@ The CI steps, in order, all exit 0 (Node 20):
 
 ```bash
 npm test                                  # also checks the extension vendor files and the two generated style blocks
-node scripts/docs-sync.mjs --check
+node tools/docs-sync.mjs --check
 npm run lint                              # eslint and stylelint, no warnings allowed
 npm run format                            # prettier --check over the whole repository, Markdown included
 node tools/upgrade-workflow-v3.mjs --check
@@ -25,12 +25,12 @@ git diff --exit-code -- main.js
 | `main.js` (committed)                                              | the TypeScript                                                                            | `npm run build`                                                  |
 | `browser-extension/vendor/`                                        | `shared/`                                                                                 | `node tools/sync-extension-shared.mjs`                           |
 | `backend/workflows/*.json`                                         | `tools/upgrade-workflow-v3.mjs` and the modules it imports, applied to the committed JSON | `node tools/upgrade-workflow-v3.mjs`                             |
-| rex-ai-kit block in `styles.css`                                   | `vendor/rex-ai-kit/rex-ai-kit.css`                                                        | `node tools/sync-ai-kit-style.mjs`                               |
+| rex-ai-kit block in `styles.css`                                   | `src/vendor/rex-ai-kit/rex-ai-kit.css`                                                    | `node tools/sync-ai-kit-style.mjs`                               |
 | notebook style block in `styles.css`                               | `styles/notebook/*.css`                                                                   | `node tools/build-notebook-style.mjs`                            |
-| `core/PromptDefaultsShipped.ts`                                    | the editable defaults in `core/EditablePrompts.ts`                                        | `node tools/record-prompt-defaults.mjs`, after a default changes |
-| README text between `<!-- DOCS-SYNC:START … -->` and `END` markers | `manifest.json`                                                                           | `node scripts/docs-sync.mjs`                                     |
+| `src/core/PromptDefaultsShipped.ts`                                | the editable defaults in `src/core/EditablePrompts.ts`                                    | `node tools/record-prompt-defaults.mjs`, after a default changes |
+| README text between `<!-- DOCS-SYNC:START … -->` and `END` markers | `manifest.json`                                                                           | `node tools/docs-sync.mjs`                                       |
 
-Do not edit these at all: `vendor/rex-ai-kit/` (copied from the upstream rex-ai-kit package), and `styles/ap-signature.css` with its copy in `styles.css`, which match the same file in other plugins byte for byte.
+Do not edit these at all: `src/vendor/rex-ai-kit/` (copied from the upstream rex-ai-kit package), and `styles/ap-signature.css` with its copy in `styles.css`, which match the same file in other plugins byte for byte.
 
 A workflow change also explains the migration for people who imported an older workflow into their own n8n (CONTRIBUTING.md).
 
@@ -42,7 +42,7 @@ The maintainer releases. Do not run `npm version`: it also rewrites `manifest.js
 
 - The backend listens on `127.0.0.1` only. The plugin calls the network only for the hosts the README lists (light-tier model, playlist import, covers, short links, Bilibili login, the embedded player). A new host, program or file outside the vault must be added to the README's _Safety, privacy and what the plugin touches_ section; `tests/community-requirements.test.mjs` checks the disclosure.
 - Model and speech-to-text keys live in Obsidian's secret storage and the backend's own volume. Never put a key in `data.json`, the vault, a command line, a log or an n8n execution record.
-- The plugin changes a note only when the user processes it, and then only the blocks it manages. When a block's markers are missing or broken, the write stops instead of touching the user's text (see `core/ClaimLab.ts`).
+- The plugin changes a note only when the user processes it, and then only the blocks it manages. When a block's markers are missing or broken, the write stops instead of touching the user's text (see `src/core/ClaimLab.ts`).
 - The background port for the browser extension is off by default, accepts only requests carrying the pairing code and refuses web pages. Do not widen it.
 - No telemetry. **Report a problem** only opens GitHub's issue form in the browser, filled in with the plugin, Obsidian and OS versions.
 - No vault data, cookies, credentials, transcripts or absolute home paths in code, tests, fixtures or screenshots.
@@ -50,9 +50,9 @@ The maintainer releases. Do not run `npm version`: it also rewrites `manifest.js
 ## Startup and responsiveness
 
 - `onload` stays under 50 ms on a vault with a year of data (CONTRIBUTING.md). Reading many files, network calls and rendering wait for `workspace.onLayoutReady` or first use.
-- Handlers for `active-leaf-change`, metadata cache and vault events stay small. On a note switch the side panel redraws only the current-note card (`views/VideoSummaryView.ts`), never the library list. Keep video notes in `core/NoteIndex.ts`, updated by events, instead of scanning the vault.
+- Handlers for `active-leaf-change`, metadata cache and vault events stay small. On a note switch the side panel redraws only the current-note card (`src/views/VideoSummaryView.ts`), never the library list. Keep video notes in `src/core/NoteIndex.ts`, updated by events, instead of scanning the vault.
 - Timers start only when there is something to watch, such as a running job or a job waiting for a model, and stop afterwards. The backend check runs at most every five minutes, only while the window is visible. Register timers and events with `registerInterval` and `registerEvent`.
-- An input that submits on Enter checks `event.isComposing` first, as `views/panels/ActionBar.ts` does.
+- An input that submits on Enter checks `event.isComposing` first, as `src/views/panels/ActionBar.ts` does.
 
 ## Interface
 
@@ -63,5 +63,5 @@ The maintainer releases. Do not run `npm version`: it also rewrites `manifest.js
 
 ## Language
 
-- User-facing strings go through `tr(zh, en, ja?)` from `utils/i18n.ts`: Chinese first, then English, then an optional Japanese that falls back to English.
+- User-facing strings go through `tr(zh, en, ja?)` from `src/utils/i18n.ts`: Chinese first, then English, then an optional Japanese that falls back to English.
 - Docs come in three languages: `README.md`, `README.zh-CN.md`, `README.ja.md`, and the install guides `docs/INSTALL.en.md`, `INSTALL.md` (Chinese), `docs/INSTALL.ja.md`. Change them together.

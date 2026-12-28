@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { codexArgs, readerName, readersFor, visualEngine } from '../core/VisualEngine';
-import { framesPrompt, momentsPrompt, parseMoments } from '../core/VisualSection';
+import { codexArgs, readerName, readersFor, visualEngine } from '../src/core/VisualEngine';
+import { framesPrompt, momentsPrompt, parseMoments } from '../src/core/VisualSection';
 
 void test('settings saved before the choice existed keep using agy', () => {
   assert.equal(visualEngine(undefined), 'agy');

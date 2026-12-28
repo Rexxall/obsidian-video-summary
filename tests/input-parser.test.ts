@@ -6,8 +6,8 @@ import {
   oneTranscriptForManyVideos,
   parseInput,
   titleForUrl,
-} from '../core/InputParser';
-import { setInterfaceLanguage } from '../utils/i18n';
+} from '../src/core/InputParser';
+import { setInterfaceLanguage } from '../src/utils/i18n';
 
 // The shape of an article copied from a blog: headings with anchor links, long
 // paragraphs with inline markdown links. Pasting one used to create a job per link.

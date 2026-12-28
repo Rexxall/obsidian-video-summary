@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { rerunCopyFrontmatter } from '../core/RerunCopy';
+import { rerunCopyFrontmatter } from '../src/core/RerunCopy';
 
 void test('a re-run copy preserves list-valued status', () => {
   for (const status of [['reading', 'review'], ['success'], []]) {

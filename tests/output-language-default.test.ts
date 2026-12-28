@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DEFAULT_SETTINGS, isFreshInstall, withDefaultSettings } from '../constants';
-import type { VideoSummarySettings } from '../types';
+import { DEFAULT_SETTINGS, isFreshInstall, withDefaultSettings } from '../src/constants';
+import type { VideoSummarySettings } from '../src/types';
 
 const languages = (settings: VideoSummarySettings) => [
   settings.defaultLanguage,

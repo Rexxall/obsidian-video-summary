@@ -7,8 +7,8 @@ import {
   LOCAL_ROUTE_MARGIN_THRESHOLD,
   resolveContentRoute,
   VIDEO_CONTENT_TYPES,
-} from '../core/ContentRouter';
-import { normalizeRichProcessingResult } from '../core/KnowledgeModel';
+} from '../src/core/ContentRouter';
+import { normalizeRichProcessingResult } from '../src/core/KnowledgeModel';
 
 void test('Chinese tutorial fixture combines title, transcript, chapters, and structure', () => {
   const route = resolveContentRoute({

@@ -9,12 +9,12 @@ import prettier from 'prettier';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STYLES = join(ROOT, 'styles.css');
-const START = '/* ---- rex-ai-kit (generated from vendor/rex-ai-kit/rex-ai-kit.css) ---- */';
+const START = '/* ---- rex-ai-kit (generated from src/vendor/rex-ai-kit/rex-ai-kit.css) ---- */';
 const END = '/* ---- end of rex-ai-kit ---- */';
 
 const options = { ...(await prettier.resolveConfig(STYLES)), parser: 'css' };
 const kit = await prettier.format(
-  readFileSync(join(ROOT, 'vendor/rex-ai-kit/rex-ai-kit.css'), 'utf8'),
+  readFileSync(join(ROOT, 'src/vendor/rex-ai-kit/rex-ai-kit.css'), 'utf8'),
   options,
 );
 const block = `${START}\n${kit.trim()}\n${END}`;

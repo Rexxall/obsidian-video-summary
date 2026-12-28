@@ -9,9 +9,9 @@ import {
   sanitizeGeneratedMarkdownActiveResources,
   serializeScalarFrontmatter,
   writeManagedKnowledgeMarkdown,
-} from '../core/KnowledgeMarkdown';
-import type { ProcessingResult } from '../types';
-import { setInterfaceLanguage } from '../utils/i18n';
+} from '../src/core/KnowledgeMarkdown';
+import type { ProcessingResult } from '../src/types';
+import { setInterfaceLanguage } from '../src/utils/i18n';
 
 const SOURCE_URL = 'https://www.youtube.com/watch?v=markdown-contract';
 

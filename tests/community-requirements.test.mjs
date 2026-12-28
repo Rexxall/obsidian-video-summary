@@ -29,7 +29,7 @@ test('community manifest and release metadata stay aligned', async () => {
 test('command IDs do not repeat the plugin ID', async () => {
   const [manifest, source] = await Promise.all([
     readJson('manifest.json'),
-    readFile(new URL('main.ts', projectRoot), 'utf8'),
+    readFile(new URL('src/main.ts', projectRoot), 'utf8'),
   ]);
   const commandSection = source.slice(
     source.indexOf('private addCommands()'),
@@ -88,8 +88,8 @@ test('the bundle loads obsidian with require, never with a native import()', asy
 test('README discloses the programs the plugin runs, and Start backend never fetches or builds', async () => {
   const [readme, launcher, desktop] = await Promise.all([
     readFile(new URL('README.md', projectRoot), 'utf8'),
-    readFile(new URL('core/BackendLauncher.ts', projectRoot), 'utf8'),
-    readFile(new URL('utils/desktop.ts', projectRoot), 'utf8'),
+    readFile(new URL('src/core/BackendLauncher.ts', projectRoot), 'utf8'),
+    readFile(new URL('src/utils/desktop.ts', projectRoot), 'utf8'),
   ]);
   assert.match(readme, /^\*\*Programs the plugin runs\*\*/m);
   assert.match(readme, /docker compose up -d --no-build --pull never/);
@@ -102,8 +102,8 @@ test('README discloses the programs the plugin runs, and Start backend never fet
 
 test('downloading the backend is left to the Terminal step the person confirms', async () => {
   const [installer, managed] = await Promise.all([
-    readFile(new URL('core/BackendInstaller.ts', projectRoot), 'utf8'),
-    readFile(new URL('core/ManagedBackend.ts', projectRoot), 'utf8'),
+    readFile(new URL('src/core/BackendInstaller.ts', projectRoot), 'utf8'),
+    readFile(new URL('src/core/ManagedBackend.ts', projectRoot), 'utf8'),
   ]);
   // No docker call made by the plugin itself pulls or builds an image.
   assert.doesNotMatch(installer, /\[\s*'(?:pull|build|compose)'/);

@@ -1,9 +1,9 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { JobStore, transcriptRetryInput } from '../core/JobStore';
-import { liteDecision } from '../core/LiteRunner';
-import { routeJob } from '../core/NoBackendPaths';
-import type { VideoInput } from '../types';
+import { JobStore, transcriptRetryInput } from '../src/core/JobStore';
+import { liteDecision } from '../src/core/LiteRunner';
+import { routeJob } from '../src/core/NoBackendPaths';
+import type { VideoInput } from '../src/types';
 
 void test('retry preserves the preview gate and returns a successful rerun for review', async () => {
   const jobs = new JobStore();

@@ -7,7 +7,7 @@ import {
   parseFrameFiles,
   parseFrameImages,
   parseSheetFrames,
-} from '../core/BilibiliRef';
+} from '../src/core/BilibiliRef';
 
 test('a Bilibili link gives its video and part', () => {
   assert.deepEqual(bilibiliRef('https://www.bilibili.com/video/BV1Jgf6YvE8e?p=19'), {

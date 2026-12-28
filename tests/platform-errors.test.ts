@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { VideoSummaryAPI } from '../api/VideoSummaryAPI';
+import { VideoSummaryAPI } from '../src/api/VideoSummaryAPI';
 
 function createApi() {
   const vault = { configDir: '.obsidian', adapter: {} };

@@ -1,13 +1,13 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildRichFrontmatterFields } from '../core/KnowledgeMarkdown';
+import { buildRichFrontmatterFields } from '../src/core/KnowledgeMarkdown';
 import {
   cleanCaptureScaffold,
   readTranscriptFold,
   renderTranscriptFold,
   writeCleanVideoBody,
-} from '../utils/NoteOutput';
-import { buildCaptureNoteContent } from '../core/CaptureInbox';
+} from '../src/utils/NoteOutput';
+import { buildCaptureNoteContent } from '../src/core/CaptureInbox';
 
 const RESULT = {
   summary: 'A short summary.',

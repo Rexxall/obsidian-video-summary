@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { followRename, resolveHistoryPath, type HistoryLookup } from '../core/HistoryLinks';
-import type { ProcessingHistory } from '../types';
+import { followRename, resolveHistoryPath, type HistoryLookup } from '../src/core/HistoryLinks';
+import type { ProcessingHistory } from '../src/types';
 
 const lookup = (
   files: string[],

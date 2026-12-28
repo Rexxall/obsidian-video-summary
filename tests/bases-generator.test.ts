@@ -7,8 +7,8 @@ import {
   normalizeVideoSummaryBaseFolder,
   parseManagedBaseHeader,
   upsertVideoSummaryBase,
-} from '../core/BasesGenerator';
-import { stableHash } from '../core/KnowledgeModel';
+} from '../src/core/BasesGenerator';
+import { stableHash } from '../src/core/KnowledgeModel';
 
 void test('generated .base is valid YAML with standard properties and five table views', () => {
   const content = generateVideoSummaryBase({ folder: 'Video Inbox' });

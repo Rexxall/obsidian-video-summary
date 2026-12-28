@@ -1,7 +1,11 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { interpretSetupCheck, parseConnectionCode, reportedChatModel } from '../core/BackendSetup';
+import {
+  interpretSetupCheck,
+  parseConnectionCode,
+  reportedChatModel,
+} from '../src/core/BackendSetup';
 
 const TOKEN = 'f'.repeat(48);
 const FALLBACK = 'http://127.0.0.1:5678/webhook/obsidian-video-summary';

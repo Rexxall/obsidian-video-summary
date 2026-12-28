@@ -2,11 +2,11 @@ import * as assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
-import { VideoSummaryAPI } from '../api/VideoSummaryAPI';
-import { mergedTranscriptPart } from '../core/MergedTranscript';
-import { RetryUtils } from '../utils/RetryUtils';
-import { setInterfaceLanguage } from '../utils/i18n';
-import type { ProcessingMode } from '../types';
+import { VideoSummaryAPI } from '../src/api/VideoSummaryAPI';
+import { mergedTranscriptPart } from '../src/core/MergedTranscript';
+import { RetryUtils } from '../src/utils/RetryUtils';
+import { setInterfaceLanguage } from '../src/utils/i18n';
+import type { ProcessingMode } from '../src/types';
 
 /**
  * Answers from the backend: refusals (HTTP 400/422 with a reason code, backend/README.md

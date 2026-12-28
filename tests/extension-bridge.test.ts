@@ -4,7 +4,7 @@ import {
   bridgePairingCode,
   decideBridgeRequest,
   parseBridgePairingCode,
-} from '../core/ExtensionBridge';
+} from '../src/core/ExtensionBridge';
 
 const token = 'a'.repeat(48);
 const capture = (extra: Partial<Parameters<typeof decideBridgeRequest>[0]> = {}) =>

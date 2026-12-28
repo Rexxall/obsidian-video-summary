@@ -4,7 +4,7 @@ import {
   createReproducibilityManifest,
   restoreReprocessPayload,
   serializeReproducibilityManifest,
-} from '../core/ReproducibilityManifest';
+} from '../src/core/ReproducibilityManifest';
 
 const GENERATED_AT = '2026-07-29T11:00:00.000Z';
 

@@ -1,4 +1,4 @@
-// Generated from shared/ by tools/sync-extension-shared.mjs. Do not edit.
+// Generated from src/shared/ by tools/sync-extension-shared.mjs. Do not edit.
 (function (global) {
   "use strict";
 

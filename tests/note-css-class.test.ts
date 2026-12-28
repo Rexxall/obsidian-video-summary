@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DEFAULT_SETTINGS, withDefaultSettings } from '../constants';
-import { withCssClass } from '../utils/noteCssClass';
+import { DEFAULT_SETTINGS, withDefaultSettings } from '../src/constants';
+import { withCssClass } from '../src/utils/noteCssClass';
 
 void test('the note class joins the classes already on the note, once, and an empty setting adds none', () => {
   const fm: Record<string, unknown> = { cssclasses: ['wide'] };

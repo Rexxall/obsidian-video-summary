@@ -1,7 +1,10 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildArtifactFingerprint, type ArtifactFingerprint } from '../core/ArtifactFingerprint';
-import { CacheManager } from '../utils/CacheManager';
+import {
+  buildArtifactFingerprint,
+  type ArtifactFingerprint,
+} from '../src/core/ArtifactFingerprint';
+import { CacheManager } from '../src/utils/CacheManager';
 
 class MemoryAdapter {
   private readonly files = new Map<string, string>();

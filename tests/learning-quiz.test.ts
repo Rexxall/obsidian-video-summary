@@ -2,11 +2,11 @@ import * as assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { buildNotePrompt } from '../tools/note-prompt.mjs';
-import type { Chat, ChatMessage } from '../core/LiteTier';
-import { keepGroundedQuestions, runLiteJob } from '../core/LiteRunner';
-import { buildRichFrontmatterFields, renderLearningMarkdown } from '../core/KnowledgeMarkdown';
-import { DEFAULT_SETTINGS, withDefaultSettings } from '../constants';
-import { answersMatch, questionGrading } from '../views/learningGrading';
+import type { Chat, ChatMessage } from '../src/core/LiteTier';
+import { keepGroundedQuestions, runLiteJob } from '../src/core/LiteRunner';
+import { buildRichFrontmatterFields, renderLearningMarkdown } from '../src/core/KnowledgeMarkdown';
+import { DEFAULT_SETTINGS, withDefaultSettings } from '../src/constants';
+import { answersMatch, questionGrading } from '../src/views/learningGrading';
 
 const NOTE = {
   video_title: 'Sleep',

@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { cookiesFromLoginUrl } from '../core/BilibiliCookies';
+import { cookiesFromLoginUrl } from '../src/core/BilibiliCookies';
 
 const NOW = 1_800_000_000;
 

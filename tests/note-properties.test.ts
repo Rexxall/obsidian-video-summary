@@ -6,13 +6,13 @@ import {
   defaultsForSource,
   isArticleNote,
   parseDefaultProperties,
-} from '../utils/noteProperties';
-import { unlinkMissingNotes } from '../utils/wikiLinks';
+} from '../src/utils/noteProperties';
+import { unlinkMissingNotes } from '../src/utils/wikiLinks';
 import {
   normalizeSuccessStatusText,
   shouldMirrorStatus,
   writePluginStatus,
-} from '../utils/successStatus';
+} from '../src/utils/successStatus';
 
 void test('default properties parse one name: value per line', () => {
   const parsed = parseDefaultProperties(

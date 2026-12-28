@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isPlaceholderTitle, youTubeOEmbed } from '../core/VideoOEmbed';
+import { isPlaceholderTitle, youTubeOEmbed } from '../src/core/VideoOEmbed';
 
 const URL = 'https://www.youtube.com/watch?v=6VqG3Jazrfs';
 

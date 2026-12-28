@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { writeManagedKnowledgeMarkdown } from '../core/KnowledgeMarkdown';
-import type { ProcessingResult } from '../types';
+import { writeManagedKnowledgeMarkdown } from '../src/core/KnowledgeMarkdown';
+import type { ProcessingResult } from '../src/types';
 
 const URL = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 const segment = (id: string, start: number | null, text: string) => ({

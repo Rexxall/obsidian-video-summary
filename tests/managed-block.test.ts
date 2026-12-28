@@ -6,11 +6,11 @@ import {
   compileCourseImport,
   createCourseMarkdown,
   updateCourseMarkdown,
-} from '../core/CourseCompiler';
-import { writeManagedKnowledgeMarkdown } from '../core/KnowledgeMarkdown';
-import { readTranscriptFold } from '../utils/NoteOutput';
-import { upsertVisualSection } from '../core/VisualSection';
-import { stripScreenBlocks } from '../core/ScreenPlacement';
+} from '../src/core/CourseCompiler';
+import { writeManagedKnowledgeMarkdown } from '../src/core/KnowledgeMarkdown';
+import { readTranscriptFold } from '../src/utils/NoteOutput';
+import { upsertVisualSection } from '../src/core/VisualSection';
+import { stripScreenBlocks } from '../src/core/ScreenPlacement';
 
 const MINE = 'What I wrote under it.';
 const count = (text: string, part: string) => text.split(part).length - 1;

@@ -14,7 +14,7 @@ import {
   wantsVisual,
   visualSettingState,
   wantsVisualBefore,
-} from '../core/VisualSection';
+} from '../src/core/VisualSection';
 
 void test('clock strings and seconds both read', () => {
   assert.equal(parseClock('5:58'), 358);

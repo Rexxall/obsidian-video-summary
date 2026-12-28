@@ -8,9 +8,9 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 const bundle = await esbuild.build({
   stdin: {
     contents: `
-      export { VisualReader } from './core/VisualReader';
-      export { NoteProcessor } from './utils/NoteProcessor';
-      export { setInterfaceLanguage } from './utils/i18n';
+      export { VisualReader } from './src/core/VisualReader';
+      export { NoteProcessor } from './src/utils/NoteProcessor';
+      export { setInterfaceLanguage } from './src/utils/i18n';
     `,
     resolveDir: new URL('../', import.meta.url).pathname,
   },

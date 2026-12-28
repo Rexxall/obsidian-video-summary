@@ -6,21 +6,21 @@
 import { Notice, TFile, parseYaml, stringifyYaml } from 'obsidian';
 
 export { Notice };
-export { BatchProcessingModal } from '../../BatchProcessingModal';
-export { JobService } from '../../core/JobService';
-export { JobStore } from '../../core/JobStore';
-export { ArtifactStore } from '../../core/ArtifactStore';
-export { CaptureInbox, createCaptureNoteDraft } from '../../core/CaptureInbox';
-export { CapturedNotes } from '../../core/CapturedNotes';
-export { NoteArtifactLinks } from '../../core/NoteArtifactLinks';
-export { NoteRecords } from '../../core/NoteRecords';
-export { default as VideoSummaryPlugin } from '../../main';
-export { VideoSummaryAPI } from '../../api/VideoSummaryAPI';
-export { CacheManager } from '../../utils/CacheManager';
-export { relinkVideoJobs } from '../../utils/NoteOutput';
-export { NoteProcessor } from '../../utils/NoteProcessor';
-export { LearningReviewModal } from '../../views/LearningReviewModal';
-export { VideoSummaryModal } from '../../modals/VideoSummaryModal';
+export { BatchProcessingModal } from '../../src/BatchProcessingModal';
+export { JobService } from '../../src/core/JobService';
+export { JobStore } from '../../src/core/JobStore';
+export { ArtifactStore } from '../../src/core/ArtifactStore';
+export { CaptureInbox, createCaptureNoteDraft } from '../../src/core/CaptureInbox';
+export { CapturedNotes } from '../../src/core/CapturedNotes';
+export { NoteArtifactLinks } from '../../src/core/NoteArtifactLinks';
+export { NoteRecords } from '../../src/core/NoteRecords';
+export { default as VideoSummaryPlugin } from '../../src/main';
+export { VideoSummaryAPI } from '../../src/api/VideoSummaryAPI';
+export { CacheManager } from '../../src/utils/CacheManager';
+export { relinkVideoJobs } from '../../src/utils/NoteOutput';
+export { NoteProcessor } from '../../src/utils/NoteProcessor';
+export { LearningReviewModal } from '../../src/views/LearningReviewModal';
+export { VideoSummaryModal } from '../../src/modals/VideoSummaryModal';
 export { useFetchTransport } from '../fetch-transport';
 
 export function memoryVault() {

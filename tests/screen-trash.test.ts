@@ -6,7 +6,7 @@ import {
   linkedFromElsewhere,
   mentionsName,
   stripScreenBlocks,
-} from '../core/ScreenPlacement';
+} from '../src/core/ScreenPlacement';
 
 void test('a frame another note still embeds is not trashed when one note re-reads its screens', () => {
   const links = {

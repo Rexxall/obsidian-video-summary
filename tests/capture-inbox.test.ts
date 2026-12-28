@@ -10,7 +10,7 @@ import {
   canonicalizeCaptureSource,
   createCaptureNoteDraft,
   protocolCaptureAction,
-} from '../core/CaptureInbox';
+} from '../src/core/CaptureInbox';
 
 void test('equivalent URLs dedupe to existing and never create a second note', async () => {
   const repository = new MemoryCaptureRepository();

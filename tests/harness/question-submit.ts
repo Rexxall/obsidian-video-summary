@@ -4,11 +4,11 @@
  * with 'obsidian' pointed at tests/harness/obsidian-stub.ts.
  */
 import type { App } from 'obsidian';
-import { JobService, type SubmitOptions } from '../../core/JobService';
-import type { JobStore } from '../../core/JobStore';
-import type { JobDraft } from '../../core/InputParser';
-import type { ProcessingMode } from '../../types';
-import type VideoSummaryPlugin from '../../main';
+import { JobService, type SubmitOptions } from '../../src/core/JobService';
+import type { JobStore } from '../../src/core/JobStore';
+import type { JobDraft } from '../../src/core/InputParser';
+import type { ProcessingMode } from '../../src/types';
+import type VideoSummaryPlugin from '../../src/main';
 
 export interface Scenario {
   drafts: JobDraft[];

@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ListedFiles } from 'obsidian';
-import type { VideoKnowledgeArtifact } from '../types';
+import type { VideoKnowledgeArtifact } from '../src/types';
 import {
   LearningProgressAdapter,
   LearningProgressStore,
@@ -10,7 +10,7 @@ import {
   learningReviewState,
   resolveLearningEvidence,
   scheduleLearningAttempt,
-} from '../core/LearningProgressStore';
+} from '../src/core/LearningProgressStore';
 
 const START = '2026-07-29T00:00:00.000Z';
 

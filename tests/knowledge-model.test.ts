@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-type KnowledgeModelModule = typeof import('../core/KnowledgeModel');
+type KnowledgeModelModule = typeof import('../src/core/KnowledgeModel');
 // @ts-expect-error Node's strip-types test runner loads this TypeScript source directly.
-const knowledgeModel: KnowledgeModelModule = await import('../core/KnowledgeModel.ts');
+const knowledgeModel: KnowledgeModelModule = await import('../src/core/KnowledgeModel.ts');
 const {
   VIDEO_ARTIFACT_SCHEMA_VERSION,
   normalizeRichProcessingResult,

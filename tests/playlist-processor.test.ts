@@ -5,7 +5,7 @@ import {
   PlaylistRequest,
   PlaylistRequester,
   canonicalizeVideoUrl,
-} from '../utils/PlaylistProcessor';
+} from '../src/utils/PlaylistProcessor';
 
 void test('YouTube public playlist fixture paginates and canonical-dedupes videos', async () => {
   const requests: PlaylistRequest[] = [];

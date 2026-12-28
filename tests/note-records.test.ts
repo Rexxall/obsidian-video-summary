@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { NoteRecords, chooseSaveTarget, type RecordView } from '../core/NoteRecords';
+import { NoteRecords, chooseSaveTarget, type RecordView } from '../src/core/NoteRecords';
 
 const A = 'https://www.youtube.com/watch?v=VideoAAAAA1';
 const B = 'https://www.youtube.com/watch?v=VideoBBBBB2';
@@ -250,7 +250,7 @@ void test('a plain copy elsewhere does not take its record through the copied pr
 });
 
 void test('a note’s video is read from a list, the older link properties, its text or a local file', async () => {
-  const { noteSourceFrom, bodyVideoUrl } = await import('../core/NoteSource');
+  const { noteSourceFrom, bodyVideoUrl } = await import('../src/core/NoteSource');
   assert.deepEqual(noteSourceFrom({ link: [A] }), { url: A });
   assert.deepEqual(noteSourceFrom({ link: ['not a video', B] }), { url: B });
   assert.deepEqual(noteSourceFrom({ video_url: A }), { url: A });

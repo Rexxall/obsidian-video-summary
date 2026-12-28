@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { feedbackUrl, platformName } from '../utils/feedback';
+import { feedbackUrl, platformName } from '../src/utils/feedback';
 
 test('a feedback link opens the issue form with only the three versions filled in', () => {
   const url = new URL(

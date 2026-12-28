@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { namedByPerson } from '../utils/noteName';
+import { namedByPerson } from '../src/utils/noteName';
 
 const link = 'https://www.youtube.com/watch?v=kBdfcR-8hEY';
 const fm = { link, video_title: 'Justice: What is right? | "Episode 1"' };

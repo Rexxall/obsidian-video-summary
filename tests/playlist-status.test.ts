@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { playlistItemStatus } from '../core/PlaylistStatus';
-import { setInterfaceLanguage } from '../utils/i18n';
+import { playlistItemStatus } from '../src/core/PlaylistStatus';
+import { setInterfaceLanguage } from '../src/utils/i18n';
 
 void test('the playlist status line speaks the interface language, Japanese included', () => {
   assert.equal(playlistItemStatus(true, false, 'BV1'), '新增 · 将进入待处理 · BV1');

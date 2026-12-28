@@ -4,13 +4,13 @@ import type { ListedFiles } from 'obsidian';
 import {
   createReproducibilityManifest,
   ReproducibilityManifest,
-} from '../core/ReproducibilityManifest';
+} from '../src/core/ReproducibilityManifest';
 import {
   ReproducibilityManifestNotFoundError,
   ReproducibilityStore,
   ReproducibilityStoreAdapter,
   ReproducibilityStoreValidationError,
-} from '../core/ReproducibilityStore';
+} from '../src/core/ReproducibilityStore';
 
 const ROOT = '.obsidian/plugins/video-summary/data/reproducibility';
 

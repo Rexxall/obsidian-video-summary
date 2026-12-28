@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { test } from 'node:test';
-import { withSettingsFixes, type SetupStep } from '../core/BackendSetup';
-import type { CommandResult } from '../core/BackendLauncher';
+import { withSettingsFixes, type SetupStep } from '../src/core/BackendSetup';
+import type { CommandResult } from '../src/core/BackendLauncher';
 import {
   applyModelConfig,
   backendOutdated,
@@ -20,15 +20,15 @@ import {
   readEnvValue,
   requiredImage,
   type BackendFacts,
-} from '../core/ManagedBackend';
+} from '../src/core/ManagedBackend';
 import {
   modelConfigFingerprint,
   firstKeyedSlot,
   migrateAiSlot,
   openAiCompatibleBase,
   resolveSpeech,
-} from '../core/ModelSettings';
-import { resolveProvider } from '../vendor/rex-ai-kit/index';
+} from '../src/core/ModelSettings';
+import { resolveProvider } from '../src/vendor/rex-ai-kit/index';
 
 const FAKE_KEY = 'sk-test-0123456789abcdef';
 const ok = (stdout = ''): CommandResult => ({ code: 0, stdout, stderr: '' });

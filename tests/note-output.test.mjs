@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
-const bundle = fs.readFileSync(process.argv[2] || import.meta.dirname + '/main.js', 'utf8');
+const bundle = fs.readFileSync(process.argv[2] || import.meta.dirname + '/../main.js', 'utf8');
 const ast = ts.createSourceFile(
   'bundle.js',
   bundle,
@@ -126,8 +126,8 @@ context.app = {
   vault: { getAbstractFileByPath: (p) => (p === file.path ? file : null) },
   workspace: { getLeaf: () => leaf, revealLeaf: async (l) => revealed.push(l) },
 };
-const start = bundle.lastIndexOf('// views/VideoSummaryView.ts\n');
-const end = bundle.indexOf('\n// utils/FileProcessor.ts', start);
+const start = bundle.lastIndexOf('// src/views/VideoSummaryView.ts\n');
+const end = bundle.indexOf('\n// src/utils/FileProcessor.ts', start);
 vm.runInContext(bundle.slice(start, end), context);
 (async () => {
   const staleJob = {

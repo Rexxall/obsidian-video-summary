@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { noteMessages } from '../core/LiteTier';
+import { noteMessages } from '../src/core/LiteTier';
 import {
   ITHACA_NOTE_STYLE,
   LEGACY_ITHACA_NOTE_STYLE,
@@ -13,8 +13,8 @@ import {
   noteImagesFor,
   sharpestNoteImages,
   promptVersionFor,
-} from '../core/NoteStyle';
-import { markNoteBody } from '../utils/themeMarks';
+} from '../src/core/NoteStyle';
+import { markNoteBody } from '../src/utils/themeMarks';
 
 test('a YouTube video offers its cover and three frames; other links offer none', () => {
   const images = noteImagesFor('https://www.youtube.com/watch?v=NNnIGh9g6fA&t=95');
@@ -268,13 +268,13 @@ test("the Ithaca style gets the video's channel, date, length and id; frames get
 });
 
 void test('inline code that starts with = is kept from running as a Dataview query', async () => {
-  const { quietInlineQueries } = await import('../core/NoteStyle');
+  const { quietInlineQueries } = await import('../src/core/NoteStyle');
   const out = quietInlineQueries('`saves 200,000` / `= same thing` / `$=dv.x`\n```\n`= keep`\n```');
   assert.equal(out, '`saves 200,000` / `\u200B= same thing` / `\u200B$=dv.x`\n```\n`= keep`\n```');
 });
 
 void test('bold that ends on punctuation before a letter gets a hair space so the editor closes it', async () => {
-  const { closeCjkBold } = await import('../core/NoteStyle');
+  const { closeCjkBold } = await import('../src/core/NoteStyle');
   assert.equal(
     closeCjkBold('的**外向性（extroversion）**得分；**普通**词；`**x）**y`'),
     '的**外向性（extroversion）**\u200A得分；**普通**词；`**x）**y`',

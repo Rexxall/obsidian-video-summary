@@ -31,14 +31,14 @@ var __toESM = (mod, isNodeMode, target2) => (target2 = mod != null ? __create(__
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// main.ts
+// src/main.ts
 var main_exports = {};
 __export(main_exports, {
   default: () => VideoSummaryPlugin
 });
 module.exports = __toCommonJS(main_exports);
 
-// core/RecordOwnership.ts
+// src/core/RecordOwnership.ts
 function forkArtifactId(baseId, randomHex2) {
   const tail = randomHex2().toLowerCase().replace(/[^a-f0-9]/g, "").slice(0, 8).padEnd(8, "0");
   return `${baseId.slice(0, 118)}-n${tail}`;
@@ -62,7 +62,7 @@ function isCopyArtifactId(id, baseId) {
   return id.startsWith(`${baseId.slice(0, 118)}-n`) && /-n[0-9a-f]{8}$/.test(id) && id.length <= 128;
 }
 
-// utils/errors.ts
+// src/utils/errors.ts
 function errorMessage(error) {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
@@ -73,7 +73,7 @@ function errorMessage(error) {
   }
 }
 
-// core/ArtifactStore.ts
+// src/core/ArtifactStore.ts
 var VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION = 3;
 var ARTIFACT_FILE_SUFFIX = ".json";
 var SAFE_ARTIFACT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
@@ -1069,7 +1069,7 @@ function isNonNegativeNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
-// core/NoteRecords.ts
+// src/core/NoteRecords.ts
 var knownTime = (time) => typeof time === "number" && Number.isFinite(time) && time > 0 ? time : void 0;
 var NoteRecords = class {
   constructor(world) {
@@ -1388,7 +1388,7 @@ async function saveNoteRecord(deps, input, write) {
   }
 }
 
-// shared/platforms.mjs
+// src/shared/platforms.mjs
 var SUPPORTED_PLATFORMS = [
   "youtube.com",
   "youtu.be",
@@ -1426,7 +1426,7 @@ function isVideoUrl(url) {
   return hostIn(url, SUPPORTED_PLATFORMS);
 }
 
-// shared/status.mjs
+// src/shared/status.mjs
 function normalizeStatus(status) {
   const s = (status || "").trim();
   if (s === "pending") return "pending";
@@ -1437,7 +1437,7 @@ function normalizeStatus(status) {
   return "other";
 }
 
-// shared/url.mjs
+// src/shared/url.mjs
 function canonicalizeVideoUrl(url, opts = {}) {
   const { keepP = false, keepTimestamp = false } = opts;
   if (!url || typeof url !== "string") return url;
@@ -1489,13 +1489,13 @@ function canonicalizeVideoUrl(url, opts = {}) {
   }
 }
 
-// shared/payload.mjs
+// src/shared/payload.mjs
 var MODES = ["summary", "transcript-only", "info-only"];
 var LANGUAGES = ["zh", "en", "ja"];
 var MODE_SET = new Set(MODES);
 var LANG_SET = new Set(LANGUAGES);
 
-// utils/json.ts
+// src/utils/json.ts
 function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -1514,7 +1514,7 @@ function scalarText(value) {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : "";
 }
 
-// utils/VideoUtils.ts
+// src/utils/VideoUtils.ts
 var TRANSCRIPT_FOLD_START = "<!-- video-summary-transcript:start -->";
 var VIDEO_STATUS_FIELDS = [
   "video_summary_status",
@@ -2061,7 +2061,7 @@ var VideoUtils = class {
   }
 };
 
-// core/NoteSource.ts
+// src/core/NoteSource.ts
 function noteSourceFrom(frontmatter, bodyUrl) {
   const url = propertyVideoUrl(frontmatter) || bodyUrl;
   if (url) return { url };
@@ -2093,7 +2093,7 @@ function bodyVideoUrl(content) {
   return void 0;
 }
 
-// utils/fileTitle.ts
+// src/utils/fileTitle.ts
 var CJK = /[぀-ヿ㐀-鿿＀-￯]/;
 function fileTitle(title2) {
   const cjkBefore = (text3, offset) => CJK.test(text3.slice(Math.max(0, offset - 1), offset));
@@ -2115,7 +2115,7 @@ function bodyTitle(body) {
   return first ? first.slice(0, 80) : null;
 }
 
-// utils/SafeExternalUrl.ts
+// src/utils/SafeExternalUrl.ts
 function safeExternalHttpUrl(value) {
   if (typeof value !== "string") return void 0;
   const candidate = value.trim();
@@ -2203,7 +2203,7 @@ function safeVaultRelativeMediaPath(value) {
   return candidate;
 }
 
-// core/ContentRouter.ts
+// src/core/ContentRouter.ts
 var CONTENT_ROUTER_CONTRACT_VERSION = "content-routing-v1";
 var LOCAL_ROUTE_SCORE_THRESHOLD = 0.52;
 var LOCAL_ROUTE_MARGIN_THRESHOLD = 0.08;
@@ -3038,7 +3038,7 @@ function cloneProfile(profile) {
   return JSON.parse(JSON.stringify(profile));
 }
 
-// utils/i18n.ts
+// src/utils/i18n.ts
 var language = "zh";
 function interfaceLanguageOf(code) {
   if (/^zh\b/i.test(code ?? "")) return "zh";
@@ -3059,7 +3059,7 @@ function tr(zh2, en2, ja2) {
   return language === "ja" && ja2 !== void 0 ? ja2 : en2;
 }
 
-// core/KnowledgeModel.ts
+// src/core/KnowledgeModel.ts
 var VIDEO_ARTIFACT_SCHEMA_VERSION = 3;
 var EVIDENCE_SOURCES = /* @__PURE__ */ new Set([
   "speech",
@@ -3735,7 +3735,7 @@ function sanitizeId(value) {
   return String(value || "").trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || `vs-${stableHash(value)}`;
 }
 
-// core/TranscriptQuote.ts
+// src/core/TranscriptQuote.ts
 var DEFAULT_QUOTE_TEMPLATE = "> {{text}} ({{link}})";
 function formatTranscriptQuote(template, source) {
   const text3 = source.text.replace(/\s+/g, " ").trim();
@@ -3760,7 +3760,7 @@ function formatTranscriptQuote(template, source) {
   return body.replace(/\\n/g, "\n");
 }
 
-// core/NoteStyle.ts
+// src/core/NoteStyle.ts
 var NOTE_PROMPT_VERSION = "video-note-prompt-v9";
 var ITHACA_NOTE_STYLE = [
   'The vault uses the theme "Ithaca \u6574\u672C\u624B\u8D26". Its elements are drawn as paper, stamps and pen on the page; use them where they fit and skip any that do not.',
@@ -4042,7 +4042,7 @@ function closeCjkBold(note) {
   }).join("\n");
 }
 
-// core/PromptDefaultsShipped.ts
+// src/core/PromptDefaultsShipped.ts
 var SHIPPED_PROMPT_DEFAULTS = {
   noteStyle: [
     "04192f14f8996f",
@@ -4054,7 +4054,7 @@ var SHIPPED_PROMPT_DEFAULTS = {
   readerQuoteTemplate: ["00e12754a018bc"]
 };
 
-// core/PromptVersions.ts
+// src/core/PromptVersions.ts
 function promptHash(text3) {
   const s = text3.replace(/\r\n/g, "\n");
   let h1 = 3735928559, h2 = 1103547991;
@@ -4195,7 +4195,7 @@ function mergePrompts(base, mine, theirs, labels) {
 }
 var hasConflictMarks = (text3) => /^(<<<<<<< |=======$|>>>>>>> )/m.test(text3);
 
-// core/EditablePrompts.ts
+// src/core/EditablePrompts.ts
 var EDITABLE_KEYS = ["noteStyle", "readerQuoteTemplate"];
 var EDITABLE_DEFAULTS = {
   noteStyle: ITHACA_NOTE_STYLE,
@@ -4295,7 +4295,7 @@ function mergedDraft(settings, key, labels) {
   return mergePrompts(state.base, state.text, state.current, labels);
 }
 
-// modals/PromptCompareModal.ts
+// src/modals/PromptCompareModal.ts
 var import_obsidian = require("obsidian");
 function renderPromptDiff(parent, lines) {
   const box = parent.createDiv({ cls: "vs-prompt-diff" });
@@ -4465,7 +4465,7 @@ var PromptMergeModal = class extends import_obsidian.Modal {
   }
 };
 
-// core/TimestampLinks.ts
+// src/core/TimestampLinks.ts
 function timestampForNote(href, noteVideoUrl) {
   const seconds = secondsInLink(href);
   if (seconds === null || !noteVideoUrl) return null;
@@ -4502,7 +4502,7 @@ function secondsInLink(href) {
   return Number(parts3[1] ?? 0) * 3600 + Number(parts3[2] ?? 0) * 60 + Number(parts3[3] ?? 0);
 }
 
-// core/ScreenBlockMode.ts
+// src/core/ScreenBlockMode.ts
 var SCREEN_BLOCK_MODES = ["row", "film", "open"];
 var screenBlockMode = (value) => SCREEN_BLOCK_MODES.includes(value) ? value : "row";
 function screenTextLines(text3) {
@@ -4511,7 +4511,7 @@ function screenTextLines(text3) {
 }
 var screenTextLabel = (lines) => tr(`\u5C4F\u5E55\u6587\u5B57 ${lines} \u884C`, lines === 1 ? "Screen text, 1 line" : `Screen text, ${lines} lines`);
 
-// core/ScreenBlockView.ts
+// src/core/ScreenBlockView.ts
 var import_obsidian2 = require("obsidian");
 var DONE = "vsScreen";
 var FRAME = /-画面-\d+\.(?:jpe?g|png|webp)$/i;
@@ -4605,10 +4605,10 @@ function decorateScreenBlocks(app, el, ctx, mode) {
   }
 }
 
-// core/ReadingView.ts
+// src/core/ReadingView.ts
 var import_obsidian3 = require("obsidian");
 
-// core/ReadingViewRule.ts
+// src/core/ReadingViewRule.ts
 function wantsReadingView(enabled, frontmatter, alreadyOpenedHere) {
   if (!enabled || alreadyOpenedHere) return false;
   if (!VideoUtils.isVideoNoteFromFrontmatter(frontmatter)) return false;
@@ -4621,7 +4621,7 @@ function markReadingView(frontmatter) {
   }
 }
 
-// core/ReadingView.ts
+// src/core/ReadingView.ts
 function installReadingView(app, enabled, libraryStatus) {
   const proto = import_obsidian3.WorkspaceLeaf.prototype;
   const original = proto.openFile;
@@ -4645,7 +4645,7 @@ function installReadingView(app, enabled, libraryStatus) {
   };
 }
 
-// utils/managedBlock.ts
+// src/utils/managedBlock.ts
 function findManagedBlocks(text3, start, end) {
   const blocks = [];
   let searched = 0;
@@ -4670,7 +4670,7 @@ function replaceManagedBlocks(text3, start, end, replacement) {
   return next + text3.slice(copied);
 }
 
-// utils/NoteOutput.ts
+// src/utils/NoteOutput.ts
 function cleanVideoScaffold(body) {
   const normalized = body.replace(/\r\n/g, "\n");
   return normalized.replace(
@@ -4749,7 +4749,7 @@ function relinkVideoJobs(store, oldPath, file) {
   }
 }
 
-// utils/desktop.ts
+// src/utils/desktop.ts
 function desktopRequire(id) {
   const nodeRequire = window.require;
   return nodeRequire?.(id);
@@ -4899,7 +4899,7 @@ function portIsFree(port) {
   });
 }
 
-// core/ExtensionBridge.ts
+// src/core/ExtensionBridge.ts
 var CODE_PREFIX = "vsb1";
 var MAX_BODY_BYTES = 8 * 1024 * 1024;
 function bridgePairingCode(port, token) {
@@ -5025,10 +5025,10 @@ function decodeBody(chunks) {
   return new TextDecoder().decode(all);
 }
 
-// main.ts
+// src/main.ts
 var import_obsidian37 = require("obsidian");
 
-// core/DemoNote.ts
+// src/core/DemoNote.ts
 var DEMO_TRANSCRIPT = "\u4E3B\u6301\u4EBA\uFF1A\u6B22\u8FCE\u6536\u542C\u672C\u671F\u8282\u76EE\u3002\u4ECA\u5929\u6211\u4EEC\u804A\u4E00\u804A\u201C\u5982\u4F55\u8BFB\u4E00\u7BC7\u8BBA\u6587\u201D\u3002\u5F88\u591A\u540C\u5B66\u62FF\u5230\u8BBA\u6587\u5C31\u4ECE\u7B2C\u4E00\u9875\u8BFB\u5230\u6700\u540E\u4E00\u9875\uFF0C\u7ED3\u679C\u4E00\u4E0B\u5348\u8FC7\u53BB\u4E86\uFF0C\u4EC0\u4E48\u4E5F\u6CA1\u8BB0\u4F4F\u3002\n\n\u5609\u5BBE\uFF1A\u5BF9\uFF0C\u6211\u63A8\u8350\u4E09\u904D\u8BFB\u6CD5\u3002\u7B2C\u4E00\u904D\u53EA\u82B1\u4E94\u5230\u5341\u5206\u949F\uFF0C\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u548C\u7ED3\u8BBA\uFF0C\u518D\u626B\u4E00\u773C\u56FE\u8868\u3002\u8BFB\u5B8C\u8981\u80FD\u56DE\u7B54\u4E94\u4E2A\u95EE\u9898\uFF1A\u8FD9\u7BC7\u5C5E\u4E8E\u4EC0\u4E48\u7C7B\u578B\uFF0C\u548C\u54EA\u4E9B\u5DF2\u6709\u5DE5\u4F5C\u76F8\u5173\uFF0C\u7ED3\u8BBA\u770B\u8D77\u6765\u5BF9\u4E0D\u5BF9\uFF0C\u4E3B\u8981\u8D21\u732E\u662F\u4EC0\u4E48\uFF0C\u5199\u5F97\u6E05\u4E0D\u6E05\u695A\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E8C\u904D\u5462\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E8C\u904D\u5927\u7EA6\u4E00\u5C0F\u65F6\uFF0C\u8BA4\u771F\u770B\u56FE\u548C\u8868\uFF0C\u6CE8\u610F\u5750\u6807\u8F74\u548C\u8BEF\u5DEE\u7EBF\uFF0C\u628A\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E\u6807\u51FA\u6765\u3002\u8FD9\u4E00\u904D\u4E0D\u7528\u7BA1\u8BC1\u660E\u7EC6\u8282\u3002\u8BFB\u5B8C\u4E4B\u540E\uFF0C\u4F60\u5E94\u8BE5\u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u7B2C\u4E09\u904D\u662F\u4E0D\u662F\u5C31\u662F\u9010\u5B57\u9010\u53E5\u4E86\uFF1F\n\n\u5609\u5BBE\uFF1A\u7B2C\u4E09\u904D\u662F\u201C\u865A\u62DF\u590D\u73B0\u201D\uFF1A\u5047\u8BBE\u4F60\u662F\u4F5C\u8005\uFF0C\u81EA\u5DF1\u4ECE\u5934\u628A\u5DE5\u4F5C\u91CD\u505A\u4E00\u904D\uFF0C\u518D\u548C\u539F\u6587\u5BF9\u6BD4\u3002\u8FD9\u6837\u6700\u5BB9\u6613\u53D1\u73B0\u9690\u85CF\u7684\u5047\u8BBE\u548C\u7F3A\u9677\u3002\u4E00\u822C\u8981\u56DB\u5230\u4E94\u4E2A\u5C0F\u65F6\uFF0C\u53EA\u6709\u5BA1\u7A3F\u6216\u8005\u8981\u5728\u8FD9\u7BC7\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6\u624D\u9700\u8981\u3002\n\n\u4E3B\u6301\u4EBA\uFF1A\u6700\u540E\u7ED9\u5927\u5BB6\u4E00\u4E2A\u5EFA\u8BAE\uFF1F\n\n\u5609\u5BBE\uFF1A\u8BFB\u5B8C\u6BCF\u7BC7\u8BBA\u6587\uFF0C\u90FD\u7528\u4E09\u53E5\u8BDD\u5199\u4E0B\u5B83\u89E3\u51B3\u4E86\u4EC0\u4E48\u95EE\u9898\u3001\u600E\u4E48\u89E3\u51B3\u3001\u8FD8\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3\u3002\u79EF\u7D2F\u4E0B\u6765\u5C31\u662F\u4F60\u81EA\u5DF1\u7684\u6587\u732E\u7EFC\u8FF0\u3002";
 var DEMO_SUMMARY = "\u5609\u5BBE\u63D0\u51FA\u8BBA\u6587\u4E09\u904D\u8BFB\u6CD5\uFF1A\u7B2C\u4E00\u904D 5\u201310 \u5206\u949F\u53EA\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\u5E76\u626B\u56FE\u8868\uFF0C\u7528\u4E94\u4E2A\u95EE\u9898\u5B8C\u6210\u7B5B\u9009\uFF1B\u7B2C\u4E8C\u904D\u7EA6 1 \u5C0F\u65F6\u7CBE\u8BFB\u56FE\u8868\u3001\u6838\u67E5\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\u3001\u6807\u8BB0\u5F85\u67E5\u6587\u732E\uFF0C\u76EE\u6807\u662F\u80FD\u590D\u8FF0\u4E3B\u8981\u8BBA\u8BC1\uFF1B\u7B2C\u4E09\u904D 4\u20135 \u5C0F\u65F6\u505A\u865A\u62DF\u590D\u73B0\uFF0C\u4EC5\u5728\u5BA1\u7A3F\u6216\u9700\u5728\u6B64\u57FA\u7840\u4E0A\u7814\u7A76\u65F6\u4F7F\u7528\uFF1B\u6700\u540E\u7528\u4E09\u53E5\u8BDD\u6C89\u6DC0\u4E3A\u6587\u732E\u7EFC\u8FF0\u3002";
 var DEMO_BODY = "<!-- video-summary-generated:start -->\n> [!summary] \u6838\u5FC3\u6458\u8981\n> \u672C\u671F\u64AD\u5BA2\u4EE5\u4E3B\u6301\u4EBA\u4E0E\u5609\u5BBE\u95EE\u7B54\u7684\u5F62\u5F0F\uFF0C\u7ED9\u51FA\u4E00\u5957\u6309\u6295\u5165\u6210\u672C\u5206\u5C42\u7684\u8BBA\u6587\u9605\u8BFB\u65B9\u6CD5 \u2014\u2014 ==\u4E09\u904D\u8BFB\u6CD5==\u3002\u7B2C\u4E00\u904D 5\u201310 \u5206\u949F\u53EA\u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\u5E76\u626B\u56FE\u8868\uFF0C\u7528\u4E94\u4E2A\u56FA\u5B9A\u95EE\u9898\u5B8C\u6210\u7B5B\u9009\uFF1B\u7B2C\u4E8C\u904D\u7EA6 1 \u5C0F\u65F6\u7CBE\u8BFB\u56FE\u8868\u3001\u6838\u67E5\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\u3001\u6807\u8BB0\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E\uFF0C\u76EE\u6807\u662F\u80FD\u590D\u8FF0\u4E3B\u8981\u8BBA\u8BC1\uFF1B\u7B2C\u4E09\u904D 4\u20135 \u5C0F\u65F6\u505A [[\u865A\u62DF\u590D\u73B0]]\uFF0C\u4EC5\u5728\u5BA1\u7A3F\u6216\u8981\u5728\u6B64\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6\u4F7F\u7528\u3002\u6536\u5C3E\u7ED9\u51FA\u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\uFF0C\u7528\u4E8E\u957F\u671F\u79EF\u7D2F [[\u6587\u732E\u7EFC\u8FF0]] \u7D20\u6750\u3002\n\n---\n\n## \u4E00\u3001\u4EBA\u7269\u4E0E\u8BED\u5883\n\n### \u5BF9\u8BDD\u53CC\u65B9\u4E0E\u89D2\u8272\u5206\u5DE5\n\n| \u89D2\u8272 | \u5728\u672C\u6B21\u5BF9\u8C08\u4E2D\u7684\u5B9A\u4F4D | \u4E3B\u8981\u8F93\u51FA |\n| :--- | :--- | :--- |\n| **\u4E3B\u6301\u4EBA** | \u63A8\u8FDB\u6D41\u7A0B\u3001\u8FFD\u95EE\u904D\u6B21\u7EC6\u8282\u3001\u6536\u675F\u7ED3\u8BBA | \u63D0\u51FA\u7B2C\u4E8C\u904D\u505A\u6CD5\u3001\u7B2C\u4E09\u904D\u662F\u5426\u9010\u5B57\u9010\u53E5\u3001\u6700\u7EC8\u5EFA\u8BAE\u4E09\u7C7B\u95EE\u9898 |\n| **\u5609\u5BBE** | \u65B9\u6CD5\u7684\u63D0\u51FA\u8005\u4E0E\u89E3\u91CA\u8005 | ==\u4E09\u904D\u8BFB\u6CD5== \u7684\u65F6\u95F4\u9884\u7B97\u3001\u9605\u8BFB\u5BF9\u8C61\u3001\u5B8C\u6210\u6807\u51C6\u4E0E\u9002\u7528\u573A\u666F |\n\n### \u5BF9\u8C08\u4E3B\u9898\n\n- **\u8D77\u70B9\u75DB\u70B9**\uFF1A\u5F88\u591A\u540C\u5B66\u62FF\u5230\u8BBA\u6587\u5C31\u4ECE\u7B2C\u4E00\u9875\u8BFB\u5230\u6700\u540E\u4E00\u9875\uFF0C\u7ED3\u679C\u4E00\u4E0B\u5348\u8FC7\u53BB\u4E86\uFF0C\u4EC0\u4E48\u4E5F\u6CA1\u8BB0\u4F4F\u3002\n- **\u5609\u5BBE\u65B9\u6848**\uFF1A\u6309\u9605\u8BFB\u76EE\u7684\u5206\u5C42\u6295\u5165\u65F6\u95F4\u7684\u4E09\u904D\u8BFB\u6CD5\u3002\n- **\u6700\u7EC8\u843D\u70B9**\uFF1A\u6BCF\u8BFB\u4E00\u7BC7\u8BBA\u6587\uFF0C\u7528\u4E09\u53E5\u8BDD\u6C89\u6DC0\u4E0B\u6765\uFF0C\u79EF\u7D2F\u6210\u81EA\u5DF1\u7684 [[\u6587\u732E\u7EFC\u8FF0]]\u3002\n\n---\n\n## \u4E8C\u3001\u6309\u8BF4\u8BDD\u8005\u5F52\u5C5E\u7684\u89C2\u70B9\n\n### \u5609\u5BBE\uFF1A\u4E09\u904D\u8BFB\u6CD5\u603B\u89C8\n\n| \u904D\u6B21 | \u65F6\u95F4\u9884\u7B97 | \u6838\u5FC3\u52A8\u4F5C | \u5B8C\u6210\u6807\u51C6\uFF08\u8BFB\u5B8C\u5FC5\u987B\u80FD\u505A\u5230\uFF09 | \u9002\u7528\u573A\u666F |\n| :--- | :--- | :--- | :--- | :--- |\n| **\u7B2C\u4E00\u904D** | 5\u201310 \u5206\u949F | \u8BFB\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u518D\u626B\u4E00\u773C\u56FE\u8868 | \u56DE\u7B54\u4E94\u4E2A\u56FA\u5B9A\u95EE\u9898 | \u6240\u6709\u8BBA\u6587\u7684\u521D\u7B5B |\n| **\u7B2C\u4E8C\u904D** | \u7EA6 1 \u5C0F\u65F6 | \u8BA4\u771F\u770B\u56FE\u548C\u8868\uFF0C\u6CE8\u610F\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\uFF0C\u6807\u8BB0\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E | \u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C | \u5224\u65AD\u662F\u5426\u503C\u5F97\u7EE7\u7EED\u6DF1\u6316 |\n| **\u7B2C\u4E09\u904D** | 4\u20135 \u5C0F\u65F6 | [[\u865A\u62DF\u590D\u73B0]]\uFF1A\u5047\u8BBE\u81EA\u5DF1\u662F\u4F5C\u8005\u91CD\u505A\u4E00\u904D\uFF0C\u518D\u4E0E\u539F\u6587\u5BF9\u6BD4 | \u627E\u51FA\u9690\u85CF\u5047\u8BBE\u4E0E\u7F3A\u9677 | \u5BA1\u7A3F\uFF0C\u6216\u8981\u5728\u8FD9\u7BC7\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76 |\n\n#### \u7B2C\u4E00\u904D\uFF1A\u7528\u5341\u5206\u949F\u5224\u65AD\u4E00\u7BC7\u8BBA\u6587\u503C\u4E0D\u503C\u5F97\u8BFB\n\n> [!example] \u7B2C\u4E00\u904D\u7684\u4E94\u4E2A\u5FC5\u7B54\u95EE\u9898\n> 1. \u8FD9\u7BC7\u5C5E\u4E8E\u4EC0\u4E48**\u7C7B\u578B**\uFF1F\n> 2. \u5B83\u548C\u54EA\u4E9B**\u5DF2\u6709\u5DE5\u4F5C**\u76F8\u5173\uFF1F\n> 3. **\u7ED3\u8BBA**\u770B\u8D77\u6765\u5BF9\u4E0D\u5BF9\uFF1F\n> 4. \u4E3B\u8981**\u8D21\u732E**\u662F\u4EC0\u4E48\uFF1F\n> 5. \u5199\u5F97**\u6E05\u4E0D\u6E05\u695A**\uFF1F\n\n- **\u9605\u8BFB\u8303\u56F4\u4E25\u683C\u9650\u5B9A**\uFF1A\u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u5916\u52A0\u626B\u4E00\u773C\u56FE\u8868\u3002\n- **\u76EE\u7684\u4E0D\u662F\u7406\u89E3\uFF0C\u800C\u662F\u5206\u6D41**\uFF1A\u51B3\u5B9A\u8FD9\u7BC7\u8BBA\u6587\u503C\u5F97\u518D\u82B1\u4E00\u5C0F\u65F6\uFF0C\u8FD8\u662F\u5230\u6B64\u4E3A\u6B62\u3002\n- \u5609\u5BBE\u5F3A\u8C03\u8FD9\u4E00\u904D\u53EA\u9700 5\u201310 \u5206\u949F\uFF0C\u65F6\u95F4\u76D2\u672C\u8EAB\u5C31\u662F\u65B9\u6CD5\u7684\u4E00\u90E8\u5206\u3002\n\n#### \u7B2C\u4E8C\u904D\uFF1A\u4E00\u5C0F\u65F6\u6293\u4F4F\u8BBA\u8BC1\u9AA8\u67B6\n\n- \u8BA4\u771F\u770B **\u56FE** \u548C **\u8868**\u3002\n- \u6CE8\u610F **\u5750\u6807\u8F74** \u4E0E ==\u8BEF\u5DEE\u7EBF== \u2014\u2014 \u8FD9\u662F\u5609\u5BBE\u660E\u786E\u70B9\u540D\u7684\u4E24\u4E2A\u6838\u67E5\u4F4D\u7F6E\u3002\n- \u628A **\u4E0D\u61C2\u7684\u53C2\u8003\u6587\u732E** \u6807\u51FA\u6765\uFF0C\u7559\u5F85\u540E\u7EED\u8FFD\u6EAF\uFF0C\u4E0D\u5728\u8FD9\u4E00\u904D\u89E3\u51B3\u3002\n- \u8FD9\u4E00\u904D **\u4E0D\u7528\u7BA1\u8BC1\u660E\u7EC6\u8282**\u3002\n- **\u5B8C\u6210\u6807\u5FD7**\uFF1A\u8BFB\u5B8C\u80FD\u628A\u8BBA\u6587\u7684\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C\u3002\n\n#### \u7B2C\u4E09\u904D\uFF1A\u56DB\u5230\u4E94\u5C0F\u65F6\u7684\u865A\u62DF\u590D\u73B0\n\n> [!info]- \u865A\u62DF\u590D\u73B0\u7684\u64CD\u4F5C\u5B9A\u4E49\u3001\u6536\u76CA\u4E0E\u95E8\u69DB\n> **\u3010\u505A\u6CD5\u3011**\n> - \u5047\u8BBE\u4F60\u662F\u4F5C\u8005\uFF0C\u81EA\u5DF1\u4ECE\u5934\u628A\u8FD9\u9879\u5DE5\u4F5C\u91CD\u505A\u4E00\u904D\u3002\n> - \u505A\u5B8C\u4E4B\u540E\uFF0C\u518D\u548C\u539F\u6587\u9010\u70B9\u5BF9\u6BD4\u3002\n> \n> **\u3010\u6536\u76CA\u3011**\n> - \u6700\u5BB9\u6613\u53D1\u73B0\u539F\u6587\u7684 **\u9690\u85CF\u5047\u8BBE** \u548C **\u7F3A\u9677**\u3002\n> - \u539F\u56E0\u5728\u4E8E\uFF1A\u53EA\u6709\u771F\u6B63\u91CD\u505A\u4E00\u904D\uFF0C\u672A\u8A00\u660E\u7684\u524D\u63D0\u624D\u4F1A\u66B4\u9732\u51FA\u6765\u3002\n> \n> **\u3010\u6210\u672C\u4E0E\u9002\u7528\u95E8\u69DB\u3011**\n> - \u4E00\u822C\u9700\u8981 4\u20135 \u5C0F\u65F6\u3002\n> - \u5609\u5BBE\u660E\u786E\u9650\u5B9A\uFF1A==\u53EA\u6709\u5BA1\u7A3F==\uFF0C\u6216\u8005 ==\u8981\u5728\u8FD9\u7BC7\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76== \u65F6\u624D\u9700\u8981\u505A\u7B2C\u4E09\u904D\u3002\n\n### \u5609\u5BBE\uFF1A\u6536\u5C3E\u5EFA\u8BAE \u2014\u2014 \u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\n\n| \u4E09\u53E5\u8BDD\u7ED3\u6784 | \u5BF9\u5E94\u8981\u56DE\u7B54\u7684\u95EE\u9898 |\n| :--- | :--- |\n| \u7B2C\u4E00\u53E5 | \u5B83 **\u89E3\u51B3\u4E86\u4EC0\u4E48\u95EE\u9898** |\n| \u7B2C\u4E8C\u53E5 | \u5B83 **\u600E\u4E48\u89E3\u51B3** |\n| \u7B2C\u4E09\u53E5 | \u5B83\u8FD8 **\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3** |\n\n- \u5609\u5BBE\u7684\u5224\u65AD\uFF1A\u8FD9\u6837\u4E00\u7BC7\u7BC7\u79EF\u7D2F\u4E0B\u6765\uFF0C==\u5C31\u662F\u4F60\u81EA\u5DF1\u7684\u6587\u732E\u7EFC\u8FF0==\u3002\n- \u8BE5\u65B9\u6CD5\u4E0E\u4E09\u904D\u8BFB\u6CD5\u914D\u5957\uFF1A\u8BFB\u5B8C\u5373\u5199\uFF0C\u907F\u514D\u8BFB\u5B8C\u5373\u5FD8\u3002\n\n### \u4E3B\u6301\u4EBA\uFF1A\u8FFD\u95EE\u4E0E\u6D41\u7A0B\u63A7\u5236\n\n| \u4E3B\u6301\u4EBA\u7684\u63D0\u95EE | \u63D0\u95EE\u610F\u56FE | \u5609\u5BBE\u7684\u56DE\u5E94\u8981\u70B9 |\n| :--- | :--- | :--- |\n| \u300C\u7B2C\u4E8C\u904D\u5462\uFF1F\u300D | \u7D22\u8981\u7B2C\u4E8C\u904D\u7684\u65F6\u95F4\u4E0E\u5177\u4F53\u52A8\u4F5C | \u7EA6 1 \u5C0F\u65F6\uFF0C\u91CD\u5728\u770B\u56FE\u548C\u8868\uFF0C\u4E0D\u7BA1\u8BC1\u660E\u7EC6\u8282 |\n| \u300C\u7B2C\u4E09\u904D\u662F\u4E0D\u662F\u5C31\u662F\u9010\u5B57\u9010\u53E5\u4E86\uFF1F\u300D | \u7528\u5E38\u89C1\u8BEF\u89E3\u53BB\u8BD5\u63A2\u65B9\u6CD5\u8FB9\u754C | \u4E0D\u662F\u9010\u5B57\u9010\u53E5\uFF0C\u800C\u662F\u865A\u62DF\u590D\u73B0 |\n| \u300C\u6700\u540E\u7ED9\u5927\u5BB6\u4E00\u4E2A\u5EFA\u8BAE\uFF1F\u300D | \u628A\u65B9\u6CD5\u6536\u675F\u4E3A\u4E00\u4E2A\u53EF\u6267\u884C\u7684\u6C89\u6DC0\u52A8\u4F5C | \u4E09\u53E5\u8BDD\u7B14\u8BB0\u6CD5\uFF0C\u957F\u671F\u79EF\u7D2F\u6210\u6587\u732E\u7EFC\u8FF0 |\n\n- **\u5F52\u5C5E\u63D0\u9192**\uFF1A\u4EE5\u4E0A\u4E09\u53E5\u5747\u4E3A ==\u4E3B\u6301\u4EBA\u63D0\u95EE==\uFF0C\u4E0D\u662F\u5609\u5BBE\u4E3B\u5F20\uFF1B\u5609\u5BBE\u7684\u4E3B\u5F20\u4EE5\u4E0A\u4E24\u8282\u4E3A\u51C6\u3002\n\n---\n\n## \u4E09\u3001\u5173\u952E\u95EE\u7B54\n\n| \u95EE\u9898 | \u7B54\u6848 | \u5173\u952E\u7EA6\u675F |\n| :--- | :--- | :--- |\n| \u4E00\u7BC7\u8BBA\u6587\u8BE5\u600E\u4E48\u8BFB\uFF1F | \u5206\u4E09\u904D\u8BFB\uFF0C\u6309\u76EE\u7684\u5206\u914D\u65F6\u95F4 | \u4E0D\u662F\u4ECE\u5934\u8BFB\u5230\u5C3E |\n| \u7B2C\u4E00\u904D\u8BFB\u4EC0\u4E48\uFF1F | \u6807\u9898\u3001\u6458\u8981\u3001\u5F15\u8A00\u3001\u7ED3\u8BBA\uFF0C\u518D\u626B\u56FE\u8868 | \u9650\u65F6 5\u201310 \u5206\u949F |\n| \u7B2C\u4E00\u904D\u8BFB\u5B8C\u8981\u8FBE\u6210\u4EC0\u4E48\uFF1F | \u56DE\u7B54\u7C7B\u578B\u3001\u76F8\u5173\u5DE5\u4F5C\u3001\u7ED3\u8BBA\u662F\u5426\u53EF\u4FE1\u3001\u4E3B\u8981\u8D21\u732E\u3001\u5199\u4F5C\u6E05\u6670\u5EA6\u4E94\u4E2A\u95EE\u9898 | \u4E94\u95EE\u7F3A\u4E00\u4E0D\u53EF |\n| \u7B2C\u4E8C\u904D\u8BFB\u591A\u4E45\u3001\u8BFB\u4EC0\u4E48\uFF1F | \u7EA6 1 \u5C0F\u65F6\uFF0C\u8BA4\u771F\u770B\u56FE\u548C\u8868 | \u6CE8\u610F\u5750\u6807\u8F74\u4E0E\u8BEF\u5DEE\u7EBF\uFF0C\u4E0D\u7BA1\u8BC1\u660E\u7EC6\u8282 |\n| \u7B2C\u4E8C\u904D\u7684\u4EA7\u51FA\u662F\u4EC0\u4E48\uFF1F | \u80FD\u628A\u4E3B\u8981\u8BBA\u8BC1\u8BB2\u7ED9\u522B\u4EBA\u542C | \u4EE5\u590D\u8FF0\u4E3A\u9A8C\u6536\u6807\u51C6 |\n| \u7B2C\u4E09\u904D\u662F\u9010\u5B57\u9010\u53E5\u8BFB\u5417\uFF1F | \u4E0D\u662F\uFF0C\u662F\u865A\u62DF\u590D\u73B0 | \u81EA\u5DF1\u662F\u4F5C\u8005\uFF0C\u91CD\u505A\u4E00\u904D\u518D\u5BF9\u6BD4\u539F\u6587 |\n| \u7B2C\u4E09\u904D\u4EC0\u4E48\u65F6\u5019\u505A\uFF1F | \u5BA1\u7A3F\uFF0C\u6216\u8981\u5728\u6B64\u8BBA\u6587\u57FA\u7840\u4E0A\u505A\u7814\u7A76\u65F6 | \u6210\u672C 4\u20135 \u5C0F\u65F6\uFF0C\u4E0D\u4F5C\u4E3A\u9ED8\u8BA4\u52A8\u4F5C |\n| \u8BFB\u5B8C\u600E\u4E48\u6C89\u6DC0\uFF1F | \u4E09\u53E5\u8BDD\uFF1A\u89E3\u51B3\u4EC0\u4E48\u95EE\u9898\u3001\u600E\u4E48\u89E3\u51B3\u3001\u8FD8\u6709\u4EC0\u4E48\u6CA1\u89E3\u51B3 | \u957F\u671F\u79EF\u7D2F\u5373\u6587\u732E\u7EFC\u8FF0 |\n<!-- video-summary-generated:end -->\n";
@@ -5355,10 +5355,10 @@ ${renderTranscriptFold(demo.transcript, demo.transcriptTitle)}
   ].join("\n");
 }
 
-// modals/VideoSummaryModal.ts
+// src/modals/VideoSummaryModal.ts
 var import_obsidian4 = require("obsidian");
 
-// constants.ts
+// src/constants.ts
 var SHORT_LINK_HOSTS = [
   "b23.tv",
   "v.douyin.com",
@@ -5593,7 +5593,7 @@ function isFreshInstall(found) {
   return !found.settingsFile && !found.historyFile && !found.legacyImported;
 }
 
-// core/RerunCopy.ts
+// src/core/RerunCopy.ts
 var COPY_DROPS = [
   "video_artifact_id",
   "video_course_id",
@@ -5619,7 +5619,7 @@ function rerunCopyFrontmatter(fm, body = "") {
   if (hasPluginQuestionBlock(body)) delete fm.video_question;
 }
 
-// core/Platform.ts
+// src/core/Platform.ts
 var HOSTS = [
   ["bilibili", ["bilibili.com", "b23.tv"]],
   ["youtube", ["youtube.com", "youtu.be"]],
@@ -5734,7 +5734,7 @@ function entrySourceLabel(entry) {
   return platformLabel(entry.platform);
 }
 
-// core/PlayerTranscript.ts
+// src/core/PlayerTranscript.ts
 var TIME2 = /^\d{1,2}(?::\d{2}){1,2}$/;
 var INLINE_TIME2 = /^(\d{1,2}(?::\d{2}){1,2})\s+(\S.*)$/;
 var SPOKEN_DURATION = /^(?:\d+\s*(?:秒钟|秒鐘|秒|分钟|分鐘|分|小时|小時|時間|seconds?|minutes?|hours?)[\s,，、]*)+$/i;
@@ -5832,7 +5832,7 @@ function tidyPlayerTranscript(text3) {
   return out.join("\n").trim();
 }
 
-// core/InputParser.ts
+// src/core/InputParser.ts
 var MEDIA_EXTENSIONS = /\.(mp4|mkv|mov|avi|flv|webm|mp3|m4a|wav|aac|flac|ogg)$/i;
 function parseInput(raw, options = {}) {
   const text3 = (raw || "").trim();
@@ -6074,7 +6074,7 @@ function oneTranscriptForManyVideos(drafts, manualTranscript) {
   return drafts.filter((draft) => !!draft.input.url).length > 1;
 }
 
-// core/KnowledgeMarkdown.ts
+// src/core/KnowledgeMarkdown.ts
 var sourceLabel = (source) => ({
   speech: tr("\u53E3\u8FF0", "Spoken"),
   screen: tr("\u5C4F\u5E55", "Screen"),
@@ -6476,7 +6476,7 @@ function isSafeFrontmatterScalar(value) {
   return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
-// core/NoteFactory.ts
+// src/core/NoteFactory.ts
 var NoteFactory = class {
   constructor(app) {
     this.app = app;
@@ -6696,7 +6696,7 @@ function withoutGuessedTimes(result) {
   return result.transcript_untimed && result.note ? { ...result, note: dropTimestamps(result.note) } : result;
 }
 
-// api/BackendRefusal.ts
+// src/api/BackendRefusal.ts
 var BackendRefusalError = class extends Error {
   constructor(message, code, status) {
     super(message);
@@ -6865,7 +6865,7 @@ function connectionRefusalMessage(refusal) {
   return refusalMessage(refusal);
 }
 
-// utils/RetryUtils.ts
+// src/utils/RetryUtils.ts
 var RetryUtils = class {
   /**
    * 带重试的异步操作执行器
@@ -6943,7 +6943,7 @@ var RetryUtils = class {
   }
 };
 
-// modals/VideoSummaryModal.ts
+// src/modals/VideoSummaryModal.ts
 var VideoSummaryModal = class extends import_obsidian4.Modal {
   constructor(app, plugin, editor, view) {
     super(app);
@@ -7217,7 +7217,7 @@ var VideoSummaryModal = class extends import_obsidian4.Modal {
   }
 };
 
-// modals/ConfirmModal.ts
+// src/modals/ConfirmModal.ts
 var import_obsidian5 = require("obsidian");
 var ConfirmModal = class extends import_obsidian5.Modal {
   constructor(app, title2, message, resolve, confirmText) {
@@ -7270,10 +7270,10 @@ var ConfirmModal = class extends import_obsidian5.Modal {
   }
 };
 
-// BatchProcessingModal.ts
+// src/BatchProcessingModal.ts
 var import_obsidian9 = require("obsidian");
 
-// utils/PlaylistProcessor.ts
+// src/utils/PlaylistProcessor.ts
 var DEFAULT_MAX_ITEMS = 500;
 var DEFAULT_PAGE_SIZE = 50;
 var DEFAULT_MAX_PAGES = 20;
@@ -7842,10 +7842,10 @@ function balancedJsonObject(text3, start) {
   return void 0;
 }
 
-// views/ui.ts
+// src/views/ui.ts
 var import_obsidian6 = require("obsidian");
 
-// core/CoverPlaceholder.ts
+// src/core/CoverPlaceholder.ts
 function isPlaceholderCover(url, width, height) {
   let host = "";
   try {
@@ -7866,7 +7866,7 @@ function smallerCover(url) {
   return `${match[1]}${YOUTUBE_SIZES[at2 + 1]}${match[3]}`;
 }
 
-// utils/fire.ts
+// src/utils/fire.ts
 function fire(handler) {
   return (...args) => {
     void Promise.resolve(handler(...args)).catch(
@@ -7875,7 +7875,7 @@ function fire(handler) {
   };
 }
 
-// utils/phrases.ts
+// src/utils/phrases.ts
 function keepTogetherParts(text3) {
   const parts3 = [];
   const pattern = /「[^「」]*」|“[^“”]*”/g;
@@ -7890,7 +7890,7 @@ function keepTogetherParts(text3) {
   return parts3;
 }
 
-// views/ui.ts
+// src/views/ui.ts
 function iconButton(parent, icon, label, onClick, extraCls) {
   const button = parent.createEl("button", {
     cls: `vs-icon-btn${extraCls ? ` ${extraCls}` : ""}`,
@@ -8191,7 +8191,7 @@ function appendPhrased(parent, text3) {
   }
 }
 
-// core/NoteIndex.ts
+// src/core/NoteIndex.ts
 var import_obsidian7 = require("obsidian");
 var BODY_SCAN_CHUNK = 60;
 var REMOTE_COVER_CONCURRENCY = 2;
@@ -8773,7 +8773,7 @@ function sameEntry(a, b) {
   return JSON.stringify({ ...a, mtime: 0 }) === JSON.stringify({ ...b, mtime: 0 });
 }
 
-// core/CourseStore.ts
+// src/core/CourseStore.ts
 var COURSE_MANIFEST_SCHEMA_VERSION = 1;
 var CourseStore = class {
   constructor(adapter, root, options = {}) {
@@ -9067,7 +9067,7 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-// core/CourseCompiler.ts
+// src/core/CourseCompiler.ts
 var COURSE_INDEX_START = "<!-- VIDEO_SUMMARY_COURSE_INDEX:START -->";
 var COURSE_INDEX_END = "<!-- VIDEO_SUMMARY_COURSE_INDEX:END -->";
 function compileCourseImport(playlist, previous, options = {}) {
@@ -9342,7 +9342,7 @@ function escapeWikiTarget(value) {
   return value.replace(/\.md$/i, "").replace(/\|/g, "\\|");
 }
 
-// core/CourseIndexWriter.ts
+// src/core/CourseIndexWriter.ts
 var import_obsidian8 = require("obsidian");
 var courseIndexLocks = /* @__PURE__ */ new Map();
 async function syncCourseIndexAtomic(vault, store, courseId, createIfMissing = true) {
@@ -9377,7 +9377,7 @@ async function writeLatestCourseIndex(vault, manifest, createIfMissing) {
   }
 }
 
-// core/FrontmatterBlock.ts
+// src/core/FrontmatterBlock.ts
 function frontmatterBlock(content) {
   const match = content.match(/^---\r?\n(?:([\s\S]*?)\r?\n)??---[ \t]*(?:\r?\n|$)/);
   if (!match) return null;
@@ -9386,7 +9386,7 @@ function frontmatterBlock(content) {
 var UnreadablePropertiesError = class extends Error {
 };
 
-// core/PlaylistStatus.ts
+// src/core/PlaylistStatus.ts
 function playlistItemStatus(isNew, canCreatePendingNote, videoId) {
   const state = isNew ? tr("\u65B0\u589E \xB7 \u5C06\u8FDB\u5165\u5F85\u5904\u7406", "New \xB7 will be pending", "\u65B0\u898F \xB7 \u672A\u51E6\u7406\u306B\u8FFD\u52A0") : canCreatePendingNote ? tr(
     "\u5DF2\u5728\u8BFE\u7A0B\u4E2D \xB7 \u53EF\u8865\u5EFA\u5F85\u5904\u7406\u7B14\u8BB0",
@@ -9400,7 +9400,7 @@ function playlistItemStatus(isNew, canCreatePendingNote, videoId) {
   return `${state} \xB7 ${videoId}`;
 }
 
-// BatchProcessingModal.ts
+// src/BatchProcessingModal.ts
 var BatchProcessingModal = class extends import_obsidian9.Modal {
   constructor(app, plugin) {
     super(app);
@@ -10547,10 +10547,10 @@ function messageOf(error) {
   return error instanceof Error ? errorMessage(error) : String(error);
 }
 
-// core/BilibiliLogin.ts
+// src/core/BilibiliLogin.ts
 var import_obsidian10 = require("obsidian");
 
-// core/BilibiliCookies.ts
+// src/core/BilibiliCookies.ts
 var LOGIN_COOKIES = ["SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid"];
 function cookiesFromLoginUrl(loginUrl, nowSeconds) {
   let params;
@@ -10583,7 +10583,7 @@ function cookiesFromLoginUrl(loginUrl, nowSeconds) {
 `;
 }
 
-// core/BilibiliLogin.ts
+// src/core/BilibiliLogin.ts
 var GENERATE_URL = "https://passport.bilibili.com/x/passport-login/web/qrcode/generate";
 var POLL_URL = "https://passport.bilibili.com/x/passport-login/web/qrcode/poll";
 var HEADERS = { "User-Agent": "Mozilla/5.0", Referer: "https://www.bilibili.com/" };
@@ -10638,10 +10638,10 @@ async function pollQrLogin(key) {
   }
 }
 
-// core/BilibiliImages.ts
+// src/core/BilibiliImages.ts
 var import_obsidian11 = require("obsidian");
 
-// core/BilibiliRef.ts
+// src/core/BilibiliRef.ts
 function bilibiliRef(url) {
   if (!url) return null;
   try {
@@ -10712,7 +10712,7 @@ function parseSheetFrames(text3) {
   );
 }
 
-// core/BilibiliImages.ts
+// src/core/BilibiliImages.ts
 var https = (url) => url.replace(/^\/\//, "https://").replace(/^http:\/\//, "https://");
 var clock = (seconds) => {
   const s = Math.max(0, Math.round(seconds));
@@ -12425,7 +12425,7 @@ var createDataURL = function(width, height, getPixel) {
 var qrcode_default = qrcode;
 var stringToBytes = qrcode.stringToBytes;
 
-// views/qrCode.ts
+// src/views/qrCode.ts
 function drawQrCode(container, text3, size = 180) {
   const qr = qrcode_default(0, "M");
   qr.addData(text3);
@@ -12457,7 +12457,7 @@ function drawQrCode(container, text3, size = 180) {
   return canvas;
 }
 
-// core/BackendHealth.ts
+// src/core/BackendHealth.ts
 function diagnoseBackend(answer, serviceUp, checkedAt) {
   if (answer.timedOut) return { ok: false, fault: "timeout", checkedAt };
   if (answer.status === void 0) {
@@ -12627,7 +12627,7 @@ function withBackendWatch(work, options) {
   });
 }
 
-// core/BackendSetup.ts
+// src/core/BackendSetup.ts
 function parseConnectionCode(raw, fallbackUrl) {
   const text3 = raw.trim().replace(/^["'<]+|[">']+$/g, "");
   if (/^[A-Za-z0-9_-]{24,128}$/.test(text3)) {
@@ -13005,7 +13005,7 @@ function reportedChatModel(report) {
   return text2(report.backend.chat.model);
 }
 
-// core/WebhookSecrets.ts
+// src/core/WebhookSecrets.ts
 var WebhookSecrets = class {
   constructor(store, noteStore, run = String(performance.timeOrigin)) {
     this.store = store;
@@ -13271,7 +13271,7 @@ function hash(text3) {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-// utils/CacheManager.ts
+// src/utils/CacheManager.ts
 var CacheManager = class {
   constructor(vault, pluginDataPath) {
     this.maxSize = 1e3;
@@ -13668,7 +13668,7 @@ var CacheManager = class {
   }
 };
 
-// utils/UrlResolver.ts
+// src/utils/UrlResolver.ts
 var UrlResolver = class {
   /** URL 是否属于已知短链域名 */
   static isShortLink(url) {
@@ -13762,7 +13762,7 @@ var UrlResolver = class {
 UrlResolver.MAX_HOPS = 5;
 UrlResolver.USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
-// core/ArtifactFingerprint.ts
+// src/core/ArtifactFingerprint.ts
 var ARTIFACT_FINGERPRINT_VERSION = 2;
 var ARTIFACT_FINGERPRINT_PREFIX = "video-summary:fingerprint:v2";
 function buildArtifactFingerprint(request) {
@@ -14097,7 +14097,7 @@ var SHA256_CONSTANTS = new Uint32Array([
   3329325298
 ]);
 
-// api/VideoSummaryAPI.ts
+// src/api/VideoSummaryAPI.ts
 var CACHE_ARTIFACT_SCHEMA_VERSION = 3;
 var SLOW_BACKEND_TIMEOUT_MS = 15e3;
 var NO_SUMMARY = "\u670D\u52A1\u5668\u6CA1\u6709\u8FD4\u56DE\u603B\u7ED3";
@@ -15703,13 +15703,13 @@ var _VideoSummaryAPI = class _VideoSummaryAPI {
 _VideoSummaryAPI.transport = (request) => Promise.resolve().then(() => __toESM(require("obsidian"))).then(({ requestUrl: requestUrl6 }) => requestUrl6(request));
 var VideoSummaryAPI = _VideoSummaryAPI;
 
-// views/VideoSummaryView.ts
+// src/views/VideoSummaryView.ts
 var import_obsidian24 = require("obsidian");
 
-// views/panels/ActionBar.ts
+// src/views/panels/ActionBar.ts
 var import_obsidian16 = require("obsidian");
 
-// core/ArticleReader.ts
+// src/core/ArticleReader.ts
 function isArticleLink(url, options = {}) {
   if (!url) return false;
   let parsed;
@@ -15776,7 +15776,7 @@ function extractArticle(doc) {
   return { title: title2, text: lines.join("\n\n") };
 }
 
-// vendor/rex-ai-kit/types.ts
+// src/vendor/rex-ai-kit/types.ts
 var AiError = class extends Error {
   constructor(message, kind, status, detail, provider) {
     super(message);
@@ -15788,7 +15788,7 @@ var AiError = class extends Error {
   }
 };
 
-// vendor/rex-ai-kit/catalog.ts
+// src/vendor/rex-ai-kit/catalog.ts
 var PROVIDERS = [
   {
     id: "openai",
@@ -16075,7 +16075,7 @@ function slotFromEndpoint(old) {
   };
 }
 
-// vendor/rex-ai-kit/json.ts
+// src/vendor/rex-ai-kit/json.ts
 function at(v, ...path) {
   let cur = v;
   for (const k of path) {
@@ -16097,7 +16097,7 @@ var isoSeconds = (v) => {
   return Number.isFinite(t) ? t / 1e3 : void 0;
 };
 
-// vendor/rex-ai-kit/http.ts
+// src/vendor/rex-ai-kit/http.ts
 var parse = (text3) => {
   try {
     return text3 ? JSON.parse(text3) : null;
@@ -16194,7 +16194,7 @@ async function* ndjsonLines(chunks) {
   if (buf.trim()) yield buf.trim();
 }
 
-// vendor/rex-ai-kit/cli.ts
+// src/vendor/rex-ai-kit/cli.ts
 var AGY_FOLDER = "{tmp}/rex-ai-kit-agy";
 var DEFAULT_AGENT_SYSTEM = "Do what the user asks and reply with the answer only. Do not use tools.";
 function cliSpec(provider, o, exe) {
@@ -16449,7 +16449,7 @@ function nodeCliRunner(timeoutMs = 5 * 60 * 1e3) {
   };
 }
 
-// vendor/rex-ai-kit/chat.ts
+// src/vendor/rex-ai-kit/chat.ts
 var DEFAULT_MAX_TOKENS = 4096;
 var ANTHROPIC_VERSION = "2023-06-01";
 var parts = (c) => typeof c === "string" ? [{ type: "text", text: c }] : c;
@@ -16711,7 +16711,7 @@ function wrapNetwork(e, provider, signal) {
   return new AiError(`${provider.name}: could not reach the server (${redact(msg)})`, "network", void 0, redact(msg), provider.name);
 }
 
-// vendor/rex-ai-kit/models.ts
+// src/vendor/rex-ai-kit/models.ts
 var NOT_CHAT = /(embed|whisper|tts|transcribe|dall-e|gpt-image|imagen|moderation|audio|realtime|search-preview|davinci|babbage|rerank|veo|aqa)/i;
 function normaliseModels(provider, json) {
   let out = [];
@@ -16811,7 +16811,7 @@ var ModelCache = class {
   }
 };
 
-// vendor/rex-ai-kit/account.ts
+// src/vendor/rex-ai-kit/account.ts
 async function checkKey(provider, key, transport, signal) {
   if (provider.needsKey && !key) return { status: "missing" };
   if (!provider.modelsPath) return { status: "ok", detail: "This provider has no endpoint to test keys; it will be checked on first use." };
@@ -16873,7 +16873,7 @@ function parseBalance(provider, j) {
   }
 }
 
-// vendor/rex-ai-kit/client.ts
+// src/vendor/rex-ai-kit/client.ts
 function readKey(store, provider) {
   if (!provider.needsKey || !provider.secretName) return null;
   try {
@@ -16930,7 +16930,7 @@ var AiClient = class {
   }
 };
 
-// vendor/rex-ai-kit/i18n.ts
+// src/vendor/rex-ai-kit/i18n.ts
 var en = {
   heading: "AI service",
   provider: "Provider",
@@ -17076,7 +17076,7 @@ function ago(s, ms) {
   return s.dAgo(Math.floor(h / 24));
 }
 
-// vendor/rex-ai-kit/util.ts
+// src/vendor/rex-ai-kit/util.ts
 var GRANT_WARN_DAYS = 30;
 function grantWarning(expiry, now = /* @__PURE__ */ new Date()) {
   if (!expiry) return null;
@@ -17086,7 +17086,7 @@ function grantWarning(expiry, now = /* @__PURE__ */ new Date()) {
   return days >= 0 && days <= GRANT_WARN_DAYS ? expiry : null;
 }
 
-// vendor/rex-ai-kit/explain.ts
+// src/vendor/rex-ai-kit/explain.ts
 var ADVICE = {
   en: {
     "no-key": "No API key selected. Pick one from the Keychain in the plugin\u2019s AI service settings, or use \u201CGet a key\u201D.",
@@ -17168,7 +17168,7 @@ function explainError(e, lang = "en") {
   return `${who}${advice}${said}`;
 }
 
-// vendor/rex-ai-kit/node.ts
+// src/vendor/rex-ai-kit/node.ts
 function nodeStream(idleMs = 12e4) {
   const req = window.require;
   if (typeof req !== "function") return void 0;
@@ -17436,7 +17436,7 @@ function buildNotePrompt(input) {
   return lines.join("\n");
 }
 
-// core/LiteTier.ts
+// src/core/LiteTier.ts
 var SINGLE_PASS_CHARS = 8e4;
 var CHUNK_CHARS = 4e4;
 function clock2(seconds) {
@@ -17649,7 +17649,7 @@ async function generateNote(options) {
   }
 }
 
-// core/LiteQuestion.ts
+// src/core/LiteQuestion.ts
 var MOMENT_ROLES = ["answer", "counterpoint", "verify"];
 var QUESTION_MAX = 200;
 function cleanQuestion(value) {
@@ -17923,7 +17923,7 @@ function renderQuestionBlock(result, language2) {
   return lines.join("\n");
 }
 
-// core/LiteRunner.ts
+// src/core/LiteRunner.ts
 function liteDecision(enabled, hasModel, input, mode) {
   if (!enabled) return { lite: false, why: "off" };
   if (mode === "info-only") return { lite: false, why: "mode" };
@@ -18097,7 +18097,7 @@ function stageText(stage) {
   return other[stage] ? tr(stage, other[stage][0], other[stage][1]) : stage;
 }
 
-// core/NoBackendPaths.ts
+// src/core/NoBackendPaths.ts
 var CAPTURE_STORE_URL = "https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn";
 function backendEverWorked(saved) {
   if ((saved.webhookHistory?.length ?? 0) > 0) return true;
@@ -18243,7 +18243,7 @@ function overlayInset(view, overlay) {
   return Math.min(view.bottom - view.top, view.bottom - Math.max(overlay.top, view.top));
 }
 
-// core/SubtitleFile.ts
+// src/core/SubtitleFile.ts
 var SUBTITLE_EXTENSION = /\.(srt|vtt|txt)$/i;
 var MAX_SUBTITLE_BYTES = 8 * 1024 * 1024;
 function isSubtitleFileName(name) {
@@ -18405,13 +18405,13 @@ function titleFromSubtitleFile(result, job) {
   return result;
 }
 
-// views/panels/NoBackendCard.ts
+// src/views/panels/NoBackendCard.ts
 var import_obsidian13 = require("obsidian");
 
-// core/AiKit.ts
+// src/core/AiKit.ts
 var import_obsidian12 = require("obsidian");
 
-// core/ModelSettings.ts
+// src/core/ModelSettings.ts
 var DEFAULT_AI_SLOT = { provider: "anthropic", model: "claude-sonnet-5-6" };
 var FIRST_KEYED = ["anthropic", "openai", "gemini", "deepseek"];
 function modelChosen(slot) {
@@ -18526,7 +18526,7 @@ async function modelConfigFingerprint(config) {
   return Array.from(new Uint8Array(digest).slice(0, 12)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// core/AiKit.ts
+// src/core/AiKit.ts
 function aiLang() {
   return isChinese() ? "zh" : "en";
 }
@@ -18542,7 +18542,7 @@ function createAiClient(app, cache) {
   });
 }
 
-// views/panels/NoBackendCard.ts
+// src/views/panels/NoBackendCard.ts
 function openModelSetting(ctx) {
   ctx.plugin.openSettingsAt(STRINGS[aiLang()].provider);
 }
@@ -18809,7 +18809,7 @@ function revealNoBackendCard(from) {
   view.scrollTo({ top: view.scrollTop + offset, behavior: still ? "auto" : "smooth" });
 }
 
-// modals/FolderSelectModal.ts
+// src/modals/FolderSelectModal.ts
 var import_obsidian14 = require("obsidian");
 var FolderSelectModal = class extends import_obsidian14.Modal {
   constructor(app, folders, onSelect) {
@@ -18857,7 +18857,7 @@ var FolderSelectModal = class extends import_obsidian14.Modal {
   }
 };
 
-// views/noteStatus.ts
+// src/views/noteStatus.ts
 function noteDisplayStatus(entry, jobs) {
   if (entry.status !== "running") {
     if (entry.status === "success" || entry.status === "error" || entry.status === "pending") {
@@ -18877,10 +18877,10 @@ function liveJobForNote(jobs, notePath) {
   );
 }
 
-// views/BackendHealthModal.ts
+// src/views/BackendHealthModal.ts
 var import_obsidian15 = require("obsidian");
 
-// core/BackendLauncher.ts
+// src/core/BackendLauncher.ts
 var INSPECT_FORMAT = '{{.Id}}	{{.State.Running}}	{{.Name}}	{{index .Config.Labels "com.docker.compose.project.working_dir"}}	{{.Config.Image}}	{{.HostConfig.RestartPolicy.Name}}	{{json .HostConfig.PortBindings}}';
 function findContainerForPort(inspectOutput, port) {
   const matches = [];
@@ -18996,7 +18996,7 @@ async function launchBackend(deps) {
   };
 }
 
-// views/backendText.ts
+// src/views/backendText.ts
 function say(surface, zh2, en2, ja2) {
   return surface === "settings" ? tr(zh2, en2) : tr(zh2, en2, ja2);
 }
@@ -19169,7 +19169,7 @@ function launchFailureText(result, diagnosis, endpoint) {
   }
 }
 
-// views/BackendHealthModal.ts
+// src/views/BackendHealthModal.ts
 var _BackendHealthModal = class _BackendHealthModal extends import_obsidian15.Modal {
   constructor(app, plugin) {
     super(app);
@@ -19344,7 +19344,7 @@ function engineName() {
   return app ? ` \xB7 ${app.name}` : "";
 }
 
-// views/panels/ActionBar.ts
+// src/views/panels/ActionBar.ts
 function currentQuickMode(ctx) {
   const settings = ctx.plugin.settings;
   if (settings.defaultMode === "transcript-only") return "transcript";
@@ -20444,7 +20444,7 @@ function shortenPath(path) {
   return `\u2026${path.slice(-20)}`;
 }
 
-// core/SourceHealth.ts
+// src/core/SourceHealth.ts
 var RATE_LIMIT = /\b429\b|too many requests|rate.?limit|请求过于频繁|限流|sign in to confirm|不是机器人|not a bot|wechat_verify|人机验证/;
 var BLOCKED = /抖音目前读不到|小红书目前读不到|can't be read at the moment|\[xiaohongshu\].*no video formats|wechat_(?:channels_video|no_video|silent|deleted|too_long|too_large)|视频号|没有视频|没有声音|no video could be found|has no video|已被删除|deleted or blocked/;
 var LOGIN = /b 站拒绝|bilibili refused|bilibili.*412|cookie|登录状态|login expired|log in|需要验证|扫码|验证码|要求登录|要登录后|signed-in viewer|\[twitter\]/;
@@ -20484,10 +20484,10 @@ function diagnoseSource(error, options) {
   return null;
 }
 
-// views/panels/JobsPanel.ts
+// src/views/panels/JobsPanel.ts
 var import_obsidian17 = require("obsidian");
 
-// views/liveText.ts
+// src/views/liveText.ts
 function readableLive(markdown) {
   return markdown.split("\n").map((line) => {
     let text3 = line.replace(/^(\s*>)+\s?/, "");
@@ -20501,7 +20501,7 @@ function readableLive(markdown) {
   }).filter((line) => line !== null).join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
-// views/panels/JobsPanel.ts
+// src/views/panels/JobsPanel.ts
 var RECENT_HISTORY_LIMIT = 3;
 var historyExpanded = false;
 function renderJobsPanel(container, ctx) {
@@ -21297,7 +21297,7 @@ function showWebhookEntryActions(ctx, entry, event) {
   ]);
 }
 
-// views/panels/LibraryPanel.ts
+// src/views/panels/LibraryPanel.ts
 var import_obsidian18 = require("obsidian");
 var PAGE_SIZE = 30;
 var searchHadFocus = false;
@@ -21790,10 +21790,10 @@ function filterForDisplayStatus(status) {
   return status;
 }
 
-// views/panels/DetailPanel.ts
+// src/views/panels/DetailPanel.ts
 var import_obsidian23 = require("obsidian");
 
-// core/NotePreview.ts
+// src/core/NotePreview.ts
 var PLAIN_TAGS = new Set(
   "b big br del details div em h1 h2 h3 h4 h5 h6 hr i ins kbd li mark ol p rp rt ruby s small span strong sub summary sup table tbody td th thead tr u ul".split(" ")
 );
@@ -21836,7 +21836,7 @@ function isPreviewImage(url) {
   return Boolean(safeRemoteImageUrl(url)) || !/[:&\\]|^\/\//.test(url);
 }
 
-// views/panels/ReaderPanel.ts
+// src/views/panels/ReaderPanel.ts
 var import_obsidian19 = require("obsidian");
 var PAGE_SIZE2 = 240;
 var HAND_SCROLL_MS = 5e3;
@@ -22483,10 +22483,10 @@ function cssEscape(value) {
   return value.replace(/["\\]/g, "\\$&");
 }
 
-// views/panels/PointsPage.ts
+// src/views/panels/PointsPage.ts
 var import_obsidian20 = require("obsidian");
 
-// core/PointList.ts
+// src/core/PointList.ts
 function hasPoints(result) {
   return Boolean(
     result.evidence_claims?.length || result.visual_evidence?.length || result.attention
@@ -22522,7 +22522,7 @@ function doubtOf(claim, sourced) {
   return "";
 }
 
-// views/panels/PointsPage.ts
+// src/views/panels/PointsPage.ts
 function renderPointsPage(container, ctx, result, options) {
   const timed = result.timing_quality !== "none";
   const points = pointsInOrder(result);
@@ -22654,10 +22654,10 @@ function attentionLabel(action) {
   }[action];
 }
 
-// views/RunDetailsModal.ts
+// src/views/RunDetailsModal.ts
 var import_obsidian21 = require("obsidian");
 
-// utils/labels.ts
+// src/utils/labels.ts
 function contentTypeLabel(type) {
   return {
     course: tr("\u8BFE\u7A0B", "Lecture", "\u8B1B\u7FA9"),
@@ -22670,7 +22670,7 @@ function contentTypeLabel(type) {
   }[type] || type;
 }
 
-// views/RunDetailsModal.ts
+// src/views/RunDetailsModal.ts
 var SCORE_NOTES = /vault relevance|透明阈值|透明公式/;
 var RunDetailsModal = class extends import_obsidian21.Modal {
   constructor(app, job, stored) {
@@ -22744,7 +22744,7 @@ var RunDetailsModal = class extends import_obsidian21.Modal {
   }
 };
 
-// views/panels/SourceHealthCard.ts
+// src/views/panels/SourceHealthCard.ts
 var import_obsidian22 = require("obsidian");
 var SPEECH_TTL_MS = 5 * 60 * 1e3;
 var speechCheck = { at: 0 };
@@ -22973,7 +22973,7 @@ function renderSourceHealth(body, ctx, job) {
   return true;
 }
 
-// core/NoteArtifactLinks.ts
+// src/core/NoteArtifactLinks.ts
 var NoteArtifactLinks = class _NoteArtifactLinks {
   constructor() {
     this.byPath = /* @__PURE__ */ new Map();
@@ -23099,7 +23099,7 @@ function historyDetailTarget(record, notePath, artifactId) {
   return { kind: "note", path: notePath, artifactId };
 }
 
-// views/panels/DetailPanel.ts
+// src/views/panels/DetailPanel.ts
 function renderDetailPanel(container, ctx) {
   const ref = ctx.state.detail;
   if (!ref) return;
@@ -23826,7 +23826,7 @@ function panelComponent(ctx) {
   return component;
 }
 
-// views/VideoSummaryView.ts
+// src/views/VideoSummaryView.ts
 var VIDEO_SUMMARY_VIEW_TYPE = "video-summary-view";
 var VideoSummaryView = class extends import_obsidian24.ItemView {
   constructor(leaf, plugin) {
@@ -24173,7 +24173,7 @@ function nextFrame(draw) {
   window.requestAnimationFrame(once);
 }
 
-// utils/FileProcessor.ts
+// src/utils/FileProcessor.ts
 var import_obsidian25 = require("obsidian");
 var FileProcessor = class {
   constructor(app, plugin) {
@@ -24315,7 +24315,7 @@ var FileProcessor = class {
   }
 };
 
-// core/VideoOEmbed.ts
+// src/core/VideoOEmbed.ts
 function isPlaceholderTitle(title2, url) {
   const text3 = (title2 || "").trim();
   if (!text3) return true;
@@ -24343,7 +24343,7 @@ async function youTubeOEmbed(url, get) {
   }
 }
 
-// utils/noteName.ts
+// src/utils/noteName.ts
 var plain2 = (text3) => text3.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 var NEW_NOTE = /^(?:untitled|未命名|無題のファイル|無題)(?: \d+)?$/i;
 function withoutSuffix(name, source) {
@@ -24367,10 +24367,10 @@ function namedByPerson(name, fm, body) {
   return !(name.length >= 100 && (plain2(name).startsWith(is) || is.startsWith(plain2(name))));
 }
 
-// utils/NoteProcessor.ts
+// src/utils/NoteProcessor.ts
 var import_obsidian26 = require("obsidian");
 
-// utils/noteCssClass.ts
+// src/utils/noteCssClass.ts
 function withCssClass(fm, cssClass) {
   const name = cssClass.trim();
   if (!/^[A-Za-z][\w-]*$/.test(name)) return;
@@ -24381,7 +24381,7 @@ function withCssClass(fm, cssClass) {
   fm.cssclasses = list2;
 }
 
-// utils/noteProperties.ts
+// src/utils/noteProperties.ts
 var LIST_KEYS = /* @__PURE__ */ new Set(["tags", "aliases", "cssclasses"]);
 var KEY_PATTERN = /^[A-Za-z_぀-ヿ一-鿿][\w぀-ヿ一-鿿-]*$/;
 var RESERVED_KEYS = /* @__PURE__ */ new Set([
@@ -24478,7 +24478,7 @@ function toList(value) {
   return [];
 }
 
-// utils/successStatus.ts
+// src/utils/successStatus.ts
 var RESERVED_SUCCESS_TEXT = /* @__PURE__ */ new Set([
   "pending",
   "running",
@@ -24530,7 +24530,7 @@ function writePluginStatus(fm, state, displayText, successText) {
   if (mirror) fm.status = displayText;
 }
 
-// utils/themeMarks.ts
+// src/utils/themeMarks.ts
 var SUBTITLE_CLASS = "ih-sub";
 var CIRCLE_CLASS = "ih-circ";
 var DONE_STAMP_CLASS = "ih-stamp-done";
@@ -24620,7 +24620,7 @@ function escapeHtml(text3) {
   return text3.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// utils/wikiLinks.ts
+// src/utils/wikiLinks.ts
 function unlinkMissingNotes(markdown, exists) {
   if (!markdown || !markdown.includes("[[")) return markdown;
   return markdown.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, index) => index % 2 === 1 ? part : unlinkPart(part, exists)).join("");
@@ -24638,7 +24638,7 @@ function unlinkPart(text3, exists) {
   );
 }
 
-// core/NoteOrigin.ts
+// src/core/NoteOrigin.ts
 var sameText = (a, b) => a.replace(/\r\n/g, "\n").trim() === b.replace(/\r\n/g, "\n").trim();
 function originChange(before, now) {
   if (before.url && !now.url) return "link";
@@ -24676,7 +24676,7 @@ var NoteOriginChangedError = class extends Error {
   }
 };
 
-// utils/NoteProcessor.ts
+// src/utils/NoteProcessor.ts
 var INTERNAL_PROPERTIES = [
   "video_transcript",
   "video_artifact_id",
@@ -25219,7 +25219,7 @@ function canonicalPluginStatus(value) {
   return "success";
 }
 
-// core/SafeFiles.ts
+// src/core/SafeFiles.ts
 function asideName(path, kind, now) {
   const dot = path.lastIndexOf(".");
   const slash = path.lastIndexOf("/");
@@ -25282,7 +25282,7 @@ function sameJson(raw, expected) {
   }
 }
 
-// core/PendingResults.ts
+// src/core/PendingResults.ts
 var WriteFailedError = class extends Error {
   constructor(message, result) {
     super(message);
@@ -25340,7 +25340,7 @@ var PendingResults = class {
   }
 };
 
-// core/JobStore.ts
+// src/core/JobStore.ts
 function transcriptRetryInput(input, transcript) {
   return {
     ...input,
@@ -25665,10 +25665,10 @@ var JobStore = class {
   }
 };
 
-// core/JobService.ts
+// src/core/JobService.ts
 var import_obsidian28 = require("obsidian");
 
-// core/LiteChat.ts
+// src/core/LiteChat.ts
 function maxTokensFor(provider) {
   return ["openai", "anthropic", "gemini", "openrouter"].includes(provider) ? 32e3 : 8192;
 }
@@ -25713,7 +25713,7 @@ function kitChat(client, slot, lang) {
   };
 }
 
-// core/AttentionEngine.ts
+// src/core/AttentionEngine.ts
 var ATTENTION_ENGINE_POLICY = {
   formulaVersion: "attention-v1",
   limits: {
@@ -26397,7 +26397,7 @@ function uniqueNonEmpty(values) {
   return Array.from(new Set(values.map((value) => normalizeText3(value)).filter(Boolean)));
 }
 
-// core/MediaAssetLocalizer.ts
+// src/core/MediaAssetLocalizer.ts
 var SAFE_ARTIFACT_ID2 = /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
 var MediaAssetLocalizer = class {
   constructor(adapter, rootPath, options = {}) {
@@ -26671,7 +26671,7 @@ function messageOf2(error) {
   return (error instanceof Error ? errorMessage(error) : String(error)).replace(/\r?\n/g, " ").slice(0, 240);
 }
 
-// core/ReproducibilityManifest.ts
+// src/core/ReproducibilityManifest.ts
 var REPRODUCIBILITY_MANIFEST_VERSION = 1;
 var SHA256 = /^[a-f0-9]{64}$/;
 var ReproducibilityManifestError = class extends Error {
@@ -26879,7 +26879,7 @@ function clone2(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-// core/ReprocessPersistence.ts
+// src/core/ReprocessPersistence.ts
 function hydratePersistedReprocessResult(result, input, previous) {
   if (!input.skipSourceFetch) {
     result.video_transcript || (result.video_transcript = input.transcript);
@@ -26947,7 +26947,7 @@ async function resolveArtifactPersistenceIdentity(input) {
   };
 }
 
-// core/VisualSection.ts
+// src/core/VisualSection.ts
 var DEFAULT_VISUAL_MODEL = "gemini-4-neon-medium";
 var MAX_MOMENTS = 12;
 var START = "<!-- video-summary-visual:start -->";
@@ -27116,10 +27116,10 @@ function frameStem(basename) {
   return cleaned || "video";
 }
 
-// core/VisualReader.ts
+// src/core/VisualReader.ts
 var import_obsidian27 = require("obsidian");
 
-// core/ScreenPlacement.ts
+// src/core/ScreenPlacement.ts
 var CALLOUT = "> [!screen]";
 var GENERATED_START = "<!-- video-summary-generated:start -->";
 var GENERATED_END = "<!-- video-summary-generated:end -->";
@@ -27365,7 +27365,7 @@ function linkTargets(text3) {
   return targets;
 }
 
-// core/FrameFile.ts
+// src/core/FrameFile.ts
 function frameFile(app, stem, clock3, notePath, noteText) {
   const files = app.vault.getFiles();
   const links = linkTargets(noteText);
@@ -27379,7 +27379,7 @@ function frameFile(app, stem, clock3, notePath, noteText) {
   }
 }
 
-// core/VisualDownload.ts
+// src/core/VisualDownload.ts
 function pictureDownloadArgs(options) {
   return [
     "--ignore-config",
@@ -27457,7 +27457,7 @@ function watchCopyArgs(input, output, seconds) {
   ];
 }
 
-// core/VisualEngine.ts
+// src/core/VisualEngine.ts
 var VISUAL_ENGINES = ["agy", "codex", "agy-codex"];
 var CODEX_VISUAL_MODEL = "gpt-6.3-astra";
 function visualEngine(value) {
@@ -27489,7 +27489,7 @@ function codexArgs(images = []) {
   ];
 }
 
-// core/VisualReader.ts
+// src/core/VisualReader.ts
 var DOWNLOADABLE = /* @__PURE__ */ new Set(["youtube", "bilibili", "douyin", "tiktok", "x"]);
 var COOKIE_FILES = {
   youtube: "/home/node/cookies/youtube_cookies.txt",
@@ -27911,7 +27911,7 @@ var VisualReader = class {
   }
 };
 
-// core/JobService.ts
+// src/core/JobService.ts
 var JobCancelledError = class extends Error {
   constructor() {
     super("\u4EFB\u52A1\u5DF2\u53D6\u6D88");
@@ -29436,7 +29436,7 @@ function withAnalysisOptions(input, options) {
   };
 }
 
-// core/BackendControl.ts
+// src/core/BackendControl.ts
 var import_obsidian29 = require("obsidian");
 var FRESH_MS = 6e4;
 var INTERVAL_MS = 5 * 6e4;
@@ -29722,10 +29722,10 @@ var BackendControl = class {
   }
 };
 
-// core/BackendInstaller.ts
+// src/core/BackendInstaller.ts
 var import_obsidian30 = require("obsidian");
 
-// core/ManagedBackend.ts
+// src/core/ManagedBackend.ts
 var BACKEND_IMAGE_REPO = "ghcr.io/rexxall/video-summary-backend";
 var BACKEND_WEBHOOK_PATH = "/webhook/obsidian-video-summary";
 var BACKEND_DEFAULT_PORT = 5678;
@@ -29945,7 +29945,7 @@ async function applyModelConfig(run, containerId, config) {
   return { ok: true };
 }
 
-// core/BackendInstaller.ts
+// src/core/BackendInstaller.ts
 var import_obsidian31 = require("obsidian");
 var ONLINE_WAIT_MS = 30 * 6e4;
 var RESTART_WAIT_MS = 4 * 6e4;
@@ -30415,7 +30415,7 @@ function sleep(ms) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-// core/ChangeSignal.ts
+// src/core/ChangeSignal.ts
 var ChangeSignal = class {
   constructor() {
     this.last = null;
@@ -30435,10 +30435,10 @@ var ChangeSignal = class {
   }
 };
 
-// views/BackendSettings.ts
+// src/views/BackendSettings.ts
 var import_obsidian33 = require("obsidian");
 
-// vendor/rex-ai-kit/settingsUI.ts
+// src/vendor/rex-ai-kit/settingsUI.ts
 var import_obsidian32 = require("obsidian");
 var MANUAL = "__manual__";
 function renderAiSettings(containerEl, o) {
@@ -30631,7 +30631,7 @@ function linkTo(parent, href, text3) {
   parent.createEl("a", { cls: "rak-link", text: text3, href, attr: { target: "_blank", rel: "noopener" } });
 }
 
-// views/BackendSettings.ts
+// src/views/BackendSettings.ts
 var ORBSTACK_URL = "https://orbstack.dev/download";
 var refreshBackendGroup = null;
 var DOCKER_DESKTOP_URL = "https://www.docker.com/products/docker-desktop/";
@@ -31022,7 +31022,7 @@ function drawModelRows(root, host, options) {
   return () => ui.destroy();
 }
 
-// views/NotePreview.ts
+// src/views/NotePreview.ts
 var SAMPLE_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
 var plain3 = (md) => md.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, "$1").replace(/^>\s?/gm, "");
 function parts2(settings) {
@@ -31161,7 +31161,7 @@ function renderNotePreview(parent, settings, pick) {
   return draw;
 }
 
-// core/SettingsMap.ts
+// src/core/SettingsMap.ts
 function settingPlacements(tr2) {
   return {
     write: [
@@ -31243,7 +31243,7 @@ function targetForLine(lines, line) {
   return "style";
 }
 
-// core/ClaimLab.ts
+// src/core/ClaimLab.ts
 var CLAIM_LAB_CONTRACT_VERSION = "claim-lab-v1";
 var CLAIM_LAB_MANAGED_START = "<!-- video-summary-claim-lab:start -->";
 var CLAIM_LAB_MANAGED_END = "<!-- video-summary-claim-lab:end -->";
@@ -31770,7 +31770,7 @@ function roundScore(value) {
   return Math.round(Math.max(0, Math.min(1, value)) * 1e3) / 1e3;
 }
 
-// core/CrossModalMemory.ts
+// src/core/CrossModalMemory.ts
 var CROSS_MODAL_MEMORY_LIMITS = Object.freeze({
   artifacts: 2e3,
   recordsPerArtifact: 600,
@@ -32296,10 +32296,10 @@ function mergeSameVideo(artifactOf) {
   };
 }
 
-// modals/KnowledgeLabModal.ts
+// src/modals/KnowledgeLabModal.ts
 var import_obsidian34 = require("obsidian");
 
-// core/NoteMenuLabels.ts
+// src/core/NoteMenuLabels.ts
 function noteMenuEntries(files, width = 48) {
   const unique = files.filter(
     (file, index) => files.findIndex((other) => other.path === file.path) === index
@@ -32343,7 +32343,7 @@ function shortened(name, width = 48) {
   return `${head.join("")}\u2026${tail.join("")}`;
 }
 
-// modals/KnowledgeLabModal.ts
+// src/modals/KnowledgeLabModal.ts
 var KnowledgeLabModal = class extends import_obsidian34.Modal {
   constructor(app, plugin, mode) {
     super(app);
@@ -32918,7 +32918,7 @@ function messageOf4(error) {
   return error instanceof Error ? errorMessage(error) : String(error);
 }
 
-// core/LearningProgressStore.ts
+// src/core/LearningProgressStore.ts
 var LEARNING_PROGRESS_SCHEMA_VERSION = 1;
 var LEARNING_FILE_SUFFIX = ".learning.json";
 var SAFE_ARTIFACT_ID3 = /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
@@ -33418,10 +33418,10 @@ function clone3(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-// views/LearningReviewModal.ts
+// src/views/LearningReviewModal.ts
 var import_obsidian35 = require("obsidian");
 
-// views/learningGrading.ts
+// src/views/learningGrading.ts
 function questionGrading(item) {
   return item.choices?.length ? "choice" : "self";
 }
@@ -33432,7 +33432,7 @@ function normalizeAnswer(value) {
   return String(value || "").normalize("NFKC").trim().replace(/^[A-HＡ-Ｈ][.、:：)\]]\s*/i, "").replace(/\s+/g, " ").toLocaleLowerCase();
 }
 
-// views/LearningReviewModal.ts
+// src/views/LearningReviewModal.ts
 var LearningReviewModal = class extends import_obsidian35.Modal {
   constructor(app, options) {
     super(app);
@@ -33874,7 +33874,7 @@ function progressMessage(progress, state) {
   );
 }
 
-// core/CaptureInbox.ts
+// src/core/CaptureInbox.ts
 var CAPTURE_INBOX_SCHEMA_VERSION = 1;
 var CaptureInboxError = class extends Error {
   constructor(message) {
@@ -34083,7 +34083,7 @@ function protocolCaptureAction(params) {
   return wants(params.process) || wants(params.action) ? "capture-and-process" : "capture-only";
 }
 
-// core/CapturedNotes.ts
+// src/core/CapturedNotes.ts
 var CapturedNotes = class {
   constructor(adapter, path) {
     this.adapter = adapter;
@@ -34184,7 +34184,7 @@ function isCaptureTarget(frontmatter) {
   return type === void 0 || type === null || type === "video";
 }
 
-// core/BasesGenerator.ts
+// src/core/BasesGenerator.ts
 var VIDEO_SUMMARY_BASE_VERSION = 2;
 var VIDEO_SUMMARY_BASE_MARKER = "# video-summary-base: managed";
 function generateVideoSummaryBase(options = {}) {
@@ -34392,7 +34392,7 @@ function normalizeVideoSummaryBaseFolder(value) {
   return normalized;
 }
 
-// core/ReproducibilityStore.ts
+// src/core/ReproducibilityStore.ts
 var MANIFEST_FILE_SUFFIX = ".json";
 var SAFE_ARTIFACT_ID4 = /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
 var ReproducibilityManifestNotFoundError = class extends Error {
@@ -34600,10 +34600,10 @@ function clone4(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-// main.ts
+// src/main.ts
 var import_obsidian38 = require("obsidian");
 
-// modals/ReconnectRecordModal.ts
+// src/modals/ReconnectRecordModal.ts
 var import_obsidian36 = require("obsidian");
 var ReconnectRecordModal = class extends import_obsidian36.FuzzySuggestModal {
   constructor(app, records, onPick) {
@@ -34632,7 +34632,7 @@ var ReconnectRecordModal = class extends import_obsidian36.FuzzySuggestModal {
   }
 };
 
-// utils/feedback.ts
+// src/utils/feedback.ts
 var TEMPLATES = {
   bug: "2-bug.yml",
   feature: "3-feature.yml"
@@ -34655,7 +34655,7 @@ function platformName(flags) {
   return "";
 }
 
-// core/MergedTranscript.ts
+// src/core/MergedTranscript.ts
 function mergedTranscriptPart(localFile, result, index, total) {
   const text3 = (result.video_transcript || "").trim();
   if (!text3) {
@@ -34675,7 +34675,7 @@ ${result.video_transcript}
 `;
 }
 
-// utils/settingGroups.ts
+// src/utils/settingGroups.ts
 function markSettingGroups(root) {
   root.parentElement?.toggleClass("ap-settings-host", root.parentElement.hasClass("setting-items"));
   const isRow = (el) => !!el && el.hasClass("setting-item") && !el.hasClass("setting-item-heading");
@@ -34712,7 +34712,7 @@ function watchSettingGroups(root) {
   };
 }
 
-// core/LegacyData.ts
+// src/core/LegacyData.ts
 var LEGACY_PLUGIN_IDS = ["video-summary-plugin"];
 function salvageSettingsJson(text3) {
   try {
@@ -34837,7 +34837,7 @@ function matchingBrace(text3, start) {
   return -1;
 }
 
-// views/settingsSearch.ts
+// src/views/settingsSearch.ts
 var SETTINGS_SEARCH_TERMS = [
   "\u9996\u6B21\u914D\u7F6E\u5DF2\u5B8C\u6210",
   "First-run setup done",
@@ -34990,7 +34990,7 @@ var SETTINGS_SEARCH_TERMS = [
   "Cache and debugging"
 ];
 
-// views/settingsReveal.ts
+// src/views/settingsReveal.ts
 var CONNECTION_BODY_CLASS = "vs-settings-connection-body";
 var CONNECTION_LINE_CLASS = "vs-settings-connection";
 function openFoldsAround(row, host, openConnection) {
@@ -35003,7 +35003,7 @@ function openFoldsAround(row, host, openConnection) {
   if (connection) openConnection();
 }
 
-// core/HistoryLinks.ts
+// src/core/HistoryLinks.ts
 function baseName(name) {
   return name.replace(/(\s*\(\d+\)|_\d{10,})$/, "").trim();
 }
@@ -35028,7 +35028,7 @@ function followRename(history, oldPath, newPath, newName) {
   return changed;
 }
 
-// main.ts
+// src/main.ts
 var VideoSummaryPlugin = class extends import_obsidian37.Plugin {
   constructor() {
     super(...arguments);

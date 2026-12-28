@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { pictureDownloadArgs, watchCopyArgs } from '../core/VisualDownload';
-import { momentsPrompt } from '../core/VisualSection';
+import { pictureDownloadArgs, watchCopyArgs } from '../src/core/VisualDownload';
+import { momentsPrompt } from '../src/core/VisualSection';
 
 const args = (platform: string, cookies?: string) =>
   pictureDownloadArgs({

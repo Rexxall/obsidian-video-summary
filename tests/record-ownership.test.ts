@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { noteMenuEntries, shortened } from '../core/NoteMenuLabels';
-import { carriedOver, forkArtifactId } from '../core/RecordOwnership';
+import { noteMenuEntries, shortened } from '../src/core/NoteMenuLabels';
+import { carriedOver, forkArtifactId } from '../src/core/RecordOwnership';
 
 const noteFile = (path: string) => ({
   path,

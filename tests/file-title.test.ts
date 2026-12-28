@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { bodyTitle, fileTitle } from '../utils/fileTitle';
+import { bodyTitle, fileTitle } from '../src/utils/fileTitle';
 
 test('a title keeps reading naturally once the forbidden characters are gone', () => {
   assert.equal(

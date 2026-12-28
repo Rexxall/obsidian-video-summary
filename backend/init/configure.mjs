@@ -237,7 +237,7 @@ export function fillWorkflow(workflow, config) {
     return value;
   };
   const filled = visit(workflow);
-  // Reasoning models only accept the default temperature; keep in step with core/LiteTier.ts.
+  // Reasoning models only accept the default temperature; keep in step with src/core/LiteTier.ts.
   if (isReasoningModel(config.chat.model)) {
     for (const node of filled.nodes ?? []) {
       if (node.type?.endsWith('lmChatOpenAi')) delete node.parameters?.options?.temperature;

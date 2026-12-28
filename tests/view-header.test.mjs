@@ -1,15 +1,15 @@
-// Run with node view-header.test.mjs [path/to/main.js]. No Obsidian or network needed.
+// Run with node tests/view-header.test.mjs [path/to/main.js]. No Obsidian or network needed.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 
 const bundle = fs.readFileSync(
-  process.argv[2] || path.join(import.meta.dirname, 'main.js'),
+  process.argv[2] || path.join(import.meta.dirname, '../main.js'),
   'utf8',
 );
-const start = bundle.lastIndexOf('// views/VideoSummaryView.ts\n');
-const end = bundle.indexOf('\n// utils/FileProcessor.ts', start);
+const start = bundle.lastIndexOf('// src/views/VideoSummaryView.ts\n');
+const end = bundle.indexOf('\n// src/utils/FileProcessor.ts', start);
 assert.ok(start >= 0 && end > start, 'Expected the installed VideoSummaryView bundle section');
 
 class Element {

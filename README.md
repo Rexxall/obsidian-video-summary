@@ -257,7 +257,7 @@ Desktop only; Obsidian <!-- DOCS-SYNC:START min -->1.11.4<!-- DOCS-SYNC:END --> 
 
 The backend has its own release, `backend-v<version>`, linked from the plugin release under **Other downloads** (`video-summary-backend-<version>.zip`, with a `SHA256SUMS`). It needs Docker Desktop or OrbStack; on Linux run `./vs-backend.sh`. It listens only on `127.0.0.1` and checks the connection code's token on every request. Full guide: [English](docs/INSTALL.en.md), [中文](INSTALL.md), [日本語](docs/INSTALL.ja.md); security notes: [backend/SECURITY.md](backend/SECURITY.md).
 
-To build from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
+To build from source, see [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 </details>
 

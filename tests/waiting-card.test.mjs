@@ -10,13 +10,13 @@ const bundle = await esbuild.build({
   stdin: {
     contents: `
       export { Notice } from 'obsidian';
-      export { setInterfaceLanguage } from './utils/i18n';
-      export { JobService } from './core/JobService';
-      export { JobStore } from './core/JobStore';
-      export { ConfirmModal } from './modals/ConfirmModal';
-      export { loadSubtitleFile } from './views/panels/ActionBar';
-      export { renderActiveJob } from './views/panels/JobsPanel';
-      export { pasteTranscript, renderModelWait } from './views/panels/NoBackendCard';
+      export { setInterfaceLanguage } from './src/utils/i18n';
+      export { JobService } from './src/core/JobService';
+      export { JobStore } from './src/core/JobStore';
+      export { ConfirmModal } from './src/modals/ConfirmModal';
+      export { loadSubtitleFile } from './src/views/panels/ActionBar';
+      export { renderActiveJob } from './src/views/panels/JobsPanel';
+      export { pasteTranscript, renderModelWait } from './src/views/panels/NoBackendCard';
     `,
     resolveDir: root,
   },

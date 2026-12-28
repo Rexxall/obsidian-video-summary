@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Regenerate browser-extension/vendor/ from shared/ so the plugin and the extension use the same code.
+// Regenerate browser-extension/vendor/ from src/shared/ so the plugin and the extension use the same code.
 //   node tools/sync-extension-shared.mjs          write vendor files
 //   node tools/sync-extension-shared.mjs --check  exit 1 if vendor files are out of date
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -7,11 +7,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SHARED = join(ROOT, 'shared');
+const SHARED = join(ROOT, 'src/shared');
 const VENDOR = join(ROOT, 'browser-extension', 'vendor');
 const CHECK = process.argv.includes('--check');
 
-const BANNER = '// Generated from shared/ by tools/sync-extension-shared.mjs. Do not edit.\n';
+const BANNER = '// Generated from src/shared/ by tools/sync-extension-shared.mjs. Do not edit.\n';
 const MODULES = ['platforms.mjs', 'status.mjs', 'url.mjs', 'payload.mjs'];
 const EXPORTS = [
   'SUPPORTED_PLATFORMS',

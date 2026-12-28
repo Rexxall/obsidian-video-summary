@@ -1,14 +1,14 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DEFAULT_SETTINGS } from '../constants';
+import { DEFAULT_SETTINGS } from '../src/constants';
 import {
   addDoneStamp,
   circleFirstHighlight,
   circleText,
   markNoteBody,
   readExistingMarks,
-} from '../utils/themeMarks';
+} from '../src/utils/themeMarks';
 
 const START = '<!-- video-summary-generated:start -->';
 const END = '<!-- video-summary-generated:end -->';

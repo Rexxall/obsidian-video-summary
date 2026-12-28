@@ -1,13 +1,13 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BackendDiagnosis } from '../core/BackendHealth';
+import { BackendDiagnosis } from '../src/core/BackendHealth';
 import {
   CommandResult,
   LaunchDeps,
   LaunchStep,
   findContainerForPort,
   launchBackend,
-} from '../core/BackendLauncher';
+} from '../src/core/BackendLauncher';
 
 const ok = (stdout = ''): CommandResult => ({ code: 0, stdout, stderr: '' });
 const fail = (stderr = 'failed'): CommandResult => ({ code: 1, stdout: '', stderr });

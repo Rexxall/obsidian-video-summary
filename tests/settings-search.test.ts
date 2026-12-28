@@ -2,10 +2,10 @@ import * as assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { SETTINGS_SEARCH_TERMS } from '../views/settingsSearch';
+import { SETTINGS_SEARCH_TERMS } from '../src/views/settingsSearch';
 
 void test('every setting name on the settings page is searchable', () => {
-  const source = readFileSync(new URL('../main.ts', `file://${process.cwd()}/tests/`), 'utf8');
+  const source = readFileSync(new URL('../src/main.ts', `file://${process.cwd()}/tests/`), 'utf8');
   const page = source.slice(source.indexOf('class VideoSummarySettingTab'));
   const names = [...page.matchAll(/\.setName\(\s*'([^'$]+)'\s*\)/g)].map((match) => match[1]);
   // Names are written as tr('中文', 'English'); both languages must be searchable.

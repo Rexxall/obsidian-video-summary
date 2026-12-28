@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { markReadingView, wantsReadingView } from '../core/ReadingViewRule';
+import { markReadingView, wantsReadingView } from '../src/core/ReadingViewRule';
 
 test('a finished video note opens in reading view once per tab; others are left alone', () => {
   const done = {

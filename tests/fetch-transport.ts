@@ -1,4 +1,4 @@
-import { VideoSummaryAPI } from '../api/VideoSummaryAPI';
+import { VideoSummaryAPI } from '../src/api/VideoSummaryAPI';
 
 /** Route the plugin's native request layer through the test's mocked global fetch. */
 export function useFetchTransport() {

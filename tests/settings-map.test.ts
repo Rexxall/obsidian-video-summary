@@ -6,7 +6,7 @@ import {
   targetForLine,
   targetMenuTitle,
   targetSettingName,
-} from '../core/SettingsMap';
+} from '../src/core/SettingsMap';
 
 const zh = (z: string) => z;
 const en = (_z: string, e: string) => e;

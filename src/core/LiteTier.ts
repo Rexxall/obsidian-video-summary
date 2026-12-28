@@ -7,7 +7,7 @@ import { fixedTemperature } from '../vendor/rex-ai-kit/index';
  * Everything here is pure or takes the chat call as a parameter, so tests run
  * on recorded replies.
  */
-import { NOTE_SYSTEM_MESSAGE, buildNotePrompt } from '../tools/note-prompt.mjs';
+import { NOTE_SYSTEM_MESSAGE, buildNotePrompt } from '../../tools/note-prompt.mjs';
 
 /** One passage of the transcript with a stable id the model can cite. */
 export interface LiteSegment {

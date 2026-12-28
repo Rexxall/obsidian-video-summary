@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parseTranscriptSegments } from '../core/KnowledgeModel';
+import { parseTranscriptSegments } from '../src/core/KnowledgeModel';
 
 // Pasted and existing transcripts parse exactly as before subtitle files could be dropped: the
 // "->" repair and the strict clock apply only to a dropped .srt / .vtt (core/SubtitleFile.ts).

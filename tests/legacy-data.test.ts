@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { mergeHistory, mergeWebhookHistory, salvageSettingsJson } from '../core/LegacyData';
+import { mergeHistory, mergeWebhookHistory, salvageSettingsJson } from '../src/core/LegacyData';
 
 // Shaped like a real 2.1.x data.json after a sync conflict; every value is made up.
 const entry = (file: string, time: string) =>

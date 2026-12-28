@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { VideoUtils } from '../utils/VideoUtils';
+import { VideoUtils } from '../src/utils/VideoUtils';
 
 void test('collecting links from a note reads properties and body, once per video', () => {
   const note = [

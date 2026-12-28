@@ -1,9 +1,9 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { detectPlatform, entrySourceLabel, jobSourceLabel } from '../core/Platform';
-import { setInterfaceLanguage } from '../utils/i18n';
-import { UrlResolver } from '../utils/UrlResolver';
+import { detectPlatform, entrySourceLabel, jobSourceLabel } from '../src/core/Platform';
+import { setInterfaceLanguage } from '../src/utils/i18n';
+import { UrlResolver } from '../src/utils/UrlResolver';
 
 void test('a pasted transcript reads as a transcript, not a link', () => {
   assert.equal(jobSourceLabel({ input: { transcript: 'hello' } }), '文稿');

@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { historyDetailTarget } from '../core/NoteArtifactLinks';
+import { historyDetailTarget } from '../src/core/NoteArtifactLinks';
 
 void test('a finished history row with a stored record opens the full detail after a restart', () => {
   assert.deepEqual(historyDetailTarget({ result: 'success' }, 'Inbox/a.md', 'vka-1'), {

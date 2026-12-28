@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { notePreviewMarkdown } from '../core/NotePreview';
+import { notePreviewMarkdown } from '../src/core/NotePreview';
 
 test('the preview shows callouts, the cover and lists the way the note will', () => {
   const note = [
@@ -68,6 +68,6 @@ test('a class outside the theme marks does not reach the sidebar', () => {
 });
 
 test('the preview and the written note go through the same steps', () => {
-  const source = readFileSync('utils/NoteProcessor.ts', 'utf8');
+  const source = readFileSync('src/utils/NoteProcessor.ts', 'utf8');
   assert.equal(source.match(/this\.noteText\(/g)?.length, 2);
 });

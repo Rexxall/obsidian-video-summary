@@ -12,8 +12,8 @@ import {
   stableArtifactId,
   stableSourceHash,
   validateVideoKnowledgeArtifact,
-} from '../core/ArtifactStore';
-import type { VideoKnowledgeArtifact } from '../types';
+} from '../src/core/ArtifactStore';
+import type { VideoKnowledgeArtifact } from '../src/types';
 
 const FIXED_NOW = new Date('2026-07-29T12:00:00.000Z');
 
@@ -440,7 +440,7 @@ class MemoryAdapter implements ArtifactStoreAdapter {
 }
 
 void test('the note ↔ record map follows saves, renames and deletes, so notes need no id property', async () => {
-  const { NoteArtifactLinks } = await import('../core/NoteArtifactLinks');
+  const { NoteArtifactLinks } = await import('../src/core/NoteArtifactLinks');
   const links = new NoteArtifactLinks();
   const adapter = new MemoryAdapter();
   const store = new ArtifactStore(adapter, 'plugin-data/artifacts', {

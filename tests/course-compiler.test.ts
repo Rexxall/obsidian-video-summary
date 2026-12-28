@@ -6,9 +6,9 @@ import {
   compileCourseImport,
   createCourseMarkdown,
   updateCourseMarkdown,
-} from '../core/CourseCompiler';
-import { CourseStore, CourseStoreAdapter, stableCourseId } from '../core/CourseStore';
-import type { PlaylistInfo, PlaylistItem } from '../utils/PlaylistProcessor';
+} from '../src/core/CourseCompiler';
+import { CourseStore, CourseStoreAdapter, stableCourseId } from '../src/core/CourseStore';
+import type { PlaylistInfo, PlaylistItem } from '../src/utils/PlaylistProcessor';
 
 const NOW = new Date('2026-07-29T10:00:00.000Z');
 

@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { demoNoteContent, demoNotePath, DEMO_NOTE_NAME } from '../core/DemoNote';
-import { setInterfaceLanguage } from '../utils/i18n';
+import { demoNoteContent, demoNotePath, DEMO_NOTE_NAME } from '../src/core/DemoNote';
+import { setInterfaceLanguage } from '../src/utils/i18n';
 
 test('the demo note is marked as a demo and carries a full processed result', () => {
   const note = demoNoteContent();

@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { VideoSummaryAPI } from '../api/VideoSummaryAPI';
+import { VideoSummaryAPI } from '../src/api/VideoSummaryAPI';
 import {
   BackendDiagnosis,
   BackendLostError,
@@ -10,8 +10,8 @@ import {
   isLocalEndpoint,
   mayMeanBackendGone,
   withBackendWatch,
-} from '../core/BackendHealth';
-import { JobStore } from '../core/JobStore';
+} from '../src/core/BackendHealth';
+import { JobStore } from '../src/core/JobStore';
 
 const offline = (): BackendDiagnosis => ({
   ok: false,

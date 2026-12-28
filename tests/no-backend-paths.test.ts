@@ -20,8 +20,8 @@ import {
   routeJob,
   setupFactsOf,
   withoutCaptured,
-} from '../core/NoBackendPaths';
-import { setInterfaceLanguage, tr } from '../utils/i18n';
+} from '../src/core/NoBackendPaths';
+import { setInterfaceLanguage, tr } from '../src/utils/i18n';
 
 void test('a backend counts as never set up only with no connection, no backend folder and the light tier on', () => {
   const fresh = { liteEnabled: true, hasBackend: false, backendDir: '' };

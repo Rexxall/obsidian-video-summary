@@ -9,7 +9,7 @@ import { test } from 'node:test';
 const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
 
 void test('the add box placeholder and folder button keep their wording', () => {
-  const bar = source('views/panels/ActionBar.ts');
+  const bar = source('src/views/panels/ActionBar.ts');
   for (const text of [
     "'粘贴链接（一行一个）或文稿\\n音视频可直接拖进来'",
     "'Paste links or a transcript,\\nor drop audio or video'",
@@ -22,7 +22,7 @@ void test('the add box placeholder and folder button keep their wording', () => 
 });
 
 void test('the reader still shows the external-player card for a transcript without a link', () => {
-  const reader = source('views/panels/ReaderPanel.ts');
+  const reader = source('src/views/panels/ReaderPanel.ts');
   const player = reader.slice(reader.indexOf('function createPlayer('));
   const fallback = player.indexOf("cls: 'vs-reader-player-fallback'");
   assert.ok(fallback > 0);

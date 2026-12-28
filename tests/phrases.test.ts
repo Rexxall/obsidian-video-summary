@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keepTogetherParts } from '../utils/phrases';
+import { keepTogetherParts } from '../src/utils/phrases';
 
 void test('quoted names are kept together and the rest can wrap', () => {
   assert.deepEqual(keepTogetherParts('文字起こしは「文字起こしを表示」から開けます。'), [

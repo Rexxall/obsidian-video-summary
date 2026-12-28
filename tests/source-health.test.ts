@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { VideoSummaryAPI } from '../api/VideoSummaryAPI';
-import { JobStore } from '../core/JobStore';
-import { diagnoseSource } from '../core/SourceHealth';
+import { VideoSummaryAPI } from '../src/api/VideoSummaryAPI';
+import { JobStore } from '../src/core/JobStore';
+import { diagnoseSource } from '../src/core/SourceHealth';
 
 function friendly(raw: string): string {
   const vault = { configDir: '.obsidian', adapter: {} };

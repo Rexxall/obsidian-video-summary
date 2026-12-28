@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { asideName, readJsonGuarded, sameJson, writeJsonChecked } from '../core/SafeFiles';
-import { PendingResults, WriteFailedError } from '../core/PendingResults';
-import { JobStore } from '../core/JobStore';
+import { asideName, readJsonGuarded, sameJson, writeJsonChecked } from '../src/core/SafeFiles';
+import { PendingResults, WriteFailedError } from '../src/core/PendingResults';
+import { JobStore } from '../src/core/JobStore';
 
 /** An in-memory vault adapter; `broken` paths throw on read, like a disk or permission error. */
 function memory(files: Record<string, string> = {}, broken: string[] = []) {

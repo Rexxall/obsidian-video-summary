@@ -1,12 +1,12 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ProcessingResult, VideoInput, VideoKnowledgeArtifact } from '../types';
-import { ArtifactStore, normalizeTranscriptForHash, sha256Hex } from '../core/ArtifactStore';
+import type { ProcessingResult, VideoInput, VideoKnowledgeArtifact } from '../src/types';
+import { ArtifactStore, normalizeTranscriptForHash, sha256Hex } from '../src/core/ArtifactStore';
 import {
   hydratePersistedReprocessResult,
   resolveArtifactPersistenceIdentity,
   stripUntrustedPersistedMediaAssetPaths,
-} from '../core/ReprocessPersistence';
+} from '../src/core/ReprocessPersistence';
 
 async function transcriptOnlyArtifact(transcript: string): Promise<VideoKnowledgeArtifact> {
   const transcriptHash = await sha256Hex(normalizeTranscriptForHash(transcript));

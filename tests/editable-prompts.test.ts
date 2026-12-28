@@ -12,18 +12,18 @@ import {
   resetEditable,
   saveEditable,
   useIthacaPreset,
-} from '../core/EditablePrompts';
-import type { EditablePromptSettings } from '../core/EditablePrompts';
-import { ITHACA_NOTE_STYLE, LEGACY_ITHACA_NOTE_STYLE, fillNoteStyle } from '../core/NoteStyle';
-import { SHIPPED_PROMPT_DEFAULTS } from '../core/PromptDefaultsShipped';
+} from '../src/core/EditablePrompts';
+import type { EditablePromptSettings } from '../src/core/EditablePrompts';
+import { ITHACA_NOTE_STYLE, LEGACY_ITHACA_NOTE_STYLE, fillNoteStyle } from '../src/core/NoteStyle';
+import { SHIPPED_PROMPT_DEFAULTS } from '../src/core/PromptDefaultsShipped';
 import {
   baseOf,
   diffLines,
   hasConflictMarks,
   mergePrompts,
   promptHash,
-} from '../core/PromptVersions';
-import { DEFAULT_QUOTE_TEMPLATE } from '../core/TranscriptQuote';
+} from '../src/core/PromptVersions';
+import { DEFAULT_QUOTE_TEMPLATE } from '../src/core/TranscriptQuote';
 
 // An "old default": the current one with its first line reworded, as a release would ship it.
 const older = (text: string) => ['OLD FIRST LINE', ...text.split('\n').slice(1)].join('\n');

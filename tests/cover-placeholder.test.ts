@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isPlaceholderCover, smallerCover } from '../core/CoverPlaceholder';
+import { isPlaceholderCover, smallerCover } from '../src/core/CoverPlaceholder';
 
 void test('YouTube 120x90 grey fallback counts as no cover', () => {
   assert.equal(isPlaceholderCover('https://i.ytimg.com/vi/x/mqdefault.jpg', 120, 90), true);

@@ -7,8 +7,8 @@ import {
   compareResolvedClaims,
   resolveArtifactClaim,
   upsertClaimLabMarkdown,
-} from '../core/ClaimLab';
-import type { EvidenceClaim, VideoKnowledgeArtifact } from '../types';
+} from '../src/core/ClaimLab';
+import type { EvidenceClaim, VideoKnowledgeArtifact } from '../src/types';
 
 void test('claim lab marks an explicit, fully evidenced opposition as conflict', () => {
   const left = artifact('left', 'https://youtu.be/left', {

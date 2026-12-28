@@ -6,7 +6,7 @@ import {
   CONNECTION_LINE_CLASS,
   type FoldNode,
   openFoldsAround,
-} from '../views/settingsReveal';
+} from '../src/views/settingsReveal';
 
 function node(parent: FoldNode | null, tag = 'DIV', classes: string[] = []): FoldNode {
   return {

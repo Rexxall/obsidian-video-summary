@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DEFAULT_QUOTE_TEMPLATE, formatTranscriptQuote } from '../core/TranscriptQuote';
+import { DEFAULT_QUOTE_TEMPLATE, formatTranscriptQuote } from '../src/core/TranscriptQuote';
 
 void test('default quote links back to the exact second on YouTube', () => {
   const quote = formatTranscriptQuote(DEFAULT_QUOTE_TEMPLATE, {

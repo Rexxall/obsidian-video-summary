@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { test } from 'node:test';
-import type { Chat, ChatMessage, LiteSegment } from '../core/LiteTier';
-import { runLiteJob } from '../core/LiteRunner';
-import { buildRichFrontmatterFields } from '../core/KnowledgeMarkdown';
+import type { Chat, ChatMessage, LiteSegment } from '../src/core/LiteTier';
+import { runLiteJob } from '../src/core/LiteRunner';
+import { buildRichFrontmatterFields } from '../src/core/KnowledgeMarkdown';
 import {
   QUESTION_MAX,
   answerQuestion,
@@ -15,8 +15,8 @@ import {
   readQuestionReply,
   renderQuestionBlock,
   withQuestion,
-} from '../core/LiteQuestion';
-import type { JobDraft } from '../core/InputParser';
+} from '../src/core/LiteQuestion';
+import type { JobDraft } from '../src/core/InputParser';
 
 // The same job as tests/fixtures/question/off-golden.json, which was written by the code before
 // the question existed (commit 4196371).

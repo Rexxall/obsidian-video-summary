@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ChangeSignal } from '../core/ChangeSignal';
+import { ChangeSignal } from '../src/core/ChangeSignal';
 
 void test('the light-tier signal repaints only when readiness changes', () => {
   const signal = new ChangeSignal();

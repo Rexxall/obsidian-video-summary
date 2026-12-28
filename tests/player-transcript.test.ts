@@ -2,10 +2,10 @@ import * as assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { parseInput } from '../core/InputParser';
-import { transcriptRetryInput } from '../core/JobStore';
-import { parseTranscriptSegments } from '../core/KnowledgeModel';
-import { looksLikePlayerTranscript, tidyPlayerTranscript } from '../core/PlayerTranscript';
+import { parseInput } from '../src/core/InputParser';
+import { transcriptRetryInput } from '../src/core/JobStore';
+import { parseTranscriptSegments } from '../src/core/KnowledgeModel';
+import { looksLikePlayerTranscript, tidyPlayerTranscript } from '../src/core/PlayerTranscript';
 
 // Written in the layout of YouTube's transcript panel copied from a Chinese interface: panel
 // headings, chapter lines, then a time, the time read aloud, and the caption.

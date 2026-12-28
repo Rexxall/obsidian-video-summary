@@ -4,8 +4,8 @@ import {
   MediaAssetLocalizer,
   mediaAssetRoot,
   type BinaryAssetAdapter,
-} from '../core/MediaAssetLocalizer';
-import type { ProcessingResult } from '../types';
+} from '../src/core/MediaAssetLocalizer';
+import type { ProcessingResult } from '../src/types';
 
 class MemoryBinaryAdapter implements BinaryAssetAdapter {
   readonly directories = new Set<string>();

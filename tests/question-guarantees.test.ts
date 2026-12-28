@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { test } from 'node:test';
-import type { JobDraft } from '../core/InputParser';
-import type { LiteDecision } from '../core/LiteRunner';
+import type { JobDraft } from '../src/core/InputParser';
+import type { LiteDecision } from '../src/core/LiteRunner';
 import {
   answersQuestion,
   dropUnansweredQuestions,
@@ -15,11 +15,11 @@ import {
   questionAskable,
   renderQuestionBlock,
   unaskedText,
-} from '../core/LiteQuestion';
-import type { ProcessingMode } from '../types';
+} from '../src/core/LiteQuestion';
+import type { ProcessingMode } from '../src/types';
 
 const MODES: ProcessingMode[] = ['summary', 'transcript-only', 'info-only'];
-const actionBar = readFileSync(join(process.cwd(), 'views/panels/ActionBar.ts'), 'utf8');
+const actionBar = readFileSync(join(process.cwd(), 'src/views/panels/ActionBar.ts'), 'utf8');
 
 test('the question icon is absent while the light tier is not ready, in every mode', () => {
   for (const mode of MODES) assert.equal(questionAskable(false, mode), false, mode);

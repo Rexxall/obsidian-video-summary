@@ -7,9 +7,9 @@ export {
   VideoSummaryPlugin,
 } from './note-safety';
 export { TFile, getFrontMatterInfo, parseYaml } from 'obsidian';
-export { sameServer } from '../../core/BackendSetup';
-export { saveFrameImages } from '../../core/BilibiliImages';
-export { frameFile } from '../../core/FrameFile';
-export { NoteFactory } from '../../core/NoteFactory';
-export { VideoSummaryAPI } from '../../api/VideoSummaryAPI';
-export { DEFAULT_SETTINGS } from '../../constants';
+export { sameServer } from '../../src/core/BackendSetup';
+export { saveFrameImages } from '../../src/core/BilibiliImages';
+export { frameFile } from '../../src/core/FrameFile';
+export { NoteFactory } from '../../src/core/NoteFactory';
+export { VideoSummaryAPI } from '../../src/api/VideoSummaryAPI';
+export { DEFAULT_SETTINGS } from '../../src/constants';

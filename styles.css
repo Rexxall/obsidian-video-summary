@@ -5199,7 +5199,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Drawn by the plugin (core/ScreenBlockView.ts): one line when folded; open, the frame sits small
+/* Drawn by the plugin (src/core/ScreenBlockView.ts): one line when folded; open, the frame sits small
    beside the text and the copied text waits behind a button. */
 .markdown-rendered .callout.callout[data-callout='screen'].vs-screen {
   /* A theme may ink callouts for a paper slip; the row has no slip under it, so it takes the page's ink. */
@@ -6645,7 +6645,7 @@ body.vs-notebook-style
   color: var(--text-muted);
 }
 
-/* ---- rex-ai-kit (generated from vendor/rex-ai-kit/rex-ai-kit.css) ---- */
+/* ---- rex-ai-kit (generated from src/vendor/rex-ai-kit/rex-ai-kit.css) ---- */
 /* rex-ai-kit: shared "AI service" settings group. Theme variables only. */
 .rak-ai .rak-dot {
   width: 8px;

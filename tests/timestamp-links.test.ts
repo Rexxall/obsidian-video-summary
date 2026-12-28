@@ -1,9 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
-type TimestampLinksModule = typeof import('../core/TimestampLinks');
+type TimestampLinksModule = typeof import('../src/core/TimestampLinks');
 // @ts-expect-error Node's strip-types test runner loads this TypeScript source directly.
-const { timestampForNote }: TimestampLinksModule = await import('../core/TimestampLinks.ts');
+const { timestampForNote }: TimestampLinksModule = await import('../src/core/TimestampLinks.ts');
 
 const note = 'https://www.youtube.com/watch?v=WuyPuH9ojCE';
 

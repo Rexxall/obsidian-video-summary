@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isArticleLink, wechatVideoKind } from '../core/ArticleReader';
-import { isArticleNote } from '../utils/noteProperties';
+import { isArticleLink, wechatVideoKind } from '../src/core/ArticleReader';
+import { isArticleNote } from '../src/utils/noteProperties';
 
 test('ordinary web pages are read as articles; video sites, media and documents are not', () => {
   assert.equal(isArticleLink('https://felixrieseberg.com/how-to-be-more-ambitious/'), true);

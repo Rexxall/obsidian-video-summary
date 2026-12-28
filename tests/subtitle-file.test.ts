@@ -15,11 +15,11 @@ import {
   subtitleTitle,
   subtitleTranscript,
   titleFromSubtitleFile,
-} from '../core/SubtitleFile';
-import { parseTranscriptSegments } from '../core/KnowledgeModel';
-import { liteDecision, runLiteJob } from '../core/LiteRunner';
-import type { Chat } from '../core/LiteTier';
-import { parseInput } from '../core/InputParser';
+} from '../src/core/SubtitleFile';
+import { parseTranscriptSegments } from '../src/core/KnowledgeModel';
+import { liteDecision, runLiteJob } from '../src/core/LiteRunner';
+import type { Chat } from '../src/core/LiteTier';
+import { parseInput } from '../src/core/InputParser';
 
 // Self-written captions in English, Japanese and Chinese (tests/fixtures/subtitles).
 const fixture = (name: string) =>

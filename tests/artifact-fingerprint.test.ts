@@ -7,7 +7,7 @@ import {
   legacyCacheFileStem,
   sha256Hex,
   stableSerialize,
-} from '../core/ArtifactFingerprint';
+} from '../src/core/ArtifactFingerprint';
 
 const BASE_REQUEST = {
   mode: 'summary' as const,

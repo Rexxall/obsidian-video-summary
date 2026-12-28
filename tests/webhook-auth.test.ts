@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { VideoSummaryAPI } from '../api/VideoSummaryAPI';
+import { VideoSummaryAPI } from '../src/api/VideoSummaryAPI';
 import { useFetchTransport } from './fetch-transport';
 
 // n8n webhook calls now use the native request layer; tests drive it through mocked fetch.

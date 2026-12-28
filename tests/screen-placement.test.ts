@@ -7,9 +7,9 @@ import {
   screenNotesFor,
   stripScreenBlocks,
   timesIn,
-} from '../core/ScreenPlacement';
-import { screenBlockMode, screenTextLines } from '../core/ScreenBlockMode';
-import type { ReadMoment } from '../core/VisualSection';
+} from '../src/core/ScreenPlacement';
+import { screenBlockMode, screenTextLines } from '../src/core/ScreenBlockMode';
+import type { ReadMoment } from '../src/core/VisualSection';
 
 const note = [
   '---',

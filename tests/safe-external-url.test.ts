@@ -8,8 +8,8 @@ import {
   safeManagedVaultImagePath,
   safeRemoteImageUrl,
   safeVaultRelativeMediaPath,
-} from '../utils/SafeExternalUrl';
-import { buildTimestampUrl } from '../core/KnowledgeModel';
+} from '../src/utils/SafeExternalUrl';
+import { buildTimestampUrl } from '../src/core/KnowledgeModel';
 
 void test('external links accept only credential-free HTTP(S) URLs', () => {
   assert.equal(

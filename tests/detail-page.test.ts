@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { platformLabel } from '../core/Platform';
-import { doubtOf, hasPoints, pointsInOrder } from '../core/PointList';
-import type { ProcessingResult } from '../types';
+import { platformLabel } from '../src/core/Platform';
+import { doubtOf, hasPoints, pointsInOrder } from '../src/core/PointList';
+import type { ProcessingResult } from '../src/types';
 
 const source = (path: string) => readFileSync(path, 'utf8');
 
@@ -20,7 +20,7 @@ test('a result with neither points, frames nor a verdict has no Points page', ()
 });
 
 test('switching pages in a result does not redraw the view, which would restart the video', () => {
-  const detail = source('views/panels/DetailPanel.ts');
+  const detail = source('src/views/panels/DetailPanel.ts');
   const page = detail.slice(
     detail.indexOf('function renderResultDetail('),
     detail.indexOf('function renderDetailBar('),
@@ -84,14 +84,14 @@ test('only doubtful points are marked, and a missing transcript is not held agai
 });
 
 test('a failed job has the same bar as a result, and no empty box where a cover would be', () => {
-  const detail = source('views/panels/DetailPanel.ts');
+  const detail = source('src/views/panels/DetailPanel.ts');
   assert.doesNotMatch(detail + source('styles.css'), /vs-banner/);
   assert.match(detail, /if \(!cover\) return;/);
 });
 
 test('the Bilibili player waits for the person before it plays', () => {
   assert.match(
-    source('views/panels/ReaderPanel.ts'),
+    source('src/views/panels/ReaderPanel.ts'),
     /loadAt\(startAt \?\? 0, startAt !== undefined\)/,
   );
 });

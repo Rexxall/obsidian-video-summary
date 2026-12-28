@@ -10,17 +10,17 @@ import {
   rebaseHighlightsForSegments,
   stableArtifactId,
   stableSourceHash,
-} from '../core/ArtifactStore';
-import { NoteArtifactLinks } from '../core/NoteArtifactLinks';
+} from '../src/core/ArtifactStore';
+import { NoteArtifactLinks } from '../src/core/NoteArtifactLinks';
 import {
   ClaimLocks,
   NoteChangedError,
   NoteRecords,
   type NoteSource,
   saveNoteRecord,
-} from '../core/NoteRecords';
-import { carriedOver, forkArtifactId } from '../core/RecordOwnership';
-import type { VideoKnowledgeArtifact } from '../types';
+} from '../src/core/NoteRecords';
+import { carriedOver, forkArtifactId } from '../src/core/RecordOwnership';
+import type { VideoKnowledgeArtifact } from '../src/types';
 
 /**
  * Random sequences of what people do to video notes (make, process, re-run, rename, move, delete,

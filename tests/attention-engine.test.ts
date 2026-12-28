@@ -6,8 +6,8 @@ import {
   chooseAttentionAction,
   evaluateAttention,
   parseDurationSeconds,
-} from '../core/AttentionEngine';
-import type { EvidenceClaim, ProcessingResult, VideoSegment } from '../types';
+} from '../src/core/AttentionEngine';
+import type { EvidenceClaim, ProcessingResult, VideoSegment } from '../src/types';
 
 void test('policy exposes stable weights and thresholds instead of hiding scoring magic', () => {
   const weights = ATTENTION_ENGINE_POLICY.scoreWeights;

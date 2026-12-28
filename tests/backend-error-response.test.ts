@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { VideoSummaryAPI } from '../api/VideoSummaryAPI';
+import { VideoSummaryAPI } from '../src/api/VideoSummaryAPI';
 import { useFetchTransport } from './fetch-transport';
 
 // The backend answers a link it cannot take with 400/422 and one JSON object (see

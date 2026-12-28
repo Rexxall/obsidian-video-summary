@@ -4,8 +4,8 @@ import {
   CrossModalMemoryIndex,
   applyReviewedRelationSuggestion,
   suggestArtifactRelation,
-} from '../core/CrossModalMemory';
-import type { VideoKnowledgeArtifact } from '../types';
+} from '../src/core/CrossModalMemory';
+import type { VideoKnowledgeArtifact } from '../src/types';
 
 void test('cross-modal memory searches title, transcript, segment visual text, OCR, visual evidence and claims', () => {
   const index = new CrossModalMemoryIndex();

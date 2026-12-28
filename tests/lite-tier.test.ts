@@ -10,20 +10,20 @@ import {
   parseCondensed,
   parseNoteJson,
   partialJsonString,
-} from '../core/LiteTier';
-import { type ChatClient, kitChat } from '../core/LiteChat';
-import { AiError, type CompleteOptions } from '../vendor/rex-ai-kit/index';
+} from '../src/core/LiteTier';
+import { type ChatClient, kitChat } from '../src/core/LiteChat';
+import { AiError, type CompleteOptions } from '../src/vendor/rex-ai-kit/index';
 import {
   captureShortcut,
   linkWantsPageCapture,
   liteDecision,
   pageVideoDetails,
   runLiteJob,
-} from '../core/LiteRunner';
-import { JobStore } from '../core/JobStore';
-import { readableLive } from '../views/liveText';
-import { faultReason, statusClass, statusWord } from '../views/backendText';
-import { setInterfaceLanguage } from '../utils/i18n';
+} from '../src/core/LiteRunner';
+import { JobStore } from '../src/core/JobStore';
+import { readableLive } from '../src/views/liveText';
+import { faultReason, statusClass, statusWord } from '../src/views/backendText';
+import { setInterfaceLanguage } from '../src/utils/i18n';
 
 /** A chat that answers with `reply(messages)`, handing the text over a few characters at a time. */
 function chatOf(reply: (messages: ChatMessage[], jsonMode: boolean) => string, step = 9): Chat {
