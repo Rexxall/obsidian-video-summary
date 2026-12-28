@@ -44,7 +44,7 @@
 
 ### 不只读字幕，还看画面
 
-讲解里只念了哈勃和韦布两台望远镜。另外四台，还有它们各看哪种光，只出现在画面上。笔记里六台都有。
+1 分 03 秒，画面在一张光谱上标出六种物质，讲解一个也没念。笔记留下这一帧，写明它在讲什么，图上的字也抄成了能复制的文字。
 
 <details>
 <summary><b>看笔记里的这一画面</b></summary>
@@ -52,7 +52,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/screen-zh-dark.webp">
-  <img src="assets/readme/screen-zh-light.webp" width="100%" alt="笔记里展开的 2:08 画面：六台纸做的望远镜，各标着观测波段。下面是笔记根据这些标签列出的表。">
+  <img src="assets/readme/screen-zh-light.webp" width="100%" alt="笔记里的四处画面。三处收成一行，1:03 那处点开了：左边一句说明和“屏幕文字 7 行”按钮，右边是那一帧。">
 </picture>
 
 </details>

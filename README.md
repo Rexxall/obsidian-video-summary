@@ -44,7 +44,7 @@
 
 ### It watches the screen, not just the captions
 
-The speaker names two telescopes, Hubble and Webb. The other four, and the light each one sees, were only on screen. The note has all six.
+At 1:03 the screen labels six substances in one spectrum, and the speaker names none of them. The note keeps the frame, says what it shows, and has its labels as text you can copy.
 
 <details>
 <summary><b>See this frame in the note</b></summary>
@@ -52,7 +52,7 @@ The speaker names two telescopes, Hubble and Webb. The other four, and the light
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/screen-dark.webp">
-  <img src="assets/readme/screen-light.webp" width="100%" alt="The frame at 2:08, opened in the note: six paper telescopes, each labelled with its wavelengths. Below it, the table the note made from those labels.">
+  <img src="assets/readme/screen-light.webp" width="100%" alt="Three frames in the note. Two are folded to one line each. The one at 1:03 is open: a sentence on what it shows and a button for its seven lines of text on the left, the frame on the right.">
 </picture>
 
 </details>

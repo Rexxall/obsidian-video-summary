@@ -44,7 +44,7 @@
 
 ### 字幕だけでなく、画面も見る
 
-話の中で名前が出るのは、ハッブルとウェッブの 2 機だけ。残りの 4 機と、それぞれが見る光は、画面にしか出てきません。ノートには 6 機すべてが載ります。
+1:02 の画面には、1 つのスペクトルに 6 種類の物質の名前が書かれていますが、話の中では触れられません。ノートにはこの場面の画像と説明が残り、画像の中の文字もコピーできるテキストになります。
 
 <details>
 <summary><b>ノートの中のこの画面を見る</b></summary>
@@ -52,7 +52,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/screen-ja-dark.webp">
-  <img src="assets/readme/screen-ja-light.webp" width="100%" alt="ノートで開いた 2:08 の画面。紙で作った 6 機の望遠鏡に、それぞれの波長帯が書いてある。その下は、ラベルから作られた表。">
+  <img src="assets/readme/screen-ja-light.webp" width="100%" alt="ノートの中の 4 つの画面。3 つは 1 行に折りたたまれ、1:02 の画面だけが開いている。左に説明と、画面の文字 7 行を開くボタン、右にその場面の画像。">
 </picture>
 
 </details>
