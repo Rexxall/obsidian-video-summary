@@ -2,23 +2,31 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 2.19.0
 
+- A result opens with its video on top and two pages below: the points and the transcript. Press a point or a line to play from there; both follow the video. Copying data, study cards and the run's log are in the ··· menu, and the evidence and attention scores are gone. A result not yet written to a note also shows its text, drawn the way the note will look.
+- Fixed: pictures in YouTube notes were small and soft. They now use the largest size YouTube has, usually 1280 × 720. They no longer carry a guessed time or a guess at what they show, and no longer sit in a section they may not belong to.
+- Fixed: Chinese and Japanese notes could come out with half-width commas and colons.
+- Ithaca notebook look: photos fill one row in their full 16:9 shape instead of wrapping beside the stamps.
 - Recommended models are up to date: Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.2 Sol. When a service lists a newer version of a recommended model, that one is recommended instead. A model you already chose stays as it is. New installs start with Claude Sonnet 5.6.
 - Read the screen can use Codex as well as agy, or Codex only when agy fails. Codex notices more on screen and takes longer.
 - Fixed: agy could not watch videos over about 50 MB; it now gets a small copy.
 - Fixed: Bilibili videos that failed to download with error 567.
 - Options in the side panel are tidier: every control sits on the same right edge, and the transcript, file name and episode range are folded into one row that says what is filled in.
-- A result opens with its video on top and two pages below: the points and the transcript. Press a point or a line to play from there; both follow the video. Copying data, study cards and the run's log are in the ··· menu, and the evidence and attention scores are gone. A result not yet written to a note also shows its text, drawn the way the note will look.
 - An open video keeps playing while other jobs and notes change.
 - Fixed: opening a result from a Bilibili video no longer starts playing it.
 - The Library no longer marks finished notes; only failed, pending and running ones carry a status.
 - New notes no longer carry five properties only the plugin used (`video_source_identity`, `video_source_hash`, `video_expected_artifact_id`, `video_capture_action`, `video_captured_at`). The plugin keeps track of which note a video is in by itself, and falls back to the note's link. Notes you already have are not changed.
 - Running a video again keeps the name you gave its note. Only a name the plugin made follows the video's title; **Update video info and rename** still renames any note.
 - Fixed: themes that outline every button no longer draw rings around tabs, icons, filters, status labels and the Options row.
-- Fixed: Chinese and Japanese notes could come out with half-width commas and colons.
-- Fixed: pictures in YouTube notes were small and soft. They now use the largest size YouTube has, usually 1280 × 720. They no longer carry a guessed time or a guess at what they show, and no longer sit in a section they may not belong to.
-- Ithaca notebook look: photos fill one row in their full 16:9 shape instead of wrapping beside the stamps.
+- The backend's auth secret moves from `data.json`, which syncs with your vault, to Obsidian's Keychain, which stays on the device. The copy in `data.json` goes away once a restart shows the Keychain kept it. On a second device, paste the connection code or enter the secret once.
+- Fixed: the auth secret could be sent to a different server while its address was being edited. An address that is not complete is no longer saved.
+- Fixed: settings changed on another device could be undone by the next save on this one.
+- Fixed: a video frame could replace another note's picture with the same file name.
+- Fixed: **New note** on an earlier result updated the note the video already had instead of making a new one.
+- Fixed: some video titles could break the properties of a new note.
+- Fixed: job history could be lost if its own file could not be written.
+- Fixed: other plugins' styles could push the knob of a settings toggle out of its track.
 
 ## 2.18.1
 
