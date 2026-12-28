@@ -3,7 +3,7 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-ja-dark.png">
-  <img src="assets/readme/hero-ja-light.png" width="100%" alt="Video Summary：動画のリンクを貼れば、ノートが仕上がる。フィルムのコマに太陽の噴出が写り、それについて実際のノートが書いた一項目が重なっている。">
+  <img src="assets/readme/hero-ja-light.png" width="100%" alt="Video Summary：動画のリンクを貼れば、ノートが仕上がる。フィルムのコマに、かに星雲が写っている。">
 </picture>
 </p>
 
@@ -11,14 +11,28 @@
 
 <p align="center"><a href="https://community.obsidian.md/plugins/video-summary"><b>Obsidian からインストール</b></a> · <a href="https://rexxall.github.io/video-summary/">使い方を見る</a></p>
 
-<img src="assets/readme/note-ja.webp" width="100%" alt="実際のノートの 4 項目を、それぞれが述べる場面に重ねたもの：太陽の緑色の波、プラズマの噴出、紫色のフレア、黒い点となって太陽の前を通る金星。各項目の末尾に動画内の時刻が付いている。">
-
-<p align="center"><sub>実際のノートから 4 項目を、それぞれの場面に重ねました。ノートでは時刻をクリックすると動画に戻れます。動画：<a href="https://www.youtube.com/watch?v=mvPH_gDMarw">NASA ゴダード宇宙飛行センター、SDO の 10 年</a>（5 分 13 秒）。モデル：Claude Code の Sonnet。所要時間：文字起こしからノートまで 50 秒。カードと書体は作者のテーマとプロンプトによるもので、初期設定ではお使いのテーマに沿った普通のノートになります。</sub></p>
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-ja-dark.svg">
-  <img src="assets/readme/demo-ja-light.svg" width="100%" alt="Video Summary の 3 ステップ：サイドパネルに動画のリンクを貼る。横に開始ボタン。仕上がったノートの冒頭に要約。要点の一節。それぞれに動画内の時刻が付く。">
+  <img src="assets/readme/demo-ja-light.svg" width="100%" alt="ノートの時刻をクリックすると、隣の動画がその秒に飛び、文字起こしも追いかける。3 回のクリックで、オリオン、猫の目、かにの 3 つの星雲。">
 </picture>
+
+<p align="center"><b>時刻をクリックすると、動画がその秒から再生されます。</b></p>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-ja-dark.webp">
+  <img src="assets/readme/note-ja-light.webp" width="100%" alt="仕上がったノートの冒頭：タイトル、動画の 3 コマ、要約、つながりを示す図。">
+</picture>
+</p>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-more-ja-dark.webp">
+  <img src="assets/readme/note-more-ja-light.webp" width="100%" alt="同じノートの続き：年表、色の意味の表、ピン留めのメモ、レシート風の引用 2 枚。">
+</picture>
+</p>
+
+<p align="center"><sub>実際のノートです。テーマは自作のもの。動画：<a href="https://www.youtube.com/watch?v=wySmu7mOA3k">NASA Goddard、Tour Stunning Hubble Nebulae Images</a>。</sub></p>
 
 <p align="center"><sub>リンクの貼り付けには <a href="#b-バックエンドあり">バックエンド</a> が必要です。ない場合は動画ページで ⌘⇧S を押します。</sub></p>
 

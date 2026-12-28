@@ -3,7 +3,7 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
-  <img src="assets/readme/hero-light.png" width="100%" alt="Video Summary: a film strip whose frame shows an eruption on the Sun, with the entry a real note wrote about it.">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Video Summary: a film strip whose frame shows the Crab Nebula.">
 </picture>
 </p>
 
@@ -11,14 +11,28 @@
 
 <p align="center"><a href="https://community.obsidian.md/plugins/video-summary"><b>Install from Obsidian</b></a> · <a href="https://rexxall.github.io/video-summary/">See how it works</a></p>
 
-<img src="assets/readme/note.webp" width="100%" alt="Four entries from a real note, each laid over its moment in the video: green waves on the Sun, a plasma eruption, a purple flare, and Venus as a black dot crossing the Sun. Each entry ends with its time.">
-
-<p align="center"><sub>Four entries from a real note, laid over the moments they describe; in the note, each time is a link. Video: <a href="https://www.youtube.com/watch?v=mvPH_gDMarw">NASA’s Goddard Space Flight Center, 10 years of SDO</a>, 5:13. Model: Claude Code with Sonnet. Transcript to note: 32 seconds. The cards and type come from my own theme and prompt; by default you get a plain note in your theme.</sub></p>
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Video Summary: a video link pasted into the side panel next to Start; the summary at the top of the finished note; a list of points, each with its time in the video.">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Clicking a time in a note: the video beside it jumps to that second, and the transcript follows. Three clicks, three nebulae: Orion, Cat’s Eye, Crab.">
 </picture>
+
+<p align="center"><b>Click a time and the video plays from that second.</b></p>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-dark.webp">
+  <img src="assets/readme/note-light.webp" width="100%" alt="The top of a finished note: the title, three frames from the video, a summary, and a map of how the ideas connect.">
+</picture>
+</p>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-more-dark.webp">
+  <img src="assets/readme/note-more-light.webp" width="100%" alt="Further down the same note: a timeline, a table of what each colour means, pinned reminders, and two quotes printed like receipts.">
+</picture>
+</p>
+
+<p align="center"><sub>One real note, in my own theme. Video: <a href="https://www.youtube.com/watch?v=wySmu7mOA3k">NASA Goddard, Tour Stunning Hubble Nebulae Images</a>.</sub></p>
 
 <p align="center"><sub>Pasting a link needs <a href="#b-with-the-backend">the backend</a>. Without it, press ⌘⇧S on the video page.</sub></p>
 

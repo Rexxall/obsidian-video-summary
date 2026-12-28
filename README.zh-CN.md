@@ -3,7 +3,7 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.png">
-  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Video Summary：贴一个视频链接，拿到一篇写好的笔记。一条胶片，画框里是一次太阳爆发，上面贴着真实笔记里写它的那一条。">
+  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Video Summary：贴一个视频链接，拿到一篇写好的笔记。一条胶片，画框里是蟹状星云。">
 </picture>
 </p>
 
@@ -11,14 +11,28 @@
 
 <p align="center"><a href="https://community.obsidian.md/plugins/video-summary"><b>在 Obsidian 里安装</b></a> · <a href="https://rexxall.github.io/video-summary/">看它怎么用</a></p>
 
-<img src="assets/readme/note-zh.webp" width="100%" alt="真实笔记里的四条，各自放在它说的那一刻上：太阳上的绿色波浪、一次等离子体爆发、紫色的耀斑、像黑点一样经过太阳的金星。每条末尾是视频里的时间。">
-
-<p align="center"><sub>真实笔记里的四条，放在它们各自说的画面上；在笔记里，点时间就回到视频。视频：<a href="https://www.youtube.com/watch?v=mvPH_gDMarw">NASA 戈达德太空飞行中心，SDO 的十年</a>，5 分 13 秒。模型：Claude Code 的 Sonnet。从文稿到笔记 27 秒。卡片和字体来自我自己的主题和提示词；默认是普通笔记，跟随你的主题。</sub></p>
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-zh-dark.svg">
-  <img src="assets/readme/demo-zh-light.svg" width="100%" alt="Video Summary 三步：在侧栏贴一个视频链接，旁边是开始按钮；写好的笔记最上面是总结；一节要点，每条后面都带视频里的时间。">
+  <img src="assets/readme/demo-zh-light.svg" width="100%" alt="点笔记里的时间，旁边的视频就跳到那一秒，文稿也跟着走。点三次，看到三片星云：猎户座、猫眼、蟹状。">
 </picture>
+
+<p align="center"><b>点一个时间，视频就从那一秒开始放。</b></p>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-zh-dark.webp">
+  <img src="assets/readme/note-zh-light.webp" width="100%" alt="一篇写好的笔记的开头：标题、三张视频画面、总结，还有一张关系图。">
+</picture>
+</p>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/note-more-zh-dark.webp">
+  <img src="assets/readme/note-more-zh-light.webp" width="100%" alt="同一篇笔记往下：要点、摘录、图钉便签，还有两张像小票一样的原话。">
+</picture>
+</p>
+
+<p align="center"><sub>一篇真实笔记，用的是我自己的主题。视频：<a href="https://www.youtube.com/watch?v=wySmu7mOA3k">NASA 戈达德，哈勃星云之旅</a>。</sub></p>
 
 <p align="center"><sub>贴链接要 <a href="#b-装后端">装后端</a>。不装的话，在视频页按 ⌘⇧S。</sub></p>
 
