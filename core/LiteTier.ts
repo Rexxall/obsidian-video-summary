@@ -190,6 +190,47 @@ export function partialJsonString(buffer: string, key: string): string {
   return out;
 }
 
+/**
+ * Puts back the opening quote of a string value: `"claim":黑洞…"` becomes `"claim":"黑洞…"`. Claude
+ * drops it in front of Chinese text, and drops it again when asked to rewrite. Only that is mended;
+ * a reply broken in another way, or cut short, still fails to parse.
+ */
+function restoreOpeningQuotes(json: string): string {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < json.length; i += 1) {
+    const char = json[i];
+    out += char;
+    if (inString) {
+      if (char === '\\') out += json[(i += 1)] ?? '';
+      else if (char === '"') inString = false;
+    } else if (char === '"') {
+      inString = true;
+    } else if (char === ':') {
+      const [space] = /^\s*/.exec(json.slice(i + 1, i + 40)) ?? [''];
+      const rest = json.slice(i + 1 + space.length, i + 12 + space.length);
+      if (!rest || /^(?:["{[\-\d]|(?:true|false|null)\b)/.test(rest)) continue;
+      out += `${space}"`;
+      i += space.length;
+      inString = true;
+    }
+  }
+  return out;
+}
+
+function parseLenient(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch (error) {
+    try {
+      return JSON.parse(restoreOpeningQuotes(json));
+    } catch {
+      // The first message names what the model wrote, which is what the retry shows it.
+      throw error;
+    }
+  }
+}
+
 /** Parses the model's reply: plain JSON, JSON in a code fence, or JSON with text around it. */
 export function parseNoteJson(text: string): Record<string, unknown> {
   const trimmed = text
@@ -199,7 +240,7 @@ export function parseNoteJson(text: string): Record<string, unknown> {
   const first = trimmed.indexOf('{');
   const last = trimmed.lastIndexOf('}');
   if (first < 0 || last <= first) throw new Error('回复里没有 JSON');
-  const value: unknown = JSON.parse(trimmed.slice(first, last + 1));
+  const value = parseLenient(trimmed.slice(first, last + 1));
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('回复不是 JSON 对象');
   }

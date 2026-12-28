@@ -65,6 +65,20 @@ void test('replies in a code fence or with text around them still parse; one wit
   assert.throws(() => parseNoteJson('no json'), /JSON/);
 });
 
+test('a string value whose opening quote the model dropped is read, nothing else is guessed', () => {
+  // Claude does this to Chinese claims, and does it again when asked to rewrite.
+  const reply =
+    '{"note":"正文 \\"引语\\": 后面, {不动}","claims":[{"id":"c1","claim":蓝紫等短波光在棱镜中\\"偏折\\"更多","ok":true,"n":-1.5,"x":null},{"claim": 黑洞吸收线","t":[1,2]}]}';
+  const note = parseNoteJson(reply) as { note: string; claims: Record<string, unknown>[] };
+  assert.equal(note.note, '正文 "引语": 后面, {不动}');
+  assert.equal(note.claims[0].claim, '蓝紫等短波光在棱镜中"偏折"更多');
+  assert.deepEqual([note.claims[0].ok, note.claims[0].n, note.claims[0].x], [true, -1.5, null]);
+  assert.equal(note.claims[1].claim, '黑洞吸收线');
+  // A reply cut off half way still fails, so the model is asked again.
+  assert.throws(() => parseNoteJson('{"note":"x","claims":[{"claim":蓝紫","a":{}'));
+  assert.throws(() => parseNoteJson('{"note":"x","claims":[{"claim":蓝紫等没有结尾}]}'));
+});
+
 /** A kit client that records each call and answers with `answer(options)`. */
 function clientOf(answer: (options: Omit<CompleteOptions, 'model'>) => string): ChatClient & {
   calls: Omit<CompleteOptions, 'model'>[];

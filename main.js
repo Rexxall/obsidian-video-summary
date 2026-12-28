@@ -17552,12 +17552,45 @@ function partialJsonString(buffer, key) {
   }
   return out;
 }
+function restoreOpeningQuotes(json) {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < json.length; i += 1) {
+    const char = json[i];
+    out += char;
+    if (inString) {
+      if (char === "\\") out += json[i += 1] ?? "";
+      else if (char === '"') inString = false;
+    } else if (char === '"') {
+      inString = true;
+    } else if (char === ":") {
+      const [space] = /^\s*/.exec(json.slice(i + 1, i + 40)) ?? [""];
+      const rest = json.slice(i + 1 + space.length, i + 12 + space.length);
+      if (!rest || /^(?:["{[\-\d]|(?:true|false|null)\b)/.test(rest)) continue;
+      out += `${space}"`;
+      i += space.length;
+      inString = true;
+    }
+  }
+  return out;
+}
+function parseLenient(json) {
+  try {
+    return JSON.parse(json);
+  } catch (error) {
+    try {
+      return JSON.parse(restoreOpeningQuotes(json));
+    } catch {
+      throw error;
+    }
+  }
+}
 function parseNoteJson(text3) {
   const trimmed = text3.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   const first = trimmed.indexOf("{");
   const last = trimmed.lastIndexOf("}");
   if (first < 0 || last <= first) throw new Error("\u56DE\u590D\u91CC\u6CA1\u6709 JSON");
-  const value = JSON.parse(trimmed.slice(first, last + 1));
+  const value = parseLenient(trimmed.slice(first, last + 1));
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("\u56DE\u590D\u4E0D\u662F JSON \u5BF9\u8C61");
   }
