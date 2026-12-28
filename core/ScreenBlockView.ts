@@ -37,7 +37,8 @@ function wrapWrittenFrames(el: HTMLElement): void {
       inner.append(link);
     }
     const caption = embed.getAttribute('alt')?.trim();
-    if (caption) inner.appendText(` ${caption}`);
+    // Some notes caption a frame with nothing but its time, which the link already shows.
+    if (caption && !/^[\d:\s]+$/.test(caption)) inner.appendText(` ${caption}`);
     callout.createDiv({ cls: 'callout-content' }).append(embed);
     p.replaceWith(callout);
   }

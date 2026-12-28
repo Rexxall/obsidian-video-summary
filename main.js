@@ -4536,7 +4536,7 @@ function wrapWrittenFrames(el) {
       inner.append(link);
     }
     const caption = embed.getAttribute("alt")?.trim();
-    if (caption) inner.appendText(` ${caption}`);
+    if (caption && !/^[\d:\s]+$/.test(caption)) inner.appendText(` ${caption}`);
     callout.createDiv({ cls: "callout-content" }).append(embed);
     p.replaceWith(callout);
   }
