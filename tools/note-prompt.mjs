@@ -206,7 +206,7 @@ export function buildNotePrompt(input) {
   if (images.length) {
     lines.push(
       '',
-      'PICTURES you may place where they fit (at most one per section; the first is the cover). Write each as ![caption](url):',
+      'PICTURES you may place. You cannot see them: never say or suggest what one shows, in its caption or in the text around it. The cover, or one picture when no cover is listed, goes right under the summary. A picture with a time may go in the section about that moment, at most one per section. A picture whose time is unknown goes in no section; use the rest of those only if a WRITING STYLE below asks for all pictures together. Write each as ![caption](url), the caption being its time, or a word or two for where it comes from, such as cover or early in the video:',
     );
     images.forEach(function (image) {
       lines.push('- ' + image.url + (image.label ? ' (' + image.label + ')' : ''));

@@ -262,7 +262,7 @@ void test('light tier, learning on, self-test off: prompt and note are what firs
     const { prompt, result } = await lightLearningRun(flag);
     assert.equal(
       sha256(prompt),
-      '817bbe636454349da30f94608bad2866eac9c1ae024171398fa82924caad7a5f',
+      'd21b4437ef0c2de53c900f3ef85599bf9f1eb6fe07728f44e7ae04f251bbc061',
       'prompt',
     );
     assert.match(prompt, /"questions":\[\]/);

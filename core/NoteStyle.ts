@@ -144,36 +144,69 @@ export function stampDate(now: Date = new Date()): string {
 }
 
 /**
- * The cover and three frames YouTube keeps for every video, about a quarter, half and three
- * quarters in; with the duration known, each frame is labelled with its approximate time.
+ * The cover and three frames YouTube keeps for every video. YouTube does not say when its frames
+ * were taken (one near the start may sit at 0:20 of five minutes), so none is given a time.
  */
-export function noteImagesFor(url: string | undefined, duration?: string): NoteImage[] {
+export function noteImagesFor(url: string | undefined): NoteImage[] {
   const id = youTubeId(url);
   if (!id) return [];
   const base = `https://i.ytimg.com/vi/${id}/`;
-  const total = durationSeconds(duration);
-  const at = (part: number, words: string) =>
-    total ? `frame near [${clockOf(Math.round(total * part))}]` : `frame ${words}`;
   return [
     { url: `${base}hqdefault.jpg`, label: 'cover' },
-    { url: `${base}hq1.jpg`, label: at(0.25, 'about a quarter into the video') },
-    { url: `${base}hq2.jpg`, label: at(0.5, 'about halfway') },
-    { url: `${base}hq3.jpg`, label: at(0.75, 'about three quarters in') },
+    { url: `${base}hq1.jpg`, label: 'frame from early in the video, exact time unknown' },
+    { url: `${base}hq2.jpg`, label: 'frame from the middle, exact time unknown' },
+    { url: `${base}hq3.jpg`, label: 'frame from late in the video, exact time unknown' },
   ];
+}
+
+/** The same YouTube pictures in larger sizes, largest first: 1280 px wide, then 640. */
+const LARGER_YOUTUBE_NAMES: Record<string, readonly string[]> = {
+  hqdefault: ['maxresdefault', 'sddefault'],
+  hq1: ['maxres1', 'sd1'],
+  hq2: ['maxres2', 'sd2'],
+  hq3: ['maxres3', 'sd3'],
+};
+
+/**
+ * Swap each YouTube picture for the largest size that exists. hqdefault and hq1–3 are 480 px wide
+ * and look soft across a note; most videos also have the same pictures at 1280. A size that is
+ * missing, or a check that fails or takes too long, leaves the small picture, which always exists.
+ * A cover that only comes small has black bars burnt in; with two or more large frames it is left out.
+ */
+export async function sharpestNoteImages(
+  images: NoteImage[],
+  exists: (url: string) => Promise<boolean>,
+  timeoutMs = 4000,
+): Promise<NoteImage[]> {
+  const sharpen = async (image: NoteImage): Promise<NoteImage> => {
+    const match = /^(https:\/\/i\.ytimg\.com\/vi\/[\w-]{11}\/)(\w+)\.jpg$/.exec(image.url);
+    for (const name of (match && LARGER_YOUTUBE_NAMES[match[2]]) || []) {
+      const url = `${match![1]}${name}.jpg`;
+      if (await exists(url).catch(() => false)) return { ...image, url };
+    }
+    return image;
+  };
+  const sharpened = await Promise.all(
+    images.map(async (image) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<NoteImage>((resolve) => {
+        timer = setTimeout(() => resolve(image), timeoutMs);
+      });
+      try {
+        return await Promise.race([sharpen(image), late]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  );
+  const large = (image: NoteImage) => /\/maxres\w+\.jpg$/.test(image.url);
+  if (sharpened.filter(large).length < 2) return sharpened;
+  return sharpened.filter((image) => large(image) || !/\/(?:sd|hq)default\.jpg$/.test(image.url));
 }
 
 /** The 11-character id of a YouTube link, or null. */
 export function youTubeVideoId(url: string | undefined): string | null {
   return youTubeId(url);
-}
-
-function durationSeconds(text: string | undefined): number {
-  const parts = String(text || '')
-    .trim()
-    .split(':')
-    .map(Number);
-  if (parts.length < 2 || parts.length > 3 || parts.some((n) => !Number.isFinite(n))) return 0;
-  return parts.reduce((total, n) => total * 60 + n, 0);
 }
 
 function clockOf(seconds: number): string {

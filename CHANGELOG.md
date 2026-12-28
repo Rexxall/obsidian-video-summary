@@ -17,6 +17,8 @@ All notable changes to this project are documented here.
 - Running a video again keeps the name you gave its note. Only a name the plugin made follows the video's title; **Update video info and rename** still renames any note.
 - Fixed: themes that outline every button no longer draw rings around tabs, icons, filters, status labels and the Options row.
 - Fixed: Chinese and Japanese notes could come out with half-width commas and colons.
+- Fixed: pictures in YouTube notes were small and soft. They now use the largest size YouTube has, usually 1280 × 720. They no longer carry a guessed time or a guess at what they show, and no longer sit in a section they may not belong to.
+- Ithaca notebook look: photos fill one row in their full 16:9 shape instead of wrapping beside the stamps.
 
 ## 2.18.1
 

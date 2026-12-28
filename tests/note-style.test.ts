@@ -11,6 +11,7 @@ import {
   dropTimestamps,
   separateTables,
   noteImagesFor,
+  sharpestNoteImages,
   promptVersionFor,
 } from '../core/NoteStyle';
 import { markNoteBody } from '../utils/themeMarks';
@@ -25,6 +26,38 @@ test('a YouTube video offers its cover and three frames; other links offer none'
   assert.equal(noteImagesFor('https://www.youtube.com/shorts/NNnIGh9g6fA').length, 4);
   assert.deepEqual(noteImagesFor('https://www.bilibili.com/video/BV1xx411c7mD'), []);
   assert.deepEqual(noteImagesFor(undefined), []);
+});
+
+test('note pictures use the largest size that exists', async () => {
+  const images = noteImagesFor('https://youtu.be/NNnIGh9g6fA');
+  const names = async (has: (name: string) => boolean | Promise<boolean>, wait?: number) =>
+    (await sharpestNoteImages(images, async (url) => has(url.split('/').pop() || ''), wait)).map(
+      (image) => image.url.split('/').pop(),
+    );
+  assert.deepEqual(await names(() => true), [
+    'maxresdefault.jpg',
+    'maxres1.jpg',
+    'maxres2.jpg',
+    'maxres3.jpg',
+  ]);
+  // No large cover, but large frames: the small cover with its black bars is left out.
+  assert.deepEqual(await names((name) => name !== 'maxresdefault.jpg'), [
+    'maxres1.jpg',
+    'maxres2.jpg',
+    'maxres3.jpg',
+  ]);
+  assert.deepEqual(await names((name) => name.startsWith('sd')), [
+    'sddefault.jpg',
+    'sd1.jpg',
+    'sd2.jpg',
+    'sd3.jpg',
+  ]);
+  const small = ['hqdefault.jpg', 'hq1.jpg', 'hq2.jpg', 'hq3.jpg'];
+  assert.deepEqual(await names(() => false), small);
+  assert.deepEqual(await names(() => Promise.reject(new Error('offline'))), small);
+  assert.deepEqual(await names(() => new Promise<boolean>(() => {}), 10), small);
+  const saved = [{ url: 'Files/cover.jpg', label: 'cover' }];
+  assert.deepEqual(await sharpestNoteImages(saved, async () => true), saved);
 });
 
 test('times in a note link to that second of the video, outside code and diagrams', () => {
@@ -188,7 +221,7 @@ test('the light tier sends the style and the pictures to the model', () => {
   assert.match(user.content, /> > \[!receipt\] 原话/);
   assert.match(user.content, /\[!receipts\]/);
   assert.match(user.content, /flowchart LR/);
-  assert.match(user.content, /hq2\.jpg \(frame about halfway\)/);
+  assert.match(user.content, /hq2\.jpg \(frame from the middle, exact time unknown\)/);
 });
 
 test('a note the model already circled keeps one circle', () => {
@@ -229,11 +262,9 @@ test("the Ithaca style gets the video's channel, date, length and id; frames get
   assert.doesNotMatch(filled, /\{\{/);
   assert.equal(fillNoteStyle('{{channel}}', { channel: '<b>x\ny' }), 'b x y');
   assert.equal(fillNoteStyle('', { channel: 'x' }), '');
-  const frames = noteImagesFor('https://youtu.be/lAxKiwd1QLo', '9:46');
-  assert.deepEqual(
-    frames.map((f) => f.label),
-    ['cover', 'frame near [02:27]', 'frame near [04:53]', 'frame near [07:20]'],
-  );
+  const frames = noteImagesFor('https://youtu.be/lAxKiwd1QLo');
+  // YouTube does not say when its frames were taken, so the model gets no time to print.
+  for (const frame of frames) assert.doesNotMatch(frame.label, /\d/);
 });
 
 void test('inline code that starts with = is kept from running as a Dataview query', async () => {

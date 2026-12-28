@@ -3859,26 +3859,51 @@ function stampDate(now = /* @__PURE__ */ new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
   return `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}`;
 }
-function noteImagesFor(url, duration) {
+function noteImagesFor(url) {
   const id = youTubeId(url);
   if (!id) return [];
   const base = `https://i.ytimg.com/vi/${id}/`;
-  const total = durationSeconds(duration);
-  const at2 = (part, words) => total ? `frame near [${clockOf(Math.round(total * part))}]` : `frame ${words}`;
   return [
     { url: `${base}hqdefault.jpg`, label: "cover" },
-    { url: `${base}hq1.jpg`, label: at2(0.25, "about a quarter into the video") },
-    { url: `${base}hq2.jpg`, label: at2(0.5, "about halfway") },
-    { url: `${base}hq3.jpg`, label: at2(0.75, "about three quarters in") }
+    { url: `${base}hq1.jpg`, label: "frame from early in the video, exact time unknown" },
+    { url: `${base}hq2.jpg`, label: "frame from the middle, exact time unknown" },
+    { url: `${base}hq3.jpg`, label: "frame from late in the video, exact time unknown" }
   ];
+}
+var LARGER_YOUTUBE_NAMES = {
+  hqdefault: ["maxresdefault", "sddefault"],
+  hq1: ["maxres1", "sd1"],
+  hq2: ["maxres2", "sd2"],
+  hq3: ["maxres3", "sd3"]
+};
+async function sharpestNoteImages(images, exists, timeoutMs = 4e3) {
+  const sharpen = async (image) => {
+    const match = /^(https:\/\/i\.ytimg\.com\/vi\/[\w-]{11}\/)(\w+)\.jpg$/.exec(image.url);
+    for (const name of match && LARGER_YOUTUBE_NAMES[match[2]] || []) {
+      const url = `${match[1]}${name}.jpg`;
+      if (await exists(url).catch(() => false)) return { ...image, url };
+    }
+    return image;
+  };
+  const sharpened = await Promise.all(
+    images.map(async (image) => {
+      let timer;
+      const late = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(image), timeoutMs);
+      });
+      try {
+        return await Promise.race([sharpen(image), late]);
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+  const large = (image) => /\/maxres\w+\.jpg$/.test(image.url);
+  if (sharpened.filter(large).length < 2) return sharpened;
+  return sharpened.filter((image) => large(image) || !/\/(?:sd|hq)default\.jpg$/.test(image.url));
 }
 function youTubeVideoId(url) {
   return youTubeId(url);
-}
-function durationSeconds(text3) {
-  const parts3 = String(text3 || "").trim().split(":").map(Number);
-  if (parts3.length < 2 || parts3.length > 3 || parts3.some((n) => !Number.isFinite(n))) return 0;
-  return parts3.reduce((total, n) => total * 60 + n, 0);
 }
 function clockOf(seconds) {
   const h = Math.floor(seconds / 3600);
@@ -17362,7 +17387,7 @@ function buildNotePrompt(input) {
   if (images.length) {
     lines.push(
       "",
-      "PICTURES you may place where they fit (at most one per section; the first is the cover). Write each as ![caption](url):"
+      "PICTURES you may place. You cannot see them: never say or suggest what one shows, in its caption or in the text around it. The cover, or one picture when no cover is listed, goes right under the summary. A picture with a time may go in the section about that moment, at most one per section. A picture whose time is unknown goes in no section; use the rest of those only if a WRITING STYLE below asks for all pictures together. Write each as ![caption](url), the caption being its time, or a word or two for where it comes from, such as cover or early in the video:"
     );
     images.forEach(function(image) {
       lines.push("- " + image.url + (image.label ? " (" + image.label + ")" : ""));
@@ -17974,7 +17999,7 @@ async function runLiteJob(deps, input, mode, language2, report, signal, meta = {
             language: language2
           })
         } : {},
-        note_images: deps.images?.length ? deps.images : noteImagesFor(sourceUrl, meta.duration),
+        note_images: deps.images?.length ? deps.images : noteImagesFor(sourceUrl),
         ...input.screenNotes?.length ? { screen_notes: input.screenNotes } : {}
       },
       onProgress: ({ stage, live }) => report({ stageLabel: stageText(stage), liveText: live }),
@@ -25838,9 +25863,9 @@ function boundInput(input) {
     limitations.push(`\u63A8\u5E7F\u63D0\u793A\u8D85\u8FC7 ${limits.maxPromotionalCues} \u6761\uFF0C\u5DF2\u622A\u65AD\u3002`);
   }
   const rawDuration = input.durationSeconds;
-  let durationSeconds2;
+  let durationSeconds;
   if (typeof rawDuration === "number" && Number.isFinite(rawDuration) && rawDuration > 0 && rawDuration <= limits.maxDurationSeconds) {
-    durationSeconds2 = rawDuration;
+    durationSeconds = rawDuration;
   } else if (rawDuration !== void 0 && rawDuration !== null) {
     limitations.push("\u603B\u65F6\u957F\u65E0\u6548\u6216\u8D85\u51FA 24 \u5C0F\u65F6\u8FB9\u754C\uFF0C\u672A\u7528\u4E8E\u8BC4\u5206\u3002");
   }
@@ -25869,7 +25894,7 @@ function boundInput(input) {
   return {
     segments,
     claims,
-    durationSeconds: durationSeconds2,
+    durationSeconds,
     repetitionRatio,
     evidenceCoverage,
     promotionalCues,
@@ -26044,13 +26069,13 @@ function calculateScore(metrics) {
     )
   };
 }
-function chooseAction(score, confidence, promotionalRatio, durationSeconds2) {
+function chooseAction(score, confidence, promotionalRatio, durationSeconds) {
   const thresholds = ATTENTION_ENGINE_POLICY.actionThresholds;
   if (confidence < thresholds.minimumDecisionConfidence) return "skim";
   if (promotionalRatio >= thresholds.highPromotion && score < thresholds.highPromotionMaximumScore) {
     return "skip";
   }
-  if (durationSeconds2 !== void 0 && durationSeconds2 <= thresholds.shortVideoSeconds && score >= thresholds.shortVideoWatchScore && promotionalRatio < 0.45) {
+  if (durationSeconds !== void 0 && durationSeconds <= thresholds.shortVideoSeconds && score >= thresholds.shortVideoWatchScore && promotionalRatio < 0.45) {
     return "watch";
   }
   if (score >= thresholds.watch) return "watch";
@@ -26200,27 +26225,27 @@ function supportedEvidenceSegmentIds(input) {
     )
   ).filter((id) => validIds.has(id));
 }
-function deriveTimingCoverage(segments, durationSeconds2) {
+function deriveTimingCoverage(segments, durationSeconds) {
   if (!segments.length) return 0;
-  const timed = timedSegments(segments, durationSeconds2);
-  if (durationSeconds2) {
+  const timed = timedSegments(segments, durationSeconds);
+  if (durationSeconds) {
     return clamp01(
       mergedDuration(
         timed.map((segment) => ({
           start: segment.start,
           end: segment.end
         }))
-      ) / durationSeconds2
+      ) / durationSeconds
     );
   }
   return timed.length / segments.length;
 }
-function timedSegments(segments, durationSeconds2) {
+function timedSegments(segments, durationSeconds) {
   return segments.filter(
     (segment) => finiteNonNegative(segment.start) && finiteNonNegative(segment.end) && segment.end > segment.start && segment.timing_quality !== "none" && segment.timing_quality !== "estimated"
   ).map((segment) => {
-    if (!durationSeconds2 || segment.end <= durationSeconds2) return segment;
-    return { ...segment, end: durationSeconds2 };
+    if (!durationSeconds || segment.end <= durationSeconds) return segment;
+    return { ...segment, end: durationSeconds };
   }).filter((segment) => segment.end > segment.start);
 }
 function estimateRepetition(texts) {
@@ -28890,6 +28915,11 @@ ${buildInsertionContent(result)}`
         } catch (error) {
           console.warn("[Video Summary] B \u7AD9\u56FE\u7247\u4FDD\u5B58\u5931\u8D25", error);
         }
+      } else if (job.mode === "summary") {
+        images = await sharpestNoteImages(noteImagesFor(source), async (url) => {
+          const reply = await (0, import_obsidian28.requestUrl)({ url, method: "HEAD", throw: false });
+          return reply.status === 200;
+        });
       }
       return await runLiteJob(
         {

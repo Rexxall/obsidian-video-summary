@@ -3,7 +3,7 @@ import { Notice, TFile, getFrontMatterInfo, parseYaml, requestUrl } from 'obsidi
 import { MIN_ARTICLE_CHARS, extractArticle, isArticleLink, wechatVideoKind } from './ArticleReader';
 import { bilibiliNoteImages } from './BilibiliImages';
 import { bilibiliRef } from './BilibiliRef';
-import type { NoteImage } from './NoteStyle';
+import { type NoteImage, noteImagesFor, sharpestNoteImages } from './NoteStyle';
 import VideoSummaryPlugin from '../main';
 import { NoteProcessor } from '../utils/NoteProcessor';
 import {
@@ -1320,6 +1320,11 @@ export class JobService {
         } catch (error) {
           console.warn('[Video Summary] B 站图片保存失败', error);
         }
+      } else if (job.mode === 'summary') {
+        images = await sharpestNoteImages(noteImagesFor(source), async (url) => {
+          const reply = await requestUrl({ url, method: 'HEAD', throw: false });
+          return reply.status === 200;
+        });
       }
       return await runLiteJob(
         {
