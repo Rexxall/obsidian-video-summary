@@ -165,6 +165,13 @@
   .callout[data-callout='photos']
   .callout-content
   > ul
+  > li:only-child {
+  max-width: 420px;
+}
+:is(.markdown-rendered.ih-film, .ih-film .markdown-rendered)
+  .callout[data-callout='photos']
+  .callout-content
+  > ul
   > li:nth-child(even) {
   transform: rotate(2deg);
   margin-top: 14px;
