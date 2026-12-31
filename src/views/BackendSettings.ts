@@ -1,4 +1,4 @@
-import { App, Notice, SecretComponent, Setting } from 'obsidian';
+import { App, SecretComponent, Setting } from 'obsidian';
 import type VideoSummaryPlugin from '../main';
 import type { SetupStep } from '../core/BackendSetup';
 import { SPEECH_DEFAULTS, hasSecretStorage } from '../core/ModelSettings';
@@ -8,6 +8,7 @@ import { renderAiSettings } from '../vendor/rex-ai-kit/settingsUI';
 import { dockerEngineApp, openDockerEngine } from '../utils/desktop';
 import { fire } from '../utils/fire';
 import { tr } from '../utils/i18n';
+import { notify } from '../utils/notify';
 import { backendEverWorked, installUnfinished } from '../core/NoBackendPaths';
 
 export interface BackendSettingsHost {
@@ -364,7 +365,7 @@ function drawInstalled(root: HTMLElement, host: BackendSettingsHost) {
       .addToggle((toggle) =>
         toggle.setValue(installer.autoStart()).onChange(async (value) => {
           if (!(await installer.setAutoStart(value))) {
-            new Notice(tr('没改成，Docker 没有接受。', 'Not changed; Docker did not accept it.'));
+            notify('没改成，Docker 没有接受。', 'Not changed; Docker did not accept it.');
           }
         }),
       );

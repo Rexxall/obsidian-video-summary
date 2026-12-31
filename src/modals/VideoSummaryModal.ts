@@ -9,6 +9,7 @@ import { RetryUtils } from '../utils/RetryUtils';
 
 import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
+import { notify } from '../utils/notify';
 export class VideoSummaryModal extends Modal {
   private plugin: VideoSummaryPlugin;
   private view: MarkdownView;
@@ -224,11 +225,9 @@ export class VideoSummaryModal extends Modal {
         videoInput.copiedFromArtifactId = this.plugin.jobService.recordIdOf(current);
         file = await new NoteFactory(this.app).copyForRerun(current);
         this.plugin.jobService.rememberCopy(file.path, videoInput.copiedFromArtifactId);
-        new Notice(
-          tr(
-            `新结果写进「${file.basename}」，原笔记保留`,
-            `The new result goes to “${file.basename}”; the original note stays`,
-          ),
+        notify(
+          `新结果写进「${file.basename}」，原笔记保留`,
+          `The new result goes to “${file.basename}”; the original note stays`,
         );
       }
 
@@ -298,10 +297,7 @@ export class VideoSummaryModal extends Modal {
       }
 
       if (outcome === 'review') {
-        new Notice(
-          tr('结果已就绪，去侧栏确认写入', 'Ready; confirm writing it in the side panel'),
-          6000,
-        );
+        notify('结果已就绪，去侧栏确认写入', 'Ready; confirm writing it in the side panel', 6000);
         this.close();
         return;
       }
@@ -339,11 +335,9 @@ export class VideoSummaryModal extends Modal {
       }
 
       // 显示错误通知
-      new Notice(
-        tr(
-          `❌ 处理失败（已重试）: ${errorMessage(error)}`,
-          `❌ Failed (after retries): ${errorMessage(error)}`,
-        ),
+      notify(
+        `❌ 处理失败（已重试）: ${errorMessage(error)}`,
+        `❌ Failed (after retries): ${errorMessage(error)}`,
         0,
       );
 

@@ -39,6 +39,7 @@ import {
 } from '../utils/desktop';
 import { getLanguage } from 'obsidian';
 import { tr } from '../utils/i18n';
+import { notify } from '../utils/notify';
 
 export type InstallPhase =
   | 'idle'
@@ -370,10 +371,7 @@ export class BackendInstaller {
       settings.backendAppliedConfig = fingerprint;
       await this.plugin.saveSettings();
       if (announce)
-        new Notice(
-          tr('后端已换上新的模型和密钥', 'The backend now uses the new model and keys'),
-          4000,
-        );
+        notify('后端已换上新的模型和密钥', 'The backend now uses the new model and keys', 4000);
       return true;
     } catch (error) {
       if (this.running) throw error;

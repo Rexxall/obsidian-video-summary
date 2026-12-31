@@ -2,6 +2,7 @@ import { type App, Notice, TFile } from 'obsidian';
 
 import { ownBuffer } from '../utils/bytes';
 import { tr } from '../utils/i18n';
+import { notify } from '../utils/notify';
 import { desktopRequire, runProgram } from '../utils/desktop';
 import { locateContainer } from './BackendLauncher';
 import { endpointPort, isLocalEndpoint } from './BackendHealth';
@@ -154,7 +155,7 @@ export class VisualReader {
   /** Queues the note; a note already queued is not queued twice. */
   enqueue(file: TFile, sourceUrl: string): void {
     if (this.running.has(file.path)) {
-      new Notice(tr('这篇已经在读画面了。', 'This note is already being read.'));
+      notify('这篇已经在读画面了。', 'This note is already being read.');
       return;
     }
     this.running.add(file.path);
@@ -200,7 +201,7 @@ export class VisualReader {
     } catch (error) {
       notice.hide();
       const message = error instanceof Error ? error.message : String(error);
-      new Notice(tr(`读画面没成功：${message}`, `Could not read the screen: ${message}`), 12000);
+      notify(`读画面没成功：${message}`, `Could not read the screen: ${message}`, 12000);
       console.warn('[Video Summary] visual reader', error);
     }
   }

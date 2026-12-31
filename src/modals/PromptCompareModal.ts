@@ -1,6 +1,7 @@
-import { App, Modal, Notice } from 'obsidian';
+import { App, Modal } from 'obsidian';
 
 import { tr } from '../utils/i18n';
+import { notify } from '../utils/notify';
 import { diffLines, hasConflictMarks } from '../core/PromptVersions';
 import type { DiffLine } from '../core/PromptVersions';
 import {
@@ -206,11 +207,9 @@ export class PromptMergeModal extends Modal {
       .createEl('button', { cls: 'mod-cta', text: tr('保存', 'Save') })
       .addEventListener('click', () => {
         if (hasConflictMarks(this.draft)) {
-          new Notice(
-            tr(
-              '还有 <<<<<<< 和 >>>>>>> 标出的段落：选好保留哪段并删掉标记后再保存。',
-              'Some sections are still marked with <<<<<<< and >>>>>>>. Choose what to keep and remove the marks, then save.',
-            ),
+          notify(
+            '还有 <<<<<<< 和 >>>>>>> 标出的段落：选好保留哪段并删掉标记后再保存。',
+            'Some sections are still marked with <<<<<<< and >>>>>>>. Choose what to keep and remove the marks, then save.',
             6000,
           );
           return;

@@ -36,6 +36,7 @@ import {
   type SettingDefinitionItem,
 } from 'obsidian';
 import { setInterfaceLanguage } from './utils/i18n';
+import { notify } from './utils/notify';
 import { demoNoteContent, demoNotePath } from './core/DemoNote';
 import { BatchProcessingModal } from './BatchProcessingModal';
 import {
@@ -836,7 +837,7 @@ export default class VideoSummaryPlugin extends Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new Notice(tr('无法获取当前文件', 'Cannot get the current file'));
+        notify('无法获取当前文件', 'Cannot get the current file');
         return;
       }
 
@@ -845,11 +846,9 @@ export default class VideoSummaryPlugin extends Plugin {
       const origin = this.noteProcessor.readOrigin(content);
 
       if (!videoInput.url && !videoInput.localFile) {
-        new Notice(
-          tr(
-            '当前笔记中没有找到视频链接或本地文件名',
-            'No video link or local file name in this note',
-          ),
+        notify(
+          '当前笔记中没有找到视频链接或本地文件名',
+          'No video link or local file name in this note',
         );
         return;
       }
@@ -915,11 +914,9 @@ export default class VideoSummaryPlugin extends Plugin {
         window.setTimeout(() => statusNotice.hide(), 3000);
       }
     } catch (error) {
-      new Notice(
-        tr(
-          `更新视频信息失败: ${this.formatErrorForNotice(error)}`,
-          `Could not update the video info: ${this.formatErrorForNotice(error)}`,
-        ),
+      notify(
+        `更新视频信息失败: ${this.formatErrorForNotice(error)}`,
+        `Could not update the video info: ${this.formatErrorForNotice(error)}`,
         8000,
       );
     }
@@ -954,7 +951,7 @@ export default class VideoSummaryPlugin extends Plugin {
           },
         });
         this.memoryIndex.upsert(saved);
-        new Notice(tr('已重新连接', 'Reconnected'));
+        notify('已重新连接', 'Reconnected');
       })().catch(
         (error) =>
           new Notice(
@@ -979,18 +976,16 @@ export default class VideoSummaryPlugin extends Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new Notice(tr('无法获取当前文件', 'Cannot get the current file'));
+        notify('无法获取当前文件', 'Cannot get the current file');
         return;
       }
 
       // 直接重新处理文件
       await this.processFile(file);
     } catch (error) {
-      new Notice(
-        tr(
-          `重新处理失败: ${this.formatErrorForNotice(error)}`,
-          `Could not process again: ${this.formatErrorForNotice(error)}`,
-        ),
+      notify(
+        `重新处理失败: ${this.formatErrorForNotice(error)}`,
+        `Could not process again: ${this.formatErrorForNotice(error)}`,
         8000,
       );
     }
@@ -1000,7 +995,7 @@ export default class VideoSummaryPlugin extends Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new Notice(tr('无法获取当前文件', 'Cannot get the current file'));
+        notify('无法获取当前文件', 'Cannot get the current file');
         return;
       }
 
@@ -1014,11 +1009,9 @@ export default class VideoSummaryPlugin extends Plugin {
 
       // 检查是否有任何输入数据
       if (!url && !providedTranscript && !localFileName) {
-        new Notice(
-          tr(
-            '当前笔记中没有找到视频链接、文稿内容或本地文件名',
-            'No video link, transcript or local file name in this note',
-          ),
+        notify(
+          '当前笔记中没有找到视频链接、文稿内容或本地文件名',
+          'No video link, transcript or local file name in this note',
         );
         return;
       }
@@ -1229,11 +1222,9 @@ export default class VideoSummaryPlugin extends Plugin {
         window.setTimeout(() => statusNotice.hide(), 3000);
       }
     } catch (error) {
-      new Notice(
-        tr(
-          `处理失败: ${this.formatErrorForNotice(error)}`,
-          `Processing failed: ${this.formatErrorForNotice(error)}`,
-        ),
+      notify(
+        `处理失败: ${this.formatErrorForNotice(error)}`,
+        `Processing failed: ${this.formatErrorForNotice(error)}`,
         8000,
       );
     }
@@ -1243,14 +1234,14 @@ export default class VideoSummaryPlugin extends Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new Notice(tr('无法获取当前文件', 'Cannot get the current file'));
+        notify('无法获取当前文件', 'Cannot get the current file');
         return;
       }
 
       // 获取全文本
       const fullText = editor.getValue();
       if (!fullText.trim()) {
-        new Notice(tr('笔记中没有发现任何文本内容', 'The note has no text'));
+        notify('笔记中没有发现任何文本内容', 'The note has no text');
         return;
       }
 
@@ -1331,11 +1322,9 @@ export default class VideoSummaryPlugin extends Plugin {
         window.setTimeout(() => statusNotice.hide(), 5000);
       }
     } catch (error) {
-      new Notice(
-        tr(
-          `处理启动失败: ${this.formatErrorForNotice(error)}`,
-          `Could not start: ${this.formatErrorForNotice(error)}`,
-        ),
+      notify(
+        `处理启动失败: ${this.formatErrorForNotice(error)}`,
+        `Could not start: ${this.formatErrorForNotice(error)}`,
         8000,
       );
     }
@@ -1370,7 +1359,7 @@ export default class VideoSummaryPlugin extends Plugin {
       }
 
       if (pendingFiles.length === 0) {
-        new Notice(tr('没有找到待处理的视频笔记', 'No pending video notes found'));
+        notify('没有找到待处理的视频笔记', 'No pending video notes found');
         return;
       }
 
@@ -1448,11 +1437,9 @@ export default class VideoSummaryPlugin extends Plugin {
       );
       window.setTimeout(() => progressNotice.hide(), 3000);
     } catch (error) {
-      new Notice(
-        tr(
-          `批量处理失败: ${this.formatErrorForNotice(error)}`,
-          `Batch processing failed: ${this.formatErrorForNotice(error)}`,
-        ),
+      notify(
+        `批量处理失败: ${this.formatErrorForNotice(error)}`,
+        `Batch processing failed: ${this.formatErrorForNotice(error)}`,
         8000,
       );
     }
@@ -1510,13 +1497,11 @@ export default class VideoSummaryPlugin extends Plugin {
     try {
       this.settings.history = [];
       await this.saveSettings();
-      new Notice(tr('处理历史已清理', 'Processing history cleared'));
+      notify('处理历史已清理', 'Processing history cleared');
     } catch (error) {
-      new Notice(
-        tr(
-          `清理历史失败: ${errorMessage(error)}`,
-          `Could not clear the history: ${errorMessage(error)}`,
-        ),
+      notify(
+        `清理历史失败: ${errorMessage(error)}`,
+        `Could not clear the history: ${errorMessage(error)}`,
       );
     }
   }
@@ -1542,30 +1527,24 @@ export default class VideoSummaryPlugin extends Plugin {
       const label = tr('兼容 n8n 的 webhook', 'n8n-compatible webhook');
 
       if (result.success) {
-        new Notice(
-          tr(
-            `${label} 连接成功（${result.durationMs ?? 0}ms）`,
-            `${label} connected (${result.durationMs ?? 0} ms)`,
-          ),
+        notify(
+          `${label} 连接成功（${result.durationMs ?? 0}ms）`,
+          `${label} connected (${result.durationMs ?? 0} ms)`,
         );
       } else {
         const hint = result.hint
           ? tr(`\n建议: ${result.hint}`, `\nSuggestion: ${result.hint}`)
           : '';
-        new Notice(
-          tr(
-            `${label} 连接失败: ${result.error || '未知错误'}${hint}`,
-            `${label} connection failed: ${result.error || 'unknown error'}${hint}`,
-          ),
+        notify(
+          `${label} 连接失败: ${result.error || '未知错误'}${hint}`,
+          `${label} connection failed: ${result.error || 'unknown error'}${hint}`,
           8000,
         );
       }
     } catch (error) {
-      new Notice(
-        tr(
-          `连接失败: ${this.api.formatUserFacingError(error)}`,
-          `Connection failed: ${this.api.formatUserFacingError(error)}`,
-        ),
+      notify(
+        `连接失败: ${this.api.formatUserFacingError(error)}`,
+        `Connection failed: ${this.api.formatUserFacingError(error)}`,
         8000,
       );
     }
@@ -1591,21 +1570,17 @@ export default class VideoSummaryPlugin extends Plugin {
     const content = await this.app.vault.cachedRead(file);
     const urls = VideoUtils.extractVideoUrls(content);
     if (urls.length === 0) {
-      new Notice(
-        tr(
-          `“${file.basename}”里没有找到支持的视频链接`,
-          `No supported video link in "${file.basename}"`,
-        ),
+      notify(
+        `“${file.basename}”里没有找到支持的视频链接`,
+        `No supported video link in "${file.basename}"`,
       );
       return;
     }
     const view = await this.activateView();
     view?.prefillInput(urls.join('\n'));
-    new Notice(
-      tr(
-        `已把 ${urls.length} 个视频链接放进侧栏，选好模式后点“开始”`,
-        `Put ${urls.length} video links into the side panel; pick a mode and press Start`,
-      ),
+    notify(
+      `已把 ${urls.length} 个视频链接放进侧栏，选好模式后点“开始”`,
+      `Put ${urls.length} video links into the side panel; pick a mode and press Start`,
     );
   }
 
@@ -1690,11 +1665,9 @@ export default class VideoSummaryPlugin extends Plugin {
       const salvage = salvageSettingsJson(raw);
       if (!salvage.corrupt) return { stored: salvage.settings, migrated: false, fresh: false };
       await adapter.write(`${this.pluginDir}/data.corrupt-${Date.now()}.json`, raw);
-      new Notice(
-        tr(
-          `Video Summary：设置文件损坏（同步冲突），已救回 ${salvage.history.length} 条处理记录和 ${salvage.webhookHistory.length} 条结果，原文件另存为 data.corrupt-*.json。`,
-          `Video Summary: the settings file was damaged by a sync conflict. Recovered ${salvage.history.length} job records and ${salvage.webhookHistory.length} results; the original is saved as data.corrupt-*.json.`,
-        ),
+      notify(
+        `Video Summary：设置文件损坏（同步冲突），已救回 ${salvage.history.length} 条处理记录和 ${salvage.webhookHistory.length} 条结果，原文件另存为 data.corrupt-*.json。`,
+        `Video Summary: the settings file was damaged by a sync conflict. Recovered ${salvage.history.length} job records and ${salvage.webhookHistory.length} results; the original is saved as data.corrupt-*.json.`,
         15000,
       );
       return {
@@ -1761,11 +1734,9 @@ export default class VideoSummaryPlugin extends Plugin {
         }
       }
       await this.copyFolder(`${folder}/data`, `${this.pluginDir}/data`);
-      new Notice(
-        tr(
-          `Video Summary：已从旧版插件目录（${folder}）导入设置、${history.length} 条处理记录和 ${webhookHistory.length} 条结果。确认无误后可停用并删除旧版。`,
-          `Video Summary: imported settings, ${history.length} job records and ${webhookHistory.length} results from the old plugin folder (${folder}). Once everything looks right, disable and delete the old version.`,
-        ),
+      notify(
+        `Video Summary：已从旧版插件目录（${folder}）导入设置、${history.length} 条处理记录和 ${webhookHistory.length} 条结果。确认无误后可停用并删除旧版。`,
+        `Video Summary: imported settings, ${history.length} job records and ${webhookHistory.length} results from the old plugin folder (${folder}). Once everything looks right, disable and delete the old version.`,
         15000,
       );
       return { ...salvage.settings, history, webhookHistory };
@@ -1998,11 +1969,9 @@ export default class VideoSummaryPlugin extends Plugin {
 
   tellSecretsDiffer(profiles: WebhookProfile[]) {
     const names = profiles.map((profile) => profile.name || profile.url).join(', ');
-    new Notice(
-      tr(
-        `Video Summary：另一台设备保存的鉴权 Secret 和这台钥匙串里的不一样（${names}）。这台继续用自己的；如果服务器换过 Secret，请在设置里重新填。`,
-        `Video Summary: another device saved a different auth secret than this device's Keychain has (${names}). This device keeps using its own; if the server has a new secret, enter it in settings.`,
-      ),
+    notify(
+      `Video Summary：另一台设备保存的鉴权 Secret 和这台钥匙串里的不一样（${names}）。这台继续用自己的；如果服务器换过 Secret，请在设置里重新填。`,
+      `Video Summary: another device saved a different auth secret than this device's Keychain has (${names}). This device keeps using its own; if the server has a new secret, enter it in settings.`,
       15000,
     );
   }
@@ -2108,11 +2077,9 @@ export default class VideoSummaryPlugin extends Plugin {
   private warnSaveFailed(file: string) {
     if (this.saveWarned) return;
     this.saveWarned = true;
-    new Notice(
-      tr(
-        `Video Summary：${file} 保存后读回来不一致，可能是磁盘或同步出了问题。插件会继续重试，请先别删插件文件夹。`,
-        `Video Summary: ${file} did not read back as saved, perhaps a disk or sync problem. The plugin keeps retrying; do not delete the plugin folder for now.`,
-      ),
+    notify(
+      `Video Summary：${file} 保存后读回来不一致，可能是磁盘或同步出了问题。插件会继续重试，请先别删插件文件夹。`,
+      `Video Summary: ${file} did not read back as saved, perhaps a disk or sync problem. The plugin keeps retrying; do not delete the plugin folder for now.`,
       15000,
     );
   }
@@ -2408,11 +2375,9 @@ export default class VideoSummaryPlugin extends Plugin {
     const url = address.trim();
     if (url === profile.url) return;
     if (url && !isWebAddress(url)) {
-      new Notice(
-        tr(
-          '地址不完整，没有保存，仍用原来的地址。请填以 http:// 或 https:// 开头的完整地址。',
-          'The address is not complete, so it was not saved and the earlier one stays. Enter a full address starting with http:// or https://.',
-        ),
+      notify(
+        '地址不完整，没有保存，仍用原来的地址。请填以 http:// 或 https:// 开头的完整地址。',
+        'The address is not complete, so it was not saved and the earlier one stays. Enter a full address starting with http:// or https://.',
         10000,
       );
       return;
@@ -2430,11 +2395,9 @@ export default class VideoSummaryPlugin extends Plugin {
       // Back at a server this device already has the secret of.
       profile.secret = this.webhookSecrets.lookUp(profile);
       if (had && !profile.secret) {
-        new Notice(
-          tr(
-            '地址换成了另一台服务器，原来的鉴权 Secret 已清空，没有发过去。请填新服务器的 Secret。',
-            'The address is another server now, so its auth secret was cleared and not sent there. Enter the secret of the new server.',
-          ),
+        notify(
+          '地址换成了另一台服务器，原来的鉴权 Secret 已清空，没有发过去。请填新服务器的 Secret。',
+          'The address is another server now, so its auth secret was cleared and not sent there. Enter the secret of the new server.',
           10000,
         );
       }
@@ -2452,7 +2415,7 @@ export default class VideoSummaryPlugin extends Plugin {
   ): Promise<WebhookProfile | null> {
     const profile = this.settings.webhookProfiles.find((p) => p.id === profileId);
     if (!profile) {
-      new Notice(tr('未找到对应的 webhook 配置', 'Webhook configuration not found'));
+      notify('未找到对应的 webhook 配置', 'Webhook configuration not found');
       return null;
     }
 
@@ -2462,8 +2425,9 @@ export default class VideoSummaryPlugin extends Plugin {
     await this.saveSettings();
 
     if (!options.silent) {
-      new Notice(
-        tr(`已切换到 ${profile.name || profile.url}`, `Switched to ${profile.name || profile.url}`),
+      notify(
+        `已切换到 ${profile.name || profile.url}`,
+        `Switched to ${profile.name || profile.url}`,
       );
     }
 
@@ -2572,30 +2536,26 @@ export default class VideoSummaryPlugin extends Plugin {
     if (!finished) return;
 
     if (finished.state === 'error') {
-      new Notice(
-        tr(
-          `处理失败: ${finished.error || '未知错误'}`,
-          `Processing failed: ${finished.error || 'unknown error'}`,
-        ),
+      notify(
+        `处理失败: ${finished.error || '未知错误'}`,
+        `Processing failed: ${finished.error || 'unknown error'}`,
         8000,
       );
       throw new Error(finished.error || '处理失败');
     }
     if (finished.state === 'cancelled') {
-      new Notice(tr('处理已取消', 'Processing cancelled'));
+      notify('处理已取消', 'Processing cancelled');
       return;
     }
     if (finished.state === 'review') {
-      new Notice(
-        tr(
-          `${this.getModeDisplayText(mode)}已就绪，去侧栏确认写入`,
-          `${this.getModeDisplayText(mode)} ready; confirm writing it in the side panel`,
-        ),
+      notify(
+        `${this.getModeDisplayText(mode)}已就绪，去侧栏确认写入`,
+        `${this.getModeDisplayText(mode)} ready; confirm writing it in the side panel`,
         6000,
       );
       return;
     }
-    new Notice(tr(`${this.getModeDisplayText(mode)}完成`, `${this.getModeDisplayText(mode)} done`));
+    notify(`${this.getModeDisplayText(mode)}完成`, `${this.getModeDisplayText(mode)} done`);
   }
 
   /**
@@ -2616,19 +2576,17 @@ export default class VideoSummaryPlugin extends Plugin {
     try {
       const file = view.file;
       if (!file) {
-        new Notice(tr('无法获取当前文件', 'Cannot get the current file'));
+        notify('无法获取当前文件', 'Cannot get the current file');
         return;
       }
 
       // 设置状态为排除
       await this.noteProcessor.setProcessingStatus(file, 'excluded');
-      new Notice(tr('已标记为非视频笔记', 'Marked as not a video note'));
+      notify('已标记为非视频笔记', 'Marked as not a video note');
     } catch (error) {
-      new Notice(
-        tr(
-          `标记为非视频笔记失败: ${errorMessage(error)}`,
-          `Could not mark it: ${errorMessage(error)}`,
-        ),
+      notify(
+        `标记为非视频笔记失败: ${errorMessage(error)}`,
+        `Could not mark it: ${errorMessage(error)}`,
       );
     }
   }
@@ -2637,11 +2595,9 @@ export default class VideoSummaryPlugin extends Plugin {
     try {
       const artifactId = await this.artifactIdForFile(file);
       if (!artifactId) {
-        new Notice(
-          tr(
-            '当前笔记还没有持久化视频工件，请先处理一次。',
-            'This note has no saved video artifact yet; process it once first.',
-          ),
+        notify(
+          '当前笔记还没有持久化视频工件，请先处理一次。',
+          'This note has no saved video artifact yet; process it once first.',
           6000,
         );
         return;
@@ -2650,11 +2606,9 @@ export default class VideoSummaryPlugin extends Plugin {
       const learningCount =
         (artifact.learning?.flashcards?.length || 0) + (artifact.learning?.questions?.length || 0);
       if (learningCount === 0) {
-        new Notice(
-          tr(
-            '这份工件没有学习卡；重新处理时开启“生成学习练习”。',
-            'This artifact has no learning cards; turn on "Generate learning exercises" and process it again.',
-          ),
+        notify(
+          '这份工件没有学习卡；重新处理时开启“生成学习练习”。',
+          'This artifact has no learning cards; turn on "Generate learning exercises" and process it again.',
           6000,
         );
         return;
@@ -2665,7 +2619,7 @@ export default class VideoSummaryPlugin extends Plugin {
         noteFor: (id) => this.noteRecords.noteFor(id),
         onOpenEvidence: async (_source, target) => {
           if (target.start === null) {
-            new Notice(tr('这条证据没有可靠时间点', 'This evidence has no reliable timestamp'));
+            notify('这条证据没有可靠时间点', 'This evidence has no reliable timestamp');
             return;
           }
           const view = await this.activateView();
@@ -2674,11 +2628,9 @@ export default class VideoSummaryPlugin extends Plugin {
         },
       }).open();
     } catch (error) {
-      new Notice(
-        tr(
-          `打开学习复习失败：${this.formatErrorForNotice(error)}`,
-          `Could not open the review: ${this.formatErrorForNotice(error)}`,
-        ),
+      notify(
+        `打开学习复习失败：${this.formatErrorForNotice(error)}`,
+        `Could not open the review: ${this.formatErrorForNotice(error)}`,
         8000,
       );
     }
@@ -2714,22 +2666,20 @@ export default class VideoSummaryPlugin extends Plugin {
           String(left.artifact.title || '').localeCompare(String(right.artifact.title || '')),
       );
       if (candidates.length === 0) {
-        new Notice(tr('当前没有到期的视频学习卡。', 'No video learning cards are due.'));
+        notify('当前没有到期的视频学习卡。', 'No video learning cards are due.');
         return;
       }
 
       const total = candidates.reduce((sum, item) => sum + item.dueCount, 0);
-      new Notice(
-        tr(
-          `共有 ${candidates.length} 个视频、${total} 张学习卡到期。`,
-          `${candidates.length} videos, ${total} cards due.`,
-        ),
+      notify(
+        `共有 ${candidates.length} 个视频、${total} 张学习卡到期。`,
+        `${candidates.length} videos, ${total} cards due.`,
         5000,
       );
       const openAt = (index: number) => {
         const candidate = candidates[index];
         if (!candidate) {
-          new Notice(tr('本轮到期复习已完成。', 'All due reviews done.'));
+          notify('本轮到期复习已完成。', 'All due reviews done.');
           return;
         }
         new LearningReviewModal(this.app, {
@@ -2739,7 +2689,7 @@ export default class VideoSummaryPlugin extends Plugin {
           noteFor: (id) => this.noteRecords.noteFor(id),
           onOpenEvidence: async (artifact, target) => {
             if (target.start === null) {
-              new Notice(tr('这条证据没有可靠时间点', 'This evidence has no reliable timestamp'));
+              notify('这条证据没有可靠时间点', 'This evidence has no reliable timestamp');
               return;
             }
             const notePath = this.noteRecords.noteFor(artifact.artifact_id);
@@ -2754,11 +2704,9 @@ export default class VideoSummaryPlugin extends Plugin {
               window.open(externalUrl, '_blank', 'noopener,noreferrer');
               return;
             }
-            new Notice(
-              tr(
-                '工件原笔记已不存在，无法定位播放器。',
-                "The artifact's original note is gone; cannot find the player.",
-              ),
+            notify(
+              '工件原笔记已不存在，无法定位播放器。',
+              "The artifact's original note is gone; cannot find the player.",
             );
           },
           ...(index + 1 < candidates.length
@@ -2774,11 +2722,9 @@ export default class VideoSummaryPlugin extends Plugin {
       };
       openAt(0);
     } catch (error) {
-      new Notice(
-        tr(
-          `打开到期复习失败：${this.formatErrorForNotice(error)}`,
-          `Could not open the due review: ${this.formatErrorForNotice(error)}`,
-        ),
+      notify(
+        `打开到期复习失败：${this.formatErrorForNotice(error)}`,
+        `Could not open the due review: ${this.formatErrorForNotice(error)}`,
         8000,
       );
     }
@@ -2791,7 +2737,7 @@ export default class VideoSummaryPlugin extends Plugin {
       await this.noteLinks.ready;
       const artifactId = this.noteRecords.inputRecordFor(file.path);
       if (!artifactId) {
-        new Notice(tr('当前笔记没有可复现工件。', 'This note has no reproducible artifact.'), 6000);
+        notify('当前笔记没有可复现工件。', 'This note has no reproducible artifact.', 6000);
         return;
       }
       const manifest = await this.reproducibilityStore.load(artifactId);
@@ -2830,11 +2776,9 @@ export default class VideoSummaryPlugin extends Plugin {
         },
       );
       if (!job) return;
-      new Notice(
-        tr(
-          '已提交无源重处理：本地文稿会重新总结，校验过的旧证据作为缺失回退；不会下载来源，结果使用当前后端配置。',
-          'Sent for source-free reprocessing: the local transcript is summarised again and checked old evidence is kept as a fallback; nothing is downloaded and the current backend settings are used.',
-        ),
+      notify(
+        '已提交无源重处理：本地文稿会重新总结，校验过的旧证据作为缺失回退；不会下载来源，结果使用当前后端配置。',
+        'Sent for source-free reprocessing: the local transcript is summarised again and checked old evidence is kept as a fallback; nothing is downloaded and the current backend settings are used.',
         9000,
       );
       const finished = await this.jobs.waitFor(job.id);
@@ -2842,11 +2786,9 @@ export default class VideoSummaryPlugin extends Plugin {
         throw new Error(finished.error || '可复现重处理失败');
       }
     } catch (error) {
-      new Notice(
-        tr(
-          `可复现重处理失败：${this.formatErrorForNotice(error)}`,
-          `Reproducible reprocessing failed: ${this.formatErrorForNotice(error)}`,
-        ),
+      notify(
+        `可复现重处理失败：${this.formatErrorForNotice(error)}`,
+        `Reproducible reprocessing failed: ${this.formatErrorForNotice(error)}`,
         8000,
       );
     }
@@ -3288,11 +3230,9 @@ export default class VideoSummaryPlugin extends Plugin {
       const rawUrl = (params.url || params.link || '').trim();
       const localFile = (params.local_file || params.localFile || '').trim();
       if (!rawUrl && !localFile) {
-        new Notice(
-          tr(
-            '协议调用 video-summary 缺少 URL 或 local_file 参数',
-            'The video-summary link is missing a URL or local_file',
-          ),
+        notify(
+          '协议调用 video-summary 缺少 URL 或 local_file 参数',
+          'The video-summary link is missing a URL or local_file',
           6000,
         );
         return;
@@ -3381,31 +3321,25 @@ export default class VideoSummaryPlugin extends Plugin {
         return;
       }
       if (rawUrl && !isSupportedProtocolVideoUrl(rawUrl)) {
-        new Notice(
-          tr(
-            '已捕获到收件箱；当前自动处理只支持 YouTube、哔哩哔哩、抖音、抖音国际版和小红书链接，通用 URL 未发送到后端。',
-            'Captured to the inbox. Automatic processing supports YouTube, Bilibili, Douyin, TikTok and Xiaohongshu links only, so this URL was not sent.',
-          ),
+        notify(
+          '已捕获到收件箱；当前自动处理只支持 YouTube、哔哩哔哩、抖音、抖音国际版和小红书链接，通用 URL 未发送到后端。',
+          'Captured to the inbox. Automatic processing supports YouTube, Bilibili, Douyin, TikTok and Xiaohongshu links only, so this URL was not sent.',
           8000,
         );
         return;
       }
       if (localFile) {
         if (!isSupportedLocalMediaPath(localFile)) {
-          new Notice(
-            tr(
-              '已捕获到收件箱；该本地路径不是受支持的音视频文件，未读取或发送。',
-              'Captured to the inbox. This local path is not a supported media file and was not read or sent.',
-            ),
+          notify(
+            '已捕获到收件箱；该本地路径不是受支持的音视频文件，未读取或发送。',
+            'Captured to the inbox. This local path is not a supported media file and was not read or sent.',
             8000,
           );
           return;
         }
-        new Notice(
-          tr(
-            '已捕获到收件箱；后端读不到电脑上的绝对路径。请先把文件复制到后端文件夹的 uploads 里，再用文件名提交。',
-            "Captured to the inbox. The backend cannot read absolute paths on your computer: copy the file into the backend's uploads folder and submit its name.",
-          ),
+        notify(
+          '已捕获到收件箱；后端读不到电脑上的绝对路径。请先把文件复制到后端文件夹的 uploads 里，再用文件名提交。',
+          "Captured to the inbox. The backend cannot read absolute paths on your computer: copy the file into the backend's uploads folder and submit its name.",
           9000,
         );
         return;
@@ -3417,11 +3351,9 @@ export default class VideoSummaryPlugin extends Plugin {
           ),
         );
         if (!confirmed) {
-          new Notice(
-            tr(
-              '已保留在视频收件箱；本地文件未读取或发送。',
-              'Kept in the video inbox; the local file was not read or sent.',
-            ),
+          notify(
+            '已保留在视频收件箱；本地文件未读取或发送。',
+            'Kept in the video inbox; the local file was not read or sent.',
             6000,
           );
           return;
@@ -3445,10 +3377,7 @@ export default class VideoSummaryPlugin extends Plugin {
       }
       const activeProcessing = this.captureProcessingLocks.get(result.entry.source_hash);
       if (activeProcessing) {
-        new Notice(
-          tr('该来源已经在处理，本次没有重复提交。', 'Already processing; not sent twice.'),
-          5000,
-        );
+        notify('该来源已经在处理，本次没有重复提交。', 'Already processing; not sent twice.', 5000);
         return;
       }
       const processing = this.processFileWithMode(file, mode, true).then(() => undefined);
@@ -3461,11 +3390,9 @@ export default class VideoSummaryPlugin extends Plugin {
         }
       }
     } catch (error) {
-      new Notice(
-        tr(
-          `video-summary 协议处理失败: ${this.formatErrorForNotice(error)}`,
-          `video-summary link failed: ${this.formatErrorForNotice(error)}`,
-        ),
+      notify(
+        `video-summary 协议处理失败: ${this.formatErrorForNotice(error)}`,
+        `video-summary link failed: ${this.formatErrorForNotice(error)}`,
         8000,
       );
     }
@@ -3915,18 +3842,16 @@ class VideoSummarySettingTab extends PluginSettingTab {
     const applyCode = async (raw: string) => {
       const code = parseConnectionCode(raw, DEFAULT_N8N_WEBHOOK_URL);
       if (!code) {
-        new Notice(
-          tr(
-            '这不是连接码。请粘贴启动脚本最后显示的那一整行。',
-            'That is not a connection code. Paste the whole last line the start script printed.',
-          ),
+        notify(
+          '这不是连接码。请粘贴启动脚本最后显示的那一整行。',
+          'That is not a connection code. Paste the whole last line the start script printed.',
           8000,
         );
         return;
       }
       await this.applyConnectionCode(code);
       if (codeInput) codeInput.value = '';
-      new Notice(tr('连接码已保存，正在检查…', 'Connection code saved; checking…'));
+      notify('连接码已保存，正在检查…', 'Connection code saved; checking…');
       await runCheck(false);
     };
 
@@ -3958,11 +3883,9 @@ class VideoSummarySettingTab extends PluginSettingTab {
             try {
               clip = await navigator.clipboard.readText();
             } catch {
-              new Notice(
-                tr(
-                  '读不到剪贴板，请手动粘贴到输入框后按回车。',
-                  'Cannot read the clipboard; paste into the box and press Enter.',
-                ),
+              notify(
+                '读不到剪贴板，请手动粘贴到输入框后按回车。',
+                'Cannot read the clipboard; paste into the box and press Enter.',
               );
               return;
             }
@@ -4358,7 +4281,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
       .addButton((button) =>
         button.setButtonText(tr('复制', 'Copy')).onClick(async () => {
           await navigator.clipboard.writeText(code);
-          new Notice(tr('已复制配对码', 'Pairing code copied'));
+          notify('已复制配对码', 'Pairing code copied');
         }),
       )
       .addExtraButton((button) =>
@@ -4448,24 +4371,20 @@ class VideoSummarySettingTab extends PluginSettingTab {
         button.setButtonText(tr('打开目录', 'Open folder')).onClick(() => {
           const dir = (this.plugin.settings.cookiesDirPath || '').trim();
           if (!dir) {
-            new Notice(tr('请先填写 cookies 目录路径', 'Fill in the cookies folder first'));
+            notify('请先填写 cookies 目录路径', 'Fill in the cookies folder first');
             return;
           }
           try {
             if (!openPathInSystem(dir)) {
-              new Notice(
-                tr(
-                  '当前环境不支持打开系统目录（仅桌面端可用）',
-                  'Opening system folders is not available here (desktop only)',
-                ),
+              notify(
+                '当前环境不支持打开系统目录（仅桌面端可用）',
+                'Opening system folders is not available here (desktop only)',
               );
             }
           } catch (error) {
-            new Notice(
-              tr(
-                `打开目录失败: ${(error as Error).message}`,
-                `Could not open the folder: ${(error as Error).message}`,
-              ),
+            notify(
+              `打开目录失败: ${(error as Error).message}`,
+              `Could not open the folder: ${(error as Error).message}`,
             );
           }
         }),
@@ -4643,20 +4562,16 @@ class VideoSummarySettingTab extends PluginSettingTab {
           const res = await this.plugin.api.testConnection();
           const label = tr('兼容 n8n 的 webhook', 'n8n-compatible webhook');
           if (res.success) {
-            new Notice(
-              tr(
-                `${label} 连接成功（${res.durationMs}ms）`,
-                `${label} connected (${res.durationMs} ms)`,
-              ),
+            notify(
+              `${label} 连接成功（${res.durationMs}ms）`,
+              `${label} connected (${res.durationMs} ms)`,
               3000,
             );
           } else {
             const hint = res.hint ? tr(`\n建议: ${res.hint}`, `\nSuggestion: ${res.hint}`) : '';
-            new Notice(
-              tr(
-                `${label} 连接失败: ${res.error || '未知错误'}${hint}`,
-                `${label} connection failed: ${res.error || 'unknown error'}${hint}`,
-              ),
+            notify(
+              `${label} 连接失败: ${res.error || '未知错误'}${hint}`,
+              `${label} connection failed: ${res.error || 'unknown error'}${hint}`,
               8000,
             );
           }
@@ -4783,7 +4698,7 @@ class VideoSummarySettingTab extends PluginSettingTab {
         });
         deleteBtn.onclick = async () => {
           if (this.plugin.settings.webhookProfiles.length <= 1) {
-            new Notice(tr('至少需要保留一个 webhook', 'Keep at least one webhook'));
+            notify('至少需要保留一个 webhook', 'Keep at least one webhook');
             return;
           }
 
@@ -5092,11 +5007,9 @@ class VideoSummarySettingTab extends PluginSettingTab {
               await this.plugin.saveSettings();
             } catch {
               text.setValue(this.plugin.settings.outputFolder);
-              new Notice(
-                tr(
-                  '输出文件夹必须是库内的安全相对路径，不能包含 . 或 ..。',
-                  'The output folder must be a safe path inside the vault, without . or ..',
-                ),
+              notify(
+                '输出文件夹必须是库内的安全相对路径，不能包含 . 或 ..。',
+                'The output folder must be a safe path inside the vault, without . or ..',
                 6000,
               );
             }
@@ -5573,11 +5486,9 @@ class VideoSummarySettingTab extends PluginSettingTab {
           .onChange(async (value) => {
             const normalized = normalizeSuccessStatusValue(value);
             if (normalized !== value.trim()) {
-              new Notice(
-                tr(
-                  '成功状态不能用待处理、处理中、失败或排除的标记，已恢复为 success',
-                  'The success status cannot be a pending, processing, failed or excluded value; reset to success',
-                ),
+              notify(
+                '成功状态不能用待处理、处理中、失败或排除的标记，已恢复为 success',
+                'The success status cannot be a pending, processing, failed or excluded value; reset to success',
               );
             }
             this.plugin.settings.successStatusValue = normalized;
@@ -5719,11 +5630,9 @@ class VideoSummarySettingTab extends PluginSettingTab {
               await this.showCachePreviewModal(stats);
             } catch (error) {
               console.error('获取缓存统计失败:', error);
-              new Notice(
-                tr(
-                  `❌ 获取缓存统计失败: ${errorMessage(error)}`,
-                  `❌ Could not read cache statistics: ${errorMessage(error)}`,
-                ),
+              notify(
+                `❌ 获取缓存统计失败: ${errorMessage(error)}`,
+                `❌ Could not read cache statistics: ${errorMessage(error)}`,
                 5000,
               );
             }
@@ -5799,20 +5708,16 @@ class VideoSummarySettingTab extends PluginSettingTab {
       try {
         this.plugin.api.cleanupCache();
         const stats = this.plugin.api.getCacheStats();
-        new Notice(
-          tr(
-            `🧹 已清理过期缓存，当前缓存 ${stats.size} 项`,
-            `🧹 Removed expired entries; ${stats.size} left`,
-          ),
+        notify(
+          `🧹 已清理过期缓存，当前缓存 ${stats.size} 项`,
+          `🧹 Removed expired entries; ${stats.size} left`,
           3000,
         );
       } catch (error) {
         console.error('清理过期缓存失败:', error);
-        new Notice(
-          tr(
-            `❌ 清理过期缓存失败: ${errorMessage(error)}`,
-            `❌ Could not remove expired entries: ${errorMessage(error)}`,
-          ),
+        notify(
+          `❌ 清理过期缓存失败: ${errorMessage(error)}`,
+          `❌ Could not remove expired entries: ${errorMessage(error)}`,
           5000,
         );
       }
@@ -5846,14 +5751,12 @@ class VideoSummarySettingTab extends PluginSettingTab {
               tr(`还有 ${left} 条的文件删不掉`, `${left} entries could not be deleted`),
             );
           }
-          new Notice(tr('🗑️ 已清空所有缓存', '🗑️ Cache cleared'), 3000);
+          notify('🗑️ 已清空所有缓存', '🗑️ Cache cleared', 3000);
         } catch (error) {
           console.error('清空缓存失败:', error);
-          new Notice(
-            tr(
-              `❌ 清空缓存失败: ${errorMessage(error)}`,
-              `❌ Could not clear the cache: ${errorMessage(error)}`,
-            ),
+          notify(
+            `❌ 清空缓存失败: ${errorMessage(error)}`,
+            `❌ Could not clear the cache: ${errorMessage(error)}`,
             5000,
           );
         }
@@ -5911,8 +5814,9 @@ class VideoSummarySettingTab extends PluginSettingTab {
         await renderModalContent(contentEl, newStats);
       } catch (error) {
         console.error('❌ 刷新模态框内容失败:', error);
-        new Notice(
-          tr(`❌ 刷新失败: ${errorMessage(error)}`, `❌ Could not refresh: ${errorMessage(error)}`),
+        notify(
+          `❌ 刷新失败: ${errorMessage(error)}`,
+          `❌ Could not refresh: ${errorMessage(error)}`,
           5000,
         );
       }
@@ -6061,16 +5965,11 @@ class VideoSummarySettingTab extends PluginSettingTab {
               );
             }
             itemEl.remove();
-            new Notice(
-              tr(`✅ 已删除缓存项: ${item.url}`, `✅ Removed cache entry: ${item.url}`),
-              3000,
-            );
+            notify(`✅ 已删除缓存项: ${item.url}`, `✅ Removed cache entry: ${item.url}`, 3000);
           } catch (error) {
-            new Notice(
-              tr(
-                `❌ 删除失败: ${errorMessage(error)}`,
-                `❌ Could not delete: ${errorMessage(error)}`,
-              ),
+            notify(
+              `❌ 删除失败: ${errorMessage(error)}`,
+              `❌ Could not delete: ${errorMessage(error)}`,
               5000,
             );
           }

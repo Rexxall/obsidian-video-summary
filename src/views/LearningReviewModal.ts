@@ -19,6 +19,7 @@ import { safeExternalHttpUrl } from '../utils/SafeExternalUrl';
 import { fire } from '../utils/fire';
 import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
+import { notify } from '../utils/notify';
 import { answersMatch, questionGrading } from './learningGrading';
 
 export { answersMatch } from './learningGrading';
@@ -282,7 +283,7 @@ export class LearningReviewModal extends Modal {
     submit.addEventListener('click', () => {
       const answer = this.selectedAnswer.trim();
       if (!answer) {
-        new Notice(tr('请先选择或填写答案', 'Pick or write an answer first'));
+        notify('请先选择或填写答案', 'Pick or write an answer first');
         return;
       }
       void this.record(item, answer, answersMatch(answer, item.answer));
@@ -508,11 +509,9 @@ export class LearningReviewModal extends Modal {
       window.open(externalUrl, '_blank', 'noopener,noreferrer');
       return;
     }
-    new Notice(
-      tr(
-        '证据有时间点，但当前入口没有播放器定位回调',
-        'The evidence has a timestamp, but this view cannot move the player',
-      ),
+    notify(
+      '证据有时间点，但当前入口没有播放器定位回调',
+      'The evidence has a timestamp, but this view cannot move the player',
     );
   }
 }

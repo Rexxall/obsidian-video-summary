@@ -1,4 +1,4 @@
-import { App, Modal, Notice, TFile, TFolder, normalizePath, setIcon } from 'obsidian';
+import { App, Modal, TFile, TFolder, normalizePath, setIcon } from 'obsidian';
 import type VideoSummaryPlugin from '../main';
 import type { VideoKnowledgeArtifact } from '../types';
 import { buildClaimLabReport, stableTextHash, upsertClaimLabMarkdown } from '../core/ClaimLab';
@@ -15,6 +15,7 @@ import { safeExternalHttpUrl, safeManagedVaultImagePath } from '../utils/SafeExt
 
 import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
+import { notify } from '../utils/notify';
 import { contentTypeLabel } from '../utils/labels';
 import { noteMenuEntries } from '../core/NoteMenuLabels';
 import { isCopyArtifactId } from '../core/RecordOwnership';
@@ -528,7 +529,7 @@ export class KnowledgeLabModal extends Modal {
     const status = actions.createSpan();
     generate.onclick = async () => {
       if (selected.size < 2) {
-        new Notice(tr('请至少选择两个持久化工件', 'Pick at least two saved artifacts'));
+        notify('请至少选择两个持久化工件', 'Pick at least two saved artifacts');
         return;
       }
       generate.disabled = true;
