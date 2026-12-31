@@ -31,16 +31,13 @@ import {
   buildContentRoutingPromptContract,
   CONTENT_ROUTER_CONTRACT_VERSION,
 } from '../core/ContentRouter';
-import {
-  buildArtifactFingerprint,
-  type ArtifactFingerprint,
-  type VisualFingerprintMode,
-} from '../core/ArtifactFingerprint';
+import { buildArtifactFingerprint, type ArtifactFingerprint } from '../core/ArtifactFingerprint';
 
 import { errorMessage } from '../utils/errors';
-import { asRecord, asText, isRecord, type JsonRecord } from '../utils/json';
+import { asArray, asRecord, asText, isRecord, type JsonRecord } from '../utils/json';
 import { tr } from '../utils/i18n';
 import {
+  type BackendRefusal,
   BackendRefusalError,
   connectionRefusalMessage,
   readRefusal,
@@ -92,13 +89,80 @@ export function missingContent(result: ProcessingResult, mode: ProcessingMode): 
   return null;
 }
 
-/** A step that failed beside a usable result. Only the video-details step qualifies (`isDetailsFailure`). */
-interface SideFailure {
-  error: string;
+interface WebhookReply {
+  status: number;
+  /** 2xx. */
+  ok: boolean;
+  text: string;
 }
 
+interface BatchOutcome {
+  success: boolean;
+  result?: ProcessingResult;
+  error?: string;
+  noteName: string;
+}
+
+/** Where a reply may carry a video detail, the first name that holds text winning. */
+const DETAIL_FIELDS = [
+  ['video_title', ['video_title', 'title', 'name']],
+  ['video_author', ['video_author', 'author', 'channel', 'creator', 'uploader', 'up']],
+  ['video_duration', ['video_duration', 'duration']],
+  ['video_cover', ['video_cover', 'cover', 'thumbnail', 'thumbnail_url', 'thumbnailUrl']],
+] as const;
+
+const RICH_FIELDS = [
+  'video_segments',
+  'evidence_claims',
+  'visual_evidence',
+  'attention',
+  'learning',
+  'artifact',
+];
+
+/** Any of these in a wrapped object (`{ data: … }`) says it is the result. */
+const RESULT_FIELDS = [
+  ...RICH_FIELDS,
+  ...DETAIL_FIELDS.map(([field]) => field),
+  'summary',
+  'note',
+  'video_transcript',
+  'content_type',
+  'content_routing',
+  'cover',
+  'thumbnail',
+  'metadata',
+  'info',
+];
+
+const isNil = (value: unknown): boolean => value === undefined || value === null;
 const filled = (value: unknown): boolean => typeof value === 'string' && value.trim() !== '';
-const blank = (value: unknown): boolean => value === undefined || value === null || value === '';
+const blank = (value: unknown): boolean => isNil(value) || value === '';
+
+function readString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function unlessEmpty<T>(list: T[] | undefined): T[] | undefined {
+  return list?.length ? list : undefined;
+}
+
+function readStringArray(value: unknown): string[] | undefined {
+  return unlessEmpty(asArray(value).flatMap((item) => readString(item) ?? []));
+}
+
+function tryParseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** What the backend said in an error built by missingContent. */
+function backendWords(message: string): string {
+  return message.slice(BACKEND_ERROR.length).replace(/^[:：]\s*/, '');
+}
 
 /**
  * The one error item known to come from the video-details step and nothing else: Code: Parse
@@ -110,29 +174,24 @@ const blank = (value: unknown): boolean => value === undefined || value === null
  * a side step, so it still fails the request.
  */
 const DETAILS_FAILURE = '无法读取视频元数据';
-const DETAILS_FAILURE_KEYS = new Set([
-  'error',
-  'link',
-  'video_author',
-  'video_title',
-  'video_duration',
-]);
 function isDetailsFailure(item: JsonRecord): boolean {
   if (item.error !== DETAILS_FAILURE || typeof item.link !== 'string') return false;
   return Object.entries(item).every(
     ([key, value]) =>
-      DETAILS_FAILURE_KEYS.has(key) && (key === 'error' || key === 'link' || blank(value)),
+      key === 'error' ||
+      key === 'link' ||
+      (['video_author', 'video_title', 'video_duration'].includes(key) && blank(value)),
   );
+}
+
+function hasTranscript(item: JsonRecord): boolean {
+  const segments = item.video_segments;
+  return filled(item.video_transcript) || (Array.isArray(segments) && segments.length > 0);
 }
 
 /** Whether an object holds any of the content a job is for. */
 function carriesContent(item: JsonRecord): boolean {
-  return (
-    filled(item.summary) ||
-    filled(item.note) ||
-    filled(item.video_transcript) ||
-    (Array.isArray(item.video_segments) && item.video_segments.length > 0)
-  );
+  return filled(item.summary) || filled(item.note) || hasTranscript(item);
 }
 
 /**
@@ -142,17 +201,10 @@ function carriesContent(item: JsonRecord): boolean {
  * count, and info-only jobs never count.
  */
 function producesFor(mode: ProcessingMode, item: JsonRecord): boolean {
-  if (mode === 'summary') {
-    if (filled(item.summary) && ERROR_SUMMARY.test(String(item.summary))) return false;
-    return filled(item.note) || filled(item.summary);
-  }
-  if (mode === 'transcript-only') {
-    return (
-      filled(item.video_transcript) ||
-      (Array.isArray(item.video_segments) && item.video_segments.length > 0)
-    );
-  }
-  return false;
+  if (mode === 'transcript-only') return hasTranscript(item);
+  if (mode !== 'summary') return false;
+  if (filled(item.summary) && ERROR_SUMMARY.test(String(item.summary))) return false;
+  return filled(item.note) || filled(item.summary);
 }
 
 /** The Keychain does not sync: a secret entered on one device has to be entered on the next. */
@@ -166,8 +218,8 @@ function secretMissingText(): string {
 
 export class VideoSummaryAPI {
   private webhookUrl: string;
-  private timeout: number;
-  private debugMode: boolean = false;
+  private timeout = 30 * 60 * 1000;
+  private debugMode = false;
   private aiModel: string = BACKEND_DEFAULT_MODEL_LABEL;
   private webhookAuth: WebhookAuthConfig = {
     headerName: DEFAULT_WEBHOOK_AUTH_HEADER,
@@ -175,7 +227,7 @@ export class VideoSummaryAPI {
   };
   private cacheManager: CacheManager;
   private payloadKeys: PayloadKeys;
-  private expandShortLinksEnabled: boolean = false;
+  private expandShortLinksEnabled = false;
   private analysisDefaults: {
     processingDepth: ProcessingDepth;
     contentType: RequestedContentType;
@@ -191,28 +243,23 @@ export class VideoSummaryAPI {
     generateLearning: false,
     noteStyle: '',
   };
-
-  setAiModel(model: string) {
-    this.aiModel = model;
-  }
   private webhookHistory: WebhookHistoryEntry[] = [];
   private webhookHistoryLimit = 50;
   private historyListener?: (history: WebhookHistoryEntry[]) => void;
   /** Shows a message that does not stop the job (the plugin passes Obsidian's Notice). */
   private noticeListener?: (message: string) => void;
   private controllers: Map<string, AbortController> = new Map();
+
   constructor(
     webhookUrl: string,
     vault: Vault,
     pluginDataPath?: string,
     payloadKeys?: PayloadKeys,
     webhookAuth?: Partial<WebhookAuthConfig>,
-    timeoutMinutes: number = 30,
+    timeoutMinutes?: number,
   ) {
     this.webhookUrl = webhookUrl;
-    const normalizedTimeoutMinutes =
-      Number.isFinite(timeoutMinutes) && timeoutMinutes > 0 ? timeoutMinutes : 30;
-    this.timeout = normalizedTimeoutMinutes * 60 * 1000;
+    this.timeout = this.resolveTimeoutMs(timeoutMinutes);
     this.setWebhookAuth(webhookAuth);
     this.cacheManager = new CacheManager(vault, pluginDataPath);
     this.payloadKeys = payloadKeys || {
@@ -224,6 +271,10 @@ export class VideoSummaryAPI {
       provided_transcript: 'provided_transcript',
       local_file: 'local_file',
     };
+  }
+
+  setAiModel(model: string) {
+    this.aiModel = model;
   }
 
   setPayloadKeys(keys: PayloadKeys) {
@@ -239,26 +290,17 @@ export class VideoSummaryAPI {
   }
 
   private buildN8nHeaders(): Record<string, string> {
-    return VideoSummaryAPI.buildN8nHeaders(this.webhookAuth);
-  }
-
-  private static buildN8nHeaders(auth?: Partial<WebhookAuthConfig>): Record<string, string> {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    const secret = typeof auth?.secret === 'string' ? auth.secret : '';
-    if (!secret && auth?.missing) throw new Error(secretMissingText());
+    const { headerName, secret, missing } = this.webhookAuth;
+    if (!secret && missing) throw new Error(secretMissingText());
+    const headers = { 'Content-Type': 'application/json' };
     if (!secret) return headers;
-
-    const headerName = auth?.headerName?.trim() || DEFAULT_WEBHOOK_AUTH_HEADER;
     if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(headerName)) {
       throw new Error('Webhook 鉴权 Header 名称无效。');
     }
     if (/[\0\r\n]/.test(secret)) {
       throw new Error('Webhook 鉴权 Secret 不能包含换行符或空字符。');
     }
-    headers[headerName] = secret;
-    return headers;
+    return { ...headers, [headerName]: secret };
   }
 
   private redactWebhookSecret(value: string): string {
@@ -284,29 +326,20 @@ export class VideoSummaryAPI {
       return input;
     }
     try {
-      const expanded = await UrlResolver.expandShortUrl(input.url);
-      if (expanded && expanded !== input.url) {
-        return { ...input, url: expanded };
-      }
+      const url = await UrlResolver.expandShortUrl(input.url);
+      if (url) return { ...input, url };
     } catch {
-      if (this.debugMode) {
-        console.warn('[VideoSummaryAPI] 短链展开失败，使用原链接');
-      }
+      if (this.debugMode) console.warn('[VideoSummaryAPI] 短链展开失败，使用原链接');
     }
     return input;
   }
 
-  /**
-   * 设置调试模式
-   */
   setDebug(debug: boolean) {
     this.debugMode = debug;
   }
 
-  /**
-   * 处理单个视频
-   */
-  async processVideo(
+  /** 处理单个视频；同名任务仅允许一个并行请求，后来的会中止前一个 */
+  processVideo(
     noteName: string,
     input: VideoInput,
     mode: ProcessingMode,
@@ -315,9 +348,36 @@ export class VideoSummaryAPI {
     onProgress?: ProcessProgressReporter,
     timeoutMinutes?: number,
   ): Promise<ProcessingResult> {
-    input = this.withAnalysisDefaults(this.forMode(input, mode));
+    const job = { noteName, input, mode, language, useCache, onProgress, timeoutMinutes };
+    return this.request({ ...job, cancellable: true });
+  }
+
+  /** 简单处理视频（不更新笔记，也不按笔记名取消） */
+  processVideoSimple(
+    input: VideoInput,
+    mode: ProcessingMode,
+    language: SupportedLanguage = 'zh',
+    useCache: boolean = true,
+    timeoutMinutes?: number,
+  ): Promise<ProcessingResult> {
+    return this.request({ noteName: 'temp', input, mode, language, useCache, timeoutMinutes });
+  }
+
+  private async request(job: {
+    noteName: string;
+    input: VideoInput;
+    mode: ProcessingMode;
+    language: SupportedLanguage;
+    useCache: boolean;
+    timeoutMinutes?: number;
+    onProgress?: ProcessProgressReporter;
+    cancellable?: boolean;
+  }): Promise<ProcessingResult> {
+    const { noteName, mode, language, useCache } = job;
     // 短链先展开再处理（缓存 key 也用展开后的链接）
-    input = await this.resolveInputUrl(input);
+    const input = await this.resolveInputUrl(
+      this.withAnalysisDefaults(this.forMode(job.input, mode)),
+    );
     const cacheFingerprint = this.buildCacheFingerprint(input, mode, language);
 
     // 富结果只按完整指纹读取，不回退到无法验证 provenance 的旧 URL key。
@@ -328,7 +388,7 @@ export class VideoSummaryAPI {
         if (this.debugMode) {
           console.debug(`[VideoSummaryAPI] 使用指纹缓存: ${cacheFingerprint.key}`);
         }
-        onProgress?.({
+        job.onProgress?.({
           stageLabel: tr('命中缓存', 'From cache'),
           progress: 1,
           message: tr('命中缓存，未请求后端', 'From cache; the backend was not called'),
@@ -337,19 +397,15 @@ export class VideoSummaryAPI {
       }
     }
 
-    // 构建请求负载
     const payload = this.buildPayload(noteName, input, mode, language);
-    const requestTimeoutMs = this.resolveTimeoutMs(timeoutMinutes);
-
-    // 创建并注册中止控制器（同名任务仅允许一个并行请求）
+    const requestTimeoutMs = this.resolveTimeoutMs(job.timeoutMinutes);
     const controller = new AbortController();
-    const existingController = this.controllers.get(noteName);
-    if (existingController) {
-      existingController.abort();
+    if (job.cancellable) {
+      this.controllers.get(noteName)?.abort();
+      this.controllers.set(noteName, controller);
     }
-    this.controllers.set(noteName, controller);
 
-    // n8n 路径以前建了 AbortController 却从不超时，挂起请求会永久卡住；这里挂上真正的超时
+    // 没有这个超时，挂起的请求会永久卡住
     let timedOut = false;
     const timeoutId = window.setTimeout(() => {
       timedOut = true;
@@ -357,39 +413,24 @@ export class VideoSummaryAPI {
     }, requestTimeoutMs);
 
     try {
-      const response = await VideoSummaryAPI.webhookRequest(
-        this.webhookUrl,
-        this.buildN8nHeaders(),
-        JSON.stringify(payload),
-        requestTimeoutMs + 1000,
-        controller.signal,
-      );
+      const response = await this.post(payload, requestTimeoutMs + 1000, controller.signal);
+      if (!response.ok) throw this.httpFailure(response);
 
-      if (!response.ok) {
-        throw await this.httpFailure(response);
-      }
-
-      const data = await this.readJsonResponse(response);
+      const data = this.readJsonReply(response.text);
       const reply = this.parseSummaryReply(data, input, mode);
       const result = this.withCacheFingerprint(reply.result, cacheFingerprint);
       // Title and author alone are not a result: fail the job so it can be retried, and cache nothing.
       const missing = missingContent(result, mode);
       if (missing) throw new Error(missing);
-      if (reply.sideFailure) {
-        await this.reportSideFailure(mode, cacheFingerprint);
-      }
+      if (reply.detailsFailed) await this.reportDetailsFailure(mode, cacheFingerprint);
 
-      this.recordWebhookResult(result, input, mode, language);
+      this.recordWebhookResult({ result, input, mode, language });
 
       // 将结果存入缓存；有一步失败的结果不缓存，下次再处理时后端还能补上
-      if (useCache && !reply.sideFailure) {
-        await this.cacheManager.setByFingerprint(
-          cacheFingerprint,
-          result,
-          this.cacheSourceLabel(input),
-        );
+      if (useCache && !reply.detailsFailed) {
+        const label = this.cacheSourceLabel(input);
+        await this.cacheManager.setByFingerprint(cacheFingerprint, result, label);
       }
-
       return result;
     } catch (error) {
       if ((error as Error).name === 'AbortError') {
@@ -404,100 +445,7 @@ export class VideoSummaryAPI {
       throw new Error(this.formatUserFacingError(error));
     } finally {
       window.clearTimeout(timeoutId);
-      const activeController = this.controllers.get(noteName);
-      if (activeController === controller) {
-        this.controllers.delete(noteName);
-      }
-    }
-  }
-
-  /**
-   * 简单处理视频（不更新笔记）
-   */
-  async processVideoSimple(
-    input: VideoInput,
-    mode: ProcessingMode,
-    language: SupportedLanguage = 'zh',
-    useCache: boolean = true,
-    timeoutMinutes?: number,
-  ): Promise<ProcessingResult> {
-    input = this.withAnalysisDefaults(this.forMode(input, mode));
-    // 短链先展开再处理（缓存 key 也用展开后的链接）
-    input = await this.resolveInputUrl(input);
-    const cacheFingerprint = this.buildCacheFingerprint(input, mode, language);
-
-    if (useCache) {
-      const cachedResult = await this.cacheManager.getByFingerprint(cacheFingerprint);
-      // An earlier version cached replies that had no summary; never serve those again.
-      if (cachedResult && !missingContent(cachedResult, mode)) {
-        if (this.debugMode) {
-          console.debug(`[VideoSummaryAPI] 使用指纹缓存: ${cacheFingerprint.key}`);
-        }
-        return cachedResult;
-      }
-    }
-
-    // 构建请求负载
-    const payload = this.buildPayload('temp', input, mode, language);
-    const requestTimeoutMs = this.resolveTimeoutMs(timeoutMinutes);
-
-    // 此方法的 n8n 路径以前完全没有超时控制，挂起会永久阻塞；补上 AbortController + 超时
-    const controller = new AbortController();
-    let timedOut = false;
-    const timeoutId = window.setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, requestTimeoutMs);
-
-    try {
-      // 发送请求
-      const response = await VideoSummaryAPI.webhookRequest(
-        this.webhookUrl,
-        this.buildN8nHeaders(),
-        JSON.stringify(payload),
-        requestTimeoutMs + 1000,
-        controller.signal,
-      );
-
-      if (!response.ok) {
-        throw await this.httpFailure(response);
-      }
-
-      const data = await this.readJsonResponse(response);
-      const reply = this.parseSummaryReply(data, input, mode);
-      const result = this.withCacheFingerprint(reply.result, cacheFingerprint);
-      // Title and author alone are not a result: fail the job so it can be retried, and cache nothing.
-      const missing = missingContent(result, mode);
-      if (missing) throw new Error(missing);
-      if (reply.sideFailure) {
-        await this.reportSideFailure(mode, cacheFingerprint);
-      }
-
-      this.recordWebhookResult(result, input, mode, language);
-
-      // 将结果存入缓存；有一步失败的结果不缓存，下次再处理时后端还能补上
-      if (useCache && !reply.sideFailure) {
-        await this.cacheManager.setByFingerprint(
-          cacheFingerprint,
-          result,
-          this.cacheSourceLabel(input),
-        );
-      }
-
-      return result;
-    } catch (error) {
-      if ((error as Error).name === 'AbortError') {
-        throw new Error(
-          timedOut
-            ? `请求超时（超过 ${Math.round(requestTimeoutMs / 60000)} 分钟未响应）`
-            : '请求被取消',
-        );
-      }
-      // A refusal keeps its type so retry logic can tell it apart from a passing problem.
-      if (error instanceof BackendRefusalError) throw error;
-      throw new Error(this.formatUserFacingError(error));
-    } finally {
-      window.clearTimeout(timeoutId);
+      if (this.controllers.get(noteName) === controller) this.controllers.delete(noteName);
     }
   }
 
@@ -506,7 +454,7 @@ export class VideoSummaryAPI {
   }
 
   normalizeWebhookPayload(data: unknown): ProcessingResult {
-    return this.parseSummaryResponse(data);
+    return this.parseMergedReply(data, {});
   }
 
   setWebhookHistory(history: WebhookHistoryEntry[]) {
@@ -526,7 +474,7 @@ export class VideoSummaryAPI {
    * drop any older cached result for the same request, which would otherwise be served next time
    * instead of asking the backend again. Nothing here sends a request.
    */
-  private async reportSideFailure(mode: ProcessingMode, fingerprint: ArtifactFingerprint) {
+  private async reportDetailsFailure(mode: ProcessingMode, fingerprint: ArtifactFingerprint) {
     const message =
       mode === 'transcript-only'
         ? tr(
@@ -549,7 +497,7 @@ export class VideoSummaryAPI {
 
   /** Final pass over a message built from backend values: the webhook secret, in any case, goes. */
   private redactForUser(value: string): string {
-    const secret = this.webhookAuth.secret;
+    const { secret } = this.webhookAuth;
     if (!secret) return value;
     const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return this.redactWebhookSecret(value).replace(new RegExp(escaped, 'gi'), '[REDACTED]');
@@ -557,102 +505,66 @@ export class VideoSummaryAPI {
 
   // 取消指定笔记的请求。
   async cancelByNoteName(noteName: string): Promise<void> {
-    const controller = this.controllers.get(noteName);
-    if (!controller) return;
-
-    controller.abort();
+    this.controllers.get(noteName)?.abort();
     this.controllers.delete(noteName);
   }
 
-  // 缓存管理方法
-  /**
-   * 获取缓存统计信息
-   */
   getCacheStats() {
     return this.cacheManager.getStats();
   }
 
-  /**
-   * 清空缓存；返回没能删掉的条数
-   */
-  async clearCache(): Promise<number> {
-    return await this.cacheManager.clear();
+  /** 清空缓存；返回没能删掉的条数 */
+  clearCache(): Promise<number> {
+    return this.cacheManager.clear();
   }
 
-  /**
-   * 清理过期缓存
-   */
   cleanupCache() {
     void this.cacheManager.cleanup();
   }
 
-  /**
-   * 设置缓存配置
-   */
   setCacheConfig(maxSize: number, expiryDays: number) {
     this.cacheManager.setConfig(maxSize, expiryDays);
   }
 
-  /**
-   * 启用或禁用缓存
-   */
+  /** 禁用时连同现有缓存一起清空 */
   setCacheEnabled(enabled: boolean) {
     this.cacheManager.setEnabled(enabled);
-    // 如果禁用缓存，清空现有缓存
-    if (!enabled) {
-      this.cacheManager
-        .clear()
-        .catch((error) => console.error('[VideoSummaryAPI] 清空缓存失败:', error));
-    }
+    if (enabled) return;
+    this.cacheManager
+      .clear()
+      .catch((error) => console.error('[VideoSummaryAPI] 清空缓存失败:', error));
   }
 
-  /**
-   * 获取所有缓存项（用于预览）
-   */
-  async getAllCacheItems() {
-    return await this.cacheManager.getAllItems();
+  /** 所有缓存项（用于预览） */
+  getAllCacheItems() {
+    return this.cacheManager.getAllItems();
   }
 
-  /**
-   * 删除单个缓存项
-   */
-  async removeCacheItem(key: string): Promise<boolean> {
-    return await this.cacheManager.removeItem(key);
+  removeCacheItem(key: string): Promise<boolean> {
+    return this.cacheManager.removeItem(key);
   }
 
   private buildPayload(
-    noteName: string,
+    name: string,
     input: VideoInput,
     mode: ProcessingMode,
     language: SupportedLanguage,
   ) {
     const keys = this.payloadKeys;
-    const metadata: JsonRecord = {};
-    metadata[keys.mode] = mode;
-    metadata[keys.language] = language;
-    metadata[keys.ai] = this.aiModel;
-
-    if (mode === 'info-only') {
-      metadata[keys.info_only] = true;
-    }
-
-    // 添加输入数据
-    if (input.url && !input.skipSourceFetch) {
-      metadata[keys.link] = input.url;
-    }
-    if (input.transcript) {
-      metadata[keys.provided_transcript] = input.transcript;
-    }
-    if (input.localFile && !input.skipSourceFetch) {
-      metadata[keys.local_file] = input.localFile;
-    }
-    this.addAnalysisMetadata(metadata, input, language);
-
-    return {
-      name: noteName,
-      metadata,
-      content: '', // 正文内容
+    const metadata: JsonRecord = {
+      [keys.mode]: mode,
+      [keys.language]: language,
+      [keys.ai]: this.aiModel,
     };
+    if (mode === 'info-only') metadata[keys.info_only] = true;
+    if (input.url && !input.skipSourceFetch) metadata[keys.link] = input.url;
+    if (input.transcript) metadata[keys.provided_transcript] = input.transcript;
+    if (input.localFile && !input.skipSourceFetch) metadata[keys.local_file] = input.localFile;
+    // The key names are the user's: a field left out must not blank one that was renamed to it.
+    for (const [key, value] of Object.entries(this.analysisMetadata(input, language))) {
+      if (value !== undefined) metadata[key] = value;
+    }
+    return { name, metadata, content: '' };
   }
 
   /**
@@ -664,28 +576,25 @@ export class VideoSummaryAPI {
     return { ...input, transcript: undefined };
   }
 
-  private withAnalysisDefaults(input: VideoInput): VideoInput {
-    const requestedDepth = input.processingDepth || this.analysisDefaults.processingDepth;
+  private withAnalysisDefaults(input: VideoInput) {
+    const defaults = this.analysisDefaults;
+    const depth = input.processingDepth || defaults.processingDepth;
     return {
       ...input,
-      processingDepth: requestedDepth === 'deep-visual' ? 'evidence' : requestedDepth,
-      contentType: input.contentType || this.analysisDefaults.contentType,
-      autoRoute: input.autoRoute ?? this.analysisDefaults.autoRoute,
-      attentionAssessment: input.attentionAssessment ?? this.analysisDefaults.attentionAssessment,
-      generateLearning: input.generateLearning ?? this.analysisDefaults.generateLearning,
+      processingDepth: depth === 'deep-visual' ? ('evidence' as const) : depth,
+      contentType: input.contentType || defaults.contentType,
+      autoRoute: input.autoRoute ?? defaults.autoRoute,
+      attentionAssessment: input.attentionAssessment ?? defaults.attentionAssessment,
+      generateLearning: input.generateLearning ?? defaults.generateLearning,
     };
   }
 
   private buildCacheFingerprint(
-    input: VideoInput,
+    given: VideoInput,
     mode: ProcessingMode,
     language: SupportedLanguage,
   ): ArtifactFingerprint {
-    const processingDepth = input.processingDepth || this.analysisDefaults.processingDepth;
-    let visual: VisualFingerprintMode = 'keyframes';
-    if (processingDepth === 'quick') visual = 'off';
-    if (processingDepth === 'deep-visual') visual = 'deep';
-
+    const input = this.withAnalysisDefaults(given);
     return buildArtifactFingerprint({
       input,
       mode,
@@ -693,12 +602,12 @@ export class VideoSummaryAPI {
       model: this.aiModel,
       backend: 'n8n',
       schemaVersion: CACHE_ARTIFACT_SCHEMA_VERSION,
-      processingDepth,
-      requestedContentType: input.contentType || this.analysisDefaults.contentType,
-      autoRoute: input.autoRoute ?? this.analysisDefaults.autoRoute,
-      visual,
-      attention: input.attentionAssessment ?? this.analysisDefaults.attentionAssessment,
-      learning: input.generateLearning ?? this.analysisDefaults.generateLearning,
+      processingDepth: input.processingDepth,
+      requestedContentType: input.contentType,
+      autoRoute: input.autoRoute,
+      visual: input.processingDepth === 'quick' ? 'off' : 'keyframes',
+      attention: input.attentionAssessment,
+      learning: input.generateLearning,
       promptVersion: promptVersionFor(this.analysisDefaults.noteStyle),
     });
   }
@@ -736,97 +645,67 @@ export class VideoSummaryAPI {
     );
   }
 
-  private addAnalysisMetadata(
-    metadata: JsonRecord,
-    input: VideoInput,
-    language: SupportedLanguage,
-  ) {
-    const contentType = input.contentType || this.analysisDefaults.contentType;
-    const autoRoute = input.autoRoute ?? this.analysisDefaults.autoRoute;
+  private analysisMetadata(given: VideoInput, language: SupportedLanguage): JsonRecord {
+    const input = this.withAnalysisDefaults(given);
+    const { noteStyle } = this.analysisDefaults;
+    const { contentType, autoRoute, processingDepth } = input;
     const contract = buildContentRoutingPromptContract(contentType, autoRoute);
-    metadata.artifact_schema_version = CACHE_ARTIFACT_SCHEMA_VERSION;
-    metadata.prompt_version = promptVersionFor(this.analysisDefaults.noteStyle);
-    if (this.analysisDefaults.noteStyle.trim()) {
+    const link = input.url || input.sourceUrl;
+    return {
+      artifact_schema_version: CACHE_ARTIFACT_SCHEMA_VERSION,
+      prompt_version: promptVersionFor(noteStyle),
       // The backend learns the channel and duration only later; what is known is filled in.
-      metadata.note_style = fillNoteStyle(this.analysisDefaults.noteStyle, {
-        date: stampDate(),
-        videoId: youTubeVideoId(input.url || input.sourceUrl) || '',
-        language,
-      });
-    }
-    const images = noteImagesFor(input.url || input.sourceUrl);
-    if (images.length) metadata.note_images = images;
-    if (input.screenNotes?.length) metadata.screen_notes = input.screenNotes;
-    metadata.processing_depth = input.processingDepth || this.analysisDefaults.processingDepth;
-    metadata.content_type = contentType;
-    metadata.auto_route = autoRoute;
-    metadata.content_router_contract = contract;
-    metadata.prompt_profile =
-      contentType === 'auto' ? CONTENT_ROUTER_CONTRACT_VERSION : contract.profiles[0]?.id;
-    metadata.attention_assessment =
-      input.attentionAssessment ?? this.analysisDefaults.attentionAssessment;
-    metadata.generate_learning = input.generateLearning ?? this.analysisDefaults.generateLearning;
-    if (input.skipSourceFetch) {
-      metadata.skip_source_fetch = true;
-      if (input.sourceUrl) metadata.source_url_for_citation = input.sourceUrl;
-      if (input.persistedSegments?.length) {
-        metadata.persisted_video_segments = input.persistedSegments;
-      }
-      if (input.persistedEvidenceClaims?.length) {
-        metadata.persisted_evidence_claims = input.persistedEvidenceClaims;
-      }
-      if (input.persistedVisualEvidence?.length) {
-        metadata.persisted_visual_evidence = input.persistedVisualEvidence;
-      }
-      if (input.persistedRun) metadata.persisted_run = input.persistedRun;
-    }
-    if (input.artifactId) metadata.artifact_id = input.artifactId;
-    if (input.highlightedSegmentIds?.length) {
-      metadata.highlighted_segment_ids = Array.from(new Set(input.highlightedSegmentIds));
-    }
-    metadata.requested_capabilities = [
-      'artifact-v3',
-      'timestamped-segments',
-      'evidence-claims',
-      ...(metadata.processing_depth === 'quick' ? [] : ['visual-evidence']),
-      ...(metadata.attention_assessment ? ['attention-assessment'] : []),
-      ...(metadata.generate_learning ? ['learning-package'] : []),
-    ];
-  }
-
-  private recordWebhookResult(
-    result: ProcessingResult,
-    input: VideoInput,
-    mode: ProcessingMode,
-    language: SupportedLanguage,
-  ) {
-    const entry = {
-      result,
-      input,
-      mode,
-      language,
-      timestamp: Date.now(),
+      note_style: noteStyle.trim()
+        ? fillNoteStyle(noteStyle, {
+            date: stampDate(),
+            videoId: youTubeVideoId(link) || '',
+            language,
+          })
+        : undefined,
+      note_images: unlessEmpty(noteImagesFor(link)),
+      screen_notes: unlessEmpty(input.screenNotes),
+      processing_depth: processingDepth,
+      content_type: contentType,
+      auto_route: autoRoute,
+      content_router_contract: contract,
+      prompt_profile:
+        contentType === 'auto' ? CONTENT_ROUTER_CONTRACT_VERSION : contract.profiles[0]?.id,
+      attention_assessment: input.attentionAssessment,
+      generate_learning: input.generateLearning,
+      ...(input.skipSourceFetch
+        ? {
+            skip_source_fetch: true,
+            source_url_for_citation: input.sourceUrl || undefined,
+            persisted_video_segments: unlessEmpty(input.persistedSegments),
+            persisted_evidence_claims: unlessEmpty(input.persistedEvidenceClaims),
+            persisted_visual_evidence: unlessEmpty(input.persistedVisualEvidence),
+            persisted_run: input.persistedRun,
+          }
+        : {}),
+      artifact_id: input.artifactId || undefined,
+      highlighted_segment_ids: unlessEmpty([...new Set(input.highlightedSegmentIds)]),
+      requested_capabilities: [
+        'artifact-v3',
+        'timestamped-segments',
+        'evidence-claims',
+        ...(processingDepth === 'quick' ? [] : ['visual-evidence']),
+        ...(input.attentionAssessment ? ['attention-assessment'] : []),
+        ...(input.generateLearning ? ['learning-package'] : []),
+      ],
     };
-    this.webhookHistory.unshift(entry);
-    if (this.webhookHistory.length > this.webhookHistoryLimit) {
-      this.webhookHistory = this.webhookHistory.slice(0, this.webhookHistoryLimit);
-    }
-    if (this.historyListener) {
-      this.historyListener(this.webhookHistory.map((item) => ({ ...item })));
-    }
   }
 
-  private truncateError(value: string, max: number): string {
-    if (!value || value.length <= max) return value || '';
-    return `${value.slice(0, max)}...`;
+  private recordWebhookResult(entry: Omit<WebhookHistoryEntry, 'timestamp'>) {
+    this.webhookHistory = [{ ...entry, timestamp: Date.now() }, ...this.webhookHistory].slice(
+      0,
+      this.webhookHistoryLimit,
+    );
+    this.historyListener?.(this.getWebhookHistory());
   }
 
   private resolveTimeoutMs(timeoutMinutes?: number): number {
-    const normalizedMinutes = Number(timeoutMinutes);
-    if (!Number.isFinite(normalizedMinutes) || normalizedMinutes <= 0) {
-      return this.timeout;
-    }
-    return normalizedMinutes * 60 * 1000;
+    const minutes = Number(timeoutMinutes);
+    return Number.isFinite(minutes) && minutes > 0 ? minutes * 60 * 1000 : this.timeout;
   }
 
   /** Network layer for webhook calls; Obsidian's requestUrl by default, replaceable in tests. */
@@ -834,26 +713,32 @@ export class VideoSummaryAPI {
     import('obsidian').then(({ requestUrl }) => requestUrl(request));
 
   /**
-   * n8n webhook calls go through Obsidian's native request layer (no browser fetch, no CORS),
-   * wrapped as a Response so the existing error and JSON readers keep working.
+   * n8n webhook calls go through Obsidian's native request layer (no browser fetch, no CORS).
    */
-  private static async webhookRequest(
-    url: string,
-    headers: Record<string, string>,
-    body: string,
+  private async post(
+    body: unknown,
     timeoutMs: number,
     signal?: AbortSignal,
-  ): Promise<Response> {
-    const response = await VideoSummaryAPI.nativeRequest(
-      { url, method: 'POST', contentType: 'application/json', headers, body },
+  ): Promise<WebhookReply> {
+    const { status, text } = await VideoSummaryAPI.nativeRequest(
+      {
+        url: this.webhookUrl,
+        method: 'POST',
+        contentType: 'application/json',
+        headers: this.buildN8nHeaders(),
+        body: JSON.stringify(body),
+      },
       timeoutMs,
       signal,
     );
-    if (response.status < 200 || response.status > 599) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const emptyBody = [204, 205, 304].includes(response.status);
-    return new Response(emptyBody ? null : response.text, { status: response.status });
+    if (status < 200 || status > 599) throw new Error(`HTTP ${status}`);
+    const emptyBody = [204, 205, 304].includes(status);
+    return {
+      status,
+      ok: status < 300,
+      // JSON.parse does not take a byte order mark.
+      text: emptyBody ? '' : (text || '').replace(/^\uFEFF/, ''),
+    };
   }
 
   private static async nativeRequest(
@@ -863,68 +748,39 @@ export class VideoSummaryAPI {
   ): Promise<RequestUrlResponse> {
     const safeTimeoutMs = Math.max(1, Math.floor(Number(timeoutMs) || 1));
     let timeoutId: number | undefined;
-    let onAbort: (() => void) | undefined;
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = window.setTimeout(() => {
-        const error = new Error(`${safeTimeoutMs}ms 内无响应（服务可能未启动）`);
-        error.name = 'TimeoutError';
-        reject(error);
-      }, safeTimeoutMs);
-    });
-    const requests: Array<Promise<RequestUrlResponse> | Promise<never>> = [
-      VideoSummaryAPI.transport({ ...request, throw: false }),
-      timeoutPromise,
-    ];
-
-    if (signal) {
-      requests.push(
-        new Promise<never>((_, reject) => {
-          onAbort = () => {
-            const error = new Error('Aborted');
-            error.name = 'AbortError';
-            reject(error);
-          };
-          if (signal.aborted) {
-            onAbort();
-          } else {
-            signal.addEventListener('abort', onAbort, { once: true });
-          }
-        }),
+    let onAbort = () => {};
+    const stopped = new Promise<never>((_, reject) => {
+      const stop = (name: string, message: string) =>
+        reject(Object.assign(new Error(message), { name }));
+      timeoutId = window.setTimeout(
+        () => stop('TimeoutError', `${safeTimeoutMs}ms 内无响应（服务可能未启动）`),
+        safeTimeoutMs,
       );
-    }
+      onAbort = () => stop('AbortError', 'Aborted');
+      if (signal?.aborted) onAbort();
+      else signal?.addEventListener('abort', onAbort, { once: true });
+    });
 
     try {
-      return await Promise.race(requests);
+      return await Promise.race([VideoSummaryAPI.transport({ ...request, throw: false }), stopped]);
     } finally {
-      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
-      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+      window.clearTimeout(timeoutId);
+      signal?.removeEventListener('abort', onAbort);
     }
-  }
-
-  private parseSummaryResponse(data: unknown, input: VideoInput = {}): ProcessingResult {
-    return this.parseSummaryReply(data, input).result;
   }
 
   /**
-   * The result in a reply, and the error of a side step that failed beside it. The backend
+   * The result in a reply, and whether a side step failed beside it. The backend
    * answers 200 with one object per step and puts a failed step's message in that object's
    * `error` (backend/README.md); any error used to fail the whole request, even when only the
    * video details were missing. That still holds unless `sideStepReply` accepts the reply.
    */
-  private parseSummaryReply(
-    data: unknown,
-    input: VideoInput = {},
-    mode?: ProcessingMode,
-  ): { result: ProcessingResult; sideFailure?: SideFailure } {
-    const accepted = mode ? this.sideStepReply(data, mode) : null;
-    if (accepted) {
-      return {
-        result: this.parseMergedReply(accepted.items, input),
-        sideFailure: accepted.failure,
-      };
-    }
-    return { result: this.parseMergedReply(data, input) };
+  private parseSummaryReply(data: unknown, input: VideoInput, mode: ProcessingMode) {
+    const accepted = this.sideStepReply(data, mode);
+    return {
+      result: this.parseMergedReply(accepted ?? data, input),
+      detailsFailed: accepted !== null,
+    };
   }
 
   /**
@@ -935,10 +791,7 @@ export class VideoSummaryAPI {
    * object, the details-only objects, and from each failed item its link; null otherwise, so
    * anything uncertain fails as before.
    */
-  private sideStepReply(
-    data: unknown,
-    mode: ProcessingMode,
-  ): { items: JsonRecord[]; failure: SideFailure } | null {
+  private sideStepReply(data: unknown, mode: ProcessingMode): JsonRecord[] | null {
     if (!Array.isArray(data) || !data.every(isRecord)) return null;
     const entries = data.map((outer) => {
       const unwrapped = this.unwrapResponsePayload(outer);
@@ -946,118 +799,52 @@ export class VideoSummaryAPI {
       return { outer, inner, failed: Boolean(outer.error) || Boolean(inner.error) };
     });
     const failed = entries.filter((entry) => entry.failed);
-    if (failed.length === 0) return null;
     // A failed item is accepted only as itself, never wrapped.
-    if (!failed.every((entry) => entry.inner === entry.outer && isDetailsFailure(entry.outer))) {
+    if (
+      failed.length === 0 ||
+      !failed.every((entry) => entry.inner === entry.outer && isDetailsFailure(entry.outer))
+    ) {
       return null;
     }
     const content = entries.filter((entry) => !entry.failed && carriesContent(entry.inner));
     if (content.length !== 1 || !producesFor(mode, content[0].inner)) return null;
-    const items = entries.map((entry) =>
-      entry.failed ? (filled(entry.outer.link) ? { link: entry.outer.link } : {}) : entry.inner,
-    );
-    return { items, failure: { error: DETAILS_FAILURE } };
+    return entries.map(({ failed, outer, inner }) => {
+      if (!failed) return inner;
+      return filled(outer.link) ? { link: outer.link } : {};
+    });
   }
 
   private parseMergedReply(data: unknown, input: VideoInput): ProcessingResult {
     // n8n 可能返回数组，需要合并所有对象的数据
-    const preserveKeys = new Set(['summary', 'note', 'video_transcript']);
     let merged: unknown = data;
-
     if (Array.isArray(data)) {
       const combined: JsonRecord = {};
-      for (const item of data) {
-        if (!isRecord(item)) continue;
-        for (const [key, value] of Object.entries(item)) {
-          if (value === undefined || value === null) continue;
-          if (preserveKeys.has(key)) {
-            if (combined[key] === undefined || combined[key] === null || combined[key] === '') {
-              combined[key] = value;
-            }
-            continue;
-          }
-          combined[key] = value;
-        }
+      for (const [key, value] of data.filter(isRecord).flatMap(Object.entries<unknown>)) {
+        if (value === undefined || value === null) continue;
+        // The first step that wrote text keeps it; details are the latest step's.
+        const keepsFirst = key === 'summary' || key === 'note' || key === 'video_transcript';
+        if (!keepsFirst || blank(combined[key])) combined[key] = value;
       }
       merged = combined;
     }
 
     // 检查是否是错误响应。包装层（data/result/output/response 之外）的 error 也算：
     // 解包会丢掉外层，以前 `[{ data: { summary } }, { error }]` 因此被当成成功。
-    const outerError = isRecord(merged) ? merged.error : undefined;
-    const unwrapped = this.unwrapResponsePayload(merged);
-    const replyError = (isRecord(unwrapped) && unwrapped.error) || outerError;
-    if (replyError) {
-      throw new Error(asText(replyError) ?? JSON.stringify(replyError));
-    }
-
-    // 检查数据是否为空或无效
-    if (!isRecord(unwrapped)) {
-      throw new Error('服务器返回无效的数据格式');
-    }
-    const payload = unwrapped;
+    const payload = this.unwrapResponsePayload(merged);
+    const replyError = asRecord(payload).error || asRecord(merged).error;
+    if (replyError) throw new Error(asText(replyError) ?? JSON.stringify(replyError));
+    if (!isRecord(payload)) throw new Error('服务器返回无效的数据格式');
 
     // 兼容 info-only/summary 混合数据的字段命名（支持嵌套结构）
-    const infoSources: unknown[] = [
+    const infoSources = [
       payload,
       payload.info,
       payload.videoInfo,
       payload.video_info,
       payload.metadata,
-    ];
-
-    const pickField = (aliases: string[]): string | undefined => {
-      for (const source of infoSources) {
-        if (!isRecord(source)) continue;
-        for (const key of aliases) {
-          const value = source[key];
-          if (typeof value === 'string' && value.trim()) {
-            return value.trim();
-          }
-        }
-      }
-      return undefined;
-    };
-
-    const normalizedTitle = pickField(['video_title', 'title', 'name']);
-    if (normalizedTitle) {
-      payload.video_title = normalizedTitle;
-    }
-
-    const normalizedAuthor = pickField([
-      'video_author',
-      'author',
-      'channel',
-      'creator',
-      'uploader',
-      'up',
-    ]);
-    if (normalizedAuthor) {
-      payload.video_author = normalizedAuthor;
-    }
-
-    const normalizedDuration = pickField(['video_duration', 'duration']);
-    if (normalizedDuration) {
-      payload.video_duration = normalizedDuration;
-    }
-
-    const normalizedCover = pickField([
-      'video_cover',
-      'cover',
-      'thumbnail',
-      'thumbnail_url',
-      'thumbnailUrl',
-    ]);
-    if (normalizedCover) {
-      payload.video_cover = normalizedCover;
-    }
-
-    // 解析成功响应
+    ].filter(isRecord);
     const result: ProcessingResult = {};
-
-    if (payload.summary && typeof payload.summary === 'string') {
-      result.summary = payload.summary;
-    }
+    if (payload.summary && typeof payload.summary === 'string') result.summary = payload.summary;
     if (payload.note && typeof payload.note === 'string') {
       // 处理换行符
       result.note = payload.note.replace(/\\n/g, '\n');
@@ -1065,33 +852,20 @@ export class VideoSummaryAPI {
     if (payload.video_transcript && typeof payload.video_transcript === 'string') {
       result.video_transcript = payload.video_transcript;
     }
-    if (payload.video_title && typeof payload.video_title === 'string') {
-      result.video_title = payload.video_title;
+    for (const [field, aliases] of DETAIL_FIELDS) {
+      const found = infoSources
+        .flatMap((source) => aliases.map((key) => readString(source[key])))
+        .find(Boolean);
+      if (found) payload[field] = found;
+      const value = payload[field];
+      if (value && typeof value === 'string') result[field] = value;
     }
-    if (payload.video_author && typeof payload.video_author === 'string') {
-      result.video_author = payload.video_author;
-    }
-    if (typeof payload.note_title === 'string' && payload.note_title.trim()) {
-      result.note_title = payload.note_title.trim();
-    }
-    if (typeof payload.tldr === 'string' && payload.tldr.trim()) {
-      result.tldr = payload.tldr.trim();
-    }
-    if (payload.video_duration && typeof payload.video_duration === 'string') {
-      result.video_duration = payload.video_duration;
-    }
-    if (payload.video_cover && typeof payload.video_cover === 'string') {
-      result.video_cover = payload.video_cover;
+    for (const field of ['note_title', 'tldr'] as const) {
+      const value = readString(payload[field]);
+      if (value) result[field] = value;
     }
 
-    const hasRichPayload = [
-      payload.video_segments,
-      payload.evidence_claims,
-      payload.visual_evidence,
-      payload.attention,
-      payload.learning,
-      payload.artifact,
-    ].some((value) => value !== undefined && value !== null);
+    const hasRichPayload = RICH_FIELDS.some((field) => !isNil(payload[field]));
     if (Object.keys(result).length === 0 && !hasRichPayload) {
       throw new Error('服务器返回的数据中没有有效内容');
     }
@@ -1108,42 +882,12 @@ export class VideoSummaryAPI {
   }
 
   private unwrapResponsePayload(payload: unknown): unknown {
-    if (!isRecord(payload)) {
-      return payload;
-    }
-
-    const candidateKeys = ['data', 'result', 'output', 'response'];
-    for (const key of candidateKeys) {
-      const candidate = payload[key];
-      if (isRecord(candidate)) {
-        const hasResultField = [
-          'summary',
-          'note',
-          'video_transcript',
-          'video_title',
-          'video_author',
-          'video_duration',
-          'video_cover',
-          'video_segments',
-          'evidence_claims',
-          'visual_evidence',
-          'content_type',
-          'content_routing',
-          'attention',
-          'learning',
-          'artifact',
-          'cover',
-          'thumbnail',
-          'metadata',
-          'info',
-        ].some((field) => candidate[field] !== undefined);
-        if (hasResultField) {
-          return candidate;
-        }
-      }
-    }
-
-    return payload;
+    if (!isRecord(payload)) return payload;
+    const inner = ['data', 'result', 'output', 'response']
+      .map((key) => payload[key])
+      .filter(isRecord)
+      .find((candidate) => RESULT_FIELDS.some((field) => candidate[field] !== undefined));
+    return inner ?? payload;
   }
 
   // 批量处理API - 支持实时回调
@@ -1155,79 +899,28 @@ export class VideoSummaryAPI {
       language: SupportedLanguage;
     }>,
     concurrency: number = 3,
-    onProgress?: (result: {
-      success: boolean;
-      result?: ProcessingResult;
-      error?: string;
-      noteName: string;
-      index: number;
-    }) => void | Promise<void>,
+    onProgress?: (result: BatchOutcome & { index: number }) => void | Promise<void>,
     useCache: boolean = true,
-  ): Promise<
-    Array<{ success: boolean; result?: ProcessingResult; error?: string; noteName: string }>
-  > {
-    const results: Array<{
-      success: boolean;
-      result?: ProcessingResult;
-      error?: string;
-      noteName: string;
-    }> = [];
-    const chunks = this.chunkArray(requests, concurrency);
-
-    for (const chunk of chunks) {
-      const chunkPromises = chunk.map(async (request, chunkIndex) => {
-        const globalIndex = results.length + chunkIndex;
+  ): Promise<BatchOutcome[]> {
+    const results: BatchOutcome[] = [];
+    const size = Math.max(1, Math.floor(Number(concurrency) || 1));
+    for (let start = 0; start < requests.length; start += size) {
+      const chunk = requests.slice(start, start + size);
+      const outcomes = chunk.map(async ({ noteName, input, mode, language }, offset) => {
+        const finish = async (outcome: BatchOutcome) => {
+          await onProgress?.({ ...outcome, index: start + offset });
+          return outcome;
+        };
         try {
-          const result = await this.processVideo(
-            request.noteName,
-            request.input,
-            request.mode,
-            request.language,
-            useCache,
-          );
-
-          const resultObj = {
-            success: true,
-            result,
-            noteName: request.noteName,
-          };
-
-          // 实时回调
-          if (onProgress) {
-            await onProgress({ ...resultObj, index: globalIndex });
-          }
-
-          return resultObj;
+          const result = await this.processVideo(noteName, input, mode, language, useCache);
+          return await finish({ success: true, result, noteName });
         } catch (error) {
-          const errorObj = {
-            success: false,
-            error: errorMessage(error),
-            noteName: request.noteName,
-          };
-
-          // 实时回调
-          if (onProgress) {
-            await onProgress({ ...errorObj, index: globalIndex });
-          }
-
-          return errorObj;
+          return finish({ success: false, error: errorMessage(error), noteName });
         }
       });
-
-      const chunkResults = await Promise.all(chunkPromises);
-      results.push(...chunkResults);
+      results.push(...(await Promise.all(outcomes)));
     }
-
     return results;
-  }
-
-  private chunkArray<T>(array: T[], size: number): T[][] {
-    const chunks: T[][] = [];
-    const safeSize = Math.max(1, Math.floor(Number(size) || 1));
-    for (let i = 0; i < array.length; i += safeSize) {
-      chunks.push(array.slice(i, i + safeSize));
-    }
-    return chunks;
   }
 
   /**
@@ -1291,106 +984,58 @@ export class VideoSummaryAPI {
   // 测试连接（返回耗时、响应片段和下一步建议，便于诊断）
   async testConnection(): Promise<ConnectionTestResult> {
     const started = Date.now();
-
     try {
-      const response = await VideoSummaryAPI.webhookRequest(
-        this.webhookUrl,
-        this.buildN8nHeaders(),
-        JSON.stringify(this.buildConnectionTestPayload()),
+      const { status, ok, text } = await this.post(
+        this.buildConnectionTestPayload(),
         this.resolveTimeoutMs(),
       );
+      const reply = {
+        durationMs: Date.now() - started,
+        status,
+        bodySnippet: this.redactWebhookSecret(text.slice(0, 180)),
+      };
+      const fail = (error: string) => ({
+        ...reply,
+        success: false,
+        error,
+        hint: this.getConnectionHint(error),
+      });
 
-      const durationMs = Date.now() - started;
-      const text = await response.text();
-      const snippet = this.redactWebhookSecret((text || '').slice(0, 180));
-
-      const refusal = response.ok ? null : readRefusal(response.status, text);
-      const refusalText = refusal
-        ? (connectionRefusalMessage(refusal) ??
-          (refusal.error ? this.formatUserFacingError(new Error(refusal.error)) : ''))
-        : '';
-      if (refusalText) {
+      if (!ok) {
+        const reason = this.refusalText(readRefusal(status, text), connectionRefusalMessage);
         // A refusal is a reason, not a fault in the reply: show the reason, not the raw body.
-        return {
-          success: false,
-          durationMs,
-          status: response.status,
-          error: this.redactForUser(refusalText),
-        };
-      }
-
-      if (!response.ok) {
-        const error = await this.formatHttpError(response, text);
-        return {
-          success: false,
-          durationMs,
-          status: response.status,
-          bodySnippet: snippet,
-          error,
-          hint: this.getConnectionHint(error),
-        };
-      }
-
-      if (!text || text.trim() === '') {
-        const error = tr('服务器返回空响应', 'The server returned an empty response');
-        return {
-          success: false,
-          durationMs,
-          status: response.status,
-          error,
-          hint: this.getConnectionHint(error),
-        };
-      }
-
-      const parsed = this.tryParseJson(text);
-      if (!parsed) {
-        if (this.isConnectionTestSuccessText(text)) {
-          return {
-            success: true,
-            durationMs,
-            status: response.status,
-            bodySnippet: snippet,
-            warnings: [
-              tr(
-                '当前工作流测试分支未返回版本信息。建议重新导入仓库内最新 workflow。',
-                "This workflow's test branch returned no version. Import the latest workflow from the repository again.",
-              ),
-            ],
-          };
+        if (reason) {
+          return { success: false, durationMs: reply.durationMs, status, error: reason };
         }
-
-        const error = tr('服务器返回的不是 JSON', 'The server did not return JSON');
+        return fail(this.formatHttpError(status, text));
+      }
+      if (!text.trim()) {
         return {
-          success: false,
-          durationMs,
-          status: response.status,
-          bodySnippet: snippet,
-          error,
-          hint: this.getConnectionHint(error),
+          ...fail(tr('服务器返回空响应', 'The server returned an empty response')),
+          bodySnippet: undefined,
         };
       }
 
+      const parsed = tryParseJson(text);
+      if (!parsed) {
+        if (!['测试成功', '测试成功！', 'ok', 'success'].includes(text.trim().toLowerCase())) {
+          return fail(tr('服务器返回的不是 JSON', 'The server did not return JSON'));
+        }
+        const warnings = [
+          tr(
+            '当前工作流测试分支未返回版本信息。建议重新导入仓库内最新 workflow。',
+            "This workflow's test branch returned no version. Import the latest workflow from the repository again.",
+          ),
+        ];
+        return { ...reply, success: true, warnings };
+      }
       if (isRecord(parsed) && parsed.error) {
-        const error = this.redactWebhookSecret(this.errorToString(parsed.error));
-        return {
-          success: false,
-          durationMs,
-          status: response.status,
-          bodySnippet: snippet,
-          error,
-          hint: this.getConnectionHint(error),
-        };
+        return fail(this.redactWebhookSecret(errorMessage(parsed.error)));
       }
 
       const workflow = this.extractWorkflowHealthInfo(parsed);
-      return {
-        success: true,
-        durationMs,
-        status: response.status,
-        bodySnippet: snippet,
-        workflow,
-        warnings: this.getWorkflowCompatibilityWarnings(workflow),
-      };
+      const warnings = this.getWorkflowCompatibilityWarnings(workflow);
+      return { ...reply, success: true, workflow, warnings };
     } catch (error) {
       const message = this.formatUserFacingError(error);
       return {
@@ -1410,16 +1055,13 @@ export class VideoSummaryAPI {
     deep: boolean,
   ): Promise<{ status?: number; error?: string; report?: unknown }> {
     try {
-      const response = await VideoSummaryAPI.webhookRequest(
-        this.webhookUrl,
-        this.buildN8nHeaders(),
-        JSON.stringify({ name: 'test', metadata: deep ? { check: 'deep' } : {}, content: '' }),
+      const { status, text } = await this.post(
+        { name: 'test', metadata: deep ? { check: 'deep' } : {}, content: '' },
         deep ? 120_000 : 15_000,
       );
-      const text = await response.text();
-      return { status: response.status, report: this.tryParseJson(text) ?? undefined };
+      return { status, report: tryParseJson(text) ?? undefined };
     } catch (error) {
-      return { error: this.redactWebhookSecret(this.errorToString(error)) };
+      return { error: this.redactWebhookSecret(errorMessage(error)) };
     }
   }
 
@@ -1429,31 +1071,22 @@ export class VideoSummaryAPI {
     cookies: string,
   ): Promise<{ ok: boolean; message: string }> {
     try {
-      const response = await VideoSummaryAPI.webhookRequest(
-        this.webhookUrl,
-        this.buildN8nHeaders(),
-        JSON.stringify({ name: 'save-cookies', metadata: { platform, cookies }, content: '' }),
+      const { status, ok, text } = await this.post(
+        { name: 'save-cookies', metadata: { platform, cookies }, content: '' },
         30_000,
       );
-      const parsed = this.tryParseJson(await response.text());
-      if (response.ok && isRecord(parsed) && parsed.ok === true) {
-        return {
-          ok: true,
-          message: tr(
-            `已保存 ${String(parsed.cookies)} 条 cookie。`,
-            `Saved ${String(parsed.cookies)} cookies.`,
-          ),
-        };
+      const parsed = tryParseJson(text);
+      if (ok && isRecord(parsed) && parsed.ok === true) {
+        const count = String(parsed.cookies);
+        return { ok: true, message: tr(`已保存 ${count} 条 cookie。`, `Saved ${count} cookies.`) };
       }
+      if (status !== 500) throw new Error(`HTTP ${status}`);
       return {
         ok: false,
-        message:
-          response.status === 500
-            ? tr(
-                '后端没接受这段内容：需要浏览器扩展导出的 cookies.txt（每行用 Tab 分隔的 7 列），并且包含这个网站的 cookie。',
-                "The backend did not accept this: it needs a cookies.txt exported by a browser extension (7 tab-separated columns per line) that contains this site's cookies.",
-              )
-            : this.formatUserFacingError(new Error(`HTTP ${response.status}`)),
+        message: tr(
+          '后端没接受这段内容：需要浏览器扩展导出的 cookies.txt（每行用 Tab 分隔的 7 列），并且包含这个网站的 cookie。',
+          "The backend did not accept this: it needs a cookies.txt exported by a browser extension (7 tab-separated columns per line) that contains this site's cookies.",
+        ),
       };
     } catch (error) {
       return { ok: false, message: this.formatUserFacingError(error) };
@@ -1466,49 +1099,32 @@ export class VideoSummaryAPI {
     language: SupportedLanguage = 'zh',
   ): Promise<{ ok: boolean; durationMs: number; message: string }> {
     const started = Date.now();
+    const finish = (ok: boolean, message: string) => ({
+      ok,
+      durationMs: Date.now() - started,
+      message,
+    });
     try {
-      const response = await VideoSummaryAPI.webhookRequest(
-        this.webhookUrl,
-        this.buildN8nHeaders(),
-        JSON.stringify(
-          this.buildPayload(
-            tr('首次配置试运行', 'First-run trial'),
-            { transcript: sample },
-            'summary',
-            language,
-          ),
-        ),
+      const name = tr('首次配置试运行', 'First-run trial');
+      const { status, ok, text } = await this.post(
+        this.buildPayload(name, { transcript: sample }, 'summary', language),
         180_000,
       );
-      const parsed = this.tryParseJson(await response.text());
+      if (!ok) throw new Error(`HTTP ${status}`);
+      const parsed = tryParseJson(text);
       const first = Array.isArray(parsed) ? (parsed[0] as unknown) : parsed;
-      const summary = isRecord(first) ? this.readString(first.summary) || '' : '';
-      const durationMs = Date.now() - started;
-      if (!response.ok) {
-        return {
-          ok: false,
-          durationMs,
-          message: this.formatUserFacingError(new Error(`HTTP ${response.status}`)),
-        };
-      }
+      const summary = readString(asRecord(first).summary) || '';
       if (!summary || summary.startsWith('Error')) {
-        return {
-          ok: false,
-          durationMs,
-          message:
-            summary.replace(/^Error:\s*/, '') ||
-            tr('后端没有返回总结。', 'The backend returned no summary.'),
-        };
+        const reason = summary.replace(/^Error:\s*/, '');
+        return finish(
+          false,
+          reason || tr('后端没有返回总结。', 'The backend returned no summary.'),
+        );
       }
       // The summary is one or two sentences; cut only a runaway reply, and say that it was cut.
-      const message = summary.length > 400 ? `${summary.slice(0, 400)}…` : summary;
-      return { ok: true, durationMs, message };
+      return finish(true, summary.length > 400 ? `${summary.slice(0, 400)}…` : summary);
     } catch (error) {
-      return {
-        ok: false,
-        durationMs: Date.now() - started,
-        message: this.formatUserFacingError(error),
-      };
+      return finish(false, this.formatUserFacingError(error));
     }
   }
 
@@ -1516,36 +1132,19 @@ export class VideoSummaryAPI {
     return this.buildPayload('test', {}, 'transcript-only', 'zh');
   }
 
-  private tryParseJson(text: string): unknown {
-    try {
-      return JSON.parse(text) as unknown;
-    } catch {
-      return null;
-    }
-  }
-
-  private isConnectionTestSuccessText(text: string): boolean {
-    const normalized = text.trim().toLowerCase();
-    return ['测试成功', '测试成功！', 'ok', 'success'].includes(normalized);
-  }
-
   private extractWorkflowHealthInfo(payload: unknown): WorkflowHealthInfo | undefined {
     const source = asRecord(payload);
-    const candidate =
+    const workflow =
       source.workflow || source.videoSummaryWorkflow || asRecord(source.health).workflow;
-    if (!isRecord(candidate)) {
-      return undefined;
-    }
-    const workflow = candidate;
-
+    if (!isRecord(workflow)) return undefined;
     return {
-      name: this.readString(workflow.name),
-      version: this.readString(workflow.version),
-      variant: this.readString(workflow.variant),
-      webhookPath: this.readString(workflow.webhookPath || workflow.webhook_path),
-      models: this.readStringArray(workflow.models),
-      requiredTools: this.readStringArray(workflow.requiredTools || workflow.required_tools),
-      uploadsPath: this.readString(workflow.uploadsPath || workflow.uploads_path),
+      name: readString(workflow.name),
+      version: readString(workflow.version),
+      variant: readString(workflow.variant),
+      webhookPath: readString(workflow.webhookPath || workflow.webhook_path),
+      models: readStringArray(workflow.models),
+      requiredTools: readStringArray(workflow.requiredTools || workflow.required_tools),
+      uploadsPath: readString(workflow.uploadsPath || workflow.uploads_path),
     };
   }
 
@@ -1559,33 +1158,34 @@ export class VideoSummaryAPI {
       ];
     }
 
+    const { version, webhookPath, models = [], requiredTools: tools = [] } = workflow;
+    const wanted = RECOMMENDED_WORKFLOW;
+    const missingModels = wanted.models.filter((model) => !models.includes(model));
+    const missingTools = wanted.requiredTools.filter((tool) => !tools.includes(tool));
     const warnings: string[] = [];
-    if (workflow.version && workflow.version !== RECOMMENDED_WORKFLOW.version) {
+    if (!version) {
       warnings.push(
         tr(
-          `当前 workflow 版本是 ${workflow.version}，推荐版本是 ${RECOMMENDED_WORKFLOW.version}。`,
-          `This workflow is version ${workflow.version}; the recommended version is ${RECOMMENDED_WORKFLOW.version}.`,
+          `workflow 未声明版本。推荐版本是 ${wanted.version}。`,
+          `The workflow declares no version. The recommended version is ${wanted.version}.`,
+        ),
+      );
+    } else if (version !== wanted.version) {
+      warnings.push(
+        tr(
+          `当前 workflow 版本是 ${version}，推荐版本是 ${wanted.version}。`,
+          `This workflow is version ${version}; the recommended version is ${wanted.version}.`,
         ),
       );
     }
-    if (!workflow.version) {
+    if (webhookPath && webhookPath !== wanted.webhookPath) {
       warnings.push(
         tr(
-          `workflow 未声明版本。推荐版本是 ${RECOMMENDED_WORKFLOW.version}。`,
-          `The workflow declares no version. The recommended version is ${RECOMMENDED_WORKFLOW.version}.`,
+          `当前 webhook path 是 ${webhookPath}，推荐 path 是 ${wanted.webhookPath}。`,
+          `This webhook path is ${webhookPath}; the recommended path is ${wanted.webhookPath}.`,
         ),
       );
     }
-    if (workflow.webhookPath && workflow.webhookPath !== RECOMMENDED_WORKFLOW.webhookPath) {
-      warnings.push(
-        tr(
-          `当前 webhook path 是 ${workflow.webhookPath}，推荐 path 是 ${RECOMMENDED_WORKFLOW.webhookPath}。`,
-          `This webhook path is ${workflow.webhookPath}; the recommended path is ${RECOMMENDED_WORKFLOW.webhookPath}.`,
-        ),
-      );
-    }
-    const models = workflow.models || [];
-    const missingModels = RECOMMENDED_WORKFLOW.models.filter((model) => !models.includes(model));
     if (models.length > 0 && missingModels.length > 0) {
       warnings.push(
         tr(
@@ -1594,8 +1194,6 @@ export class VideoSummaryAPI {
         ),
       );
     }
-    const tools = workflow.requiredTools || [];
-    const missingTools = RECOMMENDED_WORKFLOW.requiredTools.filter((tool) => !tools.includes(tool));
     if (tools.length > 0 && missingTools.length > 0) {
       warnings.push(
         tr(
@@ -1604,36 +1202,28 @@ export class VideoSummaryAPI {
         ),
       );
     }
-
     return warnings;
   }
 
-  private readString(value: unknown): string | undefined {
-    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-  }
-
-  private readStringArray(value: unknown): string[] | undefined {
-    if (!Array.isArray(value)) return undefined;
-    const values = (value as unknown[]).filter(
-      (item): item is string => typeof item === 'string' && item.trim() !== '',
-    );
-    return values.length > 0 ? values.map((item) => item.trim()) : undefined;
-  }
-
-  private async readJsonResponse(response: Response): Promise<unknown> {
-    const text = await response.text();
-    if (!text || text.trim() === '') {
-      throw new Error('服务器返回空响应');
-    }
-
-    const parsed = this.tryParseJson(text);
-    if (!parsed) {
-      throw new Error(
-        `服务器返回的不是 JSON。响应片段: ${this.redactWebhookSecret(this.truncateError(text, 180))}`,
-      );
-    }
-
+  private readJsonReply(text: string): unknown {
+    if (!text.trim()) throw new Error('服务器返回空响应');
+    const parsed = tryParseJson(text);
+    if (!parsed) throw new Error(`服务器返回的不是 JSON${this.replySnippet(text)}`);
     return parsed;
+  }
+
+  private replySnippet(text: string): string {
+    const cut = text.length > 180 ? `${text.slice(0, 180)}...` : text;
+    return cut && `。响应片段: ${this.redactWebhookSecret(cut)}`;
+  }
+
+  /** What to show for a refusal; '' when the reply is not one or gives no reason. */
+  private refusalText(refusal: BackendRefusal | null, known = refusalMessage): string {
+    if (!refusal) return '';
+    // A code this plugin does not know shows the backend's own text, through the text-matched hints.
+    const text =
+      known(refusal) ?? (refusal.error && this.formatUserFacingError(new Error(refusal.error)));
+    return this.redactForUser(text);
   }
 
   /**
@@ -1641,305 +1231,209 @@ export class VideoSummaryAPI {
    * that code, or the backend's own text for a code this plugin does not know (which the
    * text-matched hints in formatUserFacingError still read). Any other reply reads as before.
    */
-  private async httpFailure(response: Response): Promise<Error> {
-    let text = '';
-    try {
-      text = await response.text();
-    } catch {
-      text = '';
-    }
-    const refusal = readRefusal(response.status, text);
-    if (refusal) {
-      // A code this plugin does not know shows the backend's own text, through the text-matched hints.
-      const message =
-        refusalMessage(refusal) ??
-        (refusal.error ? this.formatUserFacingError(new Error(refusal.error)) : '');
-      if (message) {
-        return new BackendRefusalError(this.redactForUser(message), refusal.code, response.status);
-      }
-    }
-    return new Error(await this.formatHttpError(response, text));
+  private httpFailure({ status, text }: WebhookReply): Error {
+    const refusal = readRefusal(status, text);
+    const message = this.refusalText(refusal);
+    return refusal && message
+      ? new BackendRefusalError(message, refusal.code, status)
+      : new Error(this.formatHttpError(status, text));
   }
 
-  private async formatHttpError(response: Response, bodyText?: string): Promise<string> {
-    let text = bodyText;
-    if (text === undefined) {
-      try {
-        text = await response.text();
-      } catch {
-        text = '';
-      }
-    }
-
-    const snippet = text
-      ? `。响应片段: ${this.redactWebhookSecret(this.truncateError(text, 180))}`
-      : '';
-    return `HTTP ${response.status} ${response.statusText}${snippet}`;
+  private formatHttpError(status: number, text: string): string {
+    return `HTTP ${status} ${this.replySnippet(text)}`;
   }
 
   formatUserFacingError(error: unknown): string {
     if (error instanceof BackendRefusalError) return error.message;
-    const message = this.redactWebhookSecret(this.errorToString(error));
+    const message = this.redactWebhookSecret(errorMessage(error));
     const lower = message.toLowerCase();
+    const has = (...parts: string[]) => parts.some((part) => message.includes(part));
+    const says = (...parts: string[]) => parts.some((part) => lower.includes(part));
 
-    if (message.includes('请求被取消')) {
-      return tr('请求已取消。', 'Request cancelled.');
-    }
-
-    if (message.includes('HTTP 404')) {
-      return tr(
+    // The first line that applies is the one shown.
+    const reasons: Array<[applies: boolean, zh: string, en: string]> = [
+      [has('请求被取消'), '请求已取消。', 'Request cancelled.'],
+      [
+        has('HTTP 404'),
         `后端还没准备好，或者地址不对。第一次启动要等一分钟左右；如果一直这样，确认连接码里的端口和启动脚本显示的一致。当前地址: ${this.webhookUrl}`,
         `The backend is not ready yet, or the address is wrong. The first start takes about a minute; if it stays like this, check that the port in the connection code matches the start script. Current address: ${this.webhookUrl}`,
-      );
-    }
-
-    if (message.includes('HTTP 401') || message.includes('HTTP 403')) {
-      return tr(
+      ],
+      [
+        has('HTTP 401', 'HTTP 403'),
         '后端拒绝了这个连接码。在后端文件夹运行 vs-backend code，把连接码重新粘贴到设置的“首次配置”。',
         'The backend rejected this connection code. Run vs-backend code in the backend folder and paste the code again into first-run setup.',
-      );
-    }
-
-    if (
-      lower.includes('bilibili') &&
-      (lower.includes('http error 412') || lower.includes('precondition failed'))
-    ) {
-      return tr(
+      ],
+      [
+        says('bilibili') && says('http error 412', 'precondition failed'),
         'B 站拒绝了下载请求。先在首次配置里扫码登录 B 站；仍失败时换新版后端，新版带新的下载器。',
         'Bilibili refused the download. Log in to Bilibili in first-run setup; if it still fails, install the newest backend, which comes with a newer downloader.',
-      );
-    }
-
-    // Douyin and Xiaohongshu now need a browser session to read; the backend does not use the
-    // user's browser cookies, so offer what works without them.
-    if (lower.includes('[douyin]') && lower.includes('fresh cookies')) {
-      return tr(
+      ],
+      // Douyin and Xiaohongshu now need a browser session to read; the backend does not use the
+      // user's browser cookies, so offer what works without them.
+      [
+        says('[douyin]') && says('fresh cookies'),
         '抖音要求登录后才给这条视频。在 Chrome 里登录 douyin.com，然后在浏览器扩展的设置里点“抖音登录 · 同步”，再重试。',
         'Douyin wants a signed-in viewer for this video. Sign in at douyin.com in Chrome, press Douyin sign-in · Sync in the browser extension settings, then retry.',
-      );
-    }
-
-    if (message.includes('WECHAT_CHANNELS_VIDEO')) {
-      return tr(
+      ],
+      [
+        has('WECHAT_CHANNELS_VIDEO'),
         '这篇公众号里的视频是嵌入的视频号，微信不给下载地址，读不到。可以在微信里打开视频号，复制文案贴到侧栏；或者手动录下来，再拖进侧栏。',
         'The video in this WeChat article is an embedded Channels (视频号) video, which WeChat gives no download address for. Copy its text from WeChat into the side panel, or record it yourself and drop the file in.',
-      );
-    }
-    if (message.includes('WECHAT_NO_VIDEO')) {
-      return tr(
+      ],
+      [
+        has('WECHAT_NO_VIDEO'),
         '这篇公众号文章里没有视频。纯文字文章要在设置里填好 AI 模型，插件会直接读正文总结。',
         'This WeChat article has no video. For text-only articles, set up an AI model in settings and the plugin reads the article itself.',
-      );
-    }
-    if (message.includes('WECHAT_VERIFY')) {
-      return tr(
+      ],
+      [
+        has('WECHAT_VERIFY'),
         '微信要求先做人机验证才给看这篇文章，后端过不去。过一会儿再试；或者在浏览器打开文章，复制正文贴到侧栏。',
         'WeChat asked for a verification before showing this article, which the backend cannot pass. Try again later, or open the article in a browser and paste its text into the side panel.',
-      );
-    }
-    if (message.includes('WECHAT_DELETED')) {
-      return tr('这篇公众号文章已被删除或屏蔽。', 'This WeChat article was deleted or blocked.');
-    }
-    if (message.includes('WECHAT_SILENT')) {
-      return tr(
+      ],
+      [
+        has('WECHAT_DELETED'),
+        '这篇公众号文章已被删除或屏蔽。',
+        'This WeChat article was deleted or blocked.',
+      ],
+      [
+        has('WECHAT_SILENT'),
         '这篇公众号里的视频没有声音，没有可以转写的内容。',
         'The video in this WeChat article has no sound, so there is nothing to transcribe.',
-      );
-    }
-    if (message.includes('WECHAT_TOO_LONG') || message.includes('WECHAT_TOO_LARGE')) {
-      return tr(
+      ],
+      [
+        has('WECHAT_TOO_LONG', 'WECHAT_TOO_LARGE'),
         '这篇公众号里的视频太长或太大（上限 4 小时、600 MB），没有下载。',
         'The video in this WeChat article is too long or too large (4 hours, 600 MB at most); it was not downloaded.',
-      );
-    }
-
-    if (lower.includes('[twitter]')) {
-      if (lower.includes('no video could be found')) {
-        return tr('这条 X 帖子里没有视频。', 'This X post has no video.');
-      }
-      if (
-        lower.includes('unavailable') ||
-        lower.includes('suspended') ||
-        lower.includes('deleted')
-      ) {
-        return tr(
-          '这条 X 帖子已删除、设了权限，或者作者账号被封。',
-          'This X post was deleted, is protected, or its account is suspended.',
-        );
-      }
-      return tr(
+      ],
+      [
+        says('[twitter]') && says('no video could be found'),
+        '这条 X 帖子里没有视频。',
+        'This X post has no video.',
+      ],
+      [
+        says('[twitter]') && says('unavailable', 'suspended', 'deleted'),
+        '这条 X 帖子已删除、设了权限，或者作者账号被封。',
+        'This X post was deleted, is protected, or its account is suspended.',
+      ],
+      [
+        says('[twitter]'),
         'X 要登录后才给这条视频。在 Chrome 里登录 x.com，然后在浏览器扩展的设置里点“X 登录 · 同步”，再重试。',
         'X wants a signed-in viewer for this video. Sign in at x.com in Chrome, press X sign-in · Sync in the browser extension settings, then retry.',
-      );
-    }
-    if (message.includes('X URL must point to one post')) {
-      return tr(
+      ],
+      [
+        has('X URL must point to one post'),
         '这个 X 链接不是一条帖子。打开带视频的那条帖子，复制它的链接（地址里有 /status/）。',
         'This X link is not a single post. Open the post with the video and copy its link (it has /status/ in it).',
-      );
-    }
-
-    if (lower.includes('[xiaohongshu]') && lower.includes('no video formats found')) {
-      return tr(
+      ],
+      [
+        says('[xiaohongshu]') && says('no video formats found'),
         '小红书目前读不到这条笔记的视频。可以把文案复制下来，粘贴到侧栏总结；或者截图保存；也可以手动下载视频，再拖进侧栏。',
         "Xiaohongshu can't be read at the moment. Copy the post's text and paste it into the side panel, save a screenshot, or download the video yourself and drop it into the side panel.",
-      );
-    }
-
-    if (lower.includes('sign in to confirm')) {
-      return tr(
+      ],
+      [
+        says('sign in to confirm'),
         'YouTube 暂时要求确认“不是机器人”，常见于短时间内处理太多视频或用了 VPN。过一会儿再试；急用时可以手动下载视频，再拖进侧栏。',
         'YouTube wants to confirm you are not a bot, which happens after many videos in a short time or behind a VPN. Try again later; if it is urgent, download the video yourself and drop it into the side panel.',
-      );
-    }
-
-    if (lower.includes('yt-dlp') && lower.includes('not found')) {
-      return tr(
+      ],
+      [
+        says('yt-dlp') && says('not found'),
         '后端缺少 yt-dlp。请用后端安装包里的启动脚本启动，不要用官方 n8n 镜像。',
         'The backend has no yt-dlp. Start it with the start script from the backend package, not the official n8n image.',
-      );
-    }
-
-    if (lower.includes('ffmpeg') && lower.includes('not found')) {
-      return tr(
+      ],
+      [
+        says('ffmpeg') && says('not found'),
         '后端缺少 ffmpeg。请用后端安装包里的启动脚本启动，不要用官方 n8n 镜像。',
         'The backend has no ffmpeg. Start it with the start script from the backend package, not the official n8n image.',
-      );
-    }
-
-    if (
-      message.includes('HTTP 500') ||
-      message.includes('HTTP 502') ||
-      message.includes('HTTP 503')
-    ) {
-      return tr(
+      ],
+      [
+        has('HTTP 500', 'HTTP 502', 'HTTP 503'),
         `后端处理时出错。在后端文件夹运行 vs-backend logs 查看日志。原始错误: ${message}`,
         `The backend failed while processing. Run vs-backend logs in the backend folder. Original error: ${message}`,
-      );
-    }
-
-    if (
-      lower.includes('failed to fetch') ||
-      lower.includes('load failed') ||
-      lower.includes('networkerror') ||
-      lower.includes('connection refused')
-    ) {
-      return tr(
+      ],
+      [
+        says('failed to fetch', 'load failed', 'networkerror', 'connection refused'),
         `无法连接后端，它没在运行。点状态栏的“视频 离线”，再点“启动后端”；或者打开 Docker 后运行后端文件夹里的启动脚本。当前地址: ${this.webhookUrl}`,
         `Cannot reach the backend; it is not running. Click "Video offline" in the status bar and choose Start backend, or open Docker and run the start script in the backend folder. Current address: ${this.webhookUrl}`,
-      );
-    }
-
-    if (message.includes('服务器返回空响应')) {
-      return tr(
+      ],
+      [
+        has('服务器返回空响应'),
         '后端收到了请求但没有回内容：工作流里有节点出错，或回复节点断开了。打开 n8n 的 Executions，看最近一次执行停在哪个节点。',
         'The backend took the request and sent nothing back: a node in the workflow failed, or the Respond node is disconnected. Open Executions in n8n and see where the latest run stopped.',
-      );
-    }
-
-    if (message.includes('服务器返回的不是 JSON')) {
-      return tr(
+      ],
+      [
+        has('服务器返回的不是 JSON'),
         `${message}。请确认 URL 指向 n8n Webhook，而不是 n8n 登录页、反向代理错误页或普通网页。`,
         `${message}. Make sure the URL points at the n8n webhook, not the n8n login page, a proxy error page or a normal web page.`,
-      );
-    }
-
-    if (message.startsWith(BACKEND_ERROR)) {
-      const detail = message.slice(BACKEND_ERROR.length).replace(/^[:：]\s*/, '');
-      return tr(
-        `后端没写出总结，笔记没有写。可以重试；连着几次都这样，检查 n8n 里的模型和凭据。后端的原话：${detail}`,
-        `The backend did not write a summary, so nothing was written. Retry; if it keeps happening, check the model and its credential in n8n. The backend said: ${detail}`,
-      );
-    }
-
-    if (message.includes(NO_SUMMARY) || message.includes(NO_TRANSCRIPT)) {
-      return message.includes(NO_SUMMARY)
-        ? tr(
-            '后端只回了视频信息，没有总结，笔记没有写。可以重试；连着几次都这样，就贴一份文稿。',
-            'The backend sent the video details but no summary, so nothing was written. Retry; if it keeps happening, paste a transcript.',
-          )
-        : tr(
-            '后端只回了视频信息，没有转录文本，笔记没有写。可以重试。',
-            'The backend sent the video details but no transcript text, so nothing was written. Retry.',
-          );
-    }
-
-    if (message.includes('服务器返回的数据中没有有效内容')) {
-      return tr(
+      ],
+      [
+        message.startsWith(BACKEND_ERROR),
+        `后端没写出总结，笔记没有写。可以重试；连着几次都这样，检查 n8n 里的模型和凭据。后端的原话：${backendWords(message)}`,
+        `The backend did not write a summary, so nothing was written. Retry; if it keeps happening, check the model and its credential in n8n. The backend said: ${backendWords(message)}`,
+      ],
+      [
+        has(NO_SUMMARY),
+        '后端只回了视频信息，没有总结，笔记没有写。可以重试；连着几次都这样，就贴一份文稿。',
+        'The backend sent the video details but no summary, so nothing was written. Retry; if it keeps happening, paste a transcript.',
+      ],
+      [
+        has(NO_TRANSCRIPT),
+        '后端只回了视频信息，没有转录文本，笔记没有写。可以重试。',
+        'The backend sent the video details but no transcript text, so nothing was written. Retry.',
+      ],
+      [
+        has('服务器返回的数据中没有有效内容'),
         '处理服务已响应，但没有返回 summary、note、video_transcript 或视频信息字段。请检查 n8n 最后的 Respond to Webhook 输出。',
         'The backend answered without summary, note, video_transcript or video info fields. Check the last Respond: Result node in n8n.',
-      );
-    }
-
-    return (
-      message ||
-      tr(
+      ],
+      [
+        !message,
         '未知错误。请打开调试模式后重试，并查看 Obsidian 开发者控制台。',
         "Unknown error. Turn on debug mode, try again and check Obsidian's developer console.",
-      )
-    );
+      ],
+    ];
+    const reason = reasons.find(([applies]) => applies);
+    return reason ? tr(reason[1], reason[2]) : message;
   }
 
   private getConnectionHint(message: string): string {
-    if (/Webhook 不存在|HTTP 404|后端还没准备好|not ready yet/.test(message)) {
-      return tr(
+    const hints: Array<[RegExp, string, string]> = [
+      [
+        /Webhook 不存在|HTTP 404|后端还没准备好|not ready yet/,
         '等一分钟再试；仍不行就重新运行启动脚本，并重新粘贴它显示的连接码。',
         'Wait a minute and try again; if it still fails, run the start script again and paste the connection code it shows.',
-      );
-    }
-
-    if (/无法连接处理服务|无法连接后端|Cannot reach the backend/.test(message)) {
-      return tr(
+      ],
+      [
+        /无法连接处理服务|无法连接后端|Cannot reach the backend/,
         '先打开 Docker，再在后端文件夹运行启动脚本（macOS 双击 start-mac.command，Windows 双击 start-windows.cmd）。',
         'Open Docker, then run the start script in the backend folder (macOS: double-click start-mac.command; Windows: double-click start-windows.cmd).',
-      );
-    }
-
-    if (/Bilibili 拒绝|B 站拒绝|Bilibili refused/.test(message)) {
-      return tr(
+      ],
+      [
+        /Bilibili 拒绝|B 站拒绝|Bilibili refused/,
         '先在首次配置里扫码登录 B 站；仍失败时换新版后端。',
         'Log in to Bilibili in first-run setup; if it still fails, install the newest backend.',
-      );
-    }
-
-    if (/空响应|empty response/.test(message)) {
-      return tr(
+      ],
+      [
+        /空响应|empty response/,
         '检查 Respond: Health Report 节点是否仍连接在测试分支上。',
         'Check that the Respond: Health Report node is still connected to the test branch.',
-      );
-    }
-
-    if (/不是 JSON|没有有效内容|not JSON|without summary/.test(message)) {
-      return tr(
+      ],
+      [
+        /不是 JSON|没有有效内容|not JSON|without summary/,
         '检查最后一个 Respond: Result 节点，确保返回 JSON，且包含 note、summary、video_transcript 或 video_title。',
         'Check the last Respond: Result node: it must return JSON with note, summary, video_transcript or video_title.',
-      );
-    }
-
-    if (/拒绝访问|refused access|rejected this connection code/.test(message)) {
-      return tr(
+      ],
+      [
+        /拒绝访问|refused access|rejected this connection code/,
         '如果你使用远程 n8n，请检查登录、反向代理和 CORS/鉴权配置。',
         'If you use a remote n8n, check login, reverse proxy and CORS/auth settings.',
-      );
-    }
-
-    return tr(
-      '打开 Obsidian 设置里的调试模式，然后查看 n8n Execution 日志定位失败节点。',
-      'Turn on debug mode in Obsidian settings, then read the n8n execution log to find the failing node.',
-    );
-  }
-
-  private errorToString(error: unknown): string {
-    if (error instanceof Error) {
-      return errorMessage(error);
-    }
-    if (typeof error === 'string') {
-      return error;
-    }
-    try {
-      return JSON.stringify(error);
-    } catch {
-      return String(error);
-    }
+      ],
+      [
+        /^/,
+        '打开 Obsidian 设置里的调试模式，然后查看 n8n Execution 日志定位失败节点。',
+        'Turn on debug mode in Obsidian settings, then read the n8n execution log to find the failing node.',
+      ],
+    ];
+    const hint = hints.find(([pattern]) => pattern.test(message));
+    return hint ? tr(hint[1], hint[2]) : '';
   }
 }
