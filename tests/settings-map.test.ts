@@ -1,12 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  settingPlacements,
-  targetForLine,
-  targetMenuTitle,
-  targetSettingName,
-} from '../src/core/SettingsMap';
+import { targetForLine, targetMenuTitle, targetSettingName } from '../src/core/SettingsMap';
 
 const zh = (z: string) => z;
 const en = (_z: string, e: string) => e;
@@ -50,22 +45,26 @@ test('a note without properties has no properties part', () => {
   assert.equal(targetForLine(['Title', '---', 'text'], 1), 'style');
 });
 
-test('every target names a row that the page places in a group, in both languages', () => {
+const terms = async () => {
+  const { settingsTerms } = (await import(
+    new URL('../tools/settings-terms.mjs', `file://${process.cwd()}/tests/`).href
+  )) as { settingsTerms: () => string[] };
+  return settingsTerms();
+};
+
+test('every target names a row of the settings page, in both languages', async () => {
+  const names = await terms();
   for (const tr of [zh, en]) {
-    const placed = Object.values(settingPlacements(tr)).flat();
-    assert.equal(new Set(placed).size, placed.length, 'no row is placed twice');
     for (const target of ['properties', 'quote', 'screen', 'timestamp', 'style'] as const) {
-      assert.ok(placed.includes(targetSettingName(target, tr)), `${target} is on the page`);
+      assert.ok(names.includes(targetSettingName(target, tr)), `${target} is on the page`);
       assert.ok(targetMenuTitle(target, tr).length > 0);
     }
   }
 });
 
-test('the self-test option sits right under the learning toggle it depends on', () => {
-  for (const tr of [zh, en]) {
-    const write = settingPlacements(tr).write;
-    const learning = write.indexOf(tr('生成学习练习', 'Generate learning exercises'));
-    assert.ok(learning >= 0);
-    assert.equal(write[learning + 1], tr('同时出三道简答题', 'Also three short-answer questions'));
-  }
+test('the self-test option sits right under the learning toggle it depends on', async () => {
+  const names = await terms();
+  const learning = names.indexOf('生成学习练习');
+  assert.ok(learning >= 0);
+  assert.equal(names[learning + 2], '同时出三道简答题');
 });

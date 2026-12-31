@@ -2,24 +2,33 @@ import * as assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { SETTINGS_SEARCH_TERMS } from '../src/views/settingsSearch';
+const root = new URL('../', `file://${process.cwd()}/tests/`);
 
-void test('every setting name on the settings page is searchable', () => {
-  const source = readFileSync(new URL('../src/main.ts', `file://${process.cwd()}/tests/`), 'utf8');
-  const page = source.slice(source.indexOf('class VideoSummarySettingTab'));
-  const names = [...page.matchAll(/\.setName\(\s*'([^'$]+)'\s*\)/g)].map((match) => match[1]);
-  // Names are written as tr('中文', 'English'); both languages must be searchable.
-  const pair = String.raw`tr\(\s*(['"])(.*?)\1\s*,\s*(['"])(.*?)\3\s*\)`;
-  for (const prefix of [
-    String.raw`\.setName\(\s*`,
-    String.raw`this\.group\(\s*containerEl,\s*`,
-    String.raw`this\.sectionCard\(\s*\w+,\s*'[^']*',\s*`,
-  ]) {
-    for (const match of page.matchAll(new RegExp(prefix + pair, 'gs'))) {
-      if (!match[2].includes('${')) names.push(match[2], match[4]);
-    }
-  }
-  assert.ok(names.length > 60, 'the pattern still finds the setting names');
-  const missing = names.filter((name) => !SETTINGS_SEARCH_TERMS.includes(name));
-  assert.deepEqual(missing, [], 'add these to views/settingsSearch.ts');
+void test('every setting name on the settings page is searchable', async () => {
+  const { settingsTerms } = (await import(new URL('tools/settings-terms.mjs', root).href)) as {
+    settingsTerms: () => string[];
+  };
+  const terms = settingsTerms();
+  // One name from each way a row is written, in both languages.
+  for (const name of [
+    '写作风格',
+    'Writing style',
+    '默认语言',
+    'Default language',
+    '① 连接码',
+    '安装并启动',
+    'Install and start',
+    '缓存内容预览',
+    '总结超时时间',
+    'Transcript timeout',
+    '手动文稿键',
+    '请求字段名',
+    '端口',
+  ])
+    assert.ok(terms.includes(name), name);
+  assert.ok(terms.length > 150, 'the pattern still finds the setting names');
+  assert.ok(
+    !readFileSync(new URL('main.js', root), 'utf8').includes('SETTINGS_TERMS'),
+    'the build carries the names',
+  );
 });

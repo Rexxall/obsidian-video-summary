@@ -1,4 +1,4 @@
-import { App, SecretComponent, Setting } from 'obsidian';
+import { SecretComponent, Setting } from 'obsidian';
 import type VideoSummaryPlugin from '../main';
 import type { SetupStep } from '../core/BackendSetup';
 import { SPEECH_DEFAULTS, hasSecretStorage } from '../core/ModelSettings';
@@ -11,75 +11,75 @@ import { tr } from '../utils/i18n';
 import { notify } from '../utils/notify';
 import { backendEverWorked, installUnfinished } from '../core/NoBackendPaths';
 
-export interface BackendSettingsHost {
-  app: App;
-  plugin: VideoSummaryPlugin;
-  /** Draws the result list of a backend check. */
-  renderSteps(container: HTMLElement, steps: SetupStep[]): void;
-  /** Draws the Bilibili QR login row. */
-  renderBilibili(container: HTMLElement): void;
-}
+/** Draws the Bilibili QR login row. */
+type DrawLogin = (parent: HTMLElement) => void;
 
-const ORBSTACK_URL = 'https://orbstack.dev/download';
 /** Redraws the Backend group when the model group changes something it depends on (the key). */
 let refreshBackendGroup: (() => void) | null = null;
-const DOCKER_DESKTOP_URL = 'https://www.docker.com/products/docker-desktop/';
+
+/** Draws now and again whenever `key` changes: redrawing takes the focus out of a field being typed in. */
+function drawOnChange(key: () => unknown, draw: () => void) {
+  let last = '';
+  const redraw = () => {
+    last = JSON.stringify(key());
+    draw();
+  };
+  redraw();
+  return { redraw, check: () => JSON.stringify(key()) !== last && redraw() };
+}
 
 /**
  * The Backend group of the settings page. Before a backend exists it shows only
  * the step to do now and one button; afterwards the model, the keys and three
  * buttons. Returns a function that stops it following the backend's state.
  */
-export function renderBackendSettings(parent: HTMLElement, host: BackendSettingsHost): () => void {
-  const { plugin } = host;
+export function renderBackendSettings(
+  parent: HTMLElement,
+  plugin: VideoSummaryPlugin,
+  drawLogin: DrawLogin,
+): () => void {
   const { installer, backend } = plugin;
   const root = parent.createDiv({ cls: 'vs-settings-section vs-backend-settings' });
   let disposed = false;
-  let lastKey = '';
-
-  const stateKey = () => {
-    const progress = installer.progress();
-    const facts = installer.facts();
-    const snapshot = backend.monitor.snapshot();
-    return JSON.stringify([
-      progress.phase,
-      progress.message,
-      progress.steps?.length ?? -1,
-      facts?.docker,
-      facts?.container?.id,
-      facts?.container?.running,
-      facts?.container?.restart,
-      facts?.container?.image,
-      snapshot.status,
-      snapshot.step,
-      snapshot.diagnosis?.fault,
-      plugin.hasBackend(),
-      plugin.ai.hasKey(plugin.settings.ai),
-    ]);
+  const group = drawOnChange(
+    () => {
+      const progress = installer.progress();
+      const facts = installer.facts();
+      const snapshot = backend.monitor.snapshot();
+      return [
+        progress.phase,
+        progress.message,
+        progress.steps?.length ?? -1,
+        facts?.docker,
+        facts?.container?.id,
+        facts?.container?.running,
+        facts?.container?.restart,
+        facts?.container?.image,
+        snapshot.status,
+        snapshot.step,
+        snapshot.diagnosis?.fault,
+        plugin.hasBackend(),
+        plugin.ai.hasKey(plugin.settings.ai),
+      ];
+    },
+    () => {
+      root.empty();
+      drawBackend(root, plugin, drawLogin, () => {
+        if (!disposed) group.redraw();
+      });
+    },
+  );
+  const check = () => {
+    if (!disposed) group.check();
   };
-  const draw = () => {
-    if (disposed) return;
-    lastKey = stateKey();
-    root.empty();
-    drawBackend(root, host, () => draw());
-  };
-  const maybeDraw = () => {
-    // Redrawing takes the focus out of a field being typed in, so only redraw on a real change.
-    if (!disposed && stateKey() !== lastKey) draw();
-  };
-
-  const offInstaller = installer.subscribe(maybeDraw);
-  const offMonitor = backend.monitor.subscribe(maybeDraw);
-  refreshBackendGroup = maybeDraw;
-  draw();
+  const offs = [installer.subscribe(check), backend.monitor.subscribe(check)];
+  refreshBackendGroup = check;
   if (installer.supported()) void installer.refreshFacts();
   void backend.monitor.check(30_000);
-
   return () => {
     disposed = true;
-    if (refreshBackendGroup === maybeDraw) refreshBackendGroup = null;
-    offInstaller();
-    offMonitor();
+    if (refreshBackendGroup === check) refreshBackendGroup = null;
+    for (const off of offs) off();
   };
 }
 
@@ -94,8 +94,7 @@ function isManaged(plugin: VideoSummaryPlugin): boolean {
 
 /** A remote backend or someone's own n8n keeps its model and keys on its side. */
 function isExternal(plugin: VideoSummaryPlugin): boolean {
-  const facts = plugin.installer.facts();
-  return !!facts && !isManaged(plugin) && plugin.hasBackend();
+  return !!plugin.installer.facts() && !isManaged(plugin) && plugin.hasBackend();
 }
 
 /**
@@ -103,71 +102,56 @@ function isExternal(plugin: VideoSummaryPlugin): boolean {
  * switch. Shown whatever state the backend is in, so a new person can make a first
  * note with a key alone. Returns a function that stops it following the backend.
  */
-export function renderModelSettings(parent: HTMLElement, host: BackendSettingsHost): () => void {
-  const { plugin } = host;
+export function renderModelSettings(parent: HTMLElement, plugin: VideoSummaryPlugin): () => void {
   const root = parent.createDiv({ cls: 'vs-settings-section vs-model-settings' });
-  let disposed = false;
-  let lastKey = '';
-  let stopRows: (() => void) | null = null;
-  const stateKey = () => JSON.stringify([isManaged(plugin), isExternal(plugin)]);
-  const draw = () => {
-    if (disposed) return;
-    lastKey = stateKey();
-    root.empty();
-    const managed = isManaged(plugin);
-    if (isExternal(plugin)) {
-      root.createEl('p', {
-        cls: 'setting-item-description vs-backend-external',
-        text: tr(
-          '你的后端用它自己的模型和密钥（n8n 的凭据或它的 .env）；这里的只给轻量档用。',
-          'Your backend uses its own model and keys (its n8n credentials or its .env); the ones here are for the light tier only.',
-        ),
-      });
-    }
-    stopRows?.();
-    stopRows = drawModelRows(root, host, {
-      applyToBackend: managed,
-      onChange: () => refreshBackendGroup?.(),
-    });
-    new Setting(root)
-      .setName(tr('轻量档', 'Light tier'))
-      .setDesc(
-        tr(
-          'YouTube 有字幕的视频和粘贴的文稿直接交给总结模型，不经过后端，边写边显示。',
-          'YouTube videos with captions and pasted transcripts go straight to the summary model, without the backend, and appear as they are written.',
-        ),
-      )
-      .addToggle((toggle) =>
-        toggle.setValue(plugin.settings.liteTierEnabled !== false).onChange(async (value) => {
-          plugin.settings.liteTierEnabled = value;
-          await plugin.saveSettings();
-        }),
-      );
-  };
-  const maybeDraw = () => {
-    if (!disposed && stateKey() !== lastKey) draw();
-  };
-  const offInstaller = plugin.installer.subscribe(maybeDraw);
-  draw();
+  let stopRows = () => {};
+  const group = drawOnChange(
+    () => [isManaged(plugin), isExternal(plugin)],
+    () => {
+      root.empty();
+      if (isExternal(plugin)) {
+        root.createEl('p', {
+          cls: 'setting-item-description vs-backend-external',
+          text: tr(
+            '你的后端用它自己的模型和密钥（n8n 的凭据或它的 .env）；这里的只给轻量档用。',
+            'Your backend uses its own model and keys (its n8n credentials or its .env); the ones here are for the light tier only.',
+          ),
+        });
+      }
+      stopRows();
+      stopRows = drawModelRows(root, plugin, isManaged(plugin));
+      new Setting(root)
+        .setName(tr('轻量档', 'Light tier'))
+        .setDesc(
+          tr(
+            'YouTube 有字幕的视频和粘贴的文稿直接交给总结模型，不经过后端，边写边显示。',
+            'YouTube videos with captions and pasted transcripts go straight to the summary model, without the backend, and appear as they are written.',
+          ),
+        )
+        .addToggle((toggle) =>
+          toggle.setValue(plugin.settings.liteTierEnabled !== false).onChange(async (value) => {
+            plugin.settings.liteTierEnabled = value;
+            await plugin.saveSettings();
+          }),
+        );
+    },
+  );
+  const off = plugin.installer.subscribe(group.check);
   return () => {
-    disposed = true;
-    stopRows?.();
-    offInstaller();
+    stopRows();
+    off();
   };
 }
 
-function drawBackend(root: HTMLElement, host: BackendSettingsHost, redraw: () => void) {
-  const { plugin } = host;
+function drawBackend(
+  root: HTMLElement,
+  plugin: VideoSummaryPlugin,
+  drawLogin: DrawLogin,
+  redraw: () => void,
+) {
   const { installer } = plugin;
-  const progress = installer.progress();
-  const busy =
-    progress.phase === 'terminal' ||
-    progress.phase === 'configure' ||
-    progress.phase === 'check' ||
-    progress.phase === 'trial';
-
-  if (busy) {
-    drawProgress(root, host);
+  if (['terminal', 'configure', 'check', 'trial'].includes(installer.progress().phase)) {
+    drawProgress(root, plugin);
     return;
   }
   const facts = installer.facts();
@@ -182,31 +166,29 @@ function drawBackend(root: HTMLElement, host: BackendSettingsHost, redraw: () =>
       folderOwnedByPlugin: installer.folderOwnedByPlugin(),
       localConnection: plugin.backend.canStart() && installer.connectionIsFolders(),
     });
-  if ((!plugin.hasBackend() && installer.supported()) || unfinished) {
-    drawFirstRun(root, host, redraw);
-    return;
-  }
-  drawInstalled(root, host);
+  if (installer.progress().phase === 'failed') drawFailure(root, plugin);
+  if ((!plugin.hasBackend() && installer.supported()) || unfinished)
+    drawFirstRun(root, plugin, redraw);
+  else drawInstalled(root, plugin, drawLogin);
 }
 
 /** One line of progress for install, update and the automatic check that follows. */
-function drawProgress(root: HTMLElement, host: BackendSettingsHost) {
-  const { installer } = host.plugin;
-  const progress = installer.progress();
-  const order = ['terminal', 'configure', 'check', 'trial'];
-  const labels = [
-    tr('下载', 'Download'),
-    tr('设置', 'Set up'),
-    tr('检查', 'Check'),
-    tr('试跑', 'Trial'),
+function drawProgress(root: HTMLElement, plugin: VideoSummaryPlugin) {
+  const { installer } = plugin;
+  const { phase, message } = installer.progress();
+  const stages = [
+    ['terminal', tr('下载', 'Download')],
+    ['configure', tr('设置', 'Set up')],
+    ['check', tr('检查', 'Check')],
+    ['trial', tr('试跑', 'Trial')],
   ];
+  const at = stages.findIndex(([stage]) => stage === phase);
   const card = root.createDiv({ cls: 'vs-install' });
   const track = card.createDiv({
     cls: 'vs-install-track',
     attr: { role: 'list', 'aria-label': tr('安装进度', 'Install progress') },
   });
-  const at = order.indexOf(progress.phase);
-  labels.forEach((label, index) => {
+  stages.forEach(([, label], index) => {
     const state = index < at ? 'is-done' : index === at ? 'is-now' : '';
     const item = track.createDiv({
       cls: `vs-install-stage ${state}`.trim(),
@@ -215,45 +197,40 @@ function drawProgress(root: HTMLElement, host: BackendSettingsHost) {
     item.createSpan({ cls: 'vs-install-dot' });
     item.createSpan({ text: label });
   });
-  card.createDiv({
-    cls: 'vs-install-message',
-    text: progress.message,
-    attr: { 'aria-live': 'polite' },
-  });
+  card.createDiv({ cls: 'vs-install-message', text: message, attr: { 'aria-live': 'polite' } });
 
   const row = card.createDiv({ cls: 'vs-install-actions' });
-  if (progress.phase === 'terminal') {
-    const again = row.createEl('button', {
-      text: tr('重新打开终端', 'Open Terminal again'),
-      attr: { type: 'button' },
-    });
-    again.addEventListener(
-      'click',
-      fire(() => installer.reopenTerminal()),
-    );
-    const cancel = row.createEl('button', { text: tr('取消', 'Cancel'), attr: { type: 'button' } });
-    cancel.addEventListener('click', () => installer.cancel());
-  }
+  if (phase !== 'terminal') return;
+  addButton(row, tr('重新打开终端', 'Open Terminal again'), () => installer.reopenTerminal());
+  addButton(row, tr('取消', 'Cancel'), () => installer.cancel());
+}
+
+function addButton(
+  row: HTMLElement,
+  text: string,
+  run: (button: HTMLButtonElement) => unknown,
+  label?: string,
+) {
+  const attr = { type: 'button', ...(label && { 'aria-label': label }) };
+  const button = row.createEl('button', { text, attr });
+  button.addEventListener(
+    'click',
+    fire(() => run(button)),
+  );
+  return button;
 }
 
 /** Nothing installed yet: only the step to do now, and one button. */
-function drawFirstRun(root: HTMLElement, host: BackendSettingsHost, redraw: () => void) {
-  const { plugin } = host;
+function drawFirstRun(root: HTMLElement, plugin: VideoSummaryPlugin, redraw: () => void) {
   const { installer } = plugin;
   const facts = installer.facts();
-  const progress = installer.progress();
-
-  if (progress.phase === 'failed') drawFailure(root, host);
-
+  const setting = new Setting(root);
   if (!facts) {
-    new Setting(root).setName(
-      tr('正在看这台电脑上有没有 Docker…', 'Looking for Docker on this computer…'),
-    );
+    setting.setName(tr('正在看这台电脑上有没有 Docker…', 'Looking for Docker on this computer…'));
     return;
   }
 
   if (facts.docker === 'missing') {
-    const setting = new Setting(root).setName(tr('先装 Docker', 'Install Docker first'));
     const desc = createFragment();
     desc.appendText(
       tr(
@@ -261,27 +238,32 @@ function drawFirstRun(root: HTMLElement, host: BackendSettingsHost, redraw: () =
         'Videos are processed on your own computer, which needs Docker. Install ',
       ),
     );
-    desc.createEl('a', { text: 'OrbStack', href: ORBSTACK_URL });
+    desc.createEl('a', { text: 'OrbStack', href: 'https://orbstack.dev/download' });
     desc.appendText(tr('（Mac，较轻）或 ', ' (Mac, lighter) or '));
-    desc.createEl('a', { text: 'Docker Desktop', href: DOCKER_DESKTOP_URL });
+    desc.createEl('a', {
+      text: 'Docker Desktop',
+      href: 'https://www.docker.com/products/docker-desktop/',
+    });
     desc.appendText(tr('，打开它，再回到这里。', ', open it, then come back here.'));
-    setting.setDesc(desc);
-    setting.addButton((button) =>
-      button
-        .setButtonText(tr('装好了', 'Installed'))
-        .setCta()
-        .onClick(async () => {
-          button.setDisabled(true);
-          await installer.refreshFacts();
-          redraw();
-        }),
-    );
+    setting
+      .setName(tr('先装 Docker', 'Install Docker first'))
+      .setDesc(desc)
+      .addButton((button) =>
+        button
+          .setButtonText(tr('装好了', 'Installed'))
+          .setCta()
+          .onClick(async () => {
+            button.setDisabled(true);
+            await installer.refreshFacts();
+            redraw();
+          }),
+      );
     return;
   }
 
   if (facts.docker === 'stopped') {
     const app = dockerEngineApp();
-    new Setting(root)
+    setting
       .setName(tr('打开 Docker', 'Open Docker'))
       .setDesc(tr('Docker 已经装了，但没在运行。', 'Docker is installed but not running.'))
       .addButton((button) =>
@@ -306,7 +288,7 @@ function drawFirstRun(root: HTMLElement, host: BackendSettingsHost, redraw: () =
 
   // Docker runs: the model and keys are chosen in the Model group above; one button does the rest.
   const ready = plugin.ai.hasKey(plugin.settings.ai);
-  new Setting(root)
+  setting
     .setName(tr('安装并启动', 'Install and start'))
     .setDesc(
       ready
@@ -325,33 +307,42 @@ function drawFirstRun(root: HTMLElement, host: BackendSettingsHost, redraw: () =
     );
 }
 
-function drawFailure(root: HTMLElement, host: BackendSettingsHost) {
-  const progress = host.plugin.installer.progress();
+function drawFailure(root: HTMLElement, plugin: VideoSummaryPlugin) {
+  const { message, steps } = plugin.installer.progress();
   const box = root.createDiv({ cls: 'vs-install is-failed' });
-  box.createDiv({ cls: 'vs-install-message', text: progress.message });
-  if (progress.steps?.length) {
-    host.renderSteps(box.createDiv({ cls: 'setup-check-list' }), progress.steps);
+  box.createDiv({ cls: 'vs-install-message', text: message });
+  if (steps?.length) renderSetupSteps(box.createDiv({ cls: 'setup-check-list' }), steps);
+}
+
+/** Draws the result list of a backend check. */
+export function renderSetupSteps(container: HTMLElement, steps: SetupStep[]) {
+  container.empty();
+  const icons = { ready: '✓', warning: '!', missing: '✗', pending: '·' };
+  for (const { state, label, detail, fix } of steps) {
+    const row = container.createDiv({ cls: `setup-check-item is-${state}` });
+    row.createSpan({ text: icons[state], cls: 'setup-check-icon' });
+    const body = row.createDiv({ cls: 'setup-check-text' });
+    body.createEl('strong', { text: label });
+    body.createSpan({ text: detail });
+    if (fix && state !== 'ready')
+      body.createSpan({ text: tr(`怎么办：${fix}`, `What to do: ${fix}`), cls: 'setup-check-fix' });
   }
 }
 
 /** The backend exists: status, Bilibili, start at login, three buttons. The model is in its own group. */
-function drawInstalled(root: HTMLElement, host: BackendSettingsHost) {
-  const { plugin } = host;
+function drawInstalled(root: HTMLElement, plugin: VideoSummaryPlugin, drawLogin: DrawLogin) {
   const { installer, backend } = plugin;
   const facts = installer.facts();
-  const snapshot = backend.monitor.snapshot();
-  const progress = installer.progress();
+  const { status } = backend.monitor.snapshot();
+  const { phase, message, steps } = installer.progress();
   const managed = isManaged(plugin);
 
-  if (progress.phase === 'failed') drawFailure(root, host);
-  if (progress.phase === 'done') {
-    root.createDiv({ cls: 'vs-install is-done' }).createDiv({
-      cls: 'vs-install-message',
-      text: progress.message,
-    });
-  }
+  if (phase === 'done')
+    root
+      .createDiv({ cls: 'vs-install is-done' })
+      .createDiv({ cls: 'vs-install-message', text: message });
 
-  host.renderBilibili(root);
+  drawLogin(root);
 
   if (managed && facts?.container) {
     new Setting(root)
@@ -364,73 +355,57 @@ function drawInstalled(root: HTMLElement, host: BackendSettingsHost) {
       )
       .addToggle((toggle) =>
         toggle.setValue(installer.autoStart()).onChange(async (value) => {
-          if (!(await installer.setAutoStart(value))) {
+          if (!(await installer.setAutoStart(value)))
             notify('没改成，Docker 没有接受。', 'Not changed; Docker did not accept it.');
-          }
         }),
       );
   }
 
   const results = root.createDiv({ cls: 'setup-check-list' });
   // After a clean install the one line above says enough; the list appears on Check or on failure.
-  if (progress.steps?.length && progress.phase === 'idle')
-    host.renderSteps(results, progress.steps);
+  if (steps?.length && phase === 'idle') renderSetupSteps(results, steps);
 
   const buttons = root.createDiv({ cls: 'ap-button-row vs-backend-buttons' });
-  const check = buttons.createEl('button', { text: tr('检查', 'Check'), attr: { type: 'button' } });
-  check.addEventListener(
-    'click',
-    fire(async () => {
-      check.disabled = true;
-      results.empty();
-      results.createDiv({
-        cls: 'setup-check-progress',
-        text: tr(
-          '完整检查中，会调用一次模型和语音转写，约 10–30 秒…',
-          'Full check in progress; it calls the model and speech-to-text once, about 10–30 seconds…',
-        ),
-      });
-      host.renderSteps(results, await installer.check());
-      check.disabled = false;
-    }),
-  );
+  addButton(buttons, tr('检查', 'Check'), async (button) => {
+    button.disabled = true;
+    results.empty();
+    results.createDiv({
+      cls: 'setup-check-progress',
+      text: tr(
+        '完整检查中，会调用一次模型和语音转写，约 10–30 秒…',
+        'Full check in progress; it calls the model and speech-to-text once, about 10–30 seconds…',
+      ),
+    });
+    renderSetupSteps(results, await installer.check());
+    button.disabled = false;
+  });
 
   if (backend.canStart()) {
-    const running = snapshot.status === 'online';
-    const toggle = buttons.createEl('button', {
-      text: running ? tr('停止', 'Stop') : tr('启动', 'Start'),
-      attr: {
-        type: 'button',
-        'aria-label': running
-          ? tr('停止后端容器，数据保留', 'Stop the backend container; data is kept')
-          : tr('打开 Docker 并启动后端容器', 'Open Docker and start the backend container'),
-      },
-    });
-    toggle.disabled = snapshot.status === 'starting' || snapshot.status === 'checking';
-    toggle.addEventListener(
-      'click',
-      fire(async () => {
-        toggle.disabled = true;
-        if (running) await installer.stop();
-        else await backend.start();
+    const running = status === 'online';
+    addButton(
+      buttons,
+      running ? tr('停止', 'Stop') : tr('启动', 'Start'),
+      async (button) => {
+        button.disabled = true;
+        await (running ? installer.stop() : backend.start());
         await installer.refreshFacts();
-      }),
-    );
+      },
+      running
+        ? tr('停止后端容器，数据保留', 'Stop the backend container; data is kept')
+        : tr('打开 Docker 并启动后端容器', 'Open Docker and start the backend container'),
+    ).disabled = status === 'starting' || status === 'checking';
   }
 
   if (managed && installer.supported() && installer.outdated() && installer.folderWritable()) {
-    const update = buttons.createEl('button', {
-      cls: 'mod-cta',
-      text: tr('更新后端', 'Update backend'),
-      attr: {
-        type: 'button',
-        'aria-label': tr(
-          '打开终端，由你按回车下载新版后端',
-          'Opens Terminal, where you press Return to download the new backend',
-        ),
-      },
-    });
-    update.addEventListener('click', () => void installer.update());
+    addButton(
+      buttons,
+      tr('更新后端', 'Update backend'),
+      () => installer.update(),
+      tr(
+        '打开终端，由你按回车下载新版后端',
+        'Opens Terminal, where you press Return to download the new backend',
+      ),
+    ).addClass('mod-cta');
     root.createEl('p', {
       cls: 'setting-item-description vs-backend-update',
       text: tr(
@@ -447,15 +422,14 @@ function drawInstalled(root: HTMLElement, host: BackendSettingsHost) {
  */
 function drawModelRows(
   root: HTMLElement,
-  host: BackendSettingsHost,
-  options: { applyToBackend: boolean; onChange: () => void },
+  plugin: VideoSummaryPlugin,
+  applyToBackend: boolean,
 ): () => void {
-  const { plugin, app } = host;
-  const { settings } = plugin;
+  const { app, settings } = plugin;
   const changed = async () => {
     await plugin.saveSettings();
-    if (options.applyToBackend) plugin.installer.scheduleApply();
-    options.onChange();
+    if (applyToBackend) plugin.installer.scheduleApply();
+    refreshBackendGroup?.();
   };
 
   const ui = renderAiSettings(root, {
@@ -479,7 +453,7 @@ function drawModelRows(
   const note = root.createEl('p', { cls: 'setting-item-description vs-model-local-note' });
   const localNote = () => {
     const local = !!getProvider(settings.ai.provider)?.localAgent;
-    note.toggleAttribute('hidden', !(local && options.applyToBackend));
+    note.toggleAttribute('hidden', !(local && applyToBackend));
     note.setText(
       tr(
         '后端在 Docker 里，用不了这台电脑上的程序：后端处理的视频仍用它自己的模型。',
