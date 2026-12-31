@@ -27,15 +27,6 @@ export interface CacheIndex {
   items: Record<string, CacheIndexEntry>;
 }
 
-interface LegacyCacheItem {
-  url: string;
-  mode: ProcessingMode;
-  language: SupportedLanguage;
-  result: ProcessingResult;
-  timestamp: number;
-  expiryTimestamp: number;
-}
-
 interface FingerprintCacheItem {
   scheme: 'fingerprint-v2';
   fingerprint: {
@@ -101,12 +92,6 @@ export class CacheManager {
     }
   }
 
-  /** Useful for startup callers and deterministic tests. */
-  async whenReady(): Promise<boolean> {
-    await this.initialization;
-    return this.isInitialized;
-  }
-
   private async ensureCacheDirectory(): Promise<void> {
     if (!(await this.vault.adapter.exists(this.cacheDir))) {
       await this.vault.adapter.mkdir(this.cacheDir);
@@ -116,25 +101,8 @@ export class CacheManager {
     }
   }
 
-  private legacyKey(url: string, mode: ProcessingMode, language: SupportedLanguage): string {
-    return `${url}|${mode}|${language}`;
-  }
-
-  private legacyFilePath(key: string): string {
-    return `${this.itemsDir}/${this.hashString(key)}.json`;
-  }
-
   private fingerprintFilePath(fingerprint: ArtifactFingerprint): string {
     return `${this.itemsDir}/${fingerprint.digest}.json`;
-  }
-
-  private hashString(value: string): string {
-    let hash = 0;
-    for (let index = 0; index < value.length; index += 1) {
-      hash = (hash << 5) - hash + value.charCodeAt(index);
-      hash &= hash;
-    }
-    return Math.abs(hash).toString(36);
   }
 
   private async loadIndex(): Promise<void> {
@@ -190,46 +158,6 @@ export class CacheManager {
   }
 
   /**
-   * Historical url|mode|language lookup kept for cache management and older
-   * callers. New processing must use getByFingerprint: legacy keys cannot prove
-   * model/backend/schema/prompt provenance and are never its fallback.
-   */
-  async get(
-    url: string,
-    mode: ProcessingMode,
-    language: SupportedLanguage,
-    options?: { bypassDisabled?: boolean },
-  ): Promise<ProcessingResult | null> {
-    await this.initialization;
-    if ((!this.enabled && !options?.bypassDisabled) || !this.isInitialized) return null;
-
-    const key = this.legacyKey(url, mode, language);
-    const indexItem = this.index.items[key];
-    if (!indexItem || indexItem.scheme === 'fingerprint-v2') return null;
-    if (Date.now() > indexItem.expiryTimestamp) {
-      await this.removeIndexKey(key);
-      return null;
-    }
-
-    try {
-      const cacheItem = JSON.parse(
-        await this.vault.adapter.read(indexItem.path),
-      ) as LegacyCacheItem;
-      // Historical filenames use a 32-bit hash, so validate the complete key.
-      if (cacheItem.url !== url || cacheItem.mode !== mode || cacheItem.language !== language) {
-        console.warn('缓存键与文件内容不匹配（疑似哈希碰撞），按未命中处理:', key);
-        return null;
-      }
-      return cacheItem.result;
-    } catch (error) {
-      console.error('读取缓存文件失败:', error);
-      delete this.index.items[key];
-      await this.saveIndex();
-      return null;
-    }
-  }
-
-  /**
    * Exact rich-result lookup. It intentionally does not inspect or reuse
    * legacy url|mode|language entries, even when the URL happens to match.
    */
@@ -263,49 +191,6 @@ export class CacheManager {
       await this.saveIndex();
       return null;
     }
-  }
-
-  async set(
-    url: string,
-    mode: ProcessingMode,
-    language: SupportedLanguage,
-    result: ProcessingResult,
-  ): Promise<void> {
-    await this.initialization;
-    if (!this.enabled || !this.isInitialized) return;
-    await this.writeLegacyEntry(url, mode, language, result);
-  }
-
-  private async writeLegacyEntry(
-    url: string,
-    mode: ProcessingMode,
-    language: SupportedLanguage,
-    result: ProcessingResult,
-  ): Promise<void> {
-    const key = this.legacyKey(url, mode, language);
-    const filePath = this.legacyFilePath(key);
-    const timestamp = Date.now();
-    const cacheItem: LegacyCacheItem = {
-      url,
-      mode,
-      language,
-      result,
-      timestamp,
-      expiryTimestamp: timestamp + this.defaultExpiryDays * 24 * 60 * 60 * 1000,
-    };
-    const cacheData = JSON.stringify(cacheItem, null, 2);
-    await this.vault.adapter.write(filePath, cacheData);
-    this.index.items[key] = {
-      url,
-      mode,
-      language,
-      timestamp,
-      expiryTimestamp: cacheItem.expiryTimestamp,
-      size: cacheData.length,
-      path: filePath,
-      scheme: 'legacy-v1',
-    };
-    await this.finishWrite();
   }
 
   async setByFingerprint(
@@ -352,18 +237,6 @@ export class CacheManager {
       runHash: fingerprint.run_hash,
     };
     await this.finishWrite();
-  }
-
-  has(url: string, mode: ProcessingMode, language: SupportedLanguage): boolean {
-    if (!this.enabled || !this.isInitialized) return false;
-    const item = this.index.items[this.legacyKey(url, mode, language)];
-    return Boolean(item && item.scheme !== 'fingerprint-v2' && Date.now() <= item.expiryTimestamp);
-  }
-
-  hasFingerprint(fingerprint: ArtifactFingerprint): boolean {
-    if (!this.enabled || !this.isInitialized) return false;
-    const item = this.index.items[fingerprint.key];
-    return this.matchesIndexFingerprint(item, fingerprint) && Date.now() <= item.expiryTimestamp;
   }
 
   /** Deletes one listed entry by its own key; false when its file could not be deleted. */
@@ -498,20 +371,8 @@ export class CacheManager {
       .sort((first, second) => second.timestamp - first.timestamp);
   }
 
-  async getItemContent(
-    url: string,
-    mode: ProcessingMode,
-    language: SupportedLanguage,
-  ): Promise<ProcessingResult | null> {
-    return this.get(url, mode, language, { bypassDisabled: true });
-  }
-
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-  }
-
-  isEnabled(): boolean {
-    return this.enabled;
   }
 
   private matchesIndexFingerprint(

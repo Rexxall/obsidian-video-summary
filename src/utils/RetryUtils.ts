@@ -6,47 +6,6 @@ import { BackendRefusalError } from '../api/BackendRefusal';
  */
 export class RetryUtils {
   /**
-   * 带重试的异步操作执行器
-   * @param operation 要执行的操作
-   * @param maxRetries 最大重试次数（默认1次，即总共尝试2次）
-   * @param delay 重试间隔（毫秒，默认2000ms）
-   * @param onRetry 重试回调函数
-   * @returns 操作结果
-   */
-  static async withRetry<T>(
-    operation: () => Promise<T>,
-    maxRetries: number = 1,
-    delay: number = 2000,
-    onRetry?: (attempt: number, error: Error) => void,
-  ): Promise<T> {
-    let lastError: Error;
-
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      try {
-        return await operation();
-      } catch (error) {
-        lastError = error instanceof Error ? error : new Error(String(error));
-
-        // 如果是最后一次尝试，或后端明确拒绝（重试也一样），抛出错误
-        if (attempt === maxRetries || lastError instanceof BackendRefusalError) {
-          throw lastError;
-        }
-
-        // 调用重试回调
-        if (onRetry) {
-          onRetry(attempt + 1, lastError);
-        }
-
-        // 等待后重试
-        await new Promise((resolve) => window.setTimeout(resolve, delay));
-      }
-    }
-
-    // 这里理论上不会执行到，但为了类型安全
-    throw lastError!;
-  }
-
-  /**
    * 判断错误是否值得重试
    * @param error 错误对象
    * @returns 是否应该重试

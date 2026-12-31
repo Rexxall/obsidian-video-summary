@@ -168,15 +168,6 @@ export class NoteProcessor {
     return null;
   }
 
-  /**
-   * 从笔记内容中提取现有文稿
-   */
-  extractExistingTranscript(content: string): string | null {
-    const { fm } = this.parseFrontmatter(content);
-    const v = fm.video_transcript;
-    return typeof v === 'string' && v.trim() ? v.trim() : null;
-  }
-
   extractProvidedTranscript(content: string): string | null {
     const { fm } = this.parseFrontmatter(content);
     const provided = fm.provided_transcript;
@@ -574,44 +565,6 @@ export class NoteProcessor {
     return SUPPORTED_PLATFORMS.some((platform) => url.includes(platform));
   }
 
-  /**
-   * 更新或添加frontmatter字段
-   */
-  private updateOrAddField(fmText: string, field: string, value: string): string {
-    const regex = new RegExp(`^${field}:.*$`, 'm');
-    const newValue = `"${String(value).replace(/"/g, '\\"')}"`;
-    const fieldLine = `${field}: ${newValue}`;
-
-    if (regex.test(fmText)) {
-      return fmText.replace(regex, fieldLine);
-    } else {
-      return `${fmText.trim()}\n${fieldLine}`;
-    }
-  }
-
-  /**
-   * 更新文稿字段（使用YAML block scalar格式）
-   */
-  private updateTranscriptField(fmText: string, transcript: string): string {
-    const transcriptBlock = `|\n  ${transcript.replace(/\n/g, '\n  ')}`;
-    const regex = /^video_transcript:[\s\S]*?(?=\n\w+:\s|$)/m;
-    const fieldLine = `video_transcript: ${transcriptBlock}`;
-
-    if (regex.test(fmText)) {
-      return fmText.replace(regex, fieldLine);
-    } else {
-      return `${fmText}\n${fieldLine}`;
-    }
-  }
-
-  /**
-   * 移除frontmatter字段
-   */
-  private removeField(fmText: string, field: string): string {
-    const regex = new RegExp(`^${field}:.*$\\n?`, 'gm');
-    return fmText.replace(regex, '').replace(/\n\n+/g, '\n').trim();
-  }
-
   private normalizeErrorMessage(error: unknown): string {
     if (error instanceof Error) return errorMessage(error);
     return typeof error === 'string' && error ? error : '未知错误';
@@ -663,14 +616,6 @@ export class NoteProcessor {
   getProcessingStatus(content: string): string | null {
     const metadata = this.extractMetadata(content);
     return metadata.video_summary_status || metadata.status || null;
-  }
-
-  /**
-   * 检查笔记是否需要处理
-   */
-  needsProcessing(content: string): boolean {
-    const status = this.getProcessingStatus(content);
-    return !status || status === 'error' || status === 'running';
   }
 
   /**

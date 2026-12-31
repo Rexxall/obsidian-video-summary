@@ -14,7 +14,7 @@ import {
 
 const ROOT = '.obsidian/plugins/video-summary/data/reproducibility';
 
-void test('save/load/list persist versioned manifests across store restarts', async () => {
+void test('save and load persist versioned manifests across store restarts', async () => {
   const adapter = new MemoryAdapter();
   const firstStore = new ReproducibilityStore(adapter, ROOT);
   const older = await makeManifest('artifact-older', '2026-07-29T10:00:00.000Z');
@@ -26,14 +26,10 @@ void test('save/load/list persist versioned manifests across store restarts', as
 
   const restarted = new ReproducibilityStore(adapter, ROOT);
   const loaded = await restarted.load('artifact-older');
-  const listed = await restarted.list({ strict: true });
 
   assert.equal(loaded.schema_version, 1);
   assert.equal(loaded.model, 'fixture-model');
-  assert.deepEqual(
-    listed.map((manifest) => manifest.artifact_id),
-    ['artifact-newer', 'artifact-older'],
-  );
+  assert.equal((await restarted.load('artifact-newer')).artifact_id, 'artifact-newer');
   assert.equal(await adapter.exists(`${ROOT}/artifact-older.json`), true);
   assert.equal(
     Array.from(adapter.files.keys()).some(
@@ -59,8 +55,6 @@ void test('save and load reject tampered raw snapshots instead of trusting store
   await adapter.write(path, JSON.stringify(stored));
 
   await assert.rejects(() => store.load('artifact-integrity'), /evidence_hash mismatch/);
-  assert.deepEqual(await store.list(), []);
-  await assert.rejects(() => store.list({ strict: true }), /evidence_hash mismatch/);
 });
 
 void test('safe ids, Vault-relative roots, filename identity, and missing files fail closed', async () => {

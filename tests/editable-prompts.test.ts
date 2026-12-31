@@ -14,7 +14,8 @@ import {
   useIthacaPreset,
 } from '../src/core/EditablePrompts';
 import type { EditablePromptSettings } from '../src/core/EditablePrompts';
-import { ITHACA_NOTE_STYLE, LEGACY_ITHACA_NOTE_STYLE, fillNoteStyle } from '../src/core/NoteStyle';
+import { ITHACA_NOTE_STYLE, fillNoteStyle } from '../src/core/NoteStyle';
+import { LEGACY_ITHACA_NOTE_STYLE } from './fixtures-legacy-style';
 import { SHIPPED_PROMPT_DEFAULTS } from '../src/core/PromptDefaultsShipped';
 import {
   baseOf,

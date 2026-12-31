@@ -2,8 +2,6 @@ import type {
   AttentionAssessment,
   AttentionRange,
   EvidenceClaim,
-  ProcessingResult,
-  VideoInput,
   VideoContentType,
   VideoSegment,
 } from '../types';
@@ -86,11 +84,6 @@ export interface AttentionEvaluation {
   assessment: AttentionAssessment;
   diagnostics: AttentionDiagnostics;
 }
-
-export type AttentionApplicationOptions = Omit<
-  AttentionEngineInput,
-  'segments' | 'claims' | 'durationSeconds' | 'backendAssessment'
->;
 
 interface BoundedInput {
   segments: VideoSegment[];
@@ -268,35 +261,6 @@ export function evaluateAttention(input: AttentionEngineInput): AttentionEvaluat
   };
 }
 
-export function assessAttention(input: AttentionEngineInput): AttentionAssessment {
-  return evaluateAttention(input).assessment;
-}
-
-/**
- * Mainline integration point for JobService after response normalization.
- *
- * It is intentionally request-gated: an absent/invalid backend assessment gets
- * a conservative local fallback only when `input.attentionAssessment === true`.
- * The returned result is a copy, so callers can assign it without mutating
- * cached or preview objects.
- */
-export function applyAttentionAssessment(
-  result: ProcessingResult,
-  input: Pick<VideoInput, 'attentionAssessment'>,
-  options: AttentionApplicationOptions = {},
-): ProcessingResult {
-  if (input.attentionAssessment !== true) return result;
-  const evaluation = evaluateAttention({
-    ...options,
-    segments: result.video_segments,
-    claims: result.evidence_claims,
-    durationSeconds: parseDurationSeconds(result.video_duration),
-    backendAssessment: result.attention,
-    contentType: options.contentType ?? result.content_type,
-  });
-  return { ...result, attention: evaluation.assessment };
-}
-
 export function parseDurationSeconds(value: string | number | undefined): number | undefined {
   if (typeof value === 'number') {
     return Number.isFinite(value) && value > 0 ? value : undefined;
@@ -326,25 +290,6 @@ export function parseDurationSeconds(value: string | number | undefined): number
     return seconds > 0 ? seconds : undefined;
   }
   return undefined;
-}
-
-export function calculateAttentionScore(metrics: {
-  informationDensity: number;
-  originality: number;
-  actionability: number;
-  vaultRelevance?: number;
-  promotionalRatio: number;
-}): number {
-  return calculateScore(metrics).score;
-}
-
-export function chooseAttentionAction(
-  score: number,
-  confidence: number,
-  promotionalRatio: number,
-  durationSeconds?: number,
-): AttentionAssessment['action'] {
-  return chooseAction(score, confidence, promotionalRatio, durationSeconds);
 }
 
 function boundInput(input: AttentionEngineInput): BoundedInput {

@@ -1,7 +1,6 @@
 import type { AiSlot, ModelCacheData } from './vendor/rex-ai-kit/index';
 import type { EditableKey } from './core/EditablePrompts';
 import type { PromptBase } from './core/PromptVersions';
-import { TFile } from 'obsidian';
 
 export interface WebhookAuthConfig {
   /** HTTP header name used by an authenticated n8n Webhook. */
@@ -589,28 +588,6 @@ export interface ProcessingResult {
   error?: string;
 }
 
-export interface ProcessingStatus {
-  stage: 'idle' | 'running' | 'complete' | 'error';
-  message: string;
-  progress: number;
-  file?: string;
-}
-
-export interface BatchProcessingOptions {
-  mode: ProcessingMode;
-  language: SupportedLanguage;
-  files: TFile[];
-  concurrency: number;
-}
-
-export interface VideoMetadata {
-  title?: string;
-  author?: string;
-  duration?: number;
-  platform?: string;
-  url?: string;
-}
-
 export interface NoteMetadata {
   status?: string;
   video_summary_status?: string;
@@ -632,49 +609,10 @@ export interface NoteMetadata {
   updated?: string;
 }
 
-// 缓存项类型定义
-export interface CacheItem {
-  url: string;
-  mode: ProcessingMode;
-  language: SupportedLanguage;
-  result: ProcessingResult;
-  timestamp: number;
-  expiryTimestamp: number;
-}
-
-// 缓存配置
-export interface CacheConfig {
-  enabled: boolean;
-  expiryDays: number;
-  maxSize: number;
-}
-
-export interface APIResponse {
-  success: boolean;
-  data?: ProcessingResult;
-  error?: string;
-  message?: string;
-}
-
 export interface BatchProgress {
   total: number;
   completed: number;
   failed: number;
   current: string;
   status: 'idle' | 'running' | 'complete' | 'error';
-}
-
-export interface PlaylistItem {
-  bvid: string;
-  title: string;
-  author: string;
-  duration?: string;
-  url: string;
-}
-
-export interface PlaylistInfo {
-  title: string;
-  description?: string;
-  itemCount: number;
-  items: PlaylistItem[];
 }

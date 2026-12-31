@@ -265,15 +265,6 @@ export function upsertVisualSection(note: string, section: string): string {
   return `${rest.replace(/\s*$/, '')}\n\n${section}\n`;
 }
 
-/** Frame file names embedded in the note's current section, if it has one. */
-export function sectionImages(note: string): string[] {
-  const [section] = findManagedBlocks(note, START, END);
-  if (!section) return [];
-  return [...note.slice(section.from, section.to).matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)].map(
-    (match) => match[1],
-  );
-}
-
 /** File-name-safe stem for the saved frames. */
 export function frameStem(basename: string): string {
   const cleaned = basename

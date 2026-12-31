@@ -1,6 +1,5 @@
 import { NoteRecords } from './core/NoteRecords';
 import { bodyVideoUrl, noteSourceFrom } from './core/NoteSource';
-import { fileTitle } from './utils/fileTitle';
 import {
   editableState,
   editableText,
@@ -38,7 +37,6 @@ import {
 } from 'obsidian';
 import { setInterfaceLanguage } from './utils/i18n';
 import { demoNoteContent, demoNotePath } from './core/DemoNote';
-import { VideoSummaryModal } from './modals';
 import { BatchProcessingModal } from './BatchProcessingModal';
 import {
   VideoSummarySettings,
@@ -832,85 +830,6 @@ export default class VideoSummaryPlugin extends Plugin {
         }
       }),
     );
-  }
-
-  private async processCurrentNote(editor: Editor, view: MarkdownView) {
-    try {
-      const file = view.file;
-      if (!file) {
-        new Notice(tr('无法获取当前文件', 'Cannot get the current file'));
-        return;
-      }
-
-      const content = await this.app.vault.read(file);
-
-      // 检查是否有任何输入数据
-      const url = this.extractVideoUrl(content);
-      const providedTranscript = this.extractProvidedTranscript(content);
-      const localFileName = this.extractLocalFileName(content);
-
-      if (!url && !providedTranscript && !localFileName) {
-        new Notice(
-          tr(
-            '当前笔记中没有找到视频链接、文稿内容或本地文件名',
-            'No video link, transcript or local file name in this note',
-          ),
-        );
-        return;
-      }
-
-      new VideoSummaryModal(this.app, this, editor, view).open();
-    } catch (error) {
-      new Notice(
-        tr(
-          `处理当前笔记失败: ${this.formatErrorForNotice(error)}`,
-          `Could not process the current note: ${this.formatErrorForNotice(error)}`,
-        ),
-        8000,
-      );
-    }
-  }
-
-  private async processCurrentNoteWithMode(
-    editor: Editor,
-    view: MarkdownView,
-    mode: ProcessingMode,
-  ) {
-    try {
-      const file = view.file;
-      if (!file) {
-        new Notice(tr('无法获取当前文件', 'Cannot get the current file'));
-        return;
-      }
-
-      const content = await this.app.vault.read(file);
-
-      // 检查是否有任何输入数据
-      const url = this.extractVideoUrl(content);
-      const providedTranscript = this.extractProvidedTranscript(content);
-      const localFileName = this.extractLocalFileName(content);
-
-      if (!url && !providedTranscript && !localFileName) {
-        new Notice(
-          tr(
-            '当前笔记中没有找到视频链接、文稿内容或本地文件名',
-            'No video link, transcript or local file name in this note',
-          ),
-        );
-        return;
-      }
-
-      // 直接处理，不打开模态框
-      await this.processFileWithMode(file, mode);
-    } catch (error) {
-      new Notice(
-        tr(
-          `处理当前笔记失败: ${this.formatErrorForNotice(error)}`,
-          `Could not process the current note: ${this.formatErrorForNotice(error)}`,
-        ),
-        8000,
-      );
-    }
   }
 
   private async updateVideoInfoOnly(editor: Editor, view: MarkdownView, forceRename: boolean) {
@@ -2551,12 +2470,6 @@ export default class VideoSummaryPlugin extends Plugin {
     return profile;
   }
 
-  /** True once a connection code is in place; the side panel uses it for its first-run state. */
-  isBackendConfigured(): boolean {
-    const profile = this.getActiveWebhookProfile();
-    return !!profile?.url?.trim() && !!profile.secret?.trim();
-  }
-
   /**
    * true once this vault points at some backend: a connection code is in place, or the address
    * was changed from the default (a self-hosted backend without a token).
@@ -2622,16 +2535,8 @@ export default class VideoSummaryPlugin extends Plugin {
     return VideoUtils.extractVideoUrl(content);
   }
 
-  private hasVideoContent(content: string): boolean {
-    return VideoUtils.hasVideoMetadata(content);
-  }
-
   private getProcessingStatus(content: string): string | null {
     return VideoUtils.getProcessingStatus(content);
-  }
-
-  private isValidVideoUrl(url: string): boolean {
-    return VideoUtils.isValidVideoUrl(url);
   }
 
   private extractProvidedTranscript(content: string): string | null {
@@ -2705,93 +2610,6 @@ export default class VideoSummaryPlugin extends Plugin {
       default:
         return tr('视频信息', 'Video info');
     }
-  }
-
-  /**
-   * 自动重命名文件
-   */
-  private async autoRenameFile(file: TFile, videoTitle: string, body: string): Promise<void> {
-    try {
-      // 确定要使用的标题
-      let titleToUse = '';
-
-      // 规则1：如果YAML中有video_title字段且不为空，使用video_title
-      if (videoTitle && videoTitle.trim()) {
-        titleToUse = videoTitle.trim();
-      } else {
-        // 规则2：其他情况使用正文标题
-        const bodyTitle = this.extractBodyTitle(body);
-        if (bodyTitle && bodyTitle.trim()) {
-          titleToUse = bodyTitle.trim();
-        } else {
-          // 如果都没有，不重命名
-          return;
-        }
-      }
-
-      // 清理文件名中的非法字符
-      const cleanTitle = fileTitle(titleToUse);
-      if (!cleanTitle) {
-        return; // 如果清理后为空，不重命名
-      }
-
-      // 构建新文件名（保持原有路径）
-      const newFileName = `${cleanTitle}.md`;
-
-      // 如果文件在子文件夹中，保持原有路径
-      if (file.parent && file.parent.path !== '') {
-        const newPath = `${file.parent.path}/${newFileName}`;
-
-        // 检查新路径是否已存在
-        const existingFile = this.app.vault.getAbstractFileByPath(newPath);
-        if (existingFile && existingFile !== file) {
-          return;
-        }
-
-        // 重命名文件（保持路径）
-        await this.app.fileManager.renameFile(file, newPath);
-      } else {
-        // 文件在根目录
-        const existingFile = this.app.vault.getAbstractFileByPath(newFileName);
-        if (existingFile && existingFile !== file) {
-          return;
-        }
-
-        // 重命名文件
-        await this.app.fileManager.renameFile(file, newFileName);
-      }
-    } catch (error) {
-      console.error(`重命名文件失败: ${errorMessage(error)}`);
-    }
-  }
-
-  /**
-   * 从正文中提取标题
-   */
-  private extractBodyTitle(body: string): string | null {
-    // 移除frontmatter部分
-    const bodyOnly = body.replace(/^---\n[\s\S]*?\n---\n/, '');
-
-    // 查找第一个标题（# 开头）
-    const titleMatch = bodyOnly.match(/^#\s+(.+)$/m);
-    if (titleMatch) {
-      return titleMatch[1].trim();
-    }
-
-    // 查找第一个二级标题（## 开头）
-    const h2Match = bodyOnly.match(/^##\s+(.+)$/m);
-    if (h2Match) {
-      return h2Match[1].trim();
-    }
-
-    // 查找第一个三级标题（### 开头）
-    const h3Match = bodyOnly.match(/^###\s+(.+)$/m);
-    if (h3Match) {
-      return h3Match[1].trim();
-    }
-
-    // 如果没有找到标题，返回null
-    return null;
   }
 
   private async markAsExcluded(editor: Editor, view: MarkdownView) {

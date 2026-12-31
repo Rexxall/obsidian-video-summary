@@ -9,7 +9,6 @@ import {
   parseFrameChoices,
   parseMoments,
   renderVisualSection,
-  sectionImages,
   upsertVisualSection,
   wantsVisual,
   visualSettingState,
@@ -144,13 +143,6 @@ void test('the section goes before the folded transcript and moves there on a re
   assert.equal(moved.match(/visual:start/g)?.length, 1);
   assert.ok(moved.indexOf('visual:start') < moved.indexOf('transcript:start'));
   assert.match(moved, /\nW\n/);
-});
-
-void test('the frames of the current section are listed for clean-up on a rerun', () => {
-  const note =
-    'x ![[keep.jpg]]\n<!-- video-summary-visual:start -->\n![[a-画面-1219.jpg]]\n![[b.jpg|300]]\n<!-- video-summary-visual:end -->';
-  assert.deepEqual(sectionImages(note), ['a-画面-1219.jpg', 'b.jpg']);
-  assert.deepEqual(sectionImages('no section ![[c.jpg]]'), []);
 });
 
 void test('frame names drop characters a file name or wikilink cannot hold', () => {

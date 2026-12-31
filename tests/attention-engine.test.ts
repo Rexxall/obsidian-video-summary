@@ -1,13 +1,11 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
-  applyAttentionAssessment,
   ATTENTION_ENGINE_POLICY,
-  chooseAttentionAction,
   evaluateAttention,
   parseDurationSeconds,
 } from '../src/core/AttentionEngine';
-import type { EvidenceClaim, ProcessingResult, VideoSegment } from '../src/types';
+import type { EvidenceClaim, VideoSegment } from '../src/types';
 
 void test('policy exposes stable weights and thresholds instead of hiding scoring magic', () => {
   const weights = ATTENTION_ENGINE_POLICY.scoreWeights;
@@ -209,25 +207,6 @@ void test('out-of-range backend metrics are rejected instead of clamped into cre
   assertRangesComeFromSegments(evaluation.assessment.skippable, segments);
 });
 
-void test('watch/skim/skip thresholds have explicit inclusive boundary behavior', () => {
-  const thresholds = ATTENTION_ENGINE_POLICY.actionThresholds;
-  assert.equal(chooseAttentionAction(thresholds.watch, 0.8, 0.1, 600), 'watch');
-  assert.equal(chooseAttentionAction(thresholds.skip, 0.8, 0.1, 600), 'skip');
-  assert.equal(
-    chooseAttentionAction(0, thresholds.minimumDecisionConfidence - 0.01, 1, 600),
-    'skim',
-  );
-  assert.equal(
-    chooseAttentionAction(
-      thresholds.highPromotionMaximumScore - 0.01,
-      0.8,
-      thresholds.highPromotion,
-      600,
-    ),
-    'skip',
-  );
-});
-
 void test('valid backend metrics are used only after ranges and confidence are bounded by evidence', () => {
   const segments = fixtureSegments('en', 8, 20);
   const evaluation = evaluateAttention({
@@ -293,25 +272,7 @@ void test('backend-supplied vault relevance without context is rejected as ungro
   );
 });
 
-void test('JobService integration helper is request-gated and parses common duration forms', () => {
-  const segments = fixtureSegments('zh', 3, 20);
-  const original: ProcessingResult = {
-    video_duration: '01:00',
-    video_segments: segments,
-    evidence_claims: supportedClaims(segments, 2),
-    content_type: 'tutorial',
-    attention: {
-      action: 'watch',
-      confidence: 0.99,
-      rationale: 'Incomplete backend payload.',
-    },
-  };
-
-  assert.strictEqual(applyAttentionAssessment(original, { attentionAssessment: false }), original);
-  const applied = applyAttentionAssessment(original, { attentionAssessment: true });
-  assert.notStrictEqual(applied, original);
-  assert.ok(applied.attention);
-  assert.ok(applied.attention?.limitations?.some((item) => item.includes('本地保守回退')));
+void test('common duration forms are read', () => {
   assert.equal(parseDurationSeconds('12:34'), 754);
   assert.equal(parseDurationSeconds('1:02:03'), 3_723);
   assert.equal(parseDurationSeconds('PT2M5S'), 125);

@@ -59,12 +59,6 @@ export class NoteArtifactLinks {
     return this.views.get(id);
   }
 
-  /** A record whose file is gone. */
-  forget(id: string) {
-    this.views.delete(id);
-    for (const [path, link] of this.byPath) if (link.artifactId === id) this.byPath.delete(path);
-  }
-
   static fromArtifact(artifact: VideoKnowledgeArtifact): NoteArtifactLink {
     return {
       artifactId: artifact.artifact_id,
@@ -124,18 +118,6 @@ export class NoteArtifactLinks {
       String(this.updated.get(current.artifactId) || '') > String(artifact.updated_at || '');
     if (!newer) this.byPath.set(path, NoteArtifactLinks.fromArtifact(artifact));
     this.emit();
-  }
-
-  rename(oldPath: string, newPath: string) {
-    const link = this.byPath.get(oldPath);
-    if (!link) return;
-    this.byPath.delete(oldPath);
-    this.byPath.set(newPath, link);
-    this.emit();
-  }
-
-  remove(path: string) {
-    if (this.byPath.delete(path)) this.emit();
   }
 
   get(path: string): NoteArtifactLink | undefined {

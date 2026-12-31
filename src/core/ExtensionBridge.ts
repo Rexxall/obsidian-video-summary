@@ -1,25 +1,10 @@
 import { desktopRequire } from '../utils/desktop';
-
-/**
- * A small HTTP endpoint on 127.0.0.1 for the browser extension. The extension posts a
- * captured video here instead of opening an obsidian:// link, so Obsidian stays where it
- * is: the OS brings an app forward for every link it opens, never for a local request.
- */
-
-export const DEFAULT_BRIDGE_PORT = 27183;
 const CODE_PREFIX = 'vsb1';
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
 /** What the extension pastes: prefix, port and the secret, in one copyable string. */
 export function bridgePairingCode(port: number, token: string): string {
   return `${CODE_PREFIX}.${port}.${token}`;
-}
-
-export function parseBridgePairingCode(code: string): { port: number; token: string } | null {
-  const match = /^vsb1\.(\d{2,5})\.([A-Za-z0-9]{16,128})$/.exec(code.trim());
-  if (!match) return null;
-  const port = Number(match[1]);
-  return port > 0 && port < 65536 ? { port, token: match[2] } : null;
 }
 
 export function newBridgeToken(): string {

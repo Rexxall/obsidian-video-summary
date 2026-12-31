@@ -151,10 +151,6 @@ export class VisualReader {
     return missing;
   }
 
-  isRunning(file: TFile): boolean {
-    return this.running.has(file.path);
-  }
-
   /** Queues the note; a note already queued is not queued twice. */
   enqueue(file: TFile, sourceUrl: string): void {
     if (this.running.has(file.path)) {

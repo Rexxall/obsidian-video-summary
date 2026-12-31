@@ -17,14 +17,6 @@ export function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? (value as unknown[]) : [];
 }
 
-export function asString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined;
-}
-
-export function asNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
 /** Strings and numbers as text; anything else is undefined. */
 export function asText(value: unknown): string | undefined {
   if (typeof value === 'string') return value;

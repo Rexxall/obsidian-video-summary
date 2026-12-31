@@ -128,16 +128,18 @@ void test('sidecar survives store restart and preserves attempts, due and suspen
   });
 
   assert.equal(first.total_attempts, 1);
-  assert.equal((await firstStore.listDue(now)).length, 0);
+  assert.equal(learningReviewState(first, now), 'scheduled');
 
   const restarted = new LearningProgressStore(adapter, 'plugin-data/learning', {
     now: () => now,
   });
-  const recovered = await restarted.getItem('artifact-learning', 'flashcard', 'card-one');
+  const recovered = (await restarted.getArtifactProgress('artifact-learning'))?.items[
+    'flashcard:card-one'
+  ];
   assert.deepEqual(recovered, first);
 
   now = new Date(first.due_at);
-  assert.equal((await restarted.listDue()).length, 1);
+  assert.equal(learningReviewState(first, now), 'due');
   const second = await restarted.recordAttempt({
     artifact_id: 'artifact-learning',
     item_id: 'card-one',
@@ -160,7 +162,6 @@ void test('sidecar survives store restart and preserves attempts, due and suspen
   );
   assert.equal(suspended?.suspended, true);
   now = new Date(second.due_at);
-  assert.equal((await restarted.listDue()).length, 0);
   assert.equal(suspended && learningReviewState(suspended, now), 'suspended');
 });
 

@@ -66,11 +66,11 @@ void test('memory filters author, platform, generated/updated dates, content typ
 void test('a fresh index deterministically rebuilds from ArtifactStore after restart', async () => {
   const artifacts = [richArtifact('restart-one'), richArtifact('restart-two')];
   const first = new CrossModalMemoryIndex();
-  await first.rebuildFromStore({ list: async () => artifacts });
+  await first.rebuild(artifacts);
   const before = first.search('loss curve').map(projectResult);
 
   const restarted = new CrossModalMemoryIndex();
-  await restarted.rebuildFromStore({ list: async () => artifacts });
+  await restarted.rebuild(artifacts);
   const after = restarted.search('loss curve').map(projectResult);
 
   assert.deepEqual(after, before);

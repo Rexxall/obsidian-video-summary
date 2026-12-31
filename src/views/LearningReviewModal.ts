@@ -63,7 +63,6 @@ export class LearningReviewModal extends Modal {
   private mode: LearningReviewMode;
   private queue: LearningArtifactItem[] = [];
   private currentIndex = 0;
-  private sidecar?: LearningProgressSidecar;
   private result?: AnswerResult;
   private revealed = false;
   private selectedAnswer = '';
@@ -105,7 +104,6 @@ export class LearningReviewModal extends Modal {
         this.options.artifact.artifact_id,
       );
       if (sequence !== this.refreshSequence) return;
-      this.sidecar = sidecar;
       this.queue = selectReviewItems(
         learningItemsFromArtifact(this.options.artifact),
         sidecar,

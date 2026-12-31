@@ -103,20 +103,8 @@ export class PlaylistProcessor {
     }
   }
 
-  static parseUrl(url: string): ParsedPlaylistUrl {
-    return parsePlaylistUrl(url);
-  }
-
   static async extract(url: string, options: PlaylistProcessorOptions = {}): Promise<PlaylistInfo> {
     return new PlaylistProcessor(options).extract(url);
-  }
-
-  /** Compatibility name retained for the existing batch modal. */
-  static async extractBvIds(
-    url: string,
-    options: PlaylistProcessorOptions = {},
-  ): Promise<PlaylistInfo> {
-    return this.extract(url, options);
   }
 
   async extract(url: string): Promise<PlaylistInfo> {
@@ -335,15 +323,6 @@ export class PlaylistProcessor {
 
   static isValidBvid(bvid: string): boolean {
     return /^BV[a-zA-Z0-9]{10}$/.test(bvid);
-  }
-
-  static extractBvIdsFromText(text: string): string[] {
-    const matches = text.match(/BV[a-zA-Z0-9]{10}/g);
-    return matches ? [...new Set(matches)] : [];
-  }
-
-  static generateVideoUrl(bvid: string): string {
-    return canonicalVideoUrl('bilibili', bvid);
   }
 }
 

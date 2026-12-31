@@ -76,12 +76,11 @@ function cacheWithAdapter(): { cache: CacheManager; adapter: MemoryAdapter } {
 
 void test('fingerprint cache writes, reads, and returns exact provenance', async () => {
   const { cache } = cacheWithAdapter();
-  assert.equal(await cache.whenReady(), true);
+  await cache.getAllItems();
   const identity = fingerprint();
 
   await cache.setByFingerprint(identity, { summary: 'exact result' }, identity.source.source_hash);
 
-  assert.equal(cache.hasFingerprint(identity), true);
   const cached = await cache.getByFingerprint(identity);
   assert.equal(cached?.summary, 'exact result');
   assert.equal(cached?.artifact?.fingerprint, identity.key);
@@ -97,35 +96,18 @@ void test('fingerprint cache writes, reads, and returns exact provenance', async
 
 void test('a changed processing dimension cannot reuse an existing cache artifact', async () => {
   const { cache } = cacheWithAdapter();
-  await cache.whenReady();
   const original = fingerprint();
   const changed = fingerprint({ model: 'Gemini 3.2' });
 
   await cache.setByFingerprint(original, { summary: 'old model' });
 
   assert.notEqual(changed.key, original.key);
-  assert.equal(cache.hasFingerprint(changed), false);
   assert.equal(await cache.getByFingerprint(changed), null);
   assert.equal((await cache.getByFingerprint(original))?.summary, 'old model');
 });
 
-void test('legacy URL cache is never a silent fallback for a rich fingerprint lookup', async () => {
-  const { cache } = cacheWithAdapter();
-  await cache.whenReady();
-  const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
-  const identity = fingerprint({ input: { url } });
-
-  await cache.set(url, 'summary', 'zh', { summary: 'unverifiable legacy result' });
-
-  // Explicit legacy preview remains backward compatible.
-  assert.equal((await cache.get(url, 'summary', 'zh'))?.summary, 'unverifiable legacy result');
-  // Processing lookup requires exact provenance and therefore refuses it.
-  assert.equal(await cache.getByFingerprint(identity), null);
-});
-
 void test('stored cache provenance is validated before reuse', async () => {
   const { cache, adapter } = cacheWithAdapter();
-  await cache.whenReady();
   const identity = fingerprint();
   await cache.setByFingerprint(identity, { summary: 'will be tampered' });
 
@@ -164,7 +146,7 @@ void test('an index copied from an old install never removes files outside this 
     }),
   );
   const cache = new CacheManager(vault, '.obsidian/plugins/video-summary/data');
-  assert.equal(await cache.whenReady(), true);
+  await cache.getAllItems();
   // the expired entry is cleaned up in this folder, and the old install keeps its file
   assert.equal(adapter.readFile(oldItem), '{"result":{}}');
   assert.equal(
@@ -181,10 +163,9 @@ void test('deleting a listed entry removes that entry, also one stored by finger
     { summary: 'two' },
     'https://youtu.be/dQw4w9WgXcQ',
   );
-  await cache.set('https://youtu.be/dQw4w9WgXcQ', 'summary', 'zh', { summary: 'old kind' });
 
   let items = await cache.getAllItems();
-  assert.equal(items.length, 3);
+  assert.equal(items.length, 2);
   while (items.length > 0) {
     const [{ key }] = items;
     assert.equal(await cache.removeItem(key), true);

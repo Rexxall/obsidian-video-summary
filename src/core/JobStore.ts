@@ -380,12 +380,6 @@ export class JobStore {
     this.retry(id);
   }
 
-  remove(id: string) {
-    this.jobs = this.jobs.filter((job) => job.id !== id);
-    this.cancelled.delete(id);
-    this.emit();
-  }
-
   clearFinished() {
     this.jobs = this.jobs.filter(
       (job) => job.state === 'queued' || job.state === 'running' || job.state === 'review',

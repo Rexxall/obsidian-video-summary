@@ -1,10 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  bridgePairingCode,
-  decideBridgeRequest,
-  parseBridgePairingCode,
-} from '../src/core/ExtensionBridge';
+import { bridgePairingCode, decideBridgeRequest } from '../src/core/ExtensionBridge';
 
 const token = 'a'.repeat(48);
 const capture = (extra: Partial<Parameters<typeof decideBridgeRequest>[0]> = {}) =>
@@ -21,12 +17,7 @@ const capture = (extra: Partial<Parameters<typeof decideBridgeRequest>[0]> = {})
   );
 
 test('the pairing code carries the port and the secret', () => {
-  assert.deepEqual(parseBridgePairingCode(bridgePairingCode(27183, token)), {
-    port: 27183,
-    token,
-  });
-  assert.equal(parseBridgePairingCode('vsb1.27183.short'), null);
-  assert.equal(parseBridgePairingCode('https://example.com'), null);
+  assert.equal(bridgePairingCode(27183, token), `vsb1.27183.${token}`);
 });
 
 test('a capture with the secret from the extension is accepted with its fields', () => {

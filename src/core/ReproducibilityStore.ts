@@ -1,4 +1,4 @@
-import type { DataAdapter, ListedFiles } from 'obsidian';
+import type { DataAdapter } from 'obsidian';
 import {
   restoreReprocessPayload,
   serializeReproducibilityManifest,
@@ -16,14 +16,6 @@ export type ReproducibilityStoreAdapter = Pick<
 > & {
   process?: DataAdapter['process'];
 };
-
-export interface ReproducibilityListOptions {
-  /**
-   * By default one damaged sidecar does not hide the remaining manifests.
-   * Strict mode fails on the first invalid filename or manifest.
-   */
-  strict?: boolean;
-}
 
 export class ReproducibilityManifestNotFoundError extends Error {
   constructor(artifactId: string) {
@@ -98,38 +90,6 @@ export class ReproducibilityStore {
         );
       }
       return clone(manifest);
-    });
-  }
-
-  async list(options: ReproducibilityListOptions = {}): Promise<ReproducibilityManifest[]> {
-    if (!(await this.adapter.exists(this.rootPath))) return [];
-    const listing = await this.adapter.list(this.rootPath);
-    const candidates = manifestCandidates(listing, this.rootPath);
-    const manifests: ReproducibilityManifest[] = [];
-
-    for (const candidate of candidates) {
-      if (!candidate.artifactId) {
-        const error = new ReproducibilityStoreValidationError(
-          `unsafe manifest filename ${candidate.path}`,
-        );
-        if (options.strict) throw error;
-        console.warn('[ReproducibilityStore] skipped unsafe manifest filename', candidate.path);
-        continue;
-      }
-      try {
-        manifests.push(await this.load(candidate.artifactId));
-      } catch (error) {
-        if (options.strict) throw error;
-        console.warn(
-          `[ReproducibilityStore] skipped invalid manifest ${candidate.artifactId}`,
-          error,
-        );
-      }
-    }
-
-    return manifests.sort((left, right) => {
-      const byGeneratedAt = Date.parse(right.generated_at) - Date.parse(left.generated_at);
-      return byGeneratedAt || left.artifact_id.localeCompare(right.artifact_id);
     });
   }
 
@@ -236,25 +196,6 @@ async function verifyManifest(manifest: ReproducibilityManifest): Promise<void> 
   // returned payload is intentionally discarded; successful verification is
   // the store's write/read gate.
   await restoreReprocessPayload(manifest);
-}
-
-function manifestCandidates(
-  listing: ListedFiles,
-  rootPath: string,
-): Array<{ path: string; artifactId?: string }> {
-  const prefix = `${rootPath}/`;
-  return listing.files
-    .filter((path) => path.startsWith(prefix))
-    .map((path) => ({ path, relative: path.slice(prefix.length) }))
-    .filter(({ relative }) => !relative.includes('/') && relative.endsWith(MANIFEST_FILE_SUFFIX))
-    .map(({ path, relative }) => {
-      const artifactId = relative.slice(0, -MANIFEST_FILE_SUFFIX.length);
-      return {
-        path,
-        artifactId: SAFE_ARTIFACT_ID.test(artifactId) ? artifactId : undefined,
-      };
-    })
-    .sort((left, right) => left.path.localeCompare(right.path));
 }
 
 function normalizeRootPath(value: string): string {

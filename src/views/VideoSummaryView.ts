@@ -144,11 +144,6 @@ export class VideoSummaryView extends ItemView {
     this.cleanupPanelResources();
   }
 
-  /** 兼容旧调用方（main.ts 里的 refreshVideoSummaryView） */
-  async refreshView(): Promise<void> {
-    this.renderAll();
-  }
-
   /** 把一批链接放进添加框，由用户选模式后再点开始。 */
   prefillInput(text: string): void {
     this.state.inputDraft = text;

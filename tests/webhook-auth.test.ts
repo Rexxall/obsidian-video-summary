@@ -34,7 +34,7 @@ class MemoryAdapter {
   }
 }
 
-function createApi(secret = 'test-secret') {
+function createApi(secret = 'test-secret', headerName = 'X-Video-Summary-Token') {
   const adapter = new MemoryAdapter();
   const vault = { configDir: '.obsidian', adapter };
   return new VideoSummaryAPI(
@@ -42,7 +42,7 @@ function createApi(secret = 'test-secret') {
     vault as never,
     '.obsidian/plugins/video-summary/data',
     undefined,
-    { headerName: 'X-Video-Summary-Token', secret },
+    { headerName, secret },
   );
 }
 
@@ -81,46 +81,14 @@ void test('n8n processing, health, and connection-test requests consistently sen
   try {
     const api = createApi();
     await api.processVideoSimple({ transcript: 'fixture' }, 'summary', 'zh', false);
-    assert.equal((await api.quickHealthCheck()).ok, true);
     assert.equal((await api.testConnection()).success, true);
 
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 2);
     for (const request of requests) {
       const headers = new Headers(request.headers);
       assert.equal(headers.get('content-type'), 'application/json');
       assert.equal(headers.get('x-video-summary-token'), 'test-secret');
     }
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-void test('static n8n endpoint probes receive auth while empty secrets remain backward compatible', async () => {
-  const originalFetch = globalThis.fetch;
-  const seenHeaders: Headers[] = [];
-  globalThis.fetch = async (_input, init) => {
-    seenHeaders.push(new Headers(init?.headers));
-    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-  };
-
-  try {
-    const authenticated = await VideoSummaryAPI.probeEndpoint(
-      'https://example.invalid/webhook',
-      4000,
-      undefined,
-      { headerName: 'Authorization', secret: 'Bearer fixture' },
-    );
-    const legacy = await VideoSummaryAPI.probeEndpoint(
-      'https://example.invalid/webhook',
-      4000,
-      undefined,
-      { headerName: 'X-Video-Summary-Token', secret: '' },
-    );
-
-    assert.equal(authenticated.ok, true);
-    assert.equal(legacy.ok, true);
-    assert.equal(seenHeaders[0].get('authorization'), 'Bearer fixture');
-    assert.equal(seenHeaders[1].has('x-video-summary-token'), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -143,13 +111,8 @@ void test('webhook secrets are redacted from connection diagnostics and invalid 
     assert.doesNotMatch(connection.bodySnippet || '', /test-secret/);
     assert.match(connection.error || '', /\[REDACTED\]/);
 
-    const invalid = await VideoSummaryAPI.probeEndpoint(
-      'https://example.invalid/webhook',
-      4000,
-      undefined,
-      { headerName: 'Bad Header', secret: 'test-secret' },
-    );
-    assert.equal(invalid.ok, false);
+    const invalid = await createApi('test-secret', 'Bad Header').testConnection();
+    assert.equal(invalid.success, false);
     assert.match(invalid.error || '', /Header 名称无效/);
     assert.doesNotMatch(invalid.error || '', /test-secret/);
   } finally {

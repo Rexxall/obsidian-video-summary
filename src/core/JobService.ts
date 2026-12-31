@@ -1717,11 +1717,6 @@ export class JobService {
     });
   }
 
-  private noteCreatedAt(path: string | undefined): number | undefined {
-    const file = path ? this.plugin.app.vault.getAbstractFileByPath(path) : null;
-    return file instanceof TFile ? file.stat.ctime : undefined;
-  }
-
   /** Whether study progress or a reproducibility manifest still use an id whose record is gone. */
   private async idStillUsed(id: string): Promise<boolean> {
     // A file that cannot be read counts as used: only an id known to be free is handed out.

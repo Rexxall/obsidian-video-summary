@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import { noteMessages } from '../src/core/LiteTier';
 import {
   ITHACA_NOTE_STYLE,
-  LEGACY_ITHACA_NOTE_STYLE,
   fillNoteStyle,
   NOTE_PROMPT_VERSION,
   linkTimestamps,
@@ -14,6 +13,7 @@ import {
   sharpestNoteImages,
   promptVersionFor,
 } from '../src/core/NoteStyle';
+import { LEGACY_ITHACA_NOTE_STYLE } from './fixtures-legacy-style';
 import { markNoteBody } from '../src/utils/themeMarks';
 
 test('a YouTube video offers its cover and three frames; other links offer none', () => {

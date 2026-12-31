@@ -1360,7 +1360,3 @@ function shortenPath(path: string): string {
   if (path.length <= 22) return path;
   return `…${path.slice(-20)}`;
 }
-
-export function isProcessableFile(file: TFile | null): boolean {
-  return !!file && file.extension === 'md';
-}

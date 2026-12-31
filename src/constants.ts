@@ -211,13 +211,6 @@ export const processingModes = () => [
   { value: 'info-only', label: tr('仅获取视频信息', 'Video info only') },
 ];
 
-export const STATUS_ICONS = {
-  idle: '📺',
-  running: '⏳',
-  complete: '✅',
-  error: '❌',
-};
-
 export const ERROR_MESSAGES = {
   get NO_FILE() {
     return tr('请先打开一个笔记', 'Open a note first');

@@ -57,13 +57,6 @@ const CACHE_ARTIFACT_SCHEMA_VERSION = 3;
 /** How long a running but busy backend gets to answer the connection test. */
 const SLOW_BACKEND_TIMEOUT_MS = 15000;
 
-export interface EndpointProbeResult {
-  ok: boolean;
-  error?: string;
-  status?: number;
-  bodySnippet?: string;
-}
-
 /**
  * 处理进度回调。n8n 是一次性 POST，拿不到中间态；目前只在命中缓存时调用，平时界面只显示计时。
  */
@@ -202,20 +195,12 @@ export class VideoSummaryAPI {
   setAiModel(model: string) {
     this.aiModel = model;
   }
-  private lastWebhookResult: {
-    result: ProcessingResult;
-    input: VideoInput;
-    mode: ProcessingMode;
-    language: SupportedLanguage;
-    timestamp: number;
-  } | null = null;
   private webhookHistory: WebhookHistoryEntry[] = [];
   private webhookHistoryLimit = 50;
   private historyListener?: (history: WebhookHistoryEntry[]) => void;
   /** Shows a message that does not stop the job (the plugin passes Obsidian's Notice). */
   private noticeListener?: (message: string) => void;
   private controllers: Map<string, AbortController> = new Map();
-  private controllerSequence = 0;
   constructor(
     webhookUrl: string,
     vault: Vault,
@@ -243,13 +228,6 @@ export class VideoSummaryAPI {
 
   setPayloadKeys(keys: PayloadKeys) {
     this.payloadKeys = keys;
-  }
-
-  setEndpoint(url: string, webhookAuth?: Partial<WebhookAuthConfig>) {
-    this.webhookUrl = url;
-    if (webhookAuth !== undefined) {
-      this.setWebhookAuth(webhookAuth);
-    }
   }
 
   setWebhookAuth(auth?: Partial<WebhookAuthConfig>) {
@@ -403,15 +381,6 @@ export class VideoSummaryAPI {
 
       this.recordWebhookResult(result, input, mode, language);
 
-      // 存储最近一次webhook调用的结果
-      this.lastWebhookResult = {
-        result,
-        input,
-        mode,
-        language,
-        timestamp: Date.now(),
-      };
-
       // 将结果存入缓存；有一步失败的结果不缓存，下次再处理时后端还能补上
       if (useCache && !reply.sideFailure) {
         await this.cacheManager.setByFingerprint(
@@ -506,15 +475,6 @@ export class VideoSummaryAPI {
 
       this.recordWebhookResult(result, input, mode, language);
 
-      // 存储最近一次webhook调用的结果
-      this.lastWebhookResult = {
-        result,
-        input,
-        mode,
-        language,
-        timestamp: Date.now(),
-      };
-
       // 将结果存入缓存；有一步失败的结果不缓存，下次再处理时后端还能补上
       if (useCache && !reply.sideFailure) {
         await this.cacheManager.setByFingerprint(
@@ -541,19 +501,6 @@ export class VideoSummaryAPI {
     }
   }
 
-  /**
-   * 获取上次webhook调用的结果
-   */
-  getLastWebhookResult(): {
-    result: ProcessingResult;
-    input: VideoInput;
-    mode: ProcessingMode;
-    language: SupportedLanguage;
-    timestamp: number;
-  } | null {
-    return this.lastWebhookResult;
-  }
-
   getWebhookHistory(limit: number = this.webhookHistoryLimit) {
     return this.webhookHistory.slice(0, limit).map((entry) => ({ ...entry }));
   }
@@ -564,7 +511,6 @@ export class VideoSummaryAPI {
 
   setWebhookHistory(history: WebhookHistoryEntry[]) {
     this.webhookHistory = Array.isArray(history) ? [...history] : [];
-    this.lastWebhookResult = this.webhookHistory[0] ?? null;
   }
 
   onWebhookHistoryChange(listener: (history: WebhookHistoryEntry[]) => void) {
@@ -661,13 +607,6 @@ export class VideoSummaryAPI {
   }
 
   /**
-   * 检查URL是否有缓存
-   */
-  hasCache(url: string, mode: ProcessingMode, language: SupportedLanguage): boolean {
-    return this.cacheManager.has(url, mode, language);
-  }
-
-  /**
    * 获取所有缓存项（用于预览）
    */
   async getAllCacheItems() {
@@ -679,34 +618,6 @@ export class VideoSummaryAPI {
    */
   async removeCacheItem(key: string): Promise<boolean> {
     return await this.cacheManager.removeItem(key);
-  }
-
-  /**
-   * 获取单个缓存项内容（用于预览）
-   */
-  async getCacheItemContent(url: string, mode: ProcessingMode, language: SupportedLanguage) {
-    return await this.cacheManager.getItemContent(url, mode, language);
-  }
-
-  /**
-   * 直接设置缓存项（用于测试和管理）
-   */
-  async setCacheItem(
-    url: string,
-    mode: ProcessingMode,
-    language: SupportedLanguage,
-    result: ProcessingResult,
-  ) {
-    return await this.cacheManager.set(url, mode, language, result);
-  }
-
-  // 取消所有正在进行的请求
-  async cancelAll(): Promise<void> {
-    for (const [key, controller] of this.controllers.entries()) {
-      controller.abort();
-      this.controllers.delete(key);
-    }
-    await Promise.resolve();
   }
 
   private buildPayload(
@@ -896,7 +807,6 @@ export class VideoSummaryAPI {
       language,
       timestamp: Date.now(),
     };
-    this.lastWebhookResult = entry;
     this.webhookHistory.unshift(entry);
     if (this.webhookHistory.length > this.webhookHistoryLimit) {
       this.webhookHistory = this.webhookHistory.slice(0, this.webhookHistoryLimit);
@@ -911,21 +821,12 @@ export class VideoSummaryAPI {
     return `${value.slice(0, max)}...`;
   }
 
-  private nextControllerKey(prefix: string): string {
-    this.controllerSequence += 1;
-    return `${prefix}:${Date.now().toString(36)}:${this.controllerSequence.toString(36)}`;
-  }
-
   private resolveTimeoutMs(timeoutMinutes?: number): number {
     const normalizedMinutes = Number(timeoutMinutes);
     if (!Number.isFinite(normalizedMinutes) || normalizedMinutes <= 0) {
       return this.timeout;
     }
     return normalizedMinutes * 60 * 1000;
-  }
-
-  private static isSuccessfulStatus(status: number): boolean {
-    return status >= 200 && status < 300;
   }
 
   /** Network layer for webhook calls; Obsidian's requestUrl by default, replaceable in tests. */
@@ -1330,19 +1231,6 @@ export class VideoSummaryAPI {
   }
 
   /**
-   * 轻量健康自检：只判断"服务是否可达/webhook 是否存在"，不做完整诊断。
-   * 用于处理前 preflight，几秒内返回。
-   */
-  async quickHealthCheck(timeoutMs = 4000): Promise<EndpointProbeResult> {
-    return VideoSummaryAPI.probeEndpoint(
-      this.webhookUrl,
-      timeoutMs,
-      this.buildConnectionTestPayload(),
-      this.webhookAuth,
-    );
-  }
-
-  /**
    * 体检：POST 一次测试 payload，再按结果分出“没有服务／工作流没激活／工作流出错／空响应”。
    * 只有 404 时才多问一次 n8n 自己的 /healthz，用来区分“工作流没激活”和“地址不对”。
    */
@@ -1397,65 +1285,6 @@ export class VideoSummaryAPI {
       return !healthyOnly || (response.status >= 200 && response.status < 300);
     } catch {
       return false;
-    }
-  }
-
-  /** 向 n8n 端点 POST 测试 payload，只有 2xx 算可用。 */
-  static async probeEndpoint(
-    url: string,
-    timeoutMs = 4000,
-    n8nBody?: unknown,
-    n8nAuth?: Partial<WebhookAuthConfig>,
-  ): Promise<EndpointProbeResult> {
-    if (!url || !url.trim()) {
-      return { ok: false, error: tr('服务 URL 未配置', 'Service URL not set') };
-    }
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const body = n8nBody ?? {
-        name: 'preflight-check',
-        metadata: { mode: 'transcript-only', language: 'zh', ai: '' },
-        content: '',
-      };
-      const response = await VideoSummaryAPI.webhookRequest(
-        url,
-        VideoSummaryAPI.buildN8nHeaders(n8nAuth),
-        JSON.stringify(body),
-        timeoutMs + 1000,
-        controller.signal,
-      );
-      if (response.status === 404) {
-        return {
-          ok: false,
-          error: tr(
-            'HTTP 404 — webhook 不存在或 workflow 未激活',
-            'HTTP 404 — the webhook does not exist or the workflow is not active',
-          ),
-        };
-      }
-      if (!response.ok) {
-        return {
-          ok: false,
-          error: tr(
-            `HTTP ${response.status} — webhook 健康检查失败`,
-            `HTTP ${response.status} — webhook health check failed`,
-          ),
-        };
-      }
-      return { ok: true };
-    } catch (error) {
-      const message =
-        (error as Error)?.name === 'AbortError'
-          ? tr(
-              `${timeoutMs}ms 内无响应（服务可能未启动）`,
-              `No answer within ${timeoutMs}ms (the service may not be running)`,
-            )
-          : (error as Error)?.message || String(error);
-      return { ok: false, error: message };
-    } finally {
-      window.clearTimeout(timer);
     }
   }
 

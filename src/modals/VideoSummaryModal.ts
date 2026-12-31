@@ -1,4 +1,4 @@
-import { App, Editor, MarkdownView, Modal, Notice, Setting } from 'obsidian';
+import { App, MarkdownView, Modal, Notice, Setting } from 'obsidian';
 import VideoSummaryPlugin from '../main';
 import { ProcessingMode, SupportedLanguage } from '../types';
 import { LANGUAGE_OPTIONS, processingModes, ERROR_MESSAGES } from '../constants';
@@ -11,7 +11,6 @@ import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
 export class VideoSummaryModal extends Modal {
   private plugin: VideoSummaryPlugin;
-  private editor: Editor;
   private view: MarkdownView;
   private noteProcessor: NoteProcessor;
 
@@ -24,10 +23,9 @@ export class VideoSummaryModal extends Modal {
   private providedTranscriptInput: HTMLTextAreaElement | null = null;
   private localFileInput: HTMLInputElement | null = null;
 
-  constructor(app: App, plugin: VideoSummaryPlugin, editor: Editor, view: MarkdownView) {
+  constructor(app: App, plugin: VideoSummaryPlugin, view: MarkdownView) {
     super(app);
     this.plugin = plugin;
-    this.editor = editor;
     this.view = view;
     this.noteProcessor = plugin.createNoteProcessor();
     this.mode = plugin.settings.defaultMode ?? 'summary';

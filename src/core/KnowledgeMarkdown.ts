@@ -18,9 +18,9 @@ import {
 } from '../utils/SafeExternalUrl';
 
 import { scalarText } from '../utils/json';
+import { tr } from '../utils/i18n';
 export type ManagedBlockKind = 'generated' | 'evidence' | 'attention' | 'learning';
 export type SafeFrontmatterScalar = string | number | boolean | null;
-import { tr } from '../utils/i18n';
 
 export interface ManagedKnowledgeWriteOptions {
   includeDiagnostics?: boolean;

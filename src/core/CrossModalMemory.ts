@@ -7,8 +7,6 @@ import type {
 } from '../types';
 import type { ArtifactStore } from './ArtifactStore';
 import { claimSimilarity, compareResolvedClaims, resolveArtifactClaim } from './ClaimLab';
-
-export const CROSS_MODAL_MEMORY_CONTRACT_VERSION = 'cross-modal-memory-v1';
 export const CROSS_MODAL_MEMORY_LIMITS = Object.freeze({
   artifacts: 2_000,
   recordsPerArtifact: 600,
@@ -128,27 +126,16 @@ export interface ReviewedRelationResult {
 export class CrossModalMemoryIndex {
   private records: MemoryRecord[] = [];
   private artifacts = new Map<string, VideoKnowledgeArtifact>();
-  private rebuildWarnings: string[] = [];
 
   rebuild(inputArtifacts: readonly VideoKnowledgeArtifact[]): void {
     const artifacts = dedupeArtifacts(inputArtifacts).slice(0, CROSS_MODAL_MEMORY_LIMITS.artifacts);
     this.records = [];
     this.artifacts.clear();
-    this.rebuildWarnings = [];
-    if (inputArtifacts.length > CROSS_MODAL_MEMORY_LIMITS.artifacts) {
-      this.rebuildWarnings.push(
-        `索引只加载最近的 ${CROSS_MODAL_MEMORY_LIMITS.artifacts} 个持久化工件。`,
-      );
-    }
 
     artifacts.forEach((artifact) => {
       this.artifacts.set(artifact.artifact_id, artifact);
       this.records.push(...recordsForArtifact(artifact));
     });
-  }
-
-  async rebuildFromStore(store: Pick<ArtifactStore, 'list'>): Promise<void> {
-    this.rebuild(await store.list());
   }
 
   /** Make a newly persisted artifact searchable immediately, without restart. */
@@ -184,16 +171,8 @@ export class CrossModalMemoryIndex {
     return this.artifacts.get(artifactId);
   }
 
-  getArtifacts(): VideoKnowledgeArtifact[] {
-    return Array.from(this.artifacts.values());
-  }
-
   getRecordCount(): number {
     return this.records.length;
-  }
-
-  getWarnings(): string[] {
-    return [...this.rebuildWarnings];
   }
 }
 

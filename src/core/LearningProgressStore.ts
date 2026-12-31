@@ -1,4 +1,4 @@
-import type { DataAdapter, ListedFiles } from 'obsidian';
+import type { DataAdapter } from 'obsidian';
 import type { LearningCard, QuizQuestion, VideoKnowledgeArtifact, VideoSegment } from '../types';
 import { buildTimestampUrl, stableHash } from './KnowledgeModel';
 import { safeExternalHttpUrl } from '../utils/SafeExternalUrl';
@@ -199,42 +199,8 @@ export class LearningProgressStore {
     });
   }
 
-  async getItem(
-    artifactId: string,
-    itemKind: LearningItemKind,
-    itemId: string,
-  ): Promise<LearningProgressItem | undefined> {
-    const sidecar = await this.load(artifactId);
-    const item = sidecar?.items[learningItemKey(itemKind, itemId)];
-    return item ? clone(item) : undefined;
-  }
-
   async getArtifactProgress(artifactId: string): Promise<LearningProgressSidecar | undefined> {
     return this.load(artifactId);
-  }
-
-  async list(): Promise<LearningProgressSidecar[]> {
-    if (!(await this.adapter.exists(this.rootPath))) return [];
-    const listing = await this.adapter.list(this.rootPath);
-    const ids = learningArtifactIdsFromListing(listing, this.rootPath);
-    const sidecars: LearningProgressSidecar[] = [];
-    for (const artifactId of ids) {
-      const loaded = await this.load(artifactId);
-      if (loaded) sidecars.push(loaded);
-    }
-    return sidecars.sort((left, right) => right.updated_at.localeCompare(left.updated_at));
-  }
-
-  async listDue(at = this.now()): Promise<LearningProgressItem[]> {
-    const sidecars = await this.list();
-    return sidecars
-      .flatMap((sidecar) => Object.values(sidecar.items))
-      .filter((item) => learningReviewState(item, at) === 'due')
-      .sort((left, right) => {
-        const byDue = left.due_at.localeCompare(right.due_at);
-        return byDue || left.key.localeCompare(right.key);
-      })
-      .map(clone);
   }
 
   async setSuspended(
@@ -692,15 +658,6 @@ function validateStoredAttempt(raw: unknown, path: string): void {
   if (![1, 2, 3, 4, 5].includes(raw.confidence as number) || !isIso(raw.attempted_at)) {
     throw new LearningProgressValidationError(`attempt ${path} confidence/date is invalid`);
   }
-}
-
-function learningArtifactIdsFromListing(listing: ListedFiles, rootPath: string): string[] {
-  const prefix = `${rootPath}/`;
-  return listing.files
-    .filter((path) => path.startsWith(prefix) && path.endsWith(LEARNING_FILE_SUFFIX))
-    .map((path) => path.slice(prefix.length, -LEARNING_FILE_SUFFIX.length))
-    .filter((artifactId) => SAFE_ARTIFACT_ID.test(artifactId))
-    .sort();
 }
 
 function normalizeArtifactId(value: string): string {

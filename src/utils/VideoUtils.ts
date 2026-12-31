@@ -644,25 +644,6 @@ export class VideoUtils {
   }
 
   /**
-   * 从B站URL中提取视频ID
-   */
-  static extractBilibiliVideoId(url: string): string | null {
-    // 匹配BV号
-    const bvMatch = url.match(/BV[a-zA-Z0-9]+/);
-    if (bvMatch) {
-      return bvMatch[0];
-    }
-
-    // 匹配AV号
-    const avMatch = url.match(/av(\d+)/);
-    if (avMatch) {
-      return `av${avMatch[1]}`;
-    }
-
-    return null;
-  }
-
-  /**
    * 从URL中提取当前P数
    */
   static extractCurrentPFromUrl(url: string): number | null {
@@ -682,49 +663,6 @@ export class VideoUtils {
     }
     // 其他平台可以在这里添加
     return originalUrl;
-  }
-
-  /**
-   * 获取状态文本描述
-   */
-  static getStatusText(status: string): string {
-    // 兼容旧状态值并统一映射
-    const normalized = this.normalizeStatus(status);
-    switch (normalized) {
-      case 'pending':
-        return '待处理';
-      case 'running':
-        return '处理中';
-      case 'success':
-        return '已处理';
-      case 'error':
-        return '处理失败';
-      case 'excluded':
-        return '非视频笔记';
-      default:
-        return '已处理';
-    }
-  }
-
-  /**
-   * 获取状态CSS类名
-   */
-  static getStatusClass(status: string): string {
-    const normalized = this.normalizeStatus(status);
-    switch (normalized) {
-      case 'pending':
-        return 'pending';
-      case 'running':
-        return 'running';
-      case 'success':
-        return 'success';
-      case 'error':
-        return 'error';
-      case 'excluded':
-        return 'excluded';
-      default:
-        return 'success';
-    }
   }
 
   static normalizeStatus(
