@@ -10,7 +10,7 @@
  * Pure apart from the chat call, which comes in as a parameter.
  */
 import type { JobDraft } from './InputParser';
-import type { LiteDecision } from './LiteRunner';
+import type { JobRoute } from './NoBackendPaths';
 import type { ProcessingMode } from '../types';
 import {
   type Chat,
@@ -72,12 +72,8 @@ export function questionAskable(liteReady: boolean, mode: ProcessingMode): boole
  * Whether a job routed this way runs the answer step. Only the light tier writing a summary does;
  * the backend, other modes and jobs still waiting for a model would leave the question unanswered.
  */
-export function answersQuestion(
-  decision: LiteDecision,
-  mode: ProcessingMode,
-  waitsForModel = false,
-): boolean {
-  return decision.lite && mode === 'summary' && !waitsForModel;
+export function answersQuestion(route: JobRoute, mode: ProcessingMode): boolean {
+  return route === 'lite' && mode === 'summary';
 }
 
 /**
