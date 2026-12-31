@@ -41,7 +41,7 @@ for (const name of names) {
   assert.ok(node, 'Shipped function: ' + name);
   vm.runInContext(node.getText(ast), context);
 }
-for (const name of ['FOLD_START', 'FOLD_END', 'OPEN_FOLD']) {
+for (const name of ['FOLD_START', 'FOLD_END']) {
   const node = ast.statements.find(
     (s) =>
       ts.isVariableStatement(s) &&

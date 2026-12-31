@@ -55,8 +55,8 @@ Markdown frontmatter stores only fields a person reads or filters by, such as
 content type, attention action and processing depth stay in the artifact; the plugin finds a
 note's artifact by the note path the artifact records (older notes that still carry
 `video_artifact_id` keep working). The transcript is a folded `> [!quote]-` callout at the
-end of the note body, not a property. A transcript that comes with a capture or a job is written
-there at once, open (`[!quote]+`), before there is a summary; unless **Preview before writing** is on.
+end of the note body, not a property. Where there is no summary (none
+asked for, no model chosen yet, only captured, or the run failed) it is open: `[!quote]+`.
 
 Which note each captured video went into is kept in `<plugin-dir>/data/captured-notes.json`, by
 source hash, and follows renames and deletions. Without it (lost data, another device) a capture

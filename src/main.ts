@@ -3548,7 +3548,9 @@ export default class VideoSummaryPlugin extends Plugin {
           },
         );
         if (added) this.jobService.transcriptWritten(file, { provided: transcript });
-        await this.jobService.showTranscript(file, this.settings.previewBeforeWrite === true);
+        if (!result.should_process) {
+          await this.jobService.showTranscript(file, this.settings.previewBeforeWrite === true);
+        }
       }
       // Sent in the background: the note waits in the vault instead of opening a tab.
       if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);

@@ -283,7 +283,7 @@ test('a note without a transcript still takes the captured one', async () => {
   );
 });
 
-test('captions can be read before there is a summary, and the summary goes above them', async () => {
+test('a summary goes above captions that were in the note first', async () => {
   const memory = kit.memoryVault();
   const captions = '[00:05] first line\n[1:02:03] last line';
   const file = memory.add(
@@ -297,6 +297,7 @@ test('captions can be read before there is a summary, and the summary goes above
       return { note: 'Summary of A', video_transcript: captions };
     },
   });
+  await new kit.NoteProcessor(memory.vault).showTranscript(file);
   store.setHeld(true);
   const { id } = await service.submitFile(file, RUN);
   const waiting = memory.text['n.md'];
@@ -315,6 +316,20 @@ test('captions can be read before there is a summary, and the summary goes above
     /MINE, and more[\s\S]*Summary of A[\s\S]*> \[!quote\]- Transcript\n/,
   );
   assert.equal(memory.text['n.md'].match(/first line/g).length, 1);
+});
+
+test('a run that writes a summary goes straight to it; if it fails the captions are there', async () => {
+  for (const fails of [false, true]) {
+    const run = await runWhile(waitingNote('the words'), (text) => {
+      assert.match(text, /provided_transcript/);
+      assert.doesNotMatch(text, /> the words/);
+      if (fails) throw new Error('model down');
+      return text;
+    });
+    assert.equal(run.job.state, fails ? 'error' : 'success');
+    if (fails) assert.match(run.note(), /> \[!quote\]\+ Transcript\n> the words\n/);
+    else assert.match(run.note(), /Summary of A[\s\S]*> \[!quote\]- Transcript\n/);
+  }
 });
 
 test('without a model the captions are in the note and stay there after cancelling', async () => {
@@ -370,20 +385,20 @@ test('lines without a time are not lost from the transcript', async () => {
 test('a transcript corrected while its note is being renamed is kept', async () => {
   const memory = kit.memoryVault();
   const file = memory.add('S - abcdefghijk.md', waitingNote('OLD', 'video_title: Sleep\n'));
-  const { service, store } = jobService(memory, {
-    settings: { autoRenameEnabled: true },
-    answer: async () => SUMMARY,
-  });
+  const { plugin, service } = jobService(memory, { settings: { autoRenameEnabled: true } });
+  plugin.hasBackend = () => false;
+  plugin.noteLiteReady = () => undefined;
+  plugin.api.cancelByNoteName = async () => undefined;
   const rename = memory.vault.rename;
   memory.vault.rename = async (target, path) => {
     memory.text[target.path] = memory.text[target.path].replace('> OLD', '> MY CORRECTION');
     await rename(target, path);
   };
   file.basename = 'Sleep - abcdefghijk';
-  const { id } = await service.submitFile(file, RUN);
-  await store.waitFor(id);
+  const job = await service.submitFile(file, RUN);
   assert.match(memory.text['Sleep.md'], /MY CORRECTION/);
-  assert.doesNotMatch(memory.text['Sleep.md'], /Transcript of A/);
+  assert.equal(job.origin.written, 'OLD', 'the correction shows as a change');
+  await service.cancel(job);
 });
 
 test('time links in the transcript neither stand in for the link nor hide an edited one', async () => {
@@ -391,7 +406,10 @@ test('time links in the transcript neither stand in for the link nor hide an edi
     (text) => text.replace(`link: ${VIDEO_A}\n`, ''),
     (text) => text.replace(`${VIDEO_A}&t=5`, 'https://example.org/faq'),
   ]) {
-    const run = await runWhile(waitingNote('[00:05] first'), edit);
+    const memory = kit.memoryVault();
+    const file = memory.add('n.md', waitingNote('[00:05] first'));
+    await new kit.NoteProcessor(memory.vault).showTranscript(file);
+    const run = await runWhile(memory.text['n.md'], edit);
     assert.equal(run.job.state, 'review');
     assert.doesNotMatch(run.note(), /Summary of A/);
   }
@@ -408,7 +426,24 @@ test('a note that only shows its transcript is not finished: its first summary g
   assert.match(memory.text['n.md'], /Summary of A/);
 });
 
-test('a transcript-only run leaves the shown transcript open', async () => {
+test('a transcript-only run names the note after its video, never after a marker', async () => {
+  for (const [extra, name] of [
+    ['video_title: Sleep\n', 'Sleep.md'],
+    ['', 'YouTube_abcdefghijk.md'],
+  ]) {
+    const memory = kit.memoryVault();
+    const file = memory.add('YouTube_abcdefghijk.md', waitingNote('the words', extra));
+    const { service, store } = jobService(memory, {
+      settings: { autoRenameEnabled: true },
+      answer: async () => ({ video_transcript: 'the words' }),
+    });
+    const { id } = await service.submitFile(file, { ...RUN, mode: 'transcript-only' });
+    assert.equal((await store.waitFor(id)).state, 'success');
+    assert.equal(file.path, name);
+  }
+});
+
+test('a transcript-only run leaves its transcript open', async () => {
   const run = await runWhile(
     waitingNote('the words'),
     (text) => text,
@@ -440,15 +475,9 @@ test('a note showing its transcript takes the video title, never over a name of 
   ]) {
     const memory = kit.memoryVault();
     const file = memory.add(name, note);
-    const { service, store } = jobService(memory, {
-      settings: { autoRenameEnabled: true },
-      answer: async () => ({ ...SUMMARY, video_title: 'Sleep' }),
-    });
-    const { id } = await service.submitFile(file, RUN);
+    await new kit.NoteProcessor(memory.vault).showTranscript(file, { autoRename: true });
     assert.equal(file.path, after);
-    assert.equal((await store.waitFor(id)).state, 'success');
-    assert.equal(file.path, after);
-    assert.match(memory.text[after], /Summary of A/);
+    assert.match(memory.text[after], /> the words/);
   }
 });
 

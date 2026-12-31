@@ -440,8 +440,9 @@ export class NoteProcessor {
     if (options?.autoRename && !ownName) {
       await this.renameFileToVideoTitle(
         file,
-        result.video_title || '',
-        newBody,
+        result.video_title || (typeof fm.video_title === 'string' ? fm.video_title : ''),
+        // The plugin's own markers and the transcript are no title.
+        withoutTranscript(newBody).replace(/<!--[\s\S]*?-->/g, ''),
         options.conflictStrategy || 'append-number',
       );
     }

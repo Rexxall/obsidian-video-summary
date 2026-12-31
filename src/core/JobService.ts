@@ -310,11 +310,10 @@ export class JobService {
         );
         continue;
       }
-      const origin = await this.showTranscript(
-        file,
-        options.previewBeforeWrite,
-        await this.originOf(file),
-      );
+      let origin = await this.originOf(file);
+      if (waitsForModel[runnableDrafts.indexOf(draft)]) {
+        origin = await this.showTranscript(file, options.previewBeforeWrite, origin);
+      }
       this.store.enqueue({
         title: draft.title,
         input: withAnalysisOptions(draft.input, options),
@@ -413,7 +412,7 @@ export class JobService {
     const waitsForModel = route === 'model';
     // Before any wait: what the note says now is what this input was built from.
     let origin = await this.originOf(file);
-    if (options.mode !== 'info-only') {
+    if (waitsForModel) {
       origin = await this.showTranscript(file, options.previewBeforeWrite, origin);
     }
     if (route === 'backend')
@@ -657,7 +656,8 @@ export class JobService {
   }
 
   /**
-   * The transcript can be read at once, while the summary is written or waits for a model. Not when
+   * For a note that gets no summary now (no model chosen, only captured, or the run failed): its
+   * transcript can be read meanwhile. A run that will write one goes straight to it. Not when
    * results are read in the side panel before anything goes into the note.
    */
   async showTranscript(
@@ -1185,6 +1185,10 @@ export class JobService {
       }
       const message = messageOf(failure);
       if (file) {
+        // A summary that only could not be written is still to come.
+        if (!(failure instanceof WriteFailedError)) {
+          await this.showTranscript(file, job.awaitingWrite === true);
+        }
         await this.noteProcessor.setProcessingError(file, failure, !job.lite);
         await this.updateCourseProgressForFile(file, 'error', 0, job.input.artifactId);
       }

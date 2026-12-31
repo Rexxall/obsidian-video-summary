@@ -82,8 +82,6 @@ export function readTranscriptFold(content: string): string | null {
 const LINKED_TIME =
   /(\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\])\((https?:\/\/[^)\s]+)\)/g;
 
-const OPEN_FOLD = /<!-- video-summary-transcript:start -->\n> \[!quote\]\+/;
-
 /** Only a link to that very second is the plugin's; one the person put there is their edit. */
 function unlinkedTime(link: string, time: string, url: string): string {
   const seconds = (time.match(/\d+(?::\d+)+/)?.[0] ?? '')
@@ -144,11 +142,17 @@ export function writeCleanVideoBody(
       renderTranscriptFold(
         result.video_transcript,
         // With only a new transcript, the note already in the body tells the language.
-        transcriptFoldTitle(result.note || result.summary || next),
-        // Shown before a summary and still without one: it stays open.
+        transcriptFoldTitle(
+          result.note ||
+            result.summary ||
+            (next.replace(/<!--[\s\S]*?-->/g, '').trim() ? next : result.video_transcript),
+        ),
+        // Without a summary the transcript is what the note is for: it is open.
         {
           url,
-          open: OPEN_FOLD.test(next) && !next.includes('<!-- video-summary-generated:start -->'),
+          open:
+            !(result.note || result.summary) &&
+            !next.includes('<!-- video-summary-generated:start -->'),
         },
       ),
     );
