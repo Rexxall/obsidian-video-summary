@@ -63,7 +63,7 @@ import { canReadScreen } from './VisualReader';
 import { screenNotesFor } from './ScreenPlacement';
 import { videoInfoOf } from './KnowledgeMarkdown';
 import { ClaimLocks, NoteChangedError, saveNoteRecord } from './NoteRecords';
-import { type NoteOrigin, NoteOriginChangedError } from './NoteOrigin';
+import { type NoteOrigin, NoteOriginChangedError, originChange } from './NoteOrigin';
 import { carriedOver, forkArtifactId, randomHex } from './RecordOwnership';
 import { titleFromSubtitleFile } from './SubtitleFile';
 export interface SubmitOptions {
@@ -310,6 +310,11 @@ export class JobService {
         );
         continue;
       }
+      const origin = await this.showTranscript(
+        file,
+        options.previewBeforeWrite,
+        await this.originOf(file),
+      );
       this.store.enqueue({
         title: draft.title,
         input: withAnalysisOptions(draft.input, options),
@@ -318,7 +323,7 @@ export class JobService {
         useCache: options.useCache,
         notePath: file.path,
         noteCtime: file.stat.ctime,
-        origin: await this.originOf(file),
+        origin,
         platform: draft.platform,
         awaitingWrite: options.previewBeforeWrite,
         lite: liteFlags[runnableDrafts.indexOf(draft)],
@@ -407,7 +412,10 @@ export class JobService {
     const lite = route === 'lite';
     const waitsForModel = route === 'model';
     // Before any wait: what the note says now is what this input was built from.
-    const origin = await this.originOf(file);
+    let origin = await this.originOf(file);
+    if (options.mode !== 'info-only') {
+      origin = await this.showTranscript(file, options.previewBeforeWrite, origin);
+    }
     if (route === 'backend')
       await this.waitForBackendOrExplain([withAnalysisOptions(input, options)], options.mode);
 
@@ -648,6 +656,48 @@ export class JobService {
     }
   }
 
+  /**
+   * The transcript can be read at once, while the summary is written or waits for a model. Not when
+   * results are read in the side panel before anything goes into the note.
+   */
+  async showTranscript(
+    file: TFile,
+    previewBeforeWrite: boolean,
+    origin?: NoteOrigin,
+  ): Promise<NoteOrigin | undefined> {
+    if (previewBeforeWrite) return origin;
+    const paths = [file.path];
+    try {
+      const shown = await this.noteProcessor.showTranscript(file, {
+        autoRename: this.plugin.settings.autoRenameEnabled,
+        conflictStrategy: this.plugin.settings.renameConflictStrategy,
+      });
+      if (!shown) return origin;
+      paths.push(file.path);
+      // Only a run started from exactly what was moved follows it; for any other, the note has
+      // changed, and that must still show.
+      const follow = (from: NoteOrigin): NoteOrigin =>
+        originChange(from, shown.was) ? from : { ...shown.now, url: from.url };
+      for (const job of this.store.getAll()) {
+        if (job.origin && job.notePath && paths.includes(job.notePath)) {
+          job.origin = follow(job.origin);
+        }
+      }
+      return origin && follow(origin);
+    } catch (error) {
+      // It stays in the properties; the run goes on.
+      console.warn('[Video Summary] 文稿没能提前写进笔记', error);
+      return origin;
+    }
+  }
+
+  /** Whether running this note now would only wait for a summary model. Changes nothing. */
+  async needsModel(file: TFile, mode: ProcessingMode): Promise<boolean> {
+    if (!this.backendNeverSetUp()) return false;
+    const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(file));
+    return routeJob(this.liteFor(input, mode), true) === 'model';
+  }
+
   /** 丢弃结果，把笔记退回待处理 */
   async discardResult(job: Job) {
     const file = this.fileFor(job);
@@ -840,7 +890,7 @@ export class JobService {
           return file;
         } catch (error) {
           try {
-            await this.noteProcessor.setProcessingError(file, error);
+            await this.noteProcessor.setProcessingError(file, error, false);
           } catch (statusError) {
             console.error('[Video Summary] JSON 失败状态写回失败', statusError);
           }
@@ -1135,7 +1185,7 @@ export class JobService {
       }
       const message = messageOf(failure);
       if (file) {
-        await this.noteProcessor.setProcessingError(file, failure);
+        await this.noteProcessor.setProcessingError(file, failure, !job.lite);
         await this.updateCourseProgressForFile(file, 'error', 0, job.input.artifactId);
       }
       this.plugin.addToHistory(noteName, 'error', job.mode, {

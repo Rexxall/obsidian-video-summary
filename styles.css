@@ -4989,8 +4989,13 @@ body {
 .vs-backend-notice .vs-backend-notice-title {
   font-weight: var(--font-semibold);
 }
-.vs-backend-notice button {
+.notice .vs-backend-notice button:not(.clickable-icon) {
   margin-top: 6px;
+  /* A notice is dark in light themes too: the button takes its text colour, not the page's. */
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  box-shadow: none;
 }
 /* Checking and starting can take a while: the dot breathes so the wait reads as work in progress */
 :is(.video-summary-view, .vs-statusbar, .vs-health-modal) .vs-backend-dot.is-checking {

@@ -1,4 +1,8 @@
 import { findManagedBlocks, replaceManagedBlocks } from './managedBlock';
+import { linkTimestamps } from '../core/NoteStyle';
+
+const FOLD_START = '<!-- video-summary-transcript:start -->';
+const FOLD_END = '<!-- video-summary-transcript:end -->';
 
 /** Remove only the plugin's exact empty scaffold, never sections containing user text. */
 export function cleanVideoScaffold(body: string): string {
@@ -33,31 +37,36 @@ export function transcriptFoldTitle(note: string | undefined): string {
   return '原始文稿';
 }
 
-/** A single folded source section; keep the source text, not a fabricated evidence claim. */
-export function renderTranscriptFold(transcript: string, title = '原始文稿'): string {
+/**
+ * A single source section; keep the source text, not a fabricated evidence claim. Its times play the
+ * video at `url`. It is folded, except `open` while the note has no summary above it yet.
+ */
+export function renderTranscriptFold(
+  transcript: string,
+  title = '原始文稿',
+  { url, open = false }: { url?: string; open?: boolean } = {},
+): string {
   if (!transcript.trim()) return '';
   const lines = transcript
     .trim()
     .replace(/\r\n/g, '\n')
     .replace(/([^\n])(?=\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?\])/g, '$1\n');
   return (
-    `> [!quote]- ${title}\n` +
-    lines
+    `> [!quote]${open ? '+' : '-'} ${title}\n` +
+    linkTimestamps(lines, url)
       .split('\n')
       .map((line) => '> ' + line)
       .join('\n')
   );
 }
 
-/** The transcript in the folded callout at the end of a note, or null. */
+/** The transcript in the callout at the end of a note, its times as plain text, or null. */
 export function readTranscriptFold(content: string): string | null {
-  const start = '<!-- video-summary-transcript:start -->';
-  const end = '<!-- video-summary-transcript:end -->';
-  const match = findManagedBlocks(content, start, end)
+  const match = findManagedBlocks(content, FOLD_START, FOLD_END)
     .map(({ from, to }) =>
       content
-        .slice(from + start.length, to - end.length)
-        .match(/^\s*\n> \[!quote\]-[^\n]*\n([\s\S]*)\n$/),
+        .slice(from + FOLD_START.length, to - FOLD_END.length)
+        .match(/^\s*\n> \[!quote\][+-][^\n]*\n([\s\S]*)\n$/),
     )
     .find(Boolean);
   if (!match) return null;
@@ -65,8 +74,38 @@ export function readTranscriptFold(content: string): string | null {
     .split('\n')
     .map((line) => line.replace(/^> ?/, ''))
     .join('\n')
+    .replace(LINKED_TIME, unlinkedTime)
     .trim();
   return text || null;
+}
+
+const LINKED_TIME =
+  /(\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\])\((https?:\/\/[^)\s]+)\)/g;
+
+const OPEN_FOLD = /<!-- video-summary-transcript:start -->\n> \[!quote\]\+/;
+
+/** Only a link to that very second is the plugin's; one the person put there is their edit. */
+function unlinkedTime(link: string, time: string, url: string): string {
+  const seconds = (time.match(/\d+(?::\d+)+/)?.[0] ?? '')
+    .split(':')
+    .reduce((sum, part) => sum * 60 + Number(part), 0);
+  const video = /^https:\/\/www\.(?:youtube\.com\/watch\?v=|bilibili\.com\/video\/)/.test(url);
+  return video && new RegExp(`[?&]t=${seconds}$`).test(url) ? time : link;
+}
+
+/** A note's text without its transcript, whose time links are the plugin's and name no source. */
+export function withoutTranscript(content: string): string {
+  return replaceManagedBlocks(content, FOLD_START, FOLD_END, '') ?? content;
+}
+
+/** Puts the transcript in a note that has no summary yet, open to read. */
+export function writeOpenTranscript(body: string, transcript: string, url?: string): string {
+  const fold = renderTranscriptFold(transcript, transcriptFoldTitle(transcript), {
+    url,
+    open: true,
+  });
+  const before = cleanCaptureScaffold(cleanVideoScaffold(body)).trimEnd();
+  return `${before ? `${before}\n\n` : ''}${FOLD_START}\n${fold}\n${FOLD_END}\n`;
 }
 
 /** Replace only plugin-owned blocks; keep prose and annotations outside them intact. */
@@ -74,6 +113,7 @@ export function writeCleanVideoBody(
   body: string,
   result: { note?: string; summary?: string; video_transcript?: string },
   updateSummary = true,
+  url?: string,
 ): string {
   const replace = (text: string, kind: string, value: string) => {
     const start = `<!-- video-summary-${kind}:start -->`;
@@ -81,6 +121,13 @@ export function writeCleanVideoBody(
     const block = value.trim() ? `${start}\n${value.trim()}\n${end}` : '';
     const replaced = replaceManagedBlocks(text, start, end, block);
     if (replaced !== null) return replaced;
+    // The transcript was there first: the summary goes above it.
+    const transcript =
+      block && kind === 'generated' ? findManagedBlocks(text, FOLD_START, FOLD_END)[0] : undefined;
+    if (transcript) {
+      const above = text.slice(0, transcript.from).trimEnd();
+      return `${above ? `${above}\n\n` : ''}${block}\n\n${text.slice(transcript.from)}`;
+    }
     return block ? `${text.trimEnd()}\n\n${block}`.trimStart() : text;
   };
   let next = cleanCaptureScaffold(cleanVideoScaffold(body));
@@ -98,6 +145,11 @@ export function writeCleanVideoBody(
         result.video_transcript,
         // With only a new transcript, the note already in the body tells the language.
         transcriptFoldTitle(result.note || result.summary || next),
+        // Shown before a summary and still without one: it stays open.
+        {
+          url,
+          open: OPEN_FOLD.test(next) && !next.includes('<!-- video-summary-generated:start -->'),
+        },
       ),
     );
   }

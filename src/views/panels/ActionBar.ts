@@ -641,6 +641,17 @@ export function openSettings(ctx: ViewContext) {
   }
 }
 
+/** Brings the current-note row up to date in place; the box above it keeps its text and focus. */
+export function refreshContextStrip(header: HTMLElement, ctx: ViewContext) {
+  const shown = header.querySelector('.vs-context-strip');
+  if (!shown) return;
+  const host = createDiv();
+  renderContextStrip(host, ctx);
+  const fresh = host.firstElementChild;
+  if (!fresh) shown.remove();
+  else if (fresh.textContent !== shown.textContent) shown.replaceWith(fresh);
+}
+
 /** 当前笔记上下文条：侧栏里直接看到正在编辑的这篇处于什么状态 */
 function renderContextStrip(root: HTMLElement, ctx: ViewContext) {
   const activeFile = ctx.plugin.app.workspace.getActiveFile();

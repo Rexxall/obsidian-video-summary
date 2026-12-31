@@ -25,7 +25,9 @@ import {
 import { writePluginStatus } from './successStatus';
 import { addDoneStamp, markNoteBody, readExistingMarks } from './themeMarks';
 import { unlinkMissingNotes } from './wikiLinks';
-import { readTranscriptFold } from './NoteOutput';
+import { readTranscriptFold, withoutTranscript, writeOpenTranscript } from './NoteOutput';
+import { parseTranscriptSegments } from '../core/KnowledgeModel';
+import { readableTranscript } from '../core/LiteTier';
 import { replaceManagedBlocks } from './managedBlock';
 import {
   closeCjkBold,
@@ -157,7 +159,7 @@ export class NoteProcessor {
     }
     // 正文回退
     const urlRegex = /https?:\/\/[^\s<>"{}|\\^`[\]]+/g;
-    const urls = body.match(urlRegex);
+    const urls = withoutTranscript(body).match(urlRegex);
     if (urls) {
       for (const url of urls) {
         if (this.isValidVideoUrl(url)) return url;
@@ -447,6 +449,43 @@ export class NoteProcessor {
   }
 
   /**
+   * Moves a transcript waiting in the properties into the note, open to read, before any summary
+   * exists, and names the note after the video. Returns what the note said and says now, or null
+   * when there was nothing to move.
+   */
+  async showTranscript(
+    file: TFile,
+    options: {
+      autoRename?: boolean;
+      conflictStrategy?: 'skip' | 'append-number' | 'append-date';
+    } = {},
+  ): Promise<{ was: NoteOrigin; now: NoteOrigin } | null> {
+    let before = '';
+    let moved: string | null = null;
+    let title = '';
+    await this.vault.process(file, (content) => {
+      const { fm, body, unreadable } = this.parseFrontmatter(content);
+      const provided = fm.provided_transcript;
+      if (unreadable || typeof provided !== 'string' || !provided.trim()) return content;
+      // A note that has a transcript section or an older transcript property keeps both as they are.
+      if (fm.video_transcript || body.includes('<!-- video-summary-transcript:')) return content;
+      const url = typeof fm.link === 'string' ? fm.link : '';
+      const text = readableTranscript(provided, parseTranscriptSegments(provided, url));
+      before = content;
+      delete fm.provided_transcript;
+      const named = typeof fm.video_title === 'string' ? fm.video_title.trim() : '';
+      if (named && !namedByPerson(file.basename, fm, body)) title = named;
+      moved = this.buildContent(fm, writeOpenTranscript(body, text, url));
+      return moved;
+    });
+    if (moved === null) return null;
+    if (options.autoRename && title) {
+      await this.renameFileToVideoTitle(file, title, '', options.conflictStrategy);
+    }
+    return { was: this.readOrigin(before), now: this.readOrigin(moved) };
+  }
+
+  /**
    * 设置处理状态（待处理 / 处理中 / 排除）。成功请用 markProcessingSuccess。
    */
   async setProcessingStatus(file: TFile, status: string): Promise<void> {
@@ -476,7 +515,8 @@ export class NoteProcessor {
     });
   }
 
-  async setProcessingError(file: TFile, error: unknown): Promise<void> {
+  /** `onBackend` false: the run never reached the backend, so its log has nothing to say. */
+  async setProcessingError(file: TFile, error: unknown, onBackend = true): Promise<void> {
     const content = await this.vault.read(file);
     const { fm, body, unreadable } = this.parseFrontmatter(content);
     // Properties that cannot be read are left alone; the job reports what went wrong.
@@ -485,7 +525,7 @@ export class NoteProcessor {
     writePluginStatus(fm, 'error', 'error', this.prefs().successText);
     fm.processing_error = errorMessage;
     fm.processing_error_at = new Date().toISOString();
-    const newBody = `${this.removeProcessingErrorBlock(body).trim()}\n\n${this.buildProcessingErrorBlock(errorMessage)}\n`;
+    const newBody = `${this.removeProcessingErrorBlock(body).trim()}\n\n${this.buildProcessingErrorBlock(errorMessage, onBackend)}\n`;
     const newContent = this.buildContent(fm, newBody);
     await this.vault.process(file, (current) => {
       if (current !== content) throw new Error('笔记在处理期间已变化，请重试；你的修改已保留。');
@@ -576,7 +616,7 @@ export class NoteProcessor {
     return typeof error === 'string' && error ? error : '未知错误';
   }
 
-  private buildProcessingErrorBlock(errorMessage: string): string {
+  private buildProcessingErrorBlock(errorMessage: string, onBackend: boolean): string {
     const lines = errorMessage
       .replace(/\r\n/g, '\n')
       .replace(/\r/g, '\n')
@@ -589,8 +629,12 @@ export class NoteProcessor {
       '## 处理错误',
       '> [!failure] 视频处理失败',
       lines || '> 未知错误',
-      '>',
-      '> 出错的步骤可以在 n8n 的 Executions 页面查看：http://127.0.0.1:5678/home/executions',
+      ...(onBackend
+        ? [
+            '>',
+            '> 出错的步骤可以在 n8n 的 Executions 页面查看：http://127.0.0.1:5678/home/executions',
+          ]
+        : []),
       '<!-- video-summary-error:end -->',
     ].join('\n');
   }

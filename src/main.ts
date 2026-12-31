@@ -116,9 +116,9 @@ import {
   migrateAiSlot,
   modelChosen,
 } from './core/ModelSettings';
-import { createAiClient } from './core/AiKit';
+import { aiLang, createAiClient } from './core/AiKit';
 import { asideName, readJsonGuarded, sameJson, writeJsonChecked } from './core/SafeFiles';
-import type { AiClient } from './vendor/rex-ai-kit/index';
+import { STRINGS, type AiClient } from './vendor/rex-ai-kit/index';
 import { NoteArtifactLinks } from './core/NoteArtifactLinks';
 import { pageVideoDetails } from './core/LiteRunner';
 import { BackendHealthModal } from './views/BackendHealthModal';
@@ -2635,7 +2635,8 @@ export default class VideoSummaryPlugin extends Plugin {
   }
 
   private extractProvidedTranscript(content: string): string | null {
-    return VideoUtils.extractProvidedTranscript(content);
+    // Also the one already in the note's text.
+    return this.noteProcessor.extractProvidedTranscript(content);
   }
 
   private extractLocalFileName(content: string): string | null {
@@ -3441,6 +3442,26 @@ export default class VideoSummaryPlugin extends Plugin {
     this.bridge.start(this.settings.extensionBridgePort, this.settings.extensionBridgeToken);
   }
 
+  /** The transcript is in the note; the summary waits until a model is chosen. */
+  private noticeModelNeeded() {
+    const fragment = createFragment();
+    const box = fragment.createDiv({ cls: 'vs-backend-notice' });
+    box.createDiv({
+      cls: 'vs-backend-notice-title',
+      text: tr(
+        '文稿已存好。要总结，先选一个模型',
+        'Transcript saved. Choose a model to get a summary',
+        '文字起こしを保存しました。要約するにはモデルを選んでください',
+      ),
+    });
+    const button = box.createEl('button', {
+      text: tr('选择模型', 'Choose a model', 'モデルを選ぶ'),
+      attr: { type: 'button' },
+    });
+    button.addEventListener('click', () => this.openSettingsAt(STRINGS[aiLang()].provider));
+    new Notice(fragment, 12_000);
+  }
+
   private async handleProtocolRequest(
     params: Record<string, string>,
     options: { background?: boolean } = {},
@@ -3527,6 +3548,7 @@ export default class VideoSummaryPlugin extends Plugin {
           },
         );
         if (added) this.jobService.transcriptWritten(file, { provided: transcript });
+        await this.jobService.showTranscript(file, this.settings.previewBeforeWrite === true);
       }
       // Sent in the background: the note waits in the vault instead of opening a tab.
       if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);
@@ -3592,7 +3614,9 @@ export default class VideoSummaryPlugin extends Plugin {
         ? requestedMode
         : this.settings.defaultMode;
       // Not "processing" when it cannot start: the run below says what is missing instead.
-      if (!(await this.jobService.needsMissingBackend(file, mode))) {
+      if (await this.jobService.needsModel(file, mode)) {
+        this.noticeModelNeeded();
+      } else if (!(await this.jobService.needsMissingBackend(file, mode))) {
         new Notice(
           result.status === 'created'
             ? tr('已捕获，开始处理', 'Captured; processing')

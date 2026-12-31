@@ -29,7 +29,8 @@ export function namedByPerson(name: string, fm: Record<string, unknown>, body: s
   const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
   const link = text(fm.link);
   // The result had no title: the note was named after its own first heading or line.
-  const written = body.includes('<!-- video-summary');
+  // A transcript shown before its summary is not a result.
+  const written = /<!-- video-summary(?!-transcript:)/.test(body);
   const title = text(fm.video_title) || (written ? bodyTitle(body) || '' : '');
   if (!title) return false;
   if (link && isPlaceholderTitle(name, link) && !plain(name).startsWith(plain(title))) {

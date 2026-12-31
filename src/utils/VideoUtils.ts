@@ -6,8 +6,11 @@ import {
 
 import { isRecord, scalarText, type JsonRecord } from './json';
 
-/** The transcript now lives in this block at the end of the note, not in a property. */
-const TRANSCRIPT_FOLD_START = '<!-- video-summary-transcript:start -->';
+/**
+ * The transcript now lives in this block at the end of the note, not in a property. An open one
+ * (`[!quote]+`) is shown before there is a result.
+ */
+const FINISHED_TRANSCRIPT = /<!-- video-summary-transcript:start -->(?!\r?\n> \[!quote\]\+)/;
 const VIDEO_STATUS_FIELDS = [
   'video_summary_status',
   'video_processing_status',
@@ -167,7 +170,7 @@ export class VideoUtils {
     const hasGeneratedOutput =
       this.hasMeaningfulYamlField(fmText, 'summary') ||
       this.hasMeaningfulYamlField(fmText, 'video_transcript') ||
-      content.includes(TRANSCRIPT_FOLD_START);
+      FINISHED_TRANSCRIPT.test(content);
     return this.resolveProcessingStatus(
       (field) => this.readYamlScalar(fmText, field),
       hasGeneratedOutput,
@@ -394,7 +397,7 @@ export class VideoUtils {
     return (
       this.hasMeaningfulYamlField(fmText, 'summary') ||
       this.hasMeaningfulYamlField(fmText, 'video_transcript') ||
-      content.includes(TRANSCRIPT_FOLD_START)
+      FINISHED_TRANSCRIPT.test(content)
     );
   }
 

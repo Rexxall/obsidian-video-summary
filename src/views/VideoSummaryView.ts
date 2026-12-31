@@ -3,7 +3,7 @@ import { relinkVideoJobs } from '../utils/NoteOutput';
 import VideoSummaryPlugin from '../main';
 import { SubmitOptions } from '../core/JobService';
 import { BackendState, DetailRef, PanelTab, ViewContext, ViewState } from './context';
-import { renderActionBar } from './panels/ActionBar';
+import { refreshContextStrip, renderActionBar } from './panels/ActionBar';
 import { renderJobsPanel } from './panels/JobsPanel';
 import { revealNoBackendCard } from './panels/NoBackendCard';
 import {
@@ -314,7 +314,10 @@ export class VideoSummaryView extends ItemView {
     this.syncHeaderVisibility();
     this.containerEl.children[1]?.toggleClass('is-detail', this.state.detail !== null);
     this.detailDrawn = '';
-    if (this.headerStale && !this.actionHeaderEl?.hasAttribute('hidden')) this.renderHeaderNow();
+    if (this.actionHeaderEl && !this.actionHeaderEl.hasAttribute('hidden')) {
+      if (this.headerStale) this.renderHeaderNow();
+      else refreshContextStrip(this.actionHeaderEl, this.context());
+    }
 
     if (this.state.detail) {
       panel.scrollTop = 0;

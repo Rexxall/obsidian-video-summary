@@ -263,11 +263,13 @@ export function renderModelWait(card: HTMLElement, ctx: ViewContext, job: Job) {
   if (!ready) {
     row.createDiv({
       cls: 'vs-nobackend-text',
-      text: tr(
-        '请先选择总结模型。',
-        'Choose a summary model first.',
-        '先に要約モデルを選んでください。',
-      ),
+      text: job.awaitingWrite
+        ? tr(
+            '请先选择总结模型。',
+            'Choose a summary model first.',
+            '先に要約モデルを選んでください。',
+          )
+        : tr('文稿可以先看。', 'The transcript is ready to read.', '文字起こしは先に読めます。'),
     });
   }
   const button = row.createEl('button', {

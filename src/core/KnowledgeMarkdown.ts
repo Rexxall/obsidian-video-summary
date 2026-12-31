@@ -73,7 +73,7 @@ export function writeManagedKnowledgeMarkdown(
   // Diagnostics (evidence, attention) are opt-in; default notes carry the summary and transcript only.
   if (options.includeDiagnostics !== true) {
     if (options.updateGenerated === false && options.updateEvidence === false) return body;
-    let next = writeCleanVideoBody(body, result, options.updateGenerated !== false);
+    let next = writeCleanVideoBody(body, result, options.updateGenerated !== false, sourceUrl);
     // Keep explicitly requested learning packages available; do not invent one by default.
     if (options.updateLearning !== false && result.learning) {
       next = upsertManagedBlock(next, 'learning', renderLearningMarkdown(result, sourceUrl));

@@ -20,7 +20,7 @@ import {
 } from './NoteStyle';
 import type { ProcessingMode, ProcessingResult, SupportedLanguage, VideoInput } from '../types';
 import { detectPlatform } from './Platform';
-import { type Chat, type LiteSegment, generateNote, transcriptText } from './LiteTier';
+import { type Chat, type LiteSegment, generateNote, readableTranscript } from './LiteTier';
 import { normalizeRichProcessingResult, parseTranscriptSegments } from './KnowledgeModel';
 import { tr } from '../utils/i18n';
 import { answerQuestion, cleanQuestion, renderQuestionBlock } from './LiteQuestion';
@@ -192,7 +192,7 @@ export async function runLiteJob(
   const selfTest = input.generateLearning === true && deps.selfTestQuestions === true;
   if (segments.length === 0)
     throw new Error(tr('文稿是空的', 'The transcript is empty', '文字起こしが空です'));
-  base.video_transcript = transcriptText(segments);
+  base.video_transcript = readableTranscript(input.transcript || '', segments);
 
   const payload: Record<string, unknown> = {
     video_segments: segments.map((segment) => ({

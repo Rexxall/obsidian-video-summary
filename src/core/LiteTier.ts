@@ -50,13 +50,29 @@ export function clock(seconds: number): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-function stamp(segment: LiteSegment): string {
+type Passage = Pick<LiteSegment, 'start' | 'text'>;
+
+function stamp(segment: Passage): string {
   return segment.start === null ? '' : `[${clock(segment.start)}] `;
 }
 
 /** The transcript as the note shows it: one `[mm:ss] text` line per passage. */
-export function transcriptText(segments: LiteSegment[]): string {
+export function transcriptText(segments: Passage[]): string {
   return segments.map((segment) => `${stamp(segment)}${segment.text}`).join('\n');
+}
+
+/**
+ * The transcript for the note: tidied into passages when that keeps every word, otherwise as given.
+ * Lines without a time of their own, among lines with one, belong to no passage.
+ */
+export function readableTranscript(given: string, segments: Passage[]): string {
+  const tidy = transcriptText(segments);
+  if (!tidy) return given.trim();
+  // Subtitle files: their cue numbers and time ranges are not words.
+  if (given.includes('-->')) return tidy;
+  const words = (text: string) =>
+    text.replace(/\d{1,3}:\d{2}(?::\d{2})?(?:[.,]\d+)?/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+  return words(given) === words(tidy) ? tidy : given.trim();
 }
 
 function promptLength(segments: LiteSegment[]): number {

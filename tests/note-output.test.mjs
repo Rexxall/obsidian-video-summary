@@ -11,6 +11,10 @@ const ast = ts.createSourceFile(
   ts.ScriptKind.JS,
 );
 const names = [
+  'linkTimestamps',
+  'timeLinker',
+  'youTubeId',
+  'clockOf',
   'findManagedBlocks',
   'replaceManagedBlocks',
   'cleanVideoScaffold',
@@ -35,6 +39,15 @@ vm.createContext(context);
 for (const name of names) {
   const node = ast.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === name);
   assert.ok(node, 'Shipped function: ' + name);
+  vm.runInContext(node.getText(ast), context);
+}
+for (const name of ['FOLD_START', 'FOLD_END', 'OPEN_FOLD']) {
+  const node = ast.statements.find(
+    (s) =>
+      ts.isVariableStatement(s) &&
+      s.declarationList.declarations.some((d) => d.name.getText(ast) === name),
+  );
+  assert.ok(node, 'Shipped marker: ' + name);
   vm.runInContext(node.getText(ast), context);
 }
 const block = (kind, text) =>
