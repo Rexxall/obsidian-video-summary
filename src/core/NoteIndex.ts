@@ -1,9 +1,10 @@
 import { App, requestUrl, TAbstractFile, TFile } from 'obsidian';
-import { VideoUtils } from '../utils/VideoUtils';
+import { LOCAL_FILE_FIELDS, VideoUtils } from '../utils/VideoUtils';
 import { safeInlineRasterDataUrl, safeRemoteImageUrl } from '../utils/SafeExternalUrl';
+import { asText, type JsonRecord } from '../utils/json';
+import { youtubeCandidate } from './ArtifactStore';
+import { detectPlatform, jobSourceLabel, onHost, platformLabel } from './Platform';
 
-import type { JsonRecord } from '../utils/json';
-import { detectPlatform, jobSourceLabel, platformLabel } from './Platform';
 export interface VideoNoteEntry {
   path: string;
   basename: string;
@@ -45,11 +46,6 @@ interface LegacyScanCache {
   legacy: Record<string, VideoNoteEntry>;
 }
 
-interface RemoteCoverTask {
-  key: string;
-  link: string;
-}
-
 interface PlatformCoverCacheItem {
   url: string;
   updatedAt: number;
@@ -63,7 +59,6 @@ interface PlatformCoverCacheItem {
  * 正文兜底扫描分片放到空闲时做，之后靠 vault / metadataCache 事件增量维护。
  */
 export class NoteIndex {
-  private app: App;
   private entries = new Map<string, VideoNoteEntry>();
   private listeners = new Set<() => void>();
   private bodyScanQueue: TFile[] = [];
@@ -72,11 +67,9 @@ export class NoteIndex {
   /** 平台封面单独缓存，不改写用户笔记。 */
   private platformCoverCache = new Map<string, PlatformCoverCacheItem>();
   private platformCoverRetryAfter = new Map<string, number>();
-  private platformCoverQueue: RemoteCoverTask[] = [];
+  private platformCoverQueue: string[] = [];
   private activeCoverRequests = 0;
   private coverEmitTimer: number | null = null;
-  /** B站封面缓存文件，放在插件目录里，不进 data.json。 */
-  private readonly coverCachePath?: string;
   private coverCacheLoaded = false;
   private coverCacheSaveTimer: number | null = null;
   /** 缓存文件读完前请求的封面，读完再决定要不要联网。 */
@@ -86,17 +79,13 @@ export class NoteIndex {
   private scanCache: LegacyScanCache = { version: 1, checked: {}, legacy: {} };
   private readonly scanCacheReady: Promise<void>;
 
-  /** The record id of a note that no longer carries video_artifact_id. */
-  private readonly artifactFor?: (path: string) => string | undefined;
-
   constructor(
-    app: App,
-    coverCachePath?: string,
-    artifactFor?: (path: string) => string | undefined,
+    private readonly app: App,
+    /** B站封面缓存文件，放在插件目录里，不进 data.json。 */
+    private readonly coverCachePath?: string,
+    /** The record id of a note that no longer carries video_artifact_id. */
+    private readonly artifactFor?: (path: string) => string | undefined,
   ) {
-    this.app = app;
-    this.coverCachePath = coverCachePath;
-    this.artifactFor = artifactFor;
     this.scanCachePath = coverCachePath
       ? `${coverCachePath.slice(0, coverCachePath.lastIndexOf('/'))}/legacy-scan.json`
       : undefined;
@@ -120,25 +109,27 @@ export class NoteIndex {
     }
   }
 
-  private async writeScanCache(present: Set<string>): Promise<void> {
-    const path = this.scanCachePath;
-    if (!path) return;
-    const checked: Record<string, number> = {};
-    const legacy: Record<string, VideoNoteEntry> = {};
-    for (const [key, mtime] of Object.entries(this.scanCache.checked)) {
-      if (present.has(key)) checked[key] = mtime;
-    }
-    for (const [key, entry] of Object.entries(this.scanCache.legacy)) {
-      if (present.has(key) && checked[key]) legacy[key] = entry;
-    }
+  private async writeScanCache(): Promise<void> {
+    if (!this.scanCachePath) return;
+    const checked = Object.fromEntries(
+      Object.entries(this.scanCache.checked).filter(([path]) => this.scanPresent.has(path)),
+    );
+    const legacy = Object.fromEntries(
+      Object.entries(this.scanCache.legacy).filter(([path]) => checked[path]),
+    );
     this.scanCache = { version: 1, checked, legacy };
+    await this.writeCache(this.scanCachePath, this.scanCache, '旧笔记扫描缓存写入失败');
+  }
+
+  /** Neither cache is needed to work: a failed write only costs reading or fetching again. */
+  private async writeCache(path: string, data: unknown, failure: string): Promise<void> {
     try {
-      const adapter = this.app.vault.adapter;
+      const { adapter } = this.app.vault;
       const dir = path.slice(0, path.lastIndexOf('/'));
       if (dir && !(await adapter.exists(dir))) await adapter.mkdir(dir);
-      await adapter.write(path, JSON.stringify(this.scanCache));
+      await adapter.write(path, JSON.stringify(data));
     } catch (error) {
-      console.debug('[NoteIndex] 旧笔记扫描缓存写入失败', error);
+      console.debug(`[NoteIndex] ${failure}`, error);
     }
   }
 
@@ -212,8 +203,11 @@ export class NoteIndex {
   /** 供任务卡/历史详情读取已推导或已缓存的平台封面。 */
   coverForUrl(link?: string): string | undefined {
     if (!link) return undefined;
-    const key = remoteCoverKey(link);
-    return derivePlatformCover(link) ?? (key ? this.platformCoverCache.get(key)?.url : undefined);
+    return derivePlatformCover(link) ?? this.cachedCover(link);
+  }
+
+  private cachedCover(link: string): string | undefined {
+    return this.platformCoverCache.get(remoteCoverKey(link) ?? '')?.url;
   }
 
   /** 任务卡没有对应笔记路径时，也可按同一套规则触发 B站封面读取。 */
@@ -225,13 +219,11 @@ export class NoteIndex {
       this.pendingCoverLinks.add(link);
       return;
     }
-    const cached = this.platformCoverCache.get(key)?.url;
-    if (cached) return;
-    const retryAfter = this.platformCoverRetryAfter.get(key) ?? 0;
-    if (retryAfter > Date.now()) return;
+    if (this.platformCoverCache.has(key)) return;
+    if ((this.platformCoverRetryAfter.get(key) ?? 0) > Date.now()) return;
 
     this.platformCoverRetryAfter.set(key, Date.now() + REMOTE_COVER_RETRY_MS);
-    this.platformCoverQueue.push({ key, link });
+    this.platformCoverQueue.push(key);
     this.pumpCoverQueue();
   }
 
@@ -245,12 +237,11 @@ export class NoteIndex {
   private scanPresent = new Set<string>();
 
   private buildNow() {
-    const files = this.app.vault.getMarkdownFiles();
     this.scanPresent = new Set();
     const { checked, legacy } = this.scanCache;
-    for (const file of files) {
+    for (const file of this.app.vault.getMarkdownFiles()) {
       if (isIgnoredPath(file.path)) continue;
-      const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      const frontmatter = this.frontmatterOf(file);
       if (VideoUtils.isExplicitlyNonVideoFromFrontmatter(frontmatter)) continue;
       if (VideoUtils.isVideoNoteFromFrontmatter(frontmatter)) {
         this.entries.set(file.path, this.entryFromFrontmatter(file, frontmatter));
@@ -277,7 +268,7 @@ export class NoteIndex {
       const wasDone = this.bodyScanDone;
       this.bodyScanDone = true;
       this.emit();
-      if (!wasDone) void this.writeScanCache(this.scanPresent);
+      if (!wasDone) void this.writeScanCache();
       return;
     }
     this.bodyScanTimer = window.setTimeout(() => {
@@ -293,9 +284,8 @@ export class NoteIndex {
       if (this.entries.has(file.path)) continue;
       try {
         const content = await this.app.vault.cachedRead(file);
-        const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
         this.scanCache.checked[file.path] = file.stat.mtime;
-        if (this.isLegacyVideoNote(file, content, frontmatter)) {
+        if (isLegacyVideoNote(file, content, this.frontmatterOf(file))) {
           const entry = this.entryFromContent(file, content);
           this.entries.set(file.path, entry);
           this.scanCache.legacy[file.path] = entry;
@@ -325,7 +315,7 @@ export class NoteIndex {
 
   private async entryFor(file: TFile): Promise<VideoNoteEntry | undefined> {
     if (isIgnoredPath(file.path)) return undefined;
-    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    const frontmatter = this.frontmatterOf(file);
     if (VideoUtils.isExplicitlyNonVideoFromFrontmatter(frontmatter)) return undefined;
     if (VideoUtils.isVideoNoteFromFrontmatter(frontmatter)) {
       return this.entryFromFrontmatter(file, frontmatter);
@@ -336,7 +326,7 @@ export class NoteIndex {
     if (!this.entries.has(file.path)) return undefined;
     try {
       const content = await this.app.vault.cachedRead(file);
-      return this.isLegacyVideoNote(file, content, frontmatter)
+      return isLegacyVideoNote(file, content, frontmatter)
         ? this.entryFromContent(file, content)
         : undefined;
     } catch {
@@ -344,28 +334,8 @@ export class NoteIndex {
     }
   }
 
-  /**
-   * 旧笔记仍允许靠正文中的单个视频链接进入索引，但 README / MOC / 索引页以及
-   * 含多个不同视频的聚合页不再混入。已有视频 frontmatter/插件标记者走上面的快速路径。
-   */
-  private isLegacyVideoNote(file: TFile, content: string, frontmatter?: JsonRecord): boolean {
-    if (!VideoUtils.isVideoNote(content)) return false;
-    if (isIndexLikeFile(file)) return false;
-
-    const videoUrls = VideoUtils.extractVideoUrls(content);
-    if (videoUrls.length > 1) return false;
-    if (
-      videoUrls.length === 1 &&
-      detectPlatform(videoUrls[0]) === 'xiaohongshu' &&
-      !VideoUtils.hasDirectVideoEvidence(content)
-    ) {
-      return false;
-    }
-    return (
-      VideoUtils.hasDirectVideoEvidence(content) ||
-      VideoUtils.hasLegacyMediaInputFromFrontmatter(frontmatter) ||
-      isVideoCentricFile(file)
-    );
+  private frontmatterOf(file: TFile): JsonRecord | undefined {
+    return this.app.metadataCache.getFileCache(file)?.frontmatter;
   }
 
   handleDelete(file: TAbstractFile) {
@@ -387,29 +357,46 @@ export class NoteIndex {
   }
 
   private entryFromFrontmatter(file: TFile, frontmatter: JsonRecord | undefined): VideoNoteEntry {
-    const rawStatus = VideoUtils.getProcessingStatusFromFrontmatter(frontmatter) || 'pending';
-    const link = this.readLink(frontmatter);
-    const cover = this.resolveCover(frontmatter, file) ?? this.coverForUrl(link);
+    return {
+      ...this.entry(
+        file,
+        VideoUtils.getProcessingStatusFromFrontmatter(frontmatter),
+        VideoUtils.hasGeneratedOutputFromFrontmatter(frontmatter),
+        readLink(frontmatter),
+        COVER_FIELDS.map((field) => readString(frontmatter?.[field])).find(Boolean),
+      ),
+      title: typeof frontmatter?.video_title === 'string' ? frontmatter.video_title : undefined,
+      duration: readString(frontmatter?.video_duration),
+      localFile: LOCAL_FILE_FIELDS.some((field) => !!readString(frontmatter?.[field])),
+    };
+  }
+
+  private entryFromContent(file: TFile, content: string): VideoNoteEntry {
+    return this.entry(
+      file,
+      VideoUtils.getProcessingStatus(content),
+      VideoUtils.hasGeneratedOutput(content),
+      VideoUtils.extractVideoUrl(content) || undefined,
+      readCoverFromContent(content),
+    );
+  }
+
+  private entry(
+    file: TFile,
+    status: string | null,
+    hasGeneratedOutput: boolean,
+    link: string | undefined,
+    cover: string | undefined,
+  ): VideoNoteEntry {
+    const normalized = VideoUtils.normalizeStatus(status || 'pending');
     return {
       path: file.path,
       basename: file.basename,
-      status: normalizeEntryStatus(rawStatus),
-      hasGeneratedOutput: VideoUtils.hasGeneratedOutputFromFrontmatter(frontmatter),
+      status: normalized === 'other' ? 'pending' : normalized,
+      hasGeneratedOutput,
       link,
       platform: link ? detectPlatform(link) : undefined,
-      title: typeof frontmatter?.video_title === 'string' ? frontmatter.video_title : undefined,
-      cover,
-      duration: readString(frontmatter?.video_duration),
-      // Every field the plugin has used for a local file (see hasLegacyMediaInputFromFrontmatter).
-      localFile: [
-        'local_file',
-        'localFileName',
-        'localFile',
-        'source_file',
-        'audio_source',
-        'video_file',
-        'media_file',
-      ].some((key) => !!readString(frontmatter?.[key])),
+      cover: this.resolveCover(cover, file) ?? this.coverForUrl(link),
       // The record this note owns, as NoteRecords decides (an older id property only when the
       // record agrees; a plain copy keeps the property but not the record).
       artifactId: this.artifactFor?.(file.path),
@@ -418,33 +405,11 @@ export class NoteIndex {
     };
   }
 
-  private entryFromContent(file: TFile, content: string): VideoNoteEntry {
-    const rawStatus = VideoUtils.getProcessingStatus(content) || 'pending';
-    const link = VideoUtils.extractVideoUrl(content) || undefined;
-    const cover =
-      this.resolveCover({ cover: readCoverFromContent(content) }, file) ?? this.coverForUrl(link);
-    return {
-      path: file.path,
-      basename: file.basename,
-      status: normalizeEntryStatus(rawStatus),
-      hasGeneratedOutput: VideoUtils.hasGeneratedOutput(content),
-      link,
-      platform: link ? detectPlatform(link) : undefined,
-      cover,
-      artifactId: this.artifactFor?.(file.path),
-      ctime: file.stat.ctime,
-      mtime: file.stat.mtime,
-    };
-  }
-
   /** 封面：受信平台外链或安全 raster data URL；库内图片转成 app:// 资源地址。 */
-  private resolveCover(frontmatter: JsonRecord | undefined, file: TFile): string | undefined {
-    const raw = readCover(frontmatter);
+  private resolveCover(raw: string | undefined, file: TFile): string | undefined {
     if (!raw) return undefined;
-    const remote = normalizeRemoteCoverUrl(raw);
-    if (remote) return remote;
-    const inlineRaster = safeInlineRasterDataUrl(raw);
-    if (inlineRaster) return inlineRaster;
+    const external = normalizeRemoteCoverUrl(raw) ?? safeInlineRasterDataUrl(raw);
+    if (external) return external;
 
     const linkpath = raw
       .replace(/^!?\[\[/, '')
@@ -453,47 +418,29 @@ export class NoteIndex {
       .trim();
     if (!linkpath) return undefined;
     const target = this.app.metadataCache.getFirstLinkpathDest(linkpath, file.path);
-    if (!target) return undefined;
     try {
-      return this.app.vault.getResourcePath(target);
+      return target ? this.app.vault.getResourcePath(target) : undefined;
     } catch {
       return undefined;
     }
   }
 
-  private readLink(frontmatter: JsonRecord | undefined): string | undefined {
-    const fields = ['link', 'video_url', 'audio_source', 'source_url', 'url'];
-    for (const field of fields) {
-      const raw = frontmatter?.[field];
-      const candidates = Array.isArray(raw) ? raw : [raw];
-      for (const candidate of candidates) {
-        if (typeof candidate !== 'string') continue;
-        const value = candidate.trim();
-        if (value && VideoUtils.isValidVideoUrl(value)) return value;
-      }
-    }
-    return undefined;
-  }
-
   private pumpCoverQueue(): void {
-    while (
-      this.activeCoverRequests < REMOTE_COVER_CONCURRENCY &&
-      this.platformCoverQueue.length > 0
-    ) {
-      const task = this.platformCoverQueue.shift();
-      if (!task) return;
+    while (this.activeCoverRequests < REMOTE_COVER_CONCURRENCY) {
+      const key = this.platformCoverQueue.shift();
+      if (!key) return;
       this.activeCoverRequests += 1;
-      void this.loadRemoteCover(task);
+      void this.loadRemoteCover(key);
     }
   }
 
-  private async loadRemoteCover(task: RemoteCoverTask): Promise<void> {
+  private async loadRemoteCover(key: string): Promise<void> {
     try {
-      const cover = await fetchBilibiliCover(task.link);
+      const cover = await fetchBilibiliCover(key);
       if (!cover) return;
 
-      this.platformCoverCache.set(task.key, { url: cover, updatedAt: Date.now() });
-      this.platformCoverRetryAfter.delete(task.key);
+      this.platformCoverCache.set(key, { url: cover, updatedAt: Date.now() });
+      this.platformCoverRetryAfter.delete(key);
       this.persistPlatformCoverCache();
       const changed = this.applyPlatformCovers();
       if (changed || this.listeners.size > 0) this.scheduleCoverEmit();
@@ -520,8 +467,7 @@ export class NoteIndex {
     let changed = false;
     for (const entry of this.entries.values()) {
       if (entry.cover || !entry.link) continue;
-      const key = remoteCoverKey(entry.link);
-      const cover = key ? this.platformCoverCache.get(key)?.url : undefined;
+      const cover = this.cachedCover(entry.link);
       if (cover) {
         entry.cover = cover;
         changed = true;
@@ -572,59 +518,61 @@ export class NoteIndex {
     }, PLATFORM_COVER_CACHE_SAVE_DELAY_MS);
   }
 
+  /** 写不进去时退化为会话缓存，不影响封面显示。 */
   private async writePlatformCoverCache(): Promise<void> {
-    const path = this.coverCachePath;
-    if (!path) return;
-    try {
-      const adapter = this.app.vault.adapter;
-      const dir = path.slice(0, path.lastIndexOf('/'));
-      if (dir && !(await adapter.exists(dir))) await adapter.mkdir(dir);
-      const items = Array.from(this.platformCoverCache.entries())
-        .sort((left, right) => right[1].updatedAt - left[1].updatedAt)
-        .slice(0, PLATFORM_COVER_CACHE_LIMIT);
-      await adapter.write(path, JSON.stringify(items));
-    } catch (error) {
-      // 写不进去时退化为会话缓存，不影响封面显示。
-      console.debug('[NoteIndex] 封面缓存写入失败', error);
-    }
+    if (!this.coverCachePath) return;
+    const items = [...this.platformCoverCache]
+      .sort((left, right) => right[1].updatedAt - left[1].updatedAt)
+      .slice(0, PLATFORM_COVER_CACHE_LIMIT);
+    await this.writeCache(this.coverCachePath, items, '封面缓存写入失败');
   }
 }
 
+/** 封面允许几种常见字段名，外链和库内图片都收，解析在 NoteIndex.resolveCover */
+const COVER_FIELDS = [
+  'video_cover',
+  'thumbnail_url',
+  'thumbnailUrl',
+  'thumbnail',
+  'cover',
+  'image',
+];
+
 function readString(value: unknown): string | undefined {
-  if (typeof value === 'string' && value.trim()) return value.trim();
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return undefined;
+  return asText(value)?.trim() || undefined;
 }
 
-function normalizeEntryStatus(status: string): string {
-  const normalized = VideoUtils.normalizeStatus(status);
-  return normalized === 'other' ? 'pending' : normalized;
+function readLink(frontmatter: JsonRecord | undefined): string | undefined {
+  return ['link', 'video_url', 'audio_source', 'source_url', 'url']
+    .flatMap((field) => frontmatter?.[field])
+    .map((value) => (typeof value === 'string' ? value.trim() : ''))
+    .find((value) => VideoUtils.isValidVideoUrl(value));
+}
+
+/**
+ * 旧笔记仍允许靠正文中的单个视频链接进入索引，但 README / MOC / 索引页以及
+ * 含多个不同视频的聚合页不再混入。已有视频 frontmatter/插件标记者走上面的快速路径。
+ */
+function isLegacyVideoNote(file: TFile, content: string, frontmatter?: JsonRecord): boolean {
+  if (!VideoUtils.isVideoNote(content) || isIndexLikeFile(file)) return false;
+  const videoUrls = VideoUtils.extractVideoUrls(content);
+  if (videoUrls.length > 1) return false;
+  if (VideoUtils.hasDirectVideoEvidence(content)) return true;
+  if (videoUrls.length === 1 && detectPlatform(videoUrls[0]) === 'xiaohongshu') return false;
+  return (
+    VideoUtils.hasLegacyMediaInputFromFrontmatter(frontmatter) ||
+    /video|youtube|b站|视频|影片|录像|录屏|时间轴/i.test(file.basename)
+  );
 }
 
 function isIndexLikeFile(file: TFile): boolean {
-  const name = file.basename.trim().toLowerCase();
-  if (/^(?:readme|index|moc|map of contents?|目录|索引|导航)$/.test(name)) return true;
-  return /(?:^|[\s_.-])(?:readme|index|moc|目录|索引|导航)(?:$|[\s_.-])/.test(name);
+  return /(?:^|[\s_.-])(?:readme|index|moc|目录|索引|导航)(?:$|[\s_.-])|^map of contents?$/i.test(
+    file.basename.trim(),
+  );
 }
 
 function isIgnoredPath(path: string): boolean {
   return /(?:^|\/)(?:node_modules|vendor)(?:\/|$)/i.test(path);
-}
-
-function isVideoCentricFile(file: TFile): boolean {
-  return /video|youtube|b站|视频|影片|录像|录屏|时间轴/i.test(file.basename);
-}
-
-/** 封面允许几种常见字段名，外链和库内图片都收，解析在 NoteIndex.resolveCover */
-function readCover(frontmatter: JsonRecord | undefined): string | undefined {
-  return (
-    readString(frontmatter?.video_cover) ??
-    readString(frontmatter?.thumbnail_url) ??
-    readString(frontmatter?.thumbnailUrl) ??
-    readString(frontmatter?.thumbnail) ??
-    readString(frontmatter?.cover) ??
-    readString(frontmatter?.image)
-  );
 }
 
 function readCoverFromContent(content: string): string | undefined {
@@ -638,9 +586,12 @@ function readCoverFromContent(content: string): string | undefined {
 }
 
 /** 无需 API key 的 YouTube 封面；链接无明确视频 ID 时不猜测。 */
-export function derivePlatformCover(url: string): string | undefined {
-  const youtubeId = extractYouTubeVideoId(url);
-  return youtubeId ? `https://i.ytimg.com/vi/${youtubeId}/mqdefault.jpg` : undefined;
+function derivePlatformCover(link: string): string | undefined {
+  const url = httpUrl(link);
+  const youtubeId = (url && youtubeCandidate(url)) ?? '';
+  return /^[A-Za-z0-9_-]{11}$/.test(youtubeId)
+    ? `https://i.ytimg.com/vi/${youtubeId}/mqdefault.jpg`
+    : undefined;
 }
 
 /** 只有明确指向单个 B站视频的链接才允许进入远程封面队列。 */
@@ -648,62 +599,32 @@ export function canLoadRemoteCover(url?: string): boolean {
   return !!url && remoteCoverKey(url) !== undefined;
 }
 
-function extractYouTubeVideoId(value: string): string | undefined {
+function httpUrl(value: string): URL | undefined {
   try {
     const url = new URL(value);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
-    const hostname = url.hostname.toLowerCase().replace(/^www\./, '');
-    let candidate: string | null = null;
-    if (hostname === 'youtu.be') {
-      candidate = url.pathname.split('/').filter(Boolean)[0] ?? null;
-    } else if (hostname === 'youtube.com' || hostname === 'm.youtube.com') {
-      candidate = url.searchParams.get('v');
-      if (!candidate) {
-        const parts = url.pathname.split('/').filter(Boolean);
-        if (['embed', 'shorts', 'live'].includes(parts[0])) candidate = parts[1] ?? null;
-      }
-    }
-    return candidate && /^[A-Za-z0-9_-]{11}$/.test(candidate) ? candidate : undefined;
+    return /^https?:$/.test(url.protocol) ? url : undefined;
   } catch {
     return undefined;
   }
 }
 
-function extractBilibiliVideoId(value: string): { type: 'bvid' | 'aid'; id: string } | undefined {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
-    const hostname = url.hostname.toLowerCase();
-    if (hostname !== 'bilibili.com' && !hostname.endsWith('.bilibili.com')) return undefined;
-
-    const queryBvid = url.searchParams.get('bvid');
-    if (queryBvid && /^BV[0-9A-Za-z]{10}$/i.test(queryBvid)) {
-      return { type: 'bvid', id: `BV${queryBvid.slice(2)}` };
-    }
-
-    const pathId = url.pathname.match(/\/video\/(BV[0-9A-Za-z]{10}|av\d+)(?:$|\/)/i)?.[1];
-    if (!pathId) return undefined;
-    if (/^BV/i.test(pathId)) return { type: 'bvid', id: `BV${pathId.slice(2)}` };
-    return { type: 'aid', id: pathId.slice(2) };
-  } catch {
-    return undefined;
-  }
-}
-
-function remoteCoverKey(value: string): string | undefined {
-  if (detectPlatform(value) !== 'bilibili') return undefined;
-  const id = extractBilibiliVideoId(value);
-  return id ? `bilibili:${id.type}:${id.id}` : undefined;
-}
-
-async function fetchBilibiliCover(value: string): Promise<string | undefined> {
-  const id = extractBilibiliVideoId(value);
+/** `bilibili:bvid:<id>` or `bilibili:aid:<id>`, for a link to one Bilibili video. */
+function remoteCoverKey(link: string): string | undefined {
+  const url = httpUrl(link);
+  if (!url || !onHost(url.hostname, 'bilibili.com')) return undefined;
+  const queryBvid = url.searchParams.get('bvid') ?? '';
+  const id = /^BV[0-9A-Za-z]{10}$/i.test(queryBvid)
+    ? queryBvid
+    : url.pathname.match(/\/video\/(BV[0-9A-Za-z]{10}|av\d+)(?:$|\/)/i)?.[1];
   if (!id) return undefined;
+  return /^BV/i.test(id) ? `bilibili:bvid:BV${id.slice(2)}` : `bilibili:aid:${id.slice(2)}`;
+}
 
-  const query = id.type === 'bvid' ? `bvid=${encodeURIComponent(id.id)}` : `aid=${id.id}`;
+async function fetchBilibiliCover(key: string): Promise<string | undefined> {
+  const [, type, id] = key.split(':');
   const response = await withTimeout(
     requestUrl({
-      url: `https://api.bilibili.com/x/web-interface/view?${query}`,
+      url: `https://api.bilibili.com/x/web-interface/view?${type}=${id}`,
       headers: {
         Accept: 'application/json',
         Referer: 'https://www.bilibili.com/',
@@ -714,47 +635,31 @@ async function fetchBilibiliCover(value: string): Promise<string | undefined> {
   );
   if (response.status < 200 || response.status >= 300) return undefined;
   const payload = response.json as { code?: number; data?: { pic?: unknown } } | undefined;
-  if (payload?.code !== 0 || typeof payload.data?.pic !== 'string') return undefined;
-  return normalizeBilibiliCoverUrl(payload.data.pic);
+  const cover = payload?.code === 0 ? payload.data?.pic : undefined;
+  return typeof cover === 'string' ? normalizeBilibiliCoverUrl(cover) : undefined;
 }
 
 export function normalizeRemoteCoverUrl(value: string): string | undefined {
-  const normalized = value
-    .trim()
-    .replace(/^\/\//, 'https://')
-    .replace(/^http:\/\//i, 'https://');
-  return safeRemoteImageUrl(normalized);
+  return safeRemoteImageUrl(value.trim().replace(/^(?:http:)?\/\//i, 'https://'));
 }
 
 function normalizeBilibiliCoverUrl(value: string): string | undefined {
-  const normalized = normalizeRemoteCoverUrl(value.trim().replace(/^http:\/\//, 'https://'));
+  const normalized = normalizeRemoteCoverUrl(value);
   if (!normalized) return undefined;
-  const hostname = new URL(normalized).hostname.toLowerCase();
-  if (
-    hostname === 'hdslb.com' ||
-    hostname.endsWith('.hdslb.com') ||
-    hostname === 'biliimg.com' ||
-    hostname.endsWith('.biliimg.com')
-  ) {
-    return normalized;
-  }
-  return undefined;
+  const { hostname } = new URL(normalized);
+  return onHost(hostname, 'hdslb.com') || onHost(hostname, 'biliimg.com') ? normalized : undefined;
 }
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error('平台封面请求超时')), timeoutMs);
-    promise.then(
-      (value) => {
-        window.clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        window.clearTimeout(timer);
-        reject(error instanceof Error ? error : new Error(String(error)));
-      },
-    );
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer = 0;
+  const expired = new Promise<never>((_resolve, reject) => {
+    timer = window.setTimeout(() => reject(new Error('平台封面请求超时')), timeoutMs);
   });
+  try {
+    return await Promise.race([promise, expired]);
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export { detectPlatform, jobSourceLabel, platformLabel };

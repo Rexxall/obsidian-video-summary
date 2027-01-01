@@ -52,7 +52,7 @@ function hostOf(url: string): string {
   return parseLink(url)?.hostname.toLowerCase() ?? '';
 }
 
-function onHost(host: string, entry: string): boolean {
+export function onHost(host: string, entry: string): boolean {
   return host === entry || host.endsWith(`.${entry}`);
 }
 

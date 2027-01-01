@@ -19,7 +19,7 @@ interface CacheIndexEntry {
   runHash?: string;
 }
 
-export interface CacheIndex {
+interface CacheIndex {
   version: string;
   lastUpdated: number;
   maxSize: number;
@@ -47,8 +47,6 @@ interface FingerprintCacheItem {
 export class CacheManager {
   private maxSize = 1000;
   private defaultExpiryDays = 30;
-  private readonly vault: Vault;
-  private readonly pluginDataPath: string;
   private readonly cacheDir: string;
   private readonly indexFile: string;
   private readonly itemsDir: string;
@@ -57,11 +55,12 @@ export class CacheManager {
   private enabled = true;
   private readonly initialization: Promise<void>;
 
-  constructor(vault: Vault, pluginDataPath?: string) {
-    this.vault = vault;
+  constructor(
+    private readonly vault: Vault,
+    pluginDataPath?: string,
+  ) {
     // 不要写死 vault 配置目录名。优先使用安装目录，回退到 vault.configDir。
-    this.pluginDataPath = pluginDataPath || `${vault.configDir}/plugins/video-summary/data`;
-    this.cacheDir = `${this.pluginDataPath}/cache`;
+    this.cacheDir = `${pluginDataPath || `${vault.configDir}/plugins/video-summary/data`}/cache`;
     this.indexFile = `${this.cacheDir}/index.json`;
     this.itemsDir = `${this.cacheDir}/items`;
     this.index = this.createDefaultIndex();
@@ -93,16 +92,10 @@ export class CacheManager {
   }
 
   private async ensureCacheDirectory(): Promise<void> {
-    if (!(await this.vault.adapter.exists(this.cacheDir))) {
-      await this.vault.adapter.mkdir(this.cacheDir);
+    const { adapter } = this.vault;
+    for (const directory of [this.cacheDir, this.itemsDir]) {
+      if (!(await adapter.exists(directory))) await adapter.mkdir(directory);
     }
-    if (!(await this.vault.adapter.exists(this.itemsDir))) {
-      await this.vault.adapter.mkdir(this.itemsDir);
-    }
-  }
-
-  private fingerprintFilePath(fingerprint: ArtifactFingerprint): string {
-    return `${this.itemsDir}/${fingerprint.digest}.json`;
   }
 
   private async loadIndex(): Promise<void> {
@@ -118,9 +111,8 @@ export class CacheManager {
       if (!parsed.version || !parsed.items || typeof parsed.items !== 'object') {
         throw new Error('索引文件格式无效');
       }
-      const defaults = this.createDefaultIndex();
       this.index = {
-        ...defaults,
+        ...this.createDefaultIndex(),
         ...parsed,
         // Loading a v2 index is supported, but newly saved entries use the v3
         // scheme marker and cryptographic fingerprint identity.
@@ -161,16 +153,20 @@ export class CacheManager {
    * Exact rich-result lookup. It intentionally does not inspect or reuse
    * legacy url|mode|language entries, even when the URL happens to match.
    */
-  async getByFingerprint(
-    fingerprint: ArtifactFingerprint,
-    options?: { bypassDisabled?: boolean },
-  ): Promise<ProcessingResult | null> {
+  async getByFingerprint(fingerprint: ArtifactFingerprint): Promise<ProcessingResult | null> {
     await this.initialization;
-    if ((!this.enabled && !options?.bypassDisabled) || !this.isInitialized) return null;
+    if (!this.enabled || !this.isInitialized) return null;
 
     const key = fingerprint.key;
     const indexItem = this.index.items[key];
-    if (!this.matchesIndexFingerprint(indexItem, fingerprint)) return null;
+    if (
+      indexItem?.scheme !== 'fingerprint-v2' ||
+      indexItem.fingerprintDigest !== fingerprint.digest ||
+      indexItem.sourceHash !== fingerprint.source.source_hash ||
+      indexItem.runHash !== fingerprint.run_hash
+    ) {
+      return null;
+    }
     if (Date.now() > indexItem.expiryTimestamp) {
       await this.removeIndexKey(key);
       return null;
@@ -180,7 +176,7 @@ export class CacheManager {
       const cacheItem = JSON.parse(
         await this.vault.adapter.read(indexItem.path),
       ) as FingerprintCacheItem;
-      if (!this.matchesStoredFingerprint(cacheItem, fingerprint)) {
+      if (!matchesStoredFingerprint(cacheItem, fingerprint)) {
         console.warn('缓存指纹与文件 provenance 不匹配，按未命中处理:', key);
         return null;
       }
@@ -201,42 +197,35 @@ export class CacheManager {
     await this.initialization;
     if (!this.enabled || !this.isInitialized) return;
 
-    const key = fingerprint.key;
-    const filePath = this.fingerprintFilePath(fingerprint);
+    const { key, digest, version, run, run_hash: runHash } = fingerprint;
+    const sourceHash = fingerprint.source.source_hash;
     const timestamp = Date.now();
-    const resultWithProvenance = this.withFingerprintProvenance(result, fingerprint);
+    const entry = { url: sourceLabel, mode: run.mode, language: run.language };
+    const expiryTimestamp = timestamp + this.defaultExpiryDays * 24 * 60 * 60 * 1000;
     const cacheItem: FingerprintCacheItem = {
       scheme: 'fingerprint-v2',
-      fingerprint: {
-        version: fingerprint.version,
-        key,
-        digest: fingerprint.digest,
-        sourceHash: fingerprint.source.source_hash,
-        runHash: fingerprint.run_hash,
-      },
-      url: sourceLabel,
-      mode: fingerprint.run.mode,
-      language: fingerprint.run.language,
-      result: resultWithProvenance,
+      fingerprint: { version, key, digest, sourceHash, runHash },
+      ...entry,
+      result: withFingerprintProvenance(result, fingerprint),
       timestamp,
-      expiryTimestamp: timestamp + this.defaultExpiryDays * 24 * 60 * 60 * 1000,
+      expiryTimestamp,
     };
     const cacheData = JSON.stringify(cacheItem, null, 2);
-    await this.vault.adapter.write(filePath, cacheData);
+    const path = `${this.itemsDir}/${digest}.json`;
+    await this.vault.adapter.write(path, cacheData);
     this.index.items[key] = {
-      url: sourceLabel,
-      mode: fingerprint.run.mode,
-      language: fingerprint.run.language,
+      ...entry,
       timestamp,
-      expiryTimestamp: cacheItem.expiryTimestamp,
+      expiryTimestamp,
       size: cacheData.length,
-      path: filePath,
+      path,
       scheme: 'fingerprint-v2',
-      fingerprintDigest: fingerprint.digest,
-      sourceHash: fingerprint.source.source_hash,
-      runHash: fingerprint.run_hash,
+      fingerprintDigest: digest,
+      sourceHash,
+      runHash,
     };
-    await this.finishWrite();
+    if (Object.keys(this.index.items).length > this.maxSize) await this.evictOldest();
+    await this.saveIndex();
   }
 
   /** Deletes one listed entry by its own key; false when its file could not be deleted. */
@@ -248,8 +237,7 @@ export class CacheManager {
 
   async removeByFingerprint(fingerprint: ArtifactFingerprint): Promise<void> {
     await this.initialization;
-    if (!this.isInitialized) return;
-    await this.removeIndexKey(fingerprint.key);
+    if (this.isInitialized) await this.removeIndexKey(fingerprint.key);
   }
 
   /**
@@ -270,13 +258,6 @@ export class CacheManager {
     delete this.index.items[key];
     await this.saveIndex();
     return true;
-  }
-
-  private async finishWrite(): Promise<void> {
-    if (Object.keys(this.index.items).length > this.maxSize) {
-      await this.evictOldest();
-    }
-    await this.saveIndex();
   }
 
   private async evictOldest(): Promise<void> {
@@ -305,11 +286,8 @@ export class CacheManager {
   }
 
   getStats(): { size: number; maxSize: number; expiredCount: number; totalSize: number } {
-    if (!this.isInitialized) {
-      return { size: 0, maxSize: this.maxSize, expiredCount: 0, totalSize: 0 };
-    }
     const now = Date.now();
-    const entries = Object.values(this.index.items);
+    const entries = this.isInitialized ? Object.values(this.index.items) : [];
     return {
       size: entries.length,
       maxSize: this.maxSize,
@@ -341,17 +319,11 @@ export class CacheManager {
   }
 
   async getAllItems(): Promise<
-    Array<{
+    (Omit<CacheIndexEntry, 'path' | 'scheme' | 'fingerprintDigest' | 'sourceHash' | 'runHash'> & {
       key: string;
-      url: string;
-      mode: ProcessingMode;
-      language: SupportedLanguage;
-      timestamp: number;
-      expiryTimestamp: number;
-      size: number;
       isExpired: boolean;
       scheme: CacheScheme;
-    }>
+    })[]
   > {
     await this.initialization;
     if (!this.isInitialized) return [];
@@ -374,58 +346,46 @@ export class CacheManager {
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
   }
+}
 
-  private matchesIndexFingerprint(
-    item: CacheIndexEntry | undefined,
-    fingerprint: ArtifactFingerprint,
-  ): item is CacheIndexEntry {
-    return Boolean(
-      item &&
-      item.scheme === 'fingerprint-v2' &&
-      item.fingerprintDigest === fingerprint.digest &&
-      item.sourceHash === fingerprint.source.source_hash &&
-      item.runHash === fingerprint.run_hash,
-    );
-  }
+function matchesStoredFingerprint(
+  item: FingerprintCacheItem,
+  fingerprint: ArtifactFingerprint,
+): boolean {
+  const stored = item?.fingerprint;
+  const provenance = item?.result?.artifact;
+  return (
+    item?.scheme === 'fingerprint-v2' &&
+    stored?.version === fingerprint.version &&
+    stored.key === fingerprint.key &&
+    stored.digest === fingerprint.digest &&
+    stored.sourceHash === fingerprint.source.source_hash &&
+    stored.runHash === fingerprint.run_hash &&
+    provenance?.fingerprint === fingerprint.key &&
+    provenance.fingerprint_digest === fingerprint.digest &&
+    provenance.run_hash === fingerprint.run_hash
+  );
+}
 
-  private matchesStoredFingerprint(
-    item: FingerprintCacheItem,
-    fingerprint: ArtifactFingerprint,
-  ): boolean {
-    const provenance = item?.result?.artifact;
-    return (
-      item?.scheme === 'fingerprint-v2' &&
-      item.fingerprint?.version === fingerprint.version &&
-      item.fingerprint?.key === fingerprint.key &&
-      item.fingerprint?.digest === fingerprint.digest &&
-      item.fingerprint?.sourceHash === fingerprint.source.source_hash &&
-      item.fingerprint?.runHash === fingerprint.run_hash &&
-      provenance?.fingerprint === fingerprint.key &&
-      provenance?.fingerprint_digest === fingerprint.digest &&
-      provenance?.run_hash === fingerprint.run_hash
-    );
-  }
-
-  private withFingerprintProvenance(
-    result: ProcessingResult,
-    fingerprint: ArtifactFingerprint,
-  ): ProcessingResult {
-    return {
-      ...result,
-      artifact: {
-        ...(result.artifact || {}),
-        schema_version: fingerprint.run.schema_version,
-        source_hash: fingerprint.source.source_hash,
-        transcript_hash: fingerprint.source.transcript_hash || result.artifact?.transcript_hash,
-        backend: fingerprint.run.backend,
-        model: fingerprint.run.model,
-        prompt_version: fingerprint.run.prompt_version,
-        processing_depth: fingerprint.run.processing_depth,
-        fingerprint_version: fingerprint.version,
-        fingerprint: fingerprint.key,
-        fingerprint_digest: fingerprint.digest,
-        run_hash: fingerprint.run_hash,
-      },
-    };
-  }
+function withFingerprintProvenance(
+  result: ProcessingResult,
+  { source, run, ...fingerprint }: ArtifactFingerprint,
+): ProcessingResult {
+  return {
+    ...result,
+    artifact: {
+      ...result.artifact,
+      schema_version: run.schema_version,
+      source_hash: source.source_hash,
+      transcript_hash: source.transcript_hash || result.artifact?.transcript_hash,
+      backend: run.backend,
+      model: run.model,
+      prompt_version: run.prompt_version,
+      processing_depth: run.processing_depth,
+      fingerprint_version: fingerprint.version,
+      fingerprint: fingerprint.key,
+      fingerprint_digest: fingerprint.digest,
+      run_hash: fingerprint.run_hash,
+    },
+  };
 }

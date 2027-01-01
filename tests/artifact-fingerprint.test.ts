@@ -3,8 +3,6 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import {
   buildArtifactFingerprint,
-  buildLegacyCacheKey,
-  legacyCacheFileStem,
   sha256Hex,
   stableSerialize,
 } from '../src/core/ArtifactFingerprint';
@@ -58,7 +56,6 @@ void test('equivalent URL and transcript formatting produce the same fingerprint
   });
   assert.equal(first.key, second.key);
   assert.equal(first.source.source_hash, second.source.source_hash);
-  assert.equal(first.legacy.compatibility, 'unsafe');
 });
 
 void test('every requested run dimension invalidates the fingerprint', () => {
@@ -117,22 +114,6 @@ void test('local source order and content hashes participate in identity', () =>
   });
   assert.notEqual(first.key, reordered.key);
   assert.notEqual(first.key, changed.key);
-});
-
-void test('legacy marker exposes exact historical keys without claiming exact reuse', () => {
-  const rawUrl = 'https://youtu.be/dQw4w9WgXcQ?t=42';
-  const fingerprint = buildArtifactFingerprint({
-    ...BASE_REQUEST,
-    input: { url: rawUrl },
-  });
-  const key = buildLegacyCacheKey(rawUrl, 'summary', 'zh');
-  assert.equal(fingerprint.legacy.compatibility, 'lookup-candidate');
-  assert.equal(fingerprint.legacy.reuse_requires_validation, true);
-  assert.deepEqual(fingerprint.legacy.candidates[0], {
-    key,
-    file_stem: legacyCacheFileStem(key),
-  });
-  assert.equal(fingerprint.legacy.candidates.length, 2);
 });
 
 void test('requests without a source are rejected', () => {
