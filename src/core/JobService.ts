@@ -105,6 +105,8 @@ export class JobService {
   private noteFactory: NoteFactory;
   /** Light-tier jobs talk to the model directly; cancelling aborts that request. */
   private readonly liteControllers = new Map<string, AbortController>();
+  /** The connection each running job was sent over: it is watched and cancelled there. */
+  private readonly sentOver = new Map<string, VideoSummaryPlugin['api']>();
 
   /** Results the model returned that are not in their note yet. */
   readonly pending: PendingResults;
@@ -117,7 +119,9 @@ export class JobService {
     this.pending = new PendingResults(plugin.app.vault.adapter, `${dir}/data/pending-results`);
     this.noteProcessor = plugin.createNoteProcessor();
     this.noteFactory = new NoteFactory(plugin.app);
-    this.store.setRunner((job, report) => this.runJob(job, report));
+    this.store.setRunner((job, report) =>
+      this.runJob(job, report).finally(() => this.sentOver.delete(job.id)),
+    );
     this.store.setConcurrency(plugin.settings.batchConcurrency || 2);
     // Only after something waits for a model: nothing runs at startup.
     plugin.register(this.store.subscribe(() => this.watchModel()));
@@ -513,7 +517,8 @@ export class JobService {
   async cancel(job: Job) {
     this.store.cancel(job.id);
     this.liteControllers.get(job.id)?.abort();
-    await this.plugin.api.cancelByNoteName(job.notePath ? basenameOf(job.notePath) : job.title);
+    const api = this.sentOver.get(job.id) ?? this.plugin.api;
+    await api.cancelByNoteName(job.notePath ? basenameOf(job.notePath) : job.title);
     await this.backToPending(this.fileFor(job));
   }
 
@@ -928,25 +933,20 @@ export class JobService {
       }
     }
 
+    // Asked for now: the person may have changed the backend while the screen was read.
+    const { api } = this.plugin;
     try {
       this.assertNotCancelled(job);
+      this.sentOver.set(job.id, api);
       // 处理中每 45 秒问一次后端还在不在；连着两次没应答就立刻失败，不等总超时
       const result = job.lite
         ? await this.runLite(job, report)
         : await withBackendWatch(
-            // Asked for now: the person may have changed the backend while the screen was read.
-            this.plugin.api.processVideo(
-              noteName,
-              job.input,
-              job.mode,
-              job.language,
-              job.useCache,
-              report,
-            ),
+            api.processVideo(noteName, job.input, job.mode, job.language, job.useCache, report),
             {
-              ping: () => this.plugin.api.pingService(),
+              ping: () => api.pingService(),
               onLost: () => {
-                void this.plugin.api.cancelByNoteName(noteName);
+                void api.cancelByNoteName(noteName);
                 backend.lostWhileRunning();
               },
               lostMessage: backendLostText(),

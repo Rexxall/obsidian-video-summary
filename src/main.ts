@@ -877,6 +877,7 @@ export default class VideoSummaryPlugin extends Plugin {
       if (!(await this.ensureBackendReady())) return;
 
       // As they are now: the settings page changes these while a run is on.
+      const { timeoutMinutes } = this.settings.quickTranscriptOptions;
       const options = {
         ...(mode === 'summary'
           ? this.settings.quickSummaryOptions
@@ -897,7 +898,12 @@ export default class VideoSummaryPlugin extends Plugin {
           .map((name) => name.trim())
           .filter(Boolean);
         if (localFiles.length > 1) {
-          input.transcript = await this.mergeTranscripts(localFiles, options.language, notice);
+          input.transcript = await this.mergeTranscripts(
+            localFiles,
+            options.language,
+            timeoutMinutes,
+            notice,
+          );
           Object.assign(input, { localFiles, merge: true });
         } else {
           if (transcript) input.transcript = transcript;
@@ -913,7 +919,12 @@ export default class VideoSummaryPlugin extends Plugin {
     });
   }
 
-  private async mergeTranscripts(files: string[], language: SupportedLanguage, notice: Notice) {
+  private async mergeTranscripts(
+    files: string[],
+    language: SupportedLanguage,
+    minutes: number,
+    notice: Notice,
+  ) {
     let merged = '';
     for (const [i, localFile] of files.entries()) {
       notice.setMessage(
@@ -927,7 +938,7 @@ export default class VideoSummaryPlugin extends Plugin {
         'transcript-only',
         language,
         false,
-        this.settings.quickTranscriptOptions.timeoutMinutes,
+        minutes,
       );
       merged += mergedTranscriptPart(localFile, result, i, files.length);
     }

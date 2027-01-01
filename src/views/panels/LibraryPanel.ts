@@ -45,7 +45,6 @@ export function disconnectLibraryCoverObserver() {
 /** Once the rows are on screen: covers are looked up as rows come near, and the end draws more. */
 export function watchLibrary(container: HTMLElement, ctx: ViewContext) {
   disconnectLibraryCoverObserver();
-  if (typeof IntersectionObserver === 'undefined') return;
   const covers = new IntersectionObserver(
     (observed) =>
       observed.forEach((item) => {
@@ -255,12 +254,6 @@ function renderRow(
   knows(part(row, entry.path), known, age);
   if (!entry.cover && canLoadRemoteCover(entry.link)) {
     row.dataset.coverPath = entry.path;
-    if (typeof IntersectionObserver === 'undefined') {
-      // 老版 WebView 不自动扫 80 行；用户真的碰到或聚焦这一行时再取。
-      const loadCover = () => ctx.plugin.noteIndex.ensureCover(entry.path);
-      row.addEventListener('pointerenter', loadCover, { once: true });
-      row.addEventListener('focusin', loadCover, { once: true });
-    }
   }
   thumbnail(row, { cover: entry.cover, duration: entry.duration, platform: entry.platform });
 

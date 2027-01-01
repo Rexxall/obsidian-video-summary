@@ -138,6 +138,9 @@ export class VideoSummaryView extends ItemView {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     dropAll(this.panelCleanup);
+    // A redraw still waiting for its frame finds nothing to draw in.
+    this.panelEl = null;
+    this.actionHeaderEl = null;
   }
 
   /** 把一批链接放进添加框，由用户选模式后再点开始。 */
@@ -223,10 +226,32 @@ export class VideoSummaryView extends ItemView {
     this.renderPanels();
   }
 
-  /** The bar follows the open note in one row only; what is typed above it stays. */
+  private headerSettings = '';
+
+  /** The settings the bar shows; not what ran before or how the lists are set. */
+  private settingsNow(): string {
+    const past = [
+      'history',
+      'webhookHistory',
+      'activePanelTab',
+      'statusFilterValue',
+      'fileListSortBy',
+    ];
+    const settings = JSON.stringify(this.plugin.settings, (key, value: unknown) =>
+      past.includes(key) ? undefined : value,
+    );
+    return `${this.plugin.liteReady()}${settings}`;
+  }
+
+  /**
+   * The bar follows the open note in one row only; what is typed above it stays. Settings changed
+   * on their own page are drawn into the whole bar.
+   */
   private refreshStrip() {
     const header = this.actionHeaderEl;
-    if (header && !header.hasAttribute('hidden')) refreshContextStrip(header, this.context());
+    if (!header || header.hasAttribute('hidden')) return;
+    if (this.headerSettings !== this.settingsNow()) this.renderHeaderNow();
+    else refreshContextStrip(header, this.context());
   }
 
   /** The bar changed while hidden (library or detail page); draw it when it shows again. */
@@ -245,6 +270,7 @@ export class VideoSummaryView extends ItemView {
       return;
     }
     this.headerStale = false;
+    this.headerSettings = this.settingsNow();
     dropAll(this.headerCleanup);
     holdFocus(header, () => {
       header.empty();

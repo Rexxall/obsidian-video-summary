@@ -108,6 +108,8 @@ export class VideoSummarySettingTab extends PluginSettingTab {
   private stops: (() => void)[] = [];
   /** The timer asking about a QR login. */
   private loginTimer = 0;
+  /** Counts up with each login begun or left, so a late answer knows it is one. */
+  private loginRun = 0;
   /** Whether the model and backend settings are open under the connection line. */
   private connectionOpen: boolean | null = null;
   /** Unfolds them (set when the line is drawn). */
@@ -169,6 +171,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
   private readonly stopLogin = () => {
     window.clearInterval(this.loginTimer);
     this.loginTimer = 0;
+    this.loginRun += 1;
   };
 
   // --- Rows. Each saves after `set` has put the new value in place. ---
@@ -1563,10 +1566,8 @@ export class VideoSummarySettingTab extends PluginSettingTab {
     const panel = createDiv({ cls: 'setup-qr' });
     const status = createEl('p', { cls: DESCRIPTION });
     this.stopLogin();
-    // A late answer for this code stops only its own polling, not that of a newer page.
-    let timer = 0;
     const finish = (zh: string, en: string) => {
-      window.clearInterval(timer);
+      this.stopLogin();
       panel.empty();
       status.setText(tr(zh, en));
     };
@@ -1575,8 +1576,10 @@ export class VideoSummarySettingTab extends PluginSettingTab {
         '二维码过期了，再点一次“扫码登录”。',
         'The QR code expired; press "Scan to log in" again.',
       );
-    const ask = async (ticket: QrLoginTicket) => {
+    const ask = async (ticket: QrLoginTicket, run: number) => {
       const result = await pollQrLogin(ticket.key);
+      // Left or begun again meanwhile: only a login confirmed on the phone still counts.
+      if (run !== this.loginRun && result.state !== 'done') return;
       if (result.state === 'scanned')
         status.setText(tr('已扫码，请在手机上点确认。', 'Scanned; confirm on your phone.'));
       if (result.state === 'expired') expired();
@@ -1604,6 +1607,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
     ).addButton((button) =>
       button.setButtonText(tr('扫码登录', 'Scan to log in')).onClick(async () => {
         finish('正在向哔哩哔哩要二维码…', 'Asking Bilibili for a QR code…');
+        const asked = this.loginRun;
         let ticket: QrLoginTicket;
         try {
           ticket = await startQrLogin();
@@ -1612,6 +1616,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
           status.setText(tr(`拿不到二维码：${reason}`, `Could not get a QR code: ${reason}`));
           return;
         }
+        if (asked !== this.loginRun) return;
         drawQrCode(panel, ticket.url);
         status.setText(
           tr(
@@ -1622,16 +1627,16 @@ export class VideoSummarySettingTab extends PluginSettingTab {
         const started = Date.now();
         let busy = false;
         this.stopLogin();
-        timer = window.setInterval(() => {
+        const run = this.loginRun;
+        this.loginTimer = window.setInterval(() => {
           if (busy) return;
           if (Date.now() - started > 180_000) {
             expired();
             return;
           }
           busy = true;
-          fire(() => ask(ticket).finally(() => (busy = false)))();
+          fire(() => ask(ticket, run).finally(() => (busy = false)))();
         }, 2000);
-        this.loginTimer = timer;
         plugin.register(this.stopLogin);
       }),
     );
@@ -1852,9 +1857,11 @@ export class VideoSummarySettingTab extends PluginSettingTab {
         this.conf.preflightCheckEnabled = value;
         // With the check off nothing holds jobs back: a queue held by it goes now.
         // Not while the backend restarts with new settings: that hold ends when it is back.
-        const restarting =
-          plugin.installer?.restarting || plugin.backend.monitor.snapshot().status === 'starting';
-        return !value && !restarting ? () => plugin.jobs.setHeld(false) : undefined;
+        return () => {
+          const restarting =
+            plugin.installer?.restarting || plugin.backend.monitor.snapshot().status === 'starting';
+          if (this.conf.preflightCheckEnabled === false && !restarting) plugin.jobs.setHeld(false);
+        };
       },
       tr(
         '后端不可达时先提示，另一个后端可用时建议切换。',
