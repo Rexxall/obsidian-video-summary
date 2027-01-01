@@ -15,6 +15,7 @@ import {
 import type { Job } from '../../core/JobStore';
 import { appendPhrased, iconButton, openSourceFields, plainButton, toast } from '../ui';
 import type { ViewContext } from '../context';
+import { knows } from '../redraw';
 
 /** The summary model rows start at the provider. */
 function openModelSetting(ctx: ViewContext) {
@@ -81,6 +82,7 @@ export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, aw
     // The interface language, so Japanese lines break between phrases (see styles.css).
     attr: { role: 'group', 'aria-label': heading, lang: interfaceLanguage() },
   });
+  knows(card, away);
   const head = card.createDiv({ cls: 'vs-nobackend-head' });
   head.createDiv({ cls: 'vs-nobackend-title', text: heading });
   const done = () => ctx.plugin.jobs.setTurnedAway(null);
@@ -108,7 +110,7 @@ export function renderNoBackendCard(container: HTMLElement, ctx: ViewContext, aw
         return;
       }
       done();
-      if (action === 'paste') pasteTranscript(container, ctx, away);
+      if (action === 'paste') pasteTranscript(card, ctx, away);
       else ctx.plugin.openSettingsAt(tr('连接', 'Connection'));
     };
     plainButton(row, label, act, index === 0 ? 'mod-cta' : '');

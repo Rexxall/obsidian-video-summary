@@ -12,6 +12,7 @@ import {
   safeVaultRelativeMediaPath,
 } from '../../utils/SafeExternalUrl';
 import type { ViewContext } from '../context';
+import { place } from '../redraw';
 import { caughtText, plainButton, showMenu, toast } from '../ui';
 
 interface PlayerController {
@@ -136,8 +137,124 @@ export function renderTranscriptPage(
   toolbar.hidden = !kept;
   let query = kept.trim().toLocaleLowerCase();
 
+  const highlightLabel = (id: string) =>
+    highlights.has(id)
+      ? tr('取消重点', 'Unmark highlight', 'ハイライトを外す')
+      : tr('标记重点', 'Mark as highlight', 'ハイライトにする');
+  // Each line is built once: a search, a highlight or more lines only add, hide or mark rows.
+  const rows = new Map<string, HTMLElement>();
+  const paintHighlights = () =>
+    rows.forEach((row, id) => {
+      const star = row.querySelector<HTMLElement>('.vs-reader-highlight');
+      const label = highlightLabel(id);
+      row.toggleClass('is-highlighted', highlights.has(id));
+      if (!star || star.title === label) return;
+      star.title = label;
+      star.setAttr('aria-label', label);
+      star.setAttr('aria-pressed', String(highlights.has(id)));
+    });
+
+  const buildRow = (segment: VideoSegment) => {
+    const row = createEl('button', {
+      cls: 'vs-reader-segment',
+      attr: {
+        type: 'button',
+        'data-segment-id': segment.id,
+        draggable: 'true',
+        title:
+          player.canSeek === false
+            ? tr(
+                '右键复制引用 · 拖进笔记插入引用',
+                'Right-click to copy a quote · drag into a note to insert a quote',
+                '右クリックで引用をコピー · ノートへドラッグで引用を挿入',
+              )
+            : tr(
+                '点击跳到这里 · 右键复制引用 · 拖进笔记插入引用',
+                'Click to jump here · right-click to copy a quote · drag into a note to insert a quote',
+                'クリックでここへ移動 · 右クリックで引用をコピー · ノートへドラッグで引用を挿入',
+              ),
+      },
+    });
+    row.createSpan({
+      text: formatTimestamp(segment.start),
+      cls: `vs-reader-time${isUntimed(segment) ? ' is-untimed' : ''}`,
+    });
+    const content = row.createSpan({ cls: 'vs-reader-copy' });
+    if (segment.speaker) {
+      content.createSpan({ text: segment.speaker, cls: 'vs-reader-speaker' });
+    }
+    content.createSpan({ text: segment.text, cls: 'vs-reader-text' });
+    if (segment.visual_text) {
+      content.createSpan({
+        text: tr(
+          `屏幕：${segment.visual_text}`,
+          `On screen: ${segment.visual_text}`,
+          `画面の文字：${segment.visual_text}`,
+        ),
+        cls: 'vs-reader-visual-text',
+      });
+    }
+    const star = row.createSpan({
+      cls: 'vs-reader-highlight',
+      attr: { role: 'button', tabindex: '0' },
+    });
+    setIcon(star, 'star');
+    const toggle = () => void toggleHighlight(ctx, job, segment, highlights).then(paintHighlights);
+    const onStar = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggle();
+    };
+    star.addEventListener('click', onStar);
+    star.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') onStar(event);
+    });
+    const quoteOf = () => quoteFor(ctx, job, sourceUrl, segment);
+    row.addEventListener('dragstart', (event) => {
+      event.dataTransfer?.setData('text/plain', quoteOf());
+    });
+    row.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      const quote = quoteOf();
+      showMenu(event, [
+        {
+          title: tr('复制引用', 'Copy quote', '引用をコピー'),
+          icon: 'quote',
+          onClick: () => {
+            void navigator.clipboard
+              .writeText(quote)
+              .then(() => toast('已复制引用', 'Quote copied', '引用をコピーしました'));
+          },
+        },
+        {
+          title: tr('插入到笔记', 'Insert into note', 'ノートに挿入'),
+          icon: 'text-cursor-input',
+          onClick: () => insertIntoRecentNote(ctx, quote),
+        },
+        {
+          title: highlightLabel(segment.id),
+          icon: highlights.has(segment.id) ? 'star-off' : 'star',
+          onClick: toggle,
+        },
+      ]);
+    });
+    row.addEventListener('click', () => {
+      if (segment.start === null || isUntimed(segment)) {
+        toast(
+          '这段文稿没有可靠时间点',
+          'This transcript line has no reliable timestamp',
+          'この行には信頼できるタイムスタンプがありません',
+        );
+        return;
+      }
+      activeId = segment.id;
+      markActiveRow(list, activeId);
+      player.seek(segment.start);
+    });
+    return row;
+  };
+
   const renderRows = () => {
-    list.empty();
     footer.empty();
     const matching = segments.filter((segment) =>
       `${segment.speaker || ''} ${segment.text} ${segment.visual_text || ''}`
@@ -145,116 +262,16 @@ export function renderTranscriptPage(
         .includes(query),
     );
     const visible = matching.slice(0, query ? 400 : visibleCount);
-    visible.forEach((segment) => {
-      const highlighted = highlights.has(segment.id);
-      const row = list.createEl('button', {
-        cls: `vs-reader-segment${segment.id === activeId ? ' is-active' : ''}${
-          highlighted ? ' is-highlighted' : ''
-        }`,
-        attr: {
-          type: 'button',
-          'data-segment-id': segment.id,
-          draggable: 'true',
-          title:
-            player.canSeek === false
-              ? tr(
-                  '右键复制引用 · 拖进笔记插入引用',
-                  'Right-click to copy a quote · drag into a note to insert a quote',
-                  '右クリックで引用をコピー · ノートへドラッグで引用を挿入',
-                )
-              : tr(
-                  '点击跳到这里 · 右键复制引用 · 拖进笔记插入引用',
-                  'Click to jump here · right-click to copy a quote · drag into a note to insert a quote',
-                  'クリックでここへ移動 · 右クリックで引用をコピー · ノートへドラッグで引用を挿入',
-                ),
-        },
-      });
-      row.createSpan({
-        text: formatTimestamp(segment.start),
-        cls: `vs-reader-time${isUntimed(segment) ? ' is-untimed' : ''}`,
-      });
-      const content = row.createSpan({ cls: 'vs-reader-copy' });
-      if (segment.speaker) {
-        content.createSpan({ text: segment.speaker, cls: 'vs-reader-speaker' });
-      }
-      content.createSpan({ text: segment.text, cls: 'vs-reader-text' });
-      if (segment.visual_text) {
-        content.createSpan({
-          text: tr(
-            `屏幕：${segment.visual_text}`,
-            `On screen: ${segment.visual_text}`,
-            `画面の文字：${segment.visual_text}`,
-          ),
-          cls: 'vs-reader-visual-text',
-        });
-      }
-      const highlightLabel = highlighted
-        ? tr('取消重点', 'Unmark highlight', 'ハイライトを外す')
-        : tr('标记重点', 'Mark as highlight', 'ハイライトにする');
-      const star = row.createSpan({
-        cls: 'vs-reader-highlight',
-        attr: {
-          title: highlightLabel,
-          role: 'button',
-          tabindex: '0',
-          'aria-label': highlightLabel,
-          'aria-pressed': String(highlighted),
-        },
-      });
-      setIcon(star, 'star');
-      const toggle = () => void toggleHighlight(ctx, job, segment, highlights).then(renderRows);
-      const onStar = (event: Event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        toggle();
-      };
-      star.addEventListener('click', onStar);
-      star.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') onStar(event);
-      });
-      const quoteOf = () => quoteFor(ctx, job, sourceUrl, segment);
-      row.addEventListener('dragstart', (event) => {
-        event.dataTransfer?.setData('text/plain', quoteOf());
-      });
-      row.addEventListener('contextmenu', (event) => {
-        event.preventDefault();
-        const quote = quoteOf();
-        showMenu(event, [
-          {
-            title: tr('复制引用', 'Copy quote', '引用をコピー'),
-            icon: 'quote',
-            onClick: () => {
-              void navigator.clipboard
-                .writeText(quote)
-                .then(() => toast('已复制引用', 'Quote copied', '引用をコピーしました'));
-            },
-          },
-          {
-            title: tr('插入到笔记', 'Insert into note', 'ノートに挿入'),
-            icon: 'text-cursor-input',
-            onClick: () => insertIntoRecentNote(ctx, quote),
-          },
-          {
-            title: highlightLabel,
-            icon: highlighted ? 'star-off' : 'star',
-            onClick: toggle,
-          },
-        ]);
-      });
-      row.addEventListener('click', () => {
-        if (segment.start === null || isUntimed(segment)) {
-          toast(
-            '这段文稿没有可靠时间点',
-            'This transcript line has no reliable timestamp',
-            'この行には信頼できるタイムスタンプがありません',
-          );
-          return;
-        }
-        activeId = segment.id;
-        markActiveRow(list, activeId);
-        player.seek(segment.start);
-      });
-    });
+    place(
+      list,
+      visible.map((segment) => {
+        const row = rows.get(segment.id) ?? buildRow(segment);
+        rows.set(segment.id, row);
+        return row;
+      }),
+    );
+    paintHighlights();
+    markActiveRow(list, activeId);
 
     if (!query && visibleCount < matching.length) {
       const next = Math.min(PAGE_SIZE, matching.length - visibleCount);
@@ -628,8 +645,25 @@ function createBilibiliPlayer(
     )}&page=${part}&high_quality=1&danmaku=0&autoplay=${play ? 1 : 0}&t=${Math.max(0, Math.floor(seconds))}`;
   };
   loadAt(startAt ?? 0, startAt !== undefined);
+  // A jump can only load the player again: several in a row load it once, and a second press on
+  // the time it is just opening at does not.
+  let last = { second: Math.floor(startAt ?? -1), at: Date.now() };
+  let jump = 0;
+  const player = framePlayer(iframe, timeListeners(), startAt, (seconds) => {
+    window.clearTimeout(jump);
+    const second = Math.floor(seconds);
+    if (second === last.second && Date.now() - last.at < 3000) return;
+    jump = window.setTimeout(() => {
+      last = { second, at: Date.now() };
+      loadAt(seconds, true);
+    }, 250);
+  });
   return {
-    ...framePlayer(iframe, timeListeners(), startAt, (seconds) => loadAt(seconds, true)),
+    ...player,
+    destroy() {
+      window.clearTimeout(jump);
+      player.destroy();
+    },
     hint: tr(
       'B 站的播放器不报进度：点文稿能跳转，播放时不会自动跟着走',
       'Bilibili does not report progress: a line jumps there, but the transcript does not follow',

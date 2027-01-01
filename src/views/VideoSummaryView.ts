@@ -4,14 +4,16 @@ import VideoSummaryPlugin from '../main';
 import { DetailRef, PanelTab, ViewContext, ViewState } from './context';
 import type { VideoKnowledgeArtifact } from '../types';
 import { refreshContextStrip, renderActionBar } from './panels/ActionBar';
-import { renderJobsPanel } from './panels/JobsPanel';
+import { followLiveText, renderJobsPanel, tickClocks } from './panels/JobsPanel';
 import { revealNoBackendCard } from './panels/NoBackendCard';
 import {
   disconnectLibraryCoverObserver,
   renderLibraryPanel,
   resetLibraryPaging,
+  watchLibrary,
 } from './panels/LibraryPanel';
 import { renderDetailPanel } from './panels/DetailPanel';
+import { holdFocus, part, redraw } from './redraw';
 import { caughtText, segmented, toast } from './ui';
 
 import { fire } from '../utils/fire';
@@ -107,19 +109,13 @@ export class VideoSummaryView extends ItemView {
         this.lastActiveFilePath = path;
         // Only the current-note card follows the open note; the lists below do not, and
         // rebuilding a library of hundreds of notes on every switch made opening notes stutter.
-        this.scheduleHeaderRender();
+        nextFrame(() => this.refreshStrip());
       }),
     );
 
     // 只在有任务在跑时开计时器刷新"已用 xx"，空闲时不空转
     this.tickTimer = window.setInterval(() => {
-      if (
-        this.plugin.jobs.getActive().length > 0 &&
-        this.state.tab === 'jobs' &&
-        !this.state.detail
-      ) {
-        this.schedulePanelRender();
-      }
+      if (this.panelEl && this.plugin.jobs.getActive().length > 0) tickClocks(this.panelEl);
     }, 1000);
 
     this.renderAll();
@@ -189,6 +185,7 @@ export class VideoSummaryView extends ItemView {
       plugin: this.plugin,
       state: this.state,
       renderPanels: () => this.renderPanels(),
+      refresh: () => this.schedulePanelRender(),
       renderAll: () => this.renderAll(),
       openNote: (path: string) => this.openNote(path),
       openDetail: (ref: DetailRef) => {
@@ -226,15 +223,10 @@ export class VideoSummaryView extends ItemView {
     this.renderPanels();
   }
 
-  private headerQueued = false;
-
-  private scheduleHeaderRender() {
-    if (this.headerQueued) return;
-    this.headerQueued = true;
-    nextFrame(() => {
-      this.headerQueued = false;
-      this.renderHeaderNow();
-    });
+  /** The bar follows the open note in one row only; what is typed above it stays. */
+  private refreshStrip() {
+    const header = this.actionHeaderEl;
+    if (header && !header.hasAttribute('hidden')) refreshContextStrip(header, this.context());
   }
 
   /** The bar changed while hidden (library or detail page); draw it when it shows again. */
@@ -254,8 +246,10 @@ export class VideoSummaryView extends ItemView {
     }
     this.headerStale = false;
     dropAll(this.headerCleanup);
-    header.empty();
-    renderActionBar(header, this.context());
+    holdFocus(header, () => {
+      header.empty();
+      renderActionBar(header, this.context());
+    });
   }
 
   private syncHeaderVisibility() {
@@ -273,7 +267,10 @@ export class VideoSummaryView extends ItemView {
       this.renderQueued = false;
       // Jobs and the note index change all the time; redrawing an open result for that would
       // restart its video and lose the place in the transcript.
-      if (this.state.detail && this.detailDrawn === this.detailKey()) return;
+      if (this.state.detail && this.detailDrawn === this.detailKey()) {
+        this.state.redrawBar?.();
+        return;
+      }
       this.renderPanels();
     });
   }
@@ -291,36 +288,56 @@ export class VideoSummaryView extends ItemView {
     const job = ref.kind === 'job' ? this.plugin.jobs.get(ref.id) : undefined;
     // Only a finished job stands still.
     if (!job?.result || (job.state !== 'success' && job.state !== 'review')) return '';
-    return JSON.stringify([ref, job.state, job.notePath, job.endedAt]);
+    return JSON.stringify([ref, job.endedAt]);
+  }
+
+  private pageDrawn = '';
+
+  /** The page that is open, when it can be updated in place; '' for one with a video. */
+  private pageKey(): string {
+    const ref = this.state.detail;
+    if (!ref) return this.state.tab;
+    const job = ref.kind === 'job' ? this.plugin.jobs.get(ref.id) : undefined;
+    return job && (!job.result || job.state === 'error') ? `job:${job.id}` : '';
   }
 
   private renderPanels() {
     const panel = this.panelEl;
     if (!panel) return;
-    const scrollTop = panel.scrollTop;
+    const { scrollTop } = panel;
+    const page = this.pageKey();
+    const samePage = page !== '' && page === this.pageDrawn;
+    this.pageDrawn = page;
     dropAll(this.panelCleanup);
     disconnectLibraryCoverObserver();
-    panel.empty();
+    if (!samePage) panel.empty();
 
     this.syncHeaderVisibility();
     this.containerEl.children[1]?.toggleClass('is-detail', this.state.detail !== null);
     this.detailDrawn = '';
     if (this.actionHeaderEl && !this.actionHeaderEl.hasAttribute('hidden')) {
       if (this.headerStale) this.renderHeaderNow();
-      else refreshContextStrip(this.actionHeaderEl, this.context());
+      else this.refreshStrip();
     }
 
     if (this.state.detail) {
-      panel.scrollTop = 0;
-      renderDetailPanel(panel, this.context());
+      if (!samePage) panel.scrollTop = 0;
+      const fresh = page ? createDiv() : panel;
+      renderDetailPanel(fresh, this.context());
+      if (page) redraw(panel, fresh);
       this.detailDrawn = this.detailKey() || 'live';
       return;
     }
 
-    this.renderTabs(panel);
-    const body = panel.createDiv({ cls: 'vs-panel-body' });
-    if (this.state.tab === 'library') renderLibraryPanel(body, this.context());
+    const inLibrary = this.state.tab === 'library';
+    const fresh = createDiv();
+    this.renderTabs(fresh);
+    const body = part(fresh.createDiv({ cls: 'vs-panel-body' }));
+    if (inLibrary) renderLibraryPanel(body, this.context(), panel);
     else renderJobsPanel(body, this.context());
+    redraw(panel, fresh);
+    if (inLibrary) watchLibrary(panel, this.context());
+    else followLiveText(panel, this.context());
     panel.scrollTop = scrollTop;
   }
 
@@ -341,7 +358,7 @@ export class VideoSummaryView extends ItemView {
     ];
 
     segmented(
-      panel.createDiv({ cls: 'vs-tab-row ap-bar-glass' }),
+      part(panel.createDiv({ cls: 'vs-tab-row ap-bar-glass' })),
       tabs,
       this.state.tab,
       fire(async (value) => {

@@ -8,6 +8,7 @@ import { fire } from '../../utils/fire';
 import { tr } from '../../utils/i18n';
 import type { ViewContext } from '../context';
 import { readableLive } from '../liveText';
+import { keep, knows, part } from '../redraw';
 import {
   caughtText,
   copyText,
@@ -51,14 +52,15 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
   if (away) renderNoBackendCard(container, ctx, away);
 
   const open = active.length + review.length;
-  if (open > 0) section(container, tr(`进行中 ${open}`, `In progress ${open}`, `処理中 ${open}`));
+  if (open > 0) {
+    section(container, 'open', tr(`进行中 ${open}`, `In progress ${open}`, `処理中 ${open}`));
+  }
   active.forEach((job) => renderActiveJob(container, ctx, job));
-  if (active.some((job) => job.lite)) followLiveText(container, ctx);
   review.forEach((job) => renderReviewJob(container, ctx, job));
 
   const historyRows = buildHistoryRows(ctx, finished);
   if (historyRows.length > 0) {
-    const header = section(container, tr('最近完成', 'Recently finished', '最近の完了'));
+    const header = section(container, 'recent', tr('最近完成', 'Recently finished', '最近の完了'));
     iconButton(
       header,
       'history',
@@ -130,7 +132,7 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
       ]);
     });
     // 任务列表单独成一组
-    const group = container.createDiv({ cls: 'vs-history-group ap-group' });
+    const group = part(container.createDiv({ cls: 'vs-history-group ap-group' }));
     historyRows
       .slice(0, historyExpanded ? 60 : RECENT_HISTORY_LIMIT)
       .forEach((row) => renderHistoryRow(group, ctx, row));
@@ -194,16 +196,16 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
   }
 }
 
-function section(container: HTMLElement, title: string): HTMLElement {
-  const header = container.createDiv({ cls: 'vs-section-header' });
-  header.createSpan({ text: title, cls: 'vs-section-title' });
+function section(container: HTMLElement, key: string, title: string): HTMLElement {
+  const header = part(container.createDiv({ cls: 'vs-section-header' }), key);
+  part(header.createSpan({ text: title, cls: 'vs-section-title' }));
   return header.createDiv({ cls: 'vs-section-actions' });
 }
 
 /** A job's card with its picture and title; `body` has room for more on the right. */
 function jobCard(container: HTMLElement, ctx: ViewContext, job: Job, cls = '') {
-  const card = container.createDiv({ cls: `vs-job-card${cls}` });
-  const body = card.createDiv({ cls: 'vs-job-body' });
+  const card = part(container.createDiv({ cls: `vs-job-card${cls}` }), job.id);
+  const body = part(card.createDiv({ cls: 'vs-job-body' }));
   // 任务对应笔记的封面/时长（拿不到就用占位斜纹）
   const entry = job.notePath ? ctx.plugin.noteIndex.get(job.notePath) : undefined;
   thumbnail(body, {
@@ -212,7 +214,7 @@ function jobCard(container: HTMLElement, ctx: ViewContext, job: Job, cls = '') {
     platform: job.platform || entry?.platform,
     size: 'lg',
   });
-  const info = body.createDiv({ cls: 'vs-job-info' });
+  const info = part(body.createDiv({ cls: 'vs-job-info' }));
   info.createDiv({
     text: displayTaskTitle(job.title),
     cls: 'vs-job-title',
@@ -226,7 +228,7 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
   const queued = job.state === 'queued';
   // A light-tier job never waits for the backend, only for a free slot.
   const held = queued && !job.lite && ctx.plugin.jobs.isHeld();
-  const sub = info.createDiv({ cls: 'vs-job-sub' });
+  const sub = part(info.createDiv({ cls: 'vs-job-sub' }));
   platformText(sub, job.platform, jobSourceLabel(job));
   if (job.lite) {
     sub.createSpan({
@@ -241,32 +243,36 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
     });
   }
   if (job.startedAt) {
-    const clock = formatClock(Date.now() - job.startedAt);
-    sub.createSpan({
-      text: tr(`已用 ${clock}`, `${clock} so far`, `経過 ${clock}`),
-      cls: 'vs-mono',
-    });
+    part(
+      sub.createSpan({
+        text: soFar(job.startedAt),
+        cls: 'vs-mono',
+        attr: { 'data-started': String(job.startedAt) },
+      }),
+    );
   }
   if (!job.useCache) sub.createSpan({ text: tr('跳过缓存', 'Skip cache', 'キャッシュなし') });
 
-  const side = body.createDiv({ cls: 'vs-job-side' });
+  const side = part(body.createDiv({ cls: 'vs-job-side' }));
   // n8n 是一次性请求拿不到中间态，这里就只说"处理中"，不编造阶段
   const stage = held
     ? tr('等待后端', 'Waiting for backend', 'バックエンド待ち')
     : queued
       ? tr('排队中', 'Queued', '待機中')
       : job.stageLabel || tr('处理中', 'Processing', '処理中');
-  statusPill(side, queued ? 'queued' : 'running', {
-    label: modelWaitLabel(job, ctx) ?? stage,
-    title:
-      job.stageLabel || job.lite || job.waitsForModel
-        ? undefined
-        : tr(
-            '该后端不上报处理阶段，仅显示计时',
-            'This backend does not report stages; only the timer is shown',
-            'このバックエンドは進行段階を返さないため、経過時間だけを表示します',
-          ),
-  });
+  part(
+    statusPill(side, queued ? 'queued' : 'running', {
+      label: modelWaitLabel(job, ctx) ?? stage,
+      title:
+        job.stageLabel || job.lite || job.waitsForModel
+          ? undefined
+          : tr(
+              '该后端不上报处理阶段，仅显示计时',
+              'This backend does not report stages; only the timer is shown',
+              'このバックエンドは進行段階を返さないため、経過時間だけを表示します',
+            ),
+    }),
+  );
   iconButton(
     side,
     'x',
@@ -280,10 +286,12 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
   if (queued && job.waitsForModel) {
     renderModelWait(card, ctx, job);
   } else {
-    const bar = card.createDiv({ cls: 'vs-progress' });
-    const fill = bar.createDiv({
-      cls: `vs-progress-fill${job.progress === undefined ? ' is-indeterminate' : ''}`,
-    });
+    const bar = part(card.createDiv({ cls: 'vs-progress' }));
+    const fill = part(
+      bar.createDiv({
+        cls: `vs-progress-fill${job.progress === undefined ? ' is-indeterminate' : ''}`,
+      }),
+    );
     if (job.progress !== undefined) fill.style.width = `${Math.round(job.progress * 100)}%`;
   }
 
@@ -310,6 +318,7 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
         'data-job': job.id,
       },
     });
+    keep(live, 'live');
     live.createDiv({ cls: 'vs-job-live-text', text: readableLive(job.liveText) });
     window.requestAnimationFrame(() => {
       live.scrollTop = live.scrollHeight;
@@ -317,18 +326,33 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
   }
 }
 
+function soFar(startedAt: number): string {
+  const clock = formatClock(Date.now() - startedAt);
+  return tr(`已用 ${clock}`, `${clock} so far`, `経過 ${clock}`);
+}
+
+/** Each second: only the elapsed times change. */
+export function tickClocks(container: HTMLElement) {
+  container.querySelectorAll<HTMLElement>('[data-started]').forEach((el) => {
+    el.setText(soFar(Number(el.dataset.started)));
+  });
+}
+
 /** New text for a note being written goes straight into its box. */
-function followLiveText(container: HTMLElement, ctx: ViewContext) {
+export function followLiveText(container: HTMLElement, ctx: ViewContext) {
   const follow = (id: string, text: string) => {
     const boxes = Array.from(container.querySelectorAll<HTMLElement>('.vs-job-live'));
     const live = boxes.find((el) => el.dataset.job === id);
     const body = live?.querySelector('.vs-job-live-text');
-    if (!live || !body) return;
+    const readable = readableLive(text);
+    if (!live || !body || body.textContent === readable) return;
     // Keep following the end unless the person scrolled up to read.
     const atEnd = live.scrollHeight - live.scrollTop - live.clientHeight < 24;
-    body.setText(readableLive(text));
+    body.setText(readable);
     if (atEnd) live.scrollTop = live.scrollHeight;
   };
+  // The boxes stay through a redraw: bring them up to what came with it.
+  ctx.plugin.jobs.getActive().forEach((job) => job.liveText && follow(job.id, job.liveText));
   ctx.registerPanelCleanup(ctx.plugin.jobs.subscribeLive(follow));
 }
 
@@ -337,7 +361,7 @@ function renderReviewJob(container: HTMLElement, ctx: ViewContext, job: Job) {
   info.createDiv({ text: summarize(job), cls: 'vs-job-sub' });
 
   statusPill(
-    body.createDiv({ cls: 'vs-job-side' }),
+    part(body.createDiv({ cls: 'vs-job-side' })),
     'review',
     job.writeFailed ? { label: tr('待写入', 'Not written', '未書き込み') } : {},
   );
@@ -427,8 +451,10 @@ function buildHistoryRows(ctx: ViewContext, finishedJobs: Job[]): HistoryRow[] {
 }
 
 function renderHistoryRow(container: HTMLElement, ctx: ViewContext, row: HistoryRow) {
-  const item = container.createDiv({ cls: 'vs-row' });
+  const key = row.job?.id ?? `${row.title}|${row.time}`;
+  const item = part(container.createDiv({ cls: 'vs-row' }), key);
   const noteFile = noteFor(ctx, row);
+  const known = [key, noteFile?.path, row.title, row.url, row.error];
   const entry = noteFile ? ctx.plugin.noteIndex.get(noteFile.path) : undefined;
   thumbnail(item, {
     cover: coverFor(ctx, entry, row.url, row.job?.result?.video_cover),
@@ -436,7 +462,7 @@ function renderHistoryRow(container: HTMLElement, ctx: ViewContext, row: History
     platform: row.platform || entry?.platform,
   });
 
-  const body = item.createDiv({ cls: 'vs-row-body' });
+  const body = knows(item.createDiv({ cls: 'vs-row-body' }), known);
   const displayTitle = displayTaskTitle(row.title);
   body.createDiv({
     text: displayTitle,
@@ -518,11 +544,11 @@ function renderHistoryRow(container: HTMLElement, ctx: ViewContext, row: History
               ? tr('完成', 'Done', '完了')
               : tr('已取消', 'Cancelled', 'キャンセル済み'),
         });
-  statePill.addClass('vs-row-status');
+  knows(statePill, known).addClass('vs-row-status');
 
-  if (row.state === 'error' && row.error) renderNextStep(container, ctx, row);
+  if (row.state === 'error' && row.error) renderNextStep(container, ctx, row, known);
 
-  const actions = item.createDiv({ cls: 'vs-row-actions' });
+  const actions = knows(item.createDiv({ cls: 'vs-row-actions' }), known);
   if (notePath)
     iconButton(actions, 'info', tr('任务详情', 'Job details', 'ジョブの詳細'), openDetails);
   iconButton(
@@ -553,11 +579,16 @@ function renderHistoryRow(container: HTMLElement, ctx: ViewContext, row: History
 }
 
 /** 失败行下面给一个能直接做的下一步；认不出原因时不加 */
-function renderNextStep(container: HTMLElement, ctx: ViewContext, row: HistoryRow) {
+function renderNextStep(
+  container: HTMLElement,
+  ctx: ViewContext,
+  row: HistoryRow,
+  known: unknown[],
+) {
   const { url = '', job } = row;
   const problem = diagnoseSource(row.error || '', { isLink: !!url, url })?.problem;
   if (!problem) return;
-  const strip = container.createDiv({ cls: 'vs-next-step' });
+  const strip = knows(container.createDiv({ cls: 'vs-next-step' }), known);
   const offer = (text: string, label: string, run: () => void) => {
     strip.createSpan({ text });
     textButton(strip, label, run);

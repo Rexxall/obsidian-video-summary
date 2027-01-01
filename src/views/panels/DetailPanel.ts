@@ -11,6 +11,7 @@ import { fire } from '../../utils/fire';
 import { tr } from '../../utils/i18n';
 import { safeExternalHttpUrl } from '../../utils/SafeExternalUrl';
 import type { DetailTab, ViewContext } from '../context';
+import { part, redrawPart } from '../redraw';
 import { RunDetailsModal } from '../RunDetailsModal';
 import {
   caughtText,
@@ -76,7 +77,7 @@ export function renderDetailPanel(container: HTMLElement, ctx: ViewContext) {
 }
 
 function detailBar(head: HTMLElement, ctx: ViewContext): HTMLElement {
-  const bar = head.createDiv({ cls: 'vs-detail-bar' });
+  const bar = part(head.createDiv({ cls: 'vs-detail-bar' }));
   iconButton(bar, 'arrow-left', tr('返回列表', 'Back to list', '一覧に戻る'), () =>
     ctx.closeDetail(),
   );
@@ -103,16 +104,16 @@ interface RunFacts {
  * run was. Returns the page's body.
  */
 function renderPlainPage(container: HTMLElement, ctx: ViewContext, run: RunFacts): HTMLElement {
-  const head = container.createDiv({ cls: 'vs-detail-head' });
+  const head = part(container.createDiv({ cls: 'vs-detail-head' }));
   detailBar(head, ctx);
   if (run.cover) {
     const box = head.createDiv({ cls: 'vs-reader-player' });
-    coverImage(box, 'vs-reader-player-cover', run.cover, () => box.remove());
+    coverImage(box, 'vs-reader-player-cover', run.cover, () => box.hide());
   }
 
-  const body = container.createDiv({ cls: 'vs-detail-main' });
+  const body = part(container.createDiv({ cls: 'vs-detail-main' }));
   body.createDiv({ text: run.title, cls: 'vs-detail-title' });
-  const meta = body.createDiv({ cls: 'vs-meta-line' });
+  const meta = part(body.createDiv({ cls: 'vs-meta-line' }));
   const pill = (text?: string) => meta.createSpan({ text, cls: 'vs-meta-pill' });
   statusPill(meta, run.state);
   if (run.source) {
@@ -199,7 +200,11 @@ function renderResultDetail(
 
   const page = container.createDiv({ cls: 'vs-detail' });
   const head = page.createDiv({ cls: 'vs-detail-head' });
-  renderDetailBar(head, ctx, job, persisted);
+  const bar = renderDetailBar(head, ctx, job, persisted);
+  ctx.state.redrawBar = () => redrawPart(bar, renderDetailBar(createDiv(), ctx, job, persisted));
+  ctx.registerPanelCleanup(() => {
+    ctx.state.redrawBar = undefined;
+  });
 
   const player = mountPlayer(
     head.createDiv({ cls: 'vs-reader-player' }),
@@ -321,9 +326,10 @@ function renderDetailBar(head: HTMLElement, ctx: ViewContext, job: Job, persiste
       'is-primary',
     );
   } else if (job.notePath) {
+    const open = tr('打开笔记', 'Open note', 'ノートを開く');
     textButton(
       bar,
-      tr('打开笔记', 'Open note', 'ノートを開く'),
+      open,
       fire(() => ctx.openNote(job.notePath!)),
       'is-primary',
     );
@@ -331,6 +337,7 @@ function renderDetailBar(head: HTMLElement, ctx: ViewContext, job: Job, persiste
   iconButton(bar, 'more-horizontal', tr('更多', 'More', 'その他'), (event) =>
     showMenu(event, detailMenu(ctx, job, persisted)),
   );
+  return bar;
 }
 
 function detailMenu(
@@ -408,7 +415,7 @@ function detailMenu(
       separatorBefore: true,
       onClick: async () => {
         await jobService.createNoteFromResult(job);
-        ctx.renderPanels();
+        ctx.refresh();
       },
     },
     !persisted && {
@@ -716,7 +723,7 @@ function renderRecordDetail(container: HTMLElement, ctx: ViewContext, record: Pr
 }
 
 function renderLogs(container: HTMLElement, job: Job) {
-  const box = container.createDiv({ cls: 'vs-log-box' });
+  const box = part(container.createDiv({ cls: 'vs-log-box' }));
   if (job.logs.length === 0) {
     emptyState(
       box,

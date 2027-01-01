@@ -6,6 +6,7 @@ import { fire } from '../utils/fire';
 import { interfaceLanguage, tr } from '../utils/i18n';
 import { keepTogetherParts } from '../utils/phrases';
 import type { ViewContext } from './context';
+import { part } from './redraw';
 
 /** A notice in all three interface languages. */
 export function toast(zh: string, en: string, ja: string, ms?: number) {
@@ -195,7 +196,7 @@ export function segmented<T extends string>(
   active: T,
   onSelect: (value: T) => void,
 ): HTMLElement {
-  const row = parent.createDiv({ cls: 'vs-seg', attr: { role: 'tablist' } });
+  const row = part(parent.createDiv({ cls: 'vs-seg', attr: { role: 'tablist' } }));
   items.forEach((item) => {
     const selected = item.value === active;
     const seg = row.createEl('button', {

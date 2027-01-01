@@ -32,6 +32,8 @@ export interface ViewState {
   detailTab: DetailTab;
   /** One-shot seek target used when another UI (for example review) opens evidence. */
   readerSeekSeconds?: number;
+  /** Updates the buttons above an open result; the video below them stays. */
+  redrawBar?: () => void;
   /** The video page that is open now: the same video is moved in place, never drawn again. */
   openVideo?: { artifactId: string; transcriptHash?: string; jump(seconds: number): void };
   /** The read-along's transcript search, kept while jumping within the same record. */
@@ -62,6 +64,8 @@ export interface ViewContext {
   state: ViewState;
   /** 只重画下半区（任务/笔记库/详情），输入框内容与滚动位置不受影响 */
   renderPanels(): void;
+  /** Something behind the panel changed: update what shows it, and leave an open video alone. */
+  refresh(): void;
   /** 重画整个视图，包括顶部行动区 */
   renderAll(): void;
   openNote(path: string): Promise<void>;

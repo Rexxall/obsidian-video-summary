@@ -43,6 +43,7 @@ import { FolderSelectModal } from '../../modals/FolderSelectModal';
 import { RequestedContentType } from '../../types';
 import { VideoUtils } from '../../utils/VideoUtils';
 import { liveJobForNote, noteDisplayStatus } from '../noteStatus';
+import { knows, part, redrawPart } from '../redraw';
 
 import { fire } from '../../utils/fire';
 import { contentTypeLabel } from '../../utils/labels';
@@ -506,7 +507,7 @@ function renderBackendLine(root: HTMLElement, ctx: ViewContext) {
     (listener) => ctx.plugin.onLiteReadyChange(listener),
     () => {
       paint();
-      if (ctx.plugin.jobs.waitingForModel().length) ctx.renderPanels();
+      if (ctx.plugin.jobs.getActive().length) ctx.refresh();
     },
   );
 
@@ -581,13 +582,13 @@ export function openSettings(ctx: ViewContext) {
 
 /** Brings the current-note row up to date in place; the box above it keeps its text and focus. */
 export function refreshContextStrip(header: HTMLElement, ctx: ViewContext) {
-  const shown = header.querySelector('.vs-context-strip');
-  if (!shown) return;
+  const shown = header.querySelector<HTMLElement>('.vs-context-strip');
   const host = createDiv();
   renderContextStrip(host, ctx);
-  const fresh = host.firstElementChild;
-  if (!fresh) shown.remove();
-  else if (fresh.textContent !== shown.textContent) shown.replaceWith(fresh);
+  const fresh = host.firstElementChild as HTMLElement | null;
+  if (!fresh) shown?.remove();
+  else if (shown) redrawPart(shown, fresh);
+  else header.querySelector('.vs-action-bar')?.appendChild(fresh);
 }
 
 /** 当前笔记上下文条：侧栏里直接看到正在编辑的这篇处于什么状态 */
@@ -603,7 +604,7 @@ function renderContextStrip(root: HTMLElement, ctx: ViewContext) {
 
   const status = entry ? noteDisplayStatus(entry, ctx.plugin.jobs) : 'pending';
   const meta = statusMeta(status);
-  const strip = root.createDiv({ cls: 'vs-context-strip' });
+  const strip = part(root.createDiv({ cls: 'vs-context-strip' }));
   setIcon(strip.createDiv({ cls: 'vs-context-icon' }), 'file-text');
 
   const body = strip.createDiv({ cls: 'vs-context-body' });
@@ -616,15 +617,20 @@ function renderContextStrip(root: HTMLElement, ctx: ViewContext) {
     platformText(sub, entry.platform, platformLabel(entry.platform));
   }
 
+  const liveJob = entry && liveJobForNote(ctx.plugin.jobs, entry.path);
   const action = (label: string, onClick: () => void) =>
-    textButton(strip, label, onClick, 'vs-context-action');
+    knows(
+      textButton(strip, label, onClick, 'vs-context-action'),
+      activeFile.path,
+      entry?.artifactId,
+      liveJob?.id,
+    );
   if (entry?.artifactId && status === 'success') {
     const { path, artifactId } = entry;
     action(tr('陪读', 'Read along', '同期して読む'), () =>
       ctx.openDetail({ kind: 'note', path, artifactId }),
     );
   }
-  const liveJob = entry && liveJobForNote(ctx.plugin.jobs, entry.path);
   if (status === 'review' && liveJob) {
     action(tr('确认', 'Confirm', '確定'), () => ctx.openDetail({ kind: 'job', id: liveJob.id }));
   } else if (status !== 'running' && status !== 'queued') {

@@ -3,6 +3,7 @@ import { diagnoseSource, type SourceDiagnosis } from '../../core/SourceHealth';
 import { tr } from '../../utils/i18n';
 import { isRecord } from '../../utils/json';
 import type { ViewContext } from '../context';
+import { keep, part } from '../redraw';
 import { copyText, textButton, toast } from '../ui';
 import { openSettings } from './ActionBar';
 
@@ -20,7 +21,7 @@ function speechConfigured(ctx: ViewContext): boolean | undefined {
     const speech = isRecord(backend) ? backend.speech : undefined;
     const configured = isRecord(speech) ? speech.configured === true : undefined;
     speechCheck = { at: Date.now(), configured };
-    ctx.renderPanels();
+    ctx.refresh();
   });
   return undefined;
 }
@@ -136,9 +137,9 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
   const speechMatters = first.problem === 'no-subtitles' || first.problem === 'speech-off';
   const diagnosis = (speechMatters && isLink && diagnose(speechConfigured(ctx))) || first;
 
-  const card = body.createDiv({ cls: 'vs-source-health' });
+  const card = part(body.createDiv({ cls: 'vs-source-health' }));
   if (diagnosis.problem !== 'backend') {
-    const group = card.createDiv({ cls: 'ap-group' });
+    const group = part(card.createDiv({ cls: 'ap-group' }));
     const row = (title: string, value: string, bad: boolean) => {
       const el = group.createDiv({ cls: 'ap-row' });
       el.createDiv({ cls: 'ap-row-main' }).createDiv({ cls: 'ap-row-title', text: title });
@@ -158,10 +159,12 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
   card.createDiv({ cls: 'vs-source-next', text: nextStep(diagnosis, job.platform) });
   const bilibiliLogin = diagnosis.problem === 'login' && job.platform === 'bilibili';
 
-  const actions = card.createDiv({ cls: 'vs-detail-actions' });
+  const actions = part(card.createDiv({ cls: 'vs-detail-actions' }));
   const pasteBox = card.createDiv({ cls: 'vs-source-paste' });
   pasteBox.hide();
   if (diagnosis.canPaste && !bilibiliLogin) {
+    // What is being typed there stays as it is.
+    keep(pasteBox, 'paste');
     const area = pasteBox.createEl('textarea', {
       cls: 'vs-field-input',
       attr: { rows: '6', 'aria-label': tr('文稿', 'Transcript', '文字起こし') },
@@ -188,11 +191,15 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
       },
       'is-primary is-fill vs-source-run',
     );
+    // The box on screen may be the one from an earlier drawing.
     const open = () => {
-      pasteBox.show();
-      area.focus();
+      const box = button
+        .closest('.vs-source-health')
+        ?.querySelector<HTMLElement>('.vs-source-paste');
+      box?.show();
+      box?.querySelector('textarea')?.focus();
     };
-    textButton(
+    const button = textButton(
       actions,
       tr('贴文稿', 'Paste a transcript', '文字起こしを貼り付け'),
       open,
