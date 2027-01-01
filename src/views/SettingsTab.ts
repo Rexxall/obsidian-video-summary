@@ -32,6 +32,13 @@ import {
 } from '../core/EditablePrompts';
 import { bridgePairingCode, newBridgeToken } from '../core/ExtensionBridge';
 import { screenBlockMode } from '../core/ScreenBlockMode';
+import {
+  PLAYER_SITES,
+  isSignedIn,
+  openInWebViewer,
+  siteAddress,
+  type SignInSite,
+} from '../core/SiteSignIn';
 import { DEFAULT_QUOTE_TEMPLATE } from '../core/TranscriptQuote';
 import { visualEngine } from '../core/VisualEngine';
 import { visualSettingState } from '../core/VisualReader';
@@ -309,6 +316,11 @@ export class VideoSummarySettingTab extends PluginSettingTab {
 
     this.group(page, tr('放在哪、怎么看', 'Where notes go and how they open'));
     this.places(this.rows(page));
+
+    if (Platform.isDesktopApp) {
+      this.group(page, tr('网站登录', 'Site sign-ins'));
+      this.signIns(this.rows(page));
+    }
 
     this.ithaca(
       this.rows(
@@ -933,6 +945,78 @@ export class VideoSummarySettingTab extends PluginSettingTab {
         'A [[link]] in the note that points to a note your vault does not have becomes plain text.',
       ),
     );
+  }
+
+  /** Sites to sign in to once, in Obsidian's web viewer; its sign-ins are the side player's too. */
+  private signIns(parent: HTMLElement) {
+    const visit = (site: SignInSite) =>
+      fire(async () => {
+        if (await openInWebViewer(this.app, site.url)) {
+          (this.app as unknown as { setting: { close(): void } }).setting.close();
+          return;
+        }
+        notify(
+          '请先在 Obsidian 设置的“核心插件”里打开“网页浏览器”。',
+          'Turn on Web viewer under Core plugins in the Obsidian settings first.',
+          6000,
+        );
+      });
+    for (const site of PLAYER_SITES) {
+      const row = this.row(
+        parent,
+        site.name,
+        tr(
+          '登录一次，侧栏播放器就用你的账号放，看过的进你的观看记录。',
+          'Sign in once: the side player then plays with your account, and what you watch is in your history.',
+        ),
+      );
+      row.addButton((button) => {
+        button.setButtonText(tr('登录', 'Sign in')).onClick(visit(site));
+        void isSignedIn(this.app, site)
+          .catch(() => undefined)
+          .then((signedIn) => {
+            if (!signedIn) return;
+            row.nameEl.createSpan({ cls: 'vs-signed-in', text: tr('已登录', 'Signed in') });
+            button.setButtonText(tr('打开', 'Open'));
+          });
+      });
+    }
+    for (const url of this.conf.signInSites) {
+      this.row(parent, new URL(url).host)
+        .addExtraButton((button) =>
+          button
+            .setIcon('x')
+            .setTooltip(
+              tr('从这里移除（不会退出登录）', 'Remove from this list (you stay signed in)'),
+            )
+            .onClick(async () => {
+              this.conf.signInSites = this.conf.signInSites.filter((other) => other !== url);
+              await this.save(() => this.redraw());
+            }),
+        )
+        .addButton((button) =>
+          button.setButtonText(tr('打开', 'Open')).onClick(visit({ name: url, url })),
+        );
+    }
+    let typed = '';
+    const add = async () => {
+      const url = siteAddress(typed);
+      if (!url) {
+        notify('请填一个网址，例如 x.com。', 'Enter an address, for example x.com.');
+        return;
+      }
+      if (this.conf.signInSites.includes(url)) return;
+      this.conf.signInSites = [...this.conf.signInSites, url];
+      await this.save(() => this.redraw());
+    };
+    this.row(parent, tr('添加别的网站', 'Add another site'))
+      .addText((field) => {
+        field.setPlaceholder('x.com').onChange((value) => (typed = value));
+        field.inputEl.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' && !event.isComposing) void add();
+        });
+      })
+      .addButton((button) => button.setButtonText(tr('添加', 'Add')).onClick(add));
   }
 
   private ithaca(parent: HTMLElement) {

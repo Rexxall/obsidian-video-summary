@@ -413,6 +413,9 @@ export interface VideoSummarySettings {
   // 短链自动展开
   expandShortLinks: boolean;
 
+  /** Sites added under Site sign-ins, as front-page addresses. */
+  signInSites: string[];
+
   // cookies 目录（后端文件夹里 cookies 的绝对路径，桌面端）
   cookiesDirPath: string;
   /** Folder with the backend's compose.yaml; used by Start backend when no container exists yet. */

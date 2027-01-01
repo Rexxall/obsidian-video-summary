@@ -184,6 +184,7 @@ export const DEFAULT_SETTINGS: VideoSummarySettings = {
   backendAppliedConfig: '',
   backendImage: '',
   backendDirPath: '', // 后端文件夹（有 compose.yaml）；“启动后端”找不到现成容器时用
+  signInSites: [],
   cookiesDirPath: '', // 后端文件夹里 cookies 目录的绝对路径（桌面端 cookies 管理用）
   payloadKeys: {
     mode: 'mode',

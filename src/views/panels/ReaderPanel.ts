@@ -2,6 +2,7 @@ import { MarkdownView, Platform, TFile, setIcon } from 'obsidian';
 import { editableText } from '../../core/EditablePrompts';
 import type { Job } from '../../core/JobStore';
 import { buildTimestampUrl, formatTimestamp } from '../../core/KnowledgeModel';
+import { signInPartition } from '../../core/SiteSignIn';
 import { refusedByYouTube } from '../../core/VideoOEmbed';
 import { formatTranscriptQuote } from '../../core/TranscriptQuote';
 import type { UserHighlight, VideoSegment } from '../../types';
@@ -425,7 +426,8 @@ function createPlayer(
   cover?: string,
 ): PlayerController {
   const localPath = safeVaultRelativeMediaPath(job.input.localFile);
-  const { vault } = ctx.plugin.app;
+  const { app } = ctx.plugin;
+  const { vault } = app;
   const localFile = localPath ? vault.getAbstractFileByPath(localPath) : null;
   if (localFile instanceof TFile) {
     return createHtmlPlayer(container, vault.getResourcePath(localFile));
@@ -446,14 +448,23 @@ function createPlayer(
       );
     if (!Platform.isDesktopApp)
       return createYouTubePlayer(container, youtubeId, startAt, elsewhere);
-    // Where Obsidian's own web viewer keeps its sign-ins.
-    const signedIn = (
-      ctx.plugin.app as { getWebviewPartition?: () => string }
-    ).getWebviewPartition?.();
-    return createYouTubePage(container, youtubeId, startAt, elsewhere, picture, signedIn);
+    const site = youTubeSite(youtubeId);
+    return createPagePlayer(container, site, startAt, elsewhere, picture, signInPartition(app));
   }
   const bilibiliId = link && bilibiliIdOf(link);
-  if (bilibiliId) return createBilibiliPlayer(container, bilibiliId, startAt, partOf(link));
+  if (bilibiliId) {
+    if (!Platform.isDesktopApp)
+      return createBilibiliPlayer(container, bilibiliId, startAt, partOf(link));
+    const elsewhere = (seconds?: number) =>
+      createExternalPlayer(
+        container,
+        job,
+        buildTimestampUrl(safeUrl, seconds ?? null) || safeUrl,
+        cover,
+      );
+    const site = bilibiliSite(bilibiliId, partOf(link));
+    return createPagePlayer(container, site, startAt, elsewhere, cover, signInPartition(app));
+  }
 
   return createExternalPlayer(container, job, safeUrl, cover);
 }
@@ -688,21 +699,75 @@ interface WebPage extends HTMLElement {
 
 const SIGNED_OUT = 'persist:video-summary-youtube';
 
-/** YouTube puts its controls over the picture after every jump; here they wait for the pointer. */
-const CONTROLS_ON_HOVER = `
-  body:not(:hover, :has(.ad-showing)) .ytPlayerControlsContainerHost { opacity: 0 !important; }
-`;
+/** A site's own player in a <webview>. The scripts run in that page, with its `player` at hand. */
+interface PlayerSite {
+  url(start: number, signedIn: boolean): string;
+  css: string;
+  /** True in the page when the person is signed in there. */
+  signedIn: string;
+  /** Finds the player; null while there is none. */
+  player: string;
+  /** Returns false when the video will not play here, and null, after pressing play, until it does. */
+  begin: string;
+  seek(seconds: number): string;
+  /** Run once in each page. */
+  setup?: string;
+}
+
+/** YouTube's embedded player, as Obsidian shows it in a note: it also plays videos that refuse an <iframe>. */
+const youTubeSite = (videoId: string): PlayerSite => ({
+  // Without autoplay=1: YouTube leaves such a start out of the watch history.
+  url: (start) =>
+    `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?playsinline=1&rel=0&start=${start}`,
+  // YouTube puts its controls over the picture after every jump; here they wait for the pointer.
+  css: `body:not(:hover, :has(.ad-showing)) .ytPlayerControlsContainerHost { opacity: 0 !important; }`,
+  signedIn: `window.ytcfg?.get('LOGGED_IN') === true`,
+  player: `(found => found?.getVideoData ? found : null)(document.querySelector('#movie_player'))`,
+  // Through the player, not its <video>: during an ad that one is the ad.
+  begin: `if (player.getVideoData().isPlayable === false) return false;
+    if (!player.matches('.ad-showing') && [-1, 5].includes(player.getPlayerState())) {
+      player.playVideo(); return null;
+    }`,
+  seek: (seconds) => `player.seekTo(${seconds}, true); player.playVideo();`,
+});
 
 /**
- * The embedded player in a page of its own, as Obsidian shows YouTube in a note: it also plays videos
- * that refuse an <iframe>. YouTube is not contacted until the person plays the video or picks a time.
+ * Signed in, Bilibili's own page with its player filling it: the picture is sharper there and the
+ * video counts as watched. That page lets a guest see 30 seconds, so a guest gets the embedded player.
  */
-function createYouTubePage(
+const bilibiliSite = (bvid: string, part: number): PlayerSite => ({
+  // With the language in it: outside mainland China the plain address loads, then moves on to this one.
+  url: (start, signedIn) =>
+    signedIn
+      ? `https://www.bilibili.com/zh-Hans/video/${encodeURIComponent(bvid)}/?p=${part}&t=${start}`
+      : `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
+          bvid,
+        )}&page=${part}&high_quality=1&danmaku=0&autoplay=0&t=${start}`,
+  css: `
+    .bpx-player-row-dm-wrap, .bpx-player-sending-bar { display: none !important; }
+    body:not(:hover) :is(.bpx-player-control-wrap, .bpx-player-top-wrap) { opacity: 0 !important; }
+  `,
+  signedIn: `/(^|; )DedeUserID=/.test(document.cookie)`,
+  player: `window.player?.getCurrentTime ? window.player : null`,
+  begin: `if (/\\/video\\//.test(location.pathname)) {
+      const screen = document.querySelector('.bpx-player-container')?.dataset.screen;
+      if (screen !== 'web' && screen !== 'full') {
+        document.querySelector('.bpx-player-ctrl-web')?.click(); return null;
+      }
+    }
+    if (!started && player.isPaused()) { player.play(); return null; }`,
+  seek: (seconds) => `player.seek(${seconds}); player.play();`,
+  // At the end the page would go on to another video.
+  setup: `window.addEventListener('ended', (event) => event.stopImmediatePropagation(), true);`,
+});
+
+/** Nothing is asked of the site until the person plays the video or picks a time. */
+function createPagePlayer(
   container: HTMLElement,
-  videoId: string,
+  site: PlayerSite,
   startAt: number | undefined,
   elsewhere: (seconds?: number) => PlayerController,
-  cover: string,
+  cover?: string,
   signedIn?: string,
 ): PlayerController {
   const times = timeListeners();
@@ -712,28 +777,27 @@ function createYouTubePage(
   let waiting: number | undefined;
   let clock = 0;
   let uncovering = 0;
-  // Through the player, not its <video>: during an ad that one is the ad.
   const run = (code: string) =>
     page
       ?.executeJavaScript(
-        `(() => { const player = document.querySelector('#movie_player');
-          if (!player?.getVideoData) return null; ${code} })()`,
+        `(() => { const player = ${site.player}; if (!player) return null; ${code} })()`,
       )
       .catch(() => null);
-  const play = (seconds: number) =>
-    run(`player.seekTo(${Math.max(0, Math.floor(seconds))}, true); player.playVideo(); return 1;`);
+  // A page may go on to another address by itself; a time pressed meanwhile waits for the new one.
+  const play = async (seconds: number) => {
+    waiting = undefined;
+    if (await run(`${site.seek(Math.max(0, Math.floor(seconds)))} return 1;`)) return;
+    waiting ??= seconds;
+    ready = false;
+  };
   const close = () => {
     window.clearInterval(clock);
     window.clearTimeout(uncovering);
     page?.remove();
   };
-  // Played from here, not with autoplay=1: YouTube leaves such a start out of the watch history.
   const follow = async () => {
     const seconds = await run(
-      `if (player.getVideoData().isPlayable === false) return false;
-       if (${ready} || player.matches('.ad-showing')) return player.getCurrentTime();
-       if (![-1, 5].includes(player.getPlayerState())) return player.getCurrentTime();
-       player.playVideo(); return null;`,
+      `const started = ${ready}; ${site.begin} return player.getCurrentTime();`,
     );
     if (seconds === false && !instead && page?.isConnected) {
       close();
@@ -759,29 +823,27 @@ function createYouTubePage(
     open(seconds, signedIn || SIGNED_OUT);
   };
   const open = (seconds: number, partition: string) => {
-    const start = Math.max(0, Math.floor(seconds));
     page = container.createEl('webview' as 'div', {
       cls: 'vs-reader-iframe is-page',
       attr: {
         partition,
         httpreferrer: 'https://obsidian.md/',
         allowpopups: 'true',
-        src: `https://www.youtube.com/embed/${encodeURIComponent(
-          videoId,
-        )}?playsinline=1&rel=0&start=${start}`,
+        src: site.url(Math.max(0, Math.floor(seconds)), partition !== SIGNED_OUT),
       },
     }) as unknown as WebPage;
     page.addEventListener('dom-ready', () => void onReady(seconds, partition));
   };
   const onReady = async (seconds: number, partition: string) => {
     const opened = page;
-    void opened?.insertCSS(CONTROLS_ON_HOVER).catch(() => undefined);
-    // Without a sign-in YouTube may not play at all there, so the player uses a place of its own.
+    ready = false;
+    void opened?.insertCSS(site.css).catch(() => undefined);
+    if (site.setup) void opened?.executeJavaScript(site.setup).catch(() => undefined);
+    // Without a sign-in the site may not play the video there, so the player uses a place of its own.
     if (partition !== SIGNED_OUT) {
-      const isSignedIn = await opened
-        ?.executeJavaScript("window.ytcfg?.get('LOGGED_IN') === true")
-        .catch(() => false);
-      if (!opened?.isConnected) return;
+      const isSignedIn = await opened?.executeJavaScript(site.signedIn).catch(() => undefined);
+      // Undefined: the page went on to another address, and says so again when that is ready.
+      if (!opened?.isConnected || isSignedIn === undefined) return;
       if (!isSignedIn) {
         opened.remove();
         return open(seconds, SIGNED_OUT);
@@ -816,6 +878,7 @@ function createYouTubePage(
   };
 }
 
+/** On phones, where there is no <webview>. */
 function createBilibiliPlayer(
   container: HTMLElement,
   bvid: string,

@@ -3285,6 +3285,12 @@ body {
   color: var(--vs-mute);
   font-size: var(--font-ui-smaller);
 }
+.vs-settings .vs-signed-in {
+  margin-inline-start: 8px;
+  color: var(--vs-ok);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+}
 .vs-settings .platform-status-label {
   color: var(--vs-ink-2);
   font-size: var(--font-ui-smaller);
