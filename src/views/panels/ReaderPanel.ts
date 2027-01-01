@@ -1,4 +1,4 @@
-import { MarkdownView, TFile, setIcon } from 'obsidian';
+import { MarkdownView, Platform, TFile, setIcon } from 'obsidian';
 import { editableText } from '../../core/EditablePrompts';
 import type { Job } from '../../core/JobStore';
 import { buildTimestampUrl, formatTimestamp } from '../../core/KnowledgeModel';
@@ -437,15 +437,15 @@ function createPlayer(
   if (youtubeId) {
     const picture =
       cover || `https://i.ytimg.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg`;
-    const elsewhere = (seconds?: number) => {
-      const url = buildTimestampUrl(safeUrl, seconds ?? null) || safeUrl;
-      const label = tr(
-        '这个视频只能在 YouTube 上看',
-        'Only plays on YouTube',
-        'YouTube でのみ再生できます',
-      );
-      return createExternalPlayer(container, job, url, picture, label);
-    };
+    const elsewhere = (seconds?: number) =>
+      Platform.isDesktopApp
+        ? createYouTubePage(container, youtubeId, seconds, picture)
+        : createExternalPlayer(
+            container,
+            job,
+            buildTimestampUrl(safeUrl, seconds ?? null) || safeUrl,
+            picture,
+          );
     return createYouTubePlayer(container, youtubeId, startAt, elsewhere);
   }
   const bilibiliId = link && bilibiliIdOf(link);
@@ -460,10 +460,9 @@ function createExternalPlayer(
   job: Job,
   safeUrl: string,
   cover?: string,
-  label?: string,
 ): PlayerController {
   const fallback = container.createDiv({ cls: 'vs-reader-player-fallback' });
-  renderExternalPlayer(container, fallback, job, safeUrl, cover, label);
+  renderExternalPlayer(container, fallback, job, safeUrl, cover);
   const times = timeListeners();
   // Most of these sites have no link to a moment: opening the page again would start from zero.
   const canSeek = Boolean(buildTimestampUrl(safeUrl, 1));
@@ -522,7 +521,6 @@ function renderExternalPlayer(
   job: Job,
   url: string,
   cover?: string,
-  label = tr('在浏览器里播放', 'Play in the browser', 'ブラウザで再生'),
 ) {
   container.addClass('is-external');
   if (!url) {
@@ -542,10 +540,24 @@ function renderExternalPlayer(
     });
     return;
   }
+  renderCover(container, card, cover, {
+    icon: 'external-link',
+    label: tr('在浏览器里播放', 'Play in the browser', 'ブラウザで再生'),
+    onClick: () => window.open(url, '_blank', 'noopener,noreferrer'),
+  });
+}
+
+/** The cover with the one button that plays the video. */
+function renderCover(
+  container: HTMLElement,
+  card: HTMLElement,
+  cover: string | undefined,
+  { icon, label, onClick }: { icon: string; label: string; onClick: () => void },
+) {
   const open = card.createEl('button', { cls: 'vs-reader-player-open', attr: { type: 'button' } });
-  setIcon(open.createSpan({ cls: 'vs-reader-player-icon' }), 'external-link');
+  setIcon(open.createSpan({ cls: 'vs-reader-player-icon' }), icon);
   open.createSpan({ text: label });
-  open.addEventListener('click', () => window.open(url, '_blank', 'noopener,noreferrer'));
+  open.addEventListener('click', onClick);
   if (!cover) return;
   const img = card.createEl('img', {
     cls: 'vs-reader-player-cover',
@@ -628,6 +640,7 @@ function createYouTubePlayer(
       window.removeEventListener('message', onMessage);
       iframe.remove();
       instead = elsewhere(waiting ?? startAt);
+      instead.onTimeChange(times.tell);
       return;
     }
     if (!ready) {
@@ -654,12 +667,101 @@ function createYouTubePlayer(
     seek(seconds) {
       if (!instead) return player.seek(seconds);
       instead.seek(seconds);
-      times.tell(seconds);
     },
     destroy() {
       window.removeEventListener('message', onMessage);
       instead?.destroy();
       player.destroy();
+    },
+  };
+}
+
+/** The part of Electron's <webview> used here; the page in it cannot reach Obsidian or the vault. */
+interface WebPage extends HTMLElement {
+  executeJavaScript(code: string): Promise<unknown>;
+  insertCSS(css: string): Promise<string>;
+}
+
+/** YouTube's own page, showing only its player. */
+const ONLY_THE_PLAYER = `
+  html, body { overflow: hidden !important; background: #000 !important; }
+  #movie_player { position: fixed !important; inset: 0 !important; z-index: 2147483647 !important;
+    width: 100vw !important; height: 100vh !important; }
+  #movie_player video { inset: 0 !important; width: 100vw !important; height: 100vh !important;
+    object-fit: contain !important; }
+`;
+
+/**
+ * A video whose owner allows it on YouTube only: YouTube's own page, in the player's place. A whole
+ * page is heavy, so until the person plays it or picks a time there is only the cover.
+ */
+function createYouTubePage(
+  container: HTMLElement,
+  videoId: string,
+  startAt: number | undefined,
+  cover: string,
+): PlayerController {
+  const times = timeListeners();
+  const id = JSON.stringify(videoId);
+  // Through the page's player, not its <video>: during an ad that one is the ad.
+  const inPage = (code: string) =>
+    `(() => { const player = document.querySelector('#movie_player');
+      if (!player?.getCurrentTime || player.getVideoData().video_id !== ${id}) return null;
+      ${code} })()`;
+  let page: WebPage | undefined;
+  let ready = false;
+  let waiting: number | undefined;
+  let clock = 0;
+  const run = (code: string) => page?.executeJavaScript(inPage(code)).catch(() => null);
+  const play = (seconds: number) =>
+    run(`player.seekTo(${Math.max(0, Math.floor(seconds))}, true); player.playVideo(); return 1;`);
+  const follow = async () => {
+    const seconds = await run('return player.getCurrentTime();');
+    if (typeof seconds !== 'number') return;
+    if (!ready) {
+      ready = true;
+      if (waiting !== undefined) return void play(waiting);
+    }
+    times.tell(seconds);
+  };
+  const load = (seconds: number) => {
+    card.remove();
+    container.removeClass('has-cover');
+    const url = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    // Its cookies stay apart from Obsidian's, and are kept so a choice made on the page holds.
+    page = container.createEl('webview' as 'div', {
+      cls: 'vs-reader-iframe is-page',
+      attr: {
+        partition: 'persist:video-summary-youtube',
+        src: `${url}&t=${Math.max(0, Math.floor(seconds))}s`,
+      },
+    }) as unknown as WebPage;
+    page.addEventListener('dom-ready', () => {
+      void page?.insertCSS(ONLY_THE_PLAYER).catch(() => undefined);
+      void page?.executeJavaScript("window.dispatchEvent(new Event('resize'))").catch(() => null);
+      window.clearInterval(clock);
+      clock = window.setInterval(() => void follow(), 500);
+    });
+  };
+  const card = container.createDiv({ cls: 'vs-reader-player-fallback' });
+  renderCover(container, card, cover, {
+    icon: 'play',
+    label: tr('播放', 'Play', '再生'),
+    onClick: () => load(0),
+  });
+  if (startAt !== undefined) load(startAt);
+  return {
+    seek(seconds) {
+      if (!page) load(seconds);
+      else if (ready) void play(seconds);
+      else waiting = seconds;
+      times.tell(seconds);
+    },
+    onTimeChange: times.listen,
+    destroy() {
+      window.clearInterval(clock);
+      times.clear();
+      page?.remove();
     },
   };
 }
