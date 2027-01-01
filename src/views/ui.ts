@@ -1,5 +1,6 @@
 import { Menu, Notice, setIcon } from 'obsidian';
 import { isPlaceholderCover, smallerCover } from '../core/CoverPlaceholder';
+import type { Job } from '../core/JobStore';
 import { normalizeRemoteCoverUrl, VideoNoteEntry } from '../core/NoteIndex';
 import { fire } from '../utils/fire';
 import { interfaceLanguage, tr } from '../utils/i18n';
@@ -401,6 +402,15 @@ export function emptyState(
   const row = wrapper.createDiv({ cls: 'vs-empty-actions' });
   if (action) plainButton(row, action.label, action.run, 'mod-cta');
   if (secondary) plainButton(row, secondary.label, secondary.run);
+}
+
+/** A run's log, newest first. */
+export function logLines(box: HTMLElement, logs: Job['logs'], locale?: string) {
+  [...logs].reverse().forEach((entry) => {
+    const line = box.createDiv({ cls: 'vs-log-line' });
+    line.createSpan({ text: new Date(entry.time).toLocaleTimeString(locale), cls: 'vs-log-time' });
+    line.createSpan({ text: entry.text, cls: 'vs-log-text' });
+  });
 }
 
 /** Writes a sentence in which quoted names (a button, a menu item) stay on one line. */

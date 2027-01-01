@@ -2,7 +2,7 @@ import { App, Modal } from 'obsidian';
 import { Job } from '../core/JobStore';
 import { tr } from '../utils/i18n';
 import { contentTypeLabel } from '../utils/labels';
-import { formatElapsed, languageLabel, modeLabel } from './ui';
+import { formatElapsed, languageLabel, logLines, modeLabel } from './ui';
 
 /** How the attention scores were checked (AttentionEngine); the scores themselves are not shown. */
 const SCORE_NOTES = /vault relevance|透明阈值|透明公式/;
@@ -59,12 +59,7 @@ export class RunDetailsModal extends Modal {
 
     if (job.logs.length > 0) {
       contentEl.createDiv({ text: tr('日志', 'Log', 'ログ'), cls: 'vs-page-heading' });
-      const box = contentEl.createDiv({ cls: 'vs-run-log' });
-      [...job.logs].reverse().forEach((entry) => {
-        const line = box.createDiv({ cls: 'vs-log-line' });
-        line.createSpan({ text: new Date(entry.time).toLocaleTimeString(), cls: 'vs-log-time' });
-        line.createSpan({ text: entry.text, cls: 'vs-log-text' });
-      });
+      logLines(contentEl.createDiv({ cls: 'vs-run-log' }), job.logs);
     }
   }
 
