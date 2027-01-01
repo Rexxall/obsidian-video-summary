@@ -5,6 +5,7 @@
  */
 
 import type { SupportedLanguage } from '../types';
+import { stableHash } from './KnowledgeModel';
 
 /** Bumped with the note prompt; the style is folded in so a new style never reuses old notes. */
 export const NOTE_PROMPT_VERSION = 'video-note-prompt-v9';
@@ -39,7 +40,7 @@ export const ITHACA_NOTE_STYLE = [
   '- Put <span class="ih-circ">...</span> around the single most important phrase, once. ==highlight== at most two other phrases.',
 ].join('\n');
 
-export interface NoteStyleValues {
+interface NoteStyleValues {
   channel?: string;
   date?: string;
   duration?: string;
@@ -65,7 +66,7 @@ const LEGACY_LABEL_PHRASES: [string, string][] = [
 ];
 
 /** Words the Ithaca style puts on the page, in the language of the note. */
-export const NOTE_STYLE_LABELS: Record<SupportedLanguage, Record<string, string>> = {
+const NOTE_STYLE_LABELS: Record<SupportedLanguage, Record<string, string>> = {
   zh: {
     sticker_watch: '值得看',
     sticker_skim: '可略读',
@@ -105,15 +106,16 @@ export function fillNoteStyle(style: string | undefined, values: NoteStyleValues
     text = text.split(phrase).join(placeholder);
   const labels = NOTE_STYLE_LABELS[values.language || 'zh'] || NOTE_STYLE_LABELS.zh;
   const clean = (value: string | undefined) => (value || '').replace(/[<>\n]/g, ' ').trim();
-  return text
-    .replace(
-      /\{\{(sticker_watch|sticker_skim|sticker_skip|summary_title|arrow_word|todo_title|quote_label)\}\}/g,
-      (_m, key: string) => labels[key],
-    )
-    .replace(/\{\{channel\}\}/g, clean(values.channel))
-    .replace(/\{\{date\}\}/g, clean(values.date))
-    .replace(/\{\{duration\}\}/g, clean(values.duration))
-    .replace(/\{\{video_id\}\}/g, clean(values.videoId));
+  const words: Record<string, string> = {
+    ...labels,
+    channel: clean(values.channel),
+    date: clean(values.date),
+    duration: clean(values.duration),
+    video_id: clean(values.videoId),
+  };
+  return text.replace(/\{\{(\w+)\}\}/g, (placeholder, key: string) =>
+    Object.keys(words).includes(key) ? words[key] : placeholder,
+  );
 }
 
 /** Today as the theme's stamps write it: 2026.11.11. */
@@ -127,7 +129,7 @@ export function stampDate(now: Date = new Date()): string {
  * were taken (one near the start may sit at 0:20 of five minutes), so none is given a time.
  */
 export function noteImagesFor(url: string | undefined): NoteImage[] {
-  const id = youTubeId(url);
+  const id = youTubeVideoId(url);
   if (!id) return [];
   const base = `https://i.ytimg.com/vi/${id}/`;
   return [
@@ -183,11 +185,6 @@ export async function sharpestNoteImages(
   return sharpened.filter((image) => large(image) || !/\/(?:sd|hq)default\.jpg$/.test(image.url));
 }
 
-/** The 11-character id of a YouTube link, or null. */
-export function youTubeVideoId(url: string | undefined): string | null {
-  return youTubeId(url);
-}
-
 function clockOf(seconds: number): string {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
@@ -196,61 +193,72 @@ function clockOf(seconds: number): string {
   return h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
 }
 
-function youTubeId(url: string | undefined): string | null {
-  if (!url) return null;
+/** The 11-character id of a YouTube link, or null. */
+export function youTubeVideoId(url: string | undefined): string | null {
+  let id: string | null | undefined;
   try {
-    const parsed = new URL(url);
-    const host = parsed.hostname.replace(/^www\.|^m\./, '');
-    let id: string | null = null;
-    if (host === 'youtu.be') id = parsed.pathname.slice(1);
+    const { hostname, pathname, searchParams } = new URL(url || '');
+    const host = hostname.replace(/^www\.|^m\./, '');
+    if (host === 'youtu.be') id = pathname.slice(1);
     else if (host === 'youtube.com' || host === 'music.youtube.com') {
-      id =
-        parsed.searchParams.get('v') ||
-        parsed.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1] ||
-        null;
+      id = searchParams.get('v') || pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1];
     }
-    return id && /^[\w-]{11}$/.test(id) ? id : null;
   } catch {
     return null;
   }
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
 
 /** The prompt version a request is cached under: the prompt, plus the style when there is one. */
 export function promptVersionFor(style: string | undefined): string {
   const text = (style || '').trim();
   if (!text) return NOTE_PROMPT_VERSION;
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `${NOTE_PROMPT_VERSION}+style-${(hash >>> 0).toString(16)}`;
+  // Stored notes carry the hash without leading zeros.
+  return `${NOTE_PROMPT_VERSION}+style-${stableHash(text).replace(/^0+/, '')}`;
+}
+
+/** Edits the text around what `skip` (one capture group) matches: the odd parts of such a split. */
+function editAround(text: string, skip: RegExp, edit: (part: string, index: number) => string) {
+  return text
+    .split(skip)
+    .map((part, index) => (index % 2 === 1 ? part : edit(part, index)))
+    .join('');
+}
+
+/** Code and diagrams, which stay as written. */
+const FENCED = /(^```[\s\S]*?^```)/m;
+
+/** Edits every line outside ``` and ~~~ fences, also inside callouts. */
+function editUnfencedLines(note: string, edit: (line: string) => string): string {
+  let inFence = false;
+  return note
+    .split('\n')
+    .map((line) => {
+      const isFence = /^\s*(?:>\s*)*(```|~~~)/.test(line);
+      if (isFence) inFence = !inFence;
+      return isFence || inFence ? line : edit(line);
+    })
+    .join('\n');
 }
 
 /** Times written as [12:34], [1:02:03] or a range like [00:26–00:52] become links to the (first) second. */
 export function linkTimestamps(note: string, url: string | undefined): string {
   const link = timeLinker(url);
   if (!link) return note;
-  // Code and diagrams stay as written: the odd parts of a split on fences are inside one.
-  return note
-    .split(/(^```[\s\S]*?^```)/m)
-    .map((part, index) =>
-      index % 2 === 1
-        ? part
-        : part
-            // Two times written side by side ([01:41][01:46]) would read as one number once linked.
-            .replace(/(\[\d{1,3}:\d{2}(?::\d{2})?\])(?=\[\d{1,3}:\d{2})/g, '$1 ')
-            .replace(
-              /\[(\d{1,3}):(\d{2})(?::(\d{2}))?((?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?)\](?!\()/g,
-              (match: string, a: string, b: string, c: string | undefined, range: string) => {
-                const seconds = c ? +a * 3600 + +b * 60 + +c : +a * 60 + +b;
-                // Models count past the hour in minutes ([87:30]); a reader expects 1:27:30.
-                const label = c || +a < 60 ? match.slice(1, -1) : `${clockOf(seconds)}${range}`;
-                return `[${label}](${link(seconds)})`;
-              },
-            ),
-    )
-    .join('');
+  return editAround(note, FENCED, (part) =>
+    part
+      // Two times written side by side ([01:41][01:46]) would read as one number once linked.
+      .replace(/(\[\d{1,3}:\d{2}(?::\d{2})?\])(?=\[\d{1,3}:\d{2})/g, '$1 ')
+      .replace(
+        /\[(\d{1,3}):(\d{2})(?::(\d{2}))?((?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?)\](?!\()/g,
+        (match: string, a: string, b: string, c: string | undefined, range: string) => {
+          const seconds = c ? +a * 3600 + +b * 60 + +c : +a * 60 + +b;
+          // Models count past the hour in minutes ([87:30]); a reader expects 1:27:30.
+          const label = c || +a < 60 ? match.slice(1, -1) : `${clockOf(seconds)}${range}`;
+          return `[${label}](${link(seconds)})`;
+        },
+      ),
+  );
 }
 
 const TIME = String.raw`\[\d{1,3}:\d{2}(?::\d{2})?(?:\s*[–—~〜～-]\s*\d{1,3}:\d{2}(?::\d{2})?)?\](?!\()`;
@@ -290,22 +298,17 @@ export function dropTimestamps(note: string): string {
         fence = marker;
         return line;
       }
-      return line
-        .split(/(`[^`\n]*`|\[\[[^\]\n]*\]\])/)
-        .map((part, index) =>
-          index % 2 === 1
-            ? part
-            : (index === 0 ? part.replace(LEADING_TIME, '$1') : part)
-                .replace(BRACKETED_TIME, '')
-                .replace(INLINE_TIME, ''),
-        )
-        .join('');
+      return editAround(line, /(`[^`\n]*`|\[\[[^\]\n]*\]\])/, (part, index) =>
+        (index === 0 ? part.replace(LEADING_TIME, '$1') : part)
+          .replace(BRACKETED_TIME, '')
+          .replace(INLINE_TIME, ''),
+      );
     })
     .join('\n');
 }
 
 function timeLinker(url: string | undefined): ((seconds: number) => string) | null {
-  const id = youTubeId(url);
+  const id = youTubeVideoId(url);
   if (id) return (s) => `https://www.youtube.com/watch?v=${id}&t=${s}`;
   if (!url) return null;
   try {
@@ -316,7 +319,7 @@ function timeLinker(url: string | undefined): ((seconds: number) => string) | nu
       return (s) => `${base}?${page ? `p=${page}&` : ''}t=${s}`;
     }
   } catch {
-    return null;
+    // Not a link: times stay as written.
   }
   return null;
 }
@@ -326,23 +329,17 @@ function timeLinker(url: string | undefined): ((seconds: number) => string) | nu
  * put one right under a bold line. Code and diagrams stay as written.
  */
 export function separateTables(note: string): string {
-  return note
-    .split(/(^```[\s\S]*?^```)/m)
-    .map((part, index) => {
-      if (index % 2 === 1) return part;
-      const lines = part.split('\n');
-      const out: string[] = [];
-      lines.forEach((line, i) => {
-        const prev = i > 0 ? lines[i - 1] : '';
-        const isRow = /^\s*\|/.test(line);
-        const prevRow = /^\s*\|/.test(prev);
-        if (isRow && !prevRow && prev.trim() && !/^\s*>/.test(line)) out.push('');
-        if (!isRow && prevRow && line.trim() && !/^\s*>/.test(prev)) out.push('');
-        out.push(line);
-      });
-      return out.join('\n');
-    })
-    .join('');
+  const isRow = (line: string) => /^\s*\|/.test(line);
+  return editAround(note, FENCED, (part) => {
+    const lines = part.split('\n');
+    return lines
+      .flatMap((line, i) => {
+        const before = lines[i - 1] ?? '';
+        const edge = isRow(line) !== isRow(before) && before.trim() && line.trim();
+        return edge ? ['', line] : [line];
+      })
+      .join('\n');
+  });
 }
 
 /**
@@ -351,22 +348,8 @@ export function separateTables(note: string): string {
  * Fenced code is left alone; Dataview only reads inline code.
  */
 export function quietInlineQueries(note: string): string {
-  let inFence = false;
-  return note
-    .split('\n')
-    .map((line) => {
-      if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
-        inFence = !inFence;
-        return line;
-      }
-      if (inFence) return line;
-      return line.replace(/(^|[^`])`(\$?=)/g, '$1`\u200B$2');
-    })
-    .join('\n');
+  return editUnfencedLines(note, (line) => line.replace(/(^|[^`])`(\$?=)/g, '$1`\u200B$2'));
 }
-
-const PUNCT = /[\p{P}\p{S}]/u;
-const HAIR = '\u200A';
 
 /**
  * "**外向性（extroversion）**得分" stays bold in reading view but not in the editor, whose
@@ -375,34 +358,17 @@ const HAIR = '\u200A';
  * after a letter) keeps the bold in both views and is almost invisible.
  */
 export function closeCjkBold(note: string): string {
-  let inFence = false;
-  return note
-    .split('\n')
-    .map((line) => {
-      if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) {
-        inFence = !inFence;
-        return line;
-      }
-      if (inFence) return line;
-      // Inline code keeps its stars.
-      return line
-        .split(/(`[^`]*`)/)
-        .map((part, index) =>
-          index % 2
-            ? part
-            : part.replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, (whole, inner: string, at: number) => {
-                const before = part[at - 1] ?? ' ';
-                const after = part[at + whole.length] ?? ' ';
-                const open =
-                  PUNCT.test(inner[0]) && !/\s/.test(before) && !PUNCT.test(before) ? HAIR : '';
-                const close =
-                  PUNCT.test(inner[inner.length - 1]) && !/\s/.test(after) && !PUNCT.test(after)
-                    ? HAIR
-                    : '';
-                return `${open}**${inner}**${close}`;
-              }),
-        )
-        .join('');
-    })
-    .join('\n');
+  const isPunctuation = (char: string) => /[\p{P}\p{S}]/u.test(char);
+  const gap = (inside: string, outside = ' ') =>
+    isPunctuation(inside) && !/\s/.test(outside) && !isPunctuation(outside) ? '\u200A' : '';
+  return editUnfencedLines(note, (line) =>
+    // Inline code keeps its stars.
+    editAround(line, /(`[^`]*`)/, (part) =>
+      part.replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, (whole, inner: string, at: number) => {
+        const open = gap(inner[0], part[at - 1]);
+        const close = gap(inner[inner.length - 1], part[at + whole.length]);
+        return `${open}**${inner}**${close}`;
+      }),
+    ),
+  );
 }

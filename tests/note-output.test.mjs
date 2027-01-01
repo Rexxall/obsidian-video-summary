@@ -13,7 +13,8 @@ const ast = ts.createSourceFile(
 const names = [
   'linkTimestamps',
   'timeLinker',
-  'youTubeId',
+  'youTubeVideoId',
+  'editAround',
   'clockOf',
   'findManagedBlocks',
   'replaceManagedBlocks',

@@ -4,6 +4,7 @@
  * interview written for this purpose; the English and Japanese ones follow the same interview
  * and the same note shape, so each shows what a processed note looks like in that language.
  */
+import type { SupportedLanguage } from '../types';
 import { interfaceLanguage, tr } from '../utils/i18n';
 import { renderTranscriptFold } from '../utils/NoteOutput';
 
@@ -276,25 +277,21 @@ const JA_BODY = [
   '',
 ].join('\n');
 
-interface DemoContent {
-  name: string;
-  title: string;
-  summary: string;
-  intro: string;
-  body: string;
-  transcriptTitle: string;
-  transcript: string;
-}
+/** The example's file name in each interface language. */
+const DEMO_NOTE_NAMES: Record<SupportedLanguage, string> = {
+  en: 'Video Summary example (demo, safe to delete).md',
+  ja: 'Video Summary サンプル（デモ・削除可）.md',
+  zh: '视频总结示例（演示，可删除）.md',
+};
 
 /** Where the backend and model are set up; the same words the settings page shows. */
 const connectionPath = () =>
   `${tr('设置', 'Settings', '設定')} → Video Summary → ${tr('连接', 'Connection')}`;
 
-function demoContent(): DemoContent {
+function demoContent() {
   switch (interfaceLanguage()) {
     case 'en':
       return {
-        name: 'Video Summary example (demo, safe to delete).md',
         title: 'Reading a paper in three passes (demo)',
         summary: EN_SUMMARY,
         intro: `> [!info] This is a Video Summary demo note. No backend was used; delete it whenever you like.\n> Below is what the plugin writes into a note after processing an interview. To process your own videos, open ${connectionPath()}.`,
@@ -304,7 +301,6 @@ function demoContent(): DemoContent {
       };
     case 'ja':
       return {
-        name: 'Video Summary サンプル（デモ・削除可）.md',
         title: '論文は三回に分けて読む（デモ）',
         summary: JA_SUMMARY,
         intro: `> [!info] Video Summary のデモノートです。バックエンドは使っていないので、いつ削除してもかまいません。\n> インタビューを処理すると、プラグインはノートに次のような内容を書き込みます。自分の動画を処理するには、${connectionPath()} を開いてください。`,
@@ -314,7 +310,6 @@ function demoContent(): DemoContent {
       };
     default:
       return {
-        name: '视频总结示例（演示，可删除）.md',
         title: '论文三遍读法（演示）',
         summary: DEMO_SUMMARY,
         intro: `> [!info] 这是视频总结的演示笔记，没有连接任何后端，可以直接删除。\n> 下面是插件处理一段访谈后写进笔记的真实样子。想处理自己的视频，打开 ${connectionPath()}。`,
@@ -325,14 +320,7 @@ function demoContent(): DemoContent {
   }
 }
 
-export const DEMO_NOTE_NAME = () => demoContent().name;
-
-/** The example's file name in each interface language. */
-const DEMO_NOTE_NAMES = [
-  'Video Summary example (demo, safe to delete).md',
-  'Video Summary サンプル（デモ・削除可）.md',
-  '视频总结示例（演示，可删除）.md',
-];
+export const DEMO_NOTE_NAME = () => DEMO_NOTE_NAMES[interfaceLanguage()];
 
 /**
  * Where the example note is or goes: one already in the vault, in any interface language, is
@@ -340,8 +328,7 @@ const DEMO_NOTE_NAMES = [
  */
 export function demoNotePath(exists: (path: string) => boolean): string {
   const name = DEMO_NOTE_NAME();
-  if (exists(name)) return name;
-  return DEMO_NOTE_NAMES.find((other) => exists(other)) ?? name;
+  return [name, ...Object.values(DEMO_NOTE_NAMES)].find(exists) ?? name;
 }
 
 export function demoNoteContent(): string {

@@ -40,17 +40,17 @@ async function writeLatestCourseIndex(
 ): Promise<void> {
   const path = manifest.index_note_path;
   if (!path) throw new Error('课程索引路径尚未初始化');
-  const existing = vault.getAbstractFileByPath(path);
-  if (existing instanceof TFile) {
-    await vault.process(existing, (current) => updateCourseMarkdown(current, manifest));
-    return;
-  }
-  if (!createIfMissing) return;
+  const updateExisting = async (): Promise<boolean> => {
+    const file = vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return false;
+    await vault.process(file, (current) => updateCourseMarkdown(current, manifest));
+    return true;
+  };
+  if ((await updateExisting()) || !createIfMissing) return;
   try {
     await vault.create(path, createCourseMarkdown(manifest));
   } catch (error) {
-    const raced = vault.getAbstractFileByPath(path);
-    if (!(raced instanceof TFile)) throw error;
-    await vault.process(raced, (current) => updateCourseMarkdown(current, manifest));
+    // Another writer may have created it in the meantime.
+    if (!(await updateExisting())) throw error;
   }
 }
