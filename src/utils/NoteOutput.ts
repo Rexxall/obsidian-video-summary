@@ -6,11 +6,12 @@ const FOLD_END = '<!-- video-summary-transcript:end -->';
 
 /** Remove only the plugin's exact empty scaffold, never sections containing user text. */
 export function cleanVideoScaffold(body: string): string {
-  const normalized = body.replace(/\r\n/g, '\n');
-  return normalized.replace(
-    /^\s*# [^\n]+\n+## 基本信息\n- \*\*视频链接\*\*: [^\n]*\n- \*\*创建时间\*\*: [^\n]*\n- \*\*处理状态\*\*: 待处理\n+(?:## 视频内容\n<!-- 视频总结将在这里生成 -->\n+)?## 笔记\n<!-- 个人笔记将在这里生成 -->\n+## 文稿\n<!-- 视频文稿将在这里生成 -->\s*/,
-    '',
-  );
+  return body
+    .replace(/\r\n/g, '\n')
+    .replace(
+      /^\s*# [^\n]+\n+## 基本信息\n- \*\*视频链接\*\*: [^\n]*\n- \*\*创建时间\*\*: [^\n]*\n- \*\*处理状态\*\*: 待处理\n+(?:## 视频内容\n<!-- 视频总结将在这里生成 -->\n+)?## 笔记\n<!-- 个人笔记将在这里生成 -->\n+## 文稿\n<!-- 视频文稿将在这里生成 -->\s*/,
+      '',
+    );
 }
 
 /** Remove the capture inbox's placeholder (heading, inbox callout, source link) once the note is written. */
@@ -29,9 +30,10 @@ export function transcriptFoldTitle(note: string | undefined): string {
   const text = (note || '')
     .replace(/```[\s\S]*?```/g, '')
     .replace(/<[^>]+>|\[![\w-]+\][+-]?|\]\([^)]*\)|https?:\/\/\S+|<!--[\s\S]*?-->/g, '');
-  const kana = (text.match(/[\u3040-\u30ff]/g) || []).length;
-  const han = (text.match(/[\u4e00-\u9fff]/g) || []).length;
-  const latin = (text.match(/[A-Za-z]/g) || []).length;
+  const count = (letters: RegExp) => text.match(letters)?.length ?? 0;
+  const kana = count(/[\u3040-\u30ff]/g);
+  const han = count(/[\u4e00-\u9fff]/g);
+  const latin = count(/[A-Za-z]/g);
   if (latin && latin > (han + kana) * 4) return 'Transcript';
   if (kana && kana * 10 >= han) return '文字起こし';
   return '原始文稿';
@@ -51,13 +53,9 @@ export function renderTranscriptFold(
     .trim()
     .replace(/\r\n/g, '\n')
     .replace(/([^\n])(?=\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?\])/g, '$1\n');
-  return (
-    `> [!quote]${open ? '+' : '-'} ${title}\n` +
-    linkTimestamps(lines, url)
-      .split('\n')
-      .map((line) => '> ' + line)
-      .join('\n')
-  );
+  return [`[!quote]${open ? '+' : '-'} ${title}`, ...linkTimestamps(lines, url).split('\n')]
+    .map((line) => `> ${line}`)
+    .join('\n');
 }
 
 /** The transcript in the callout at the end of a note, its times as plain text, or null. */
@@ -71,9 +69,7 @@ export function readTranscriptFold(content: string): string | null {
     .find(Boolean);
   if (!match) return null;
   const text = match[1]
-    .split('\n')
-    .map((line) => line.replace(/^> ?/, ''))
-    .join('\n')
+    .replace(/(^|\n)> ?/g, '$1')
     .replace(LINKED_TIME, unlinkedTime)
     .trim();
   return text || null;
@@ -132,30 +128,16 @@ export function writeCleanVideoBody(
   // These diagnostics remain in the artifact/reader, not in the default note.
   next = replace(next, 'evidence', '');
   next = replace(next, 'attention', '');
-  if (updateSummary && (result.note || result.summary)) {
-    next = replace(next, 'generated', result.note || result.summary || '');
-  }
-  if (result.video_transcript?.trim()) {
-    next = replace(
-      next,
-      'transcript',
-      renderTranscriptFold(
-        result.video_transcript,
-        // With only a new transcript, the note already in the body tells the language.
-        transcriptFoldTitle(
-          result.note ||
-            result.summary ||
-            (next.replace(/<!--[\s\S]*?-->/g, '').trim() ? next : result.video_transcript),
-        ),
-        // Without a summary the transcript is what the note is for: it is open.
-        {
-          url,
-          open:
-            !(result.note || result.summary) &&
-            !next.includes('<!-- video-summary-generated:start -->'),
-        },
-      ),
-    );
+  const summary = result.note || result.summary || '';
+  const transcript = result.video_transcript;
+  if (updateSummary && summary) next = replace(next, 'generated', summary);
+  if (transcript?.trim()) {
+    // With only a new transcript, the note already in the body tells the language.
+    const written = next.replace(/<!--[\s\S]*?-->/g, '').trim() ? next : transcript;
+    const title = transcriptFoldTitle(summary || written);
+    // Without a summary the transcript is what the note is for: it is open.
+    const open = !summary && !next.includes('<!-- video-summary-generated:start -->');
+    next = replace(next, 'transcript', renderTranscriptFold(transcript, title, { url, open }));
   }
   return next.trim() + '\n';
 }

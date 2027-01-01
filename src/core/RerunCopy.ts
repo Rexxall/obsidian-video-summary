@@ -1,5 +1,5 @@
 /** Properties a re-run copy does not take over from the original. */
-export const COPY_DROPS = [
+const COPY_DROPS = [
   'video_artifact_id',
   'video_course_id',
   'video_course_ids',

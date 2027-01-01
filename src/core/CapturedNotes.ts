@@ -1,3 +1,5 @@
+import { asRecord } from '../utils/json';
+import { propertyText } from '../utils/noteProperties';
 import { canonicalSourceIdentity } from './ArtifactStore';
 import { noteSourceFrom } from './NoteSource';
 import { readJsonGuarded, writeJsonChecked, type FileAdapter } from './SafeFiles';
@@ -8,11 +10,6 @@ export interface CapturedNote {
   identity: string;
   /** The note file's creation time, to tell it from another note later put at the same path. */
   created?: number;
-}
-
-interface CapturedNotesFile {
-  version: 1;
-  notes: Record<string, CapturedNote>;
 }
 
 type Adapter = FileAdapter & { mkdir(path: string): Promise<void> };
@@ -27,7 +24,7 @@ type Adapter = FileAdapter & { mkdir(path: string): Promise<void> };
 export class CapturedNotes {
   private notes = new Map<string, CapturedNote>();
   private loading: Promise<void> | null = null;
-  private writing: Promise<void> = Promise.resolve();
+  private writing = Promise.resolve();
   /** The file could be neither read nor set aside: leave it as it is. */
   private writeBlocked = false;
 
@@ -45,14 +42,13 @@ export class CapturedNotes {
     const read = await readJsonGuarded(this.adapter, this.path);
     if (read.state === 'unreadable') this.writeBlocked = !read.backup;
     if (read.state !== 'ok') return;
-    const stored = (read.value as Partial<CapturedNotesFile> | null)?.notes;
-    if (!stored || typeof stored !== 'object') return;
-    for (const [hash, note] of Object.entries(stored)) {
-      if (typeof note?.path !== 'string' || typeof note.identity !== 'string') continue;
+    for (const [hash, stored] of Object.entries(asRecord(asRecord(read.value).notes))) {
+      const { path, identity, created } = asRecord(stored);
+      if (typeof path !== 'string' || typeof identity !== 'string') continue;
       this.notes.set(hash, {
-        path: note.path,
-        identity: note.identity,
-        created: typeof note.created === 'number' ? note.created : undefined,
+        path,
+        identity,
+        created: typeof created === 'number' ? created : undefined,
       });
     }
   }
@@ -100,7 +96,7 @@ export class CapturedNotes {
       try {
         const folder = this.path.slice(0, this.path.lastIndexOf('/'));
         if (folder && !(await this.adapter.exists(folder))) await this.adapter.mkdir(folder);
-        const file: CapturedNotesFile = { version: 1, notes: Object.fromEntries(this.notes) };
+        const file = { version: 1, notes: Object.fromEntries(this.notes) };
         await writeJsonChecked(this.adapter, this.path, JSON.stringify(file));
       } catch (error) {
         console.warn('[Video Summary] 收录记录写入失败', error);
@@ -125,11 +121,10 @@ export function statedIdentities(
     }
   };
   add(noteSourceFrom(frontmatter, bodyUrl));
-  const link = frontmatter?.link;
-  if (typeof link === 'string' && /^https?:\/\//i.test(link.trim())) add({ url: link.trim() });
+  const link = propertyText(frontmatter?.link);
+  if (/^https?:\/\//i.test(link)) add({ url: link });
   // A single file whose name has a comma; processing reads a comma as a list.
-  const local = frontmatter?.local_file;
-  if (typeof local === 'string' && local.trim()) add({ local_file: local.trim() });
+  add({ local_file: propertyText(frontmatter?.local_file) });
   return found;
 }
 
@@ -149,8 +144,6 @@ export function stillCaptured(
 
 /** A video note of this plugin's, as opposed to a person's own note that links to the video. */
 export function isCaptureTarget(frontmatter: Record<string, unknown> | undefined): boolean {
-  const marked = frontmatter?.video_summary;
-  if (marked !== true && marked !== 'true') return false;
-  const type = frontmatter?.source_type;
-  return type === undefined || type === null || type === 'video';
+  const { video_summary: marked, source_type: type = null } = frontmatter ?? {};
+  return (marked === true || marked === 'true') && (type === null || type === 'video');
 }

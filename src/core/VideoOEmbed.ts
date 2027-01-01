@@ -1,3 +1,5 @@
+import { asRecord } from '../utils/json';
+import { propertyText } from '../utils/noteProperties';
 import { titleForUrl } from './InputParser';
 import { youTubeVideoId } from './NoteStyle';
 
@@ -32,15 +34,10 @@ export async function youTubeOEmbed(
     `https://www.youtube.com/watch?v=${id}`,
   )}`;
   try {
-    const json = (await get(endpoint)) as { title?: unknown; author_name?: unknown } | null;
-    const text = (value: unknown) =>
-      typeof value === 'string' && value.trim() ? value.trim() : undefined;
-    const info: OEmbedInfo = {};
-    const title = text(json?.title);
-    const author = text(json?.author_name);
-    if (title) info.title = title;
-    if (author) info.author = author;
-    return info;
+    const reply = asRecord(await get(endpoint));
+    const title = propertyText(reply.title);
+    const author = propertyText(reply.author_name);
+    return { ...(title && { title }), ...(author && { author }) };
   } catch {
     return {};
   }

@@ -18,23 +18,15 @@ export interface NoteArtifactLink {
  */
 export class NoteArtifactLinks {
   private byPath = new Map<string, NoteArtifactLink>();
-  /** Every known record's id and source, kept in step with every save, for NoteRecords. */
-  private views = new Map<string, RecordView>();
+  /**
+   * Every known record's id and source, kept in step with every save, for NoteRecords; and when it
+   * was last saved, so a late-read record does not displace a newer one.
+   */
+  private known = new Map<string, { view: RecordView; updated: string }>();
   private listeners = new Set<() => void>();
   private markReady!: () => void;
   /** Settles once the records have been read at start-up; saves wait for it before claiming. */
   readonly ready = new Promise<void>((resolve) => (this.markReady = resolve));
-
-  /** When each known record was last saved, so a late-read record does not displace a newer one. */
-  private updated = new Map<string, string>();
-
-  private remember(artifact: VideoKnowledgeArtifact) {
-    this.updated.set(artifact.artifact_id, String(artifact.updated_at || ''));
-    this.views.set(artifact.artifact_id, {
-      artifact_id: artifact.artifact_id,
-      source: { ...artifact.source },
-    });
-  }
 
   /** Start-up reading failed: saves go ahead with what is known rather than wait forever. */
   settle() {
@@ -43,42 +35,45 @@ export class NoteArtifactLinks {
 
   /** Every known record whose note path is this path. */
   idsAt(path: string): string[] {
-    const ids: string[] = [];
-    for (const view of this.views.values())
-      if (view.source.note_path === path) ids.push(view.artifact_id);
-    return ids;
+    return this.ids().filter((id) => this.view(id)?.source.note_path === path);
   }
 
   /** Every known record's id. */
   ids(): string[] {
-    return [...this.views.keys()];
+    return [...this.known.keys()];
   }
 
   /** A known record's id and source. */
   view(id: string): RecordView | undefined {
-    return this.views.get(id);
+    return this.known.get(id)?.view;
   }
 
-  static fromArtifact(artifact: VideoKnowledgeArtifact): NoteArtifactLink {
-    return {
+  private remember({ artifact_id, source, updated_at }: VideoKnowledgeArtifact) {
+    this.known.set(artifact_id, {
+      view: { artifact_id, source: { ...source } },
+      updated: updated_at || '',
+    });
+  }
+
+  private link(path: string, artifact: VideoKnowledgeArtifact) {
+    this.byPath.set(path, {
       artifactId: artifact.artifact_id,
       contentType: artifact.content_type || undefined,
       attentionAction: artifact.attention?.action || undefined,
       processingDepth: artifact.provenance?.processing_depth || undefined,
-    };
+    });
   }
 
   rebuild(artifacts: VideoKnowledgeArtifact[]) {
     this.byPath.clear();
-    this.views.clear();
-    for (const artifact of artifacts) this.remember(artifact);
+    this.known.clear();
+    artifacts.forEach((artifact) => this.remember(artifact));
     // The newest record wins when two point at the same note.
-    const sorted = [...artifacts].sort((a, b) =>
-      String(a.updated_at || '').localeCompare(String(b.updated_at || '')),
+    const oldestFirst = [...artifacts].sort((a, b) =>
+      (a.updated_at || '').localeCompare(b.updated_at || ''),
     );
-    for (const artifact of sorted) {
-      const path = artifact.source?.note_path;
-      if (path) this.byPath.set(path, NoteArtifactLinks.fromArtifact(artifact));
+    for (const artifact of oldestFirst) {
+      if (artifact.source.note_path) this.link(artifact.source.note_path, artifact);
     }
     this.markReady();
     this.emit();
@@ -86,22 +81,17 @@ export class NoteArtifactLinks {
 
   record(artifact: VideoKnowledgeArtifact) {
     this.remember(artifact);
-    const path = artifact.source?.note_path;
-    if (!path) {
-      // The note was deleted: the record stays, the link goes.
-      let changed = false;
-      for (const [key, link] of this.byPath) {
-        if (link.artifactId === artifact.artifact_id) changed = this.byPath.delete(key) || changed;
+    // A record that moved to another note no longer belongs to the old one; when its note was
+    // deleted, the record stays and the link goes.
+    const path = artifact.source.note_path;
+    let changed = false;
+    for (const [key, { artifactId }] of this.byPath) {
+      if (artifactId === artifact.artifact_id && key !== path) {
+        changed = this.byPath.delete(key) || changed;
       }
-      if (changed) this.emit();
-      return;
     }
-    // A record that moved to another note no longer belongs to the old one.
-    for (const [key, link] of this.byPath) {
-      if (link.artifactId === artifact.artifact_id && key !== path) this.byPath.delete(key);
-    }
-    this.byPath.set(path, NoteArtifactLinks.fromArtifact(artifact));
-    this.emit();
+    if (path) this.link(path, artifact);
+    if (path || changed) this.emit();
   }
 
   /**
@@ -110,13 +100,10 @@ export class NoteArtifactLinks {
    */
   adopt(artifact: VideoKnowledgeArtifact) {
     this.remember(artifact);
-    const path = artifact.source?.note_path;
+    const path = artifact.source.note_path;
     if (!path) return;
-    const current = this.byPath.get(path);
-    const newer =
-      current &&
-      String(this.updated.get(current.artifactId) || '') > String(artifact.updated_at || '');
-    if (!newer) this.byPath.set(path, NoteArtifactLinks.fromArtifact(artifact));
+    const holder = this.known.get(this.byPath.get(path)?.artifactId ?? '');
+    if (!holder || holder.updated <= (artifact.updated_at || '')) this.link(path, artifact);
     this.emit();
   }
 
@@ -126,8 +113,7 @@ export class NoteArtifactLinks {
 
   /** The note a record belongs to, if this map knows it. */
   pathFor(artifactId: string): string | undefined {
-    for (const [path, link] of this.byPath) if (link.artifactId === artifactId) return path;
-    return undefined;
+    return [...this.byPath].find(([, link]) => link.artifactId === artifactId)?.[0];
   }
 
   subscribe(listener: () => void): () => void {
