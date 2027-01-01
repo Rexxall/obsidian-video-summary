@@ -19,13 +19,13 @@ export interface BackendRefusal {
  * never repeats it whatever words the message holds.
  */
 export class BackendRefusalError extends Error {
-  readonly code: string;
-  readonly status: number;
-  constructor(message: string, code: string, status: number) {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly status: number,
+  ) {
     super(message);
     this.name = 'BackendRefusalError';
-    this.code = code;
-    this.status = status;
   }
 }
 
@@ -77,24 +77,16 @@ export function readRefusal(status: number, body: string): BackendRefusal | null
 }
 
 function siteName(platform: string): string {
-  switch (platform) {
-    case 'bilibili':
-      return tr('B 站', 'Bilibili', 'bilibili');
-    case 'youtube':
-      return 'YouTube';
-    case 'douyin':
-      return tr('抖音', 'Douyin', 'Douyin');
-    case 'tiktok':
-      return 'TikTok';
-    case 'xiaohongshu':
-      return tr('小红书', 'Xiaohongshu', '小紅書');
-    case 'x':
-      return 'X';
-    case 'wechat':
-      return tr('公众号', 'WeChat', 'WeChat');
-    default:
-      return platform;
-  }
+  const names: Record<string, string> = {
+    bilibili: tr('B 站', 'Bilibili', 'bilibili'),
+    youtube: 'YouTube',
+    douyin: tr('抖音', 'Douyin', 'Douyin'),
+    tiktok: 'TikTok',
+    xiaohongshu: tr('小红书', 'Xiaohongshu', '小紅書'),
+    x: 'X',
+    wechat: tr('公众号', 'WeChat', 'WeChat'),
+  };
+  return names[platform];
 }
 
 /**

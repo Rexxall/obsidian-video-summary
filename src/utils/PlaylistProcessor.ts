@@ -1,3 +1,6 @@
+import { formatTimestamp } from '../core/KnowledgeModel';
+import { asArray, asRecord, isRecord, type JsonRecord } from './json';
+
 export type PlaylistPlatform = 'youtube' | 'bilibili';
 export type PlaylistSourceType = 'playlist' | 'collection' | 'favorites';
 
@@ -16,12 +19,15 @@ export interface PlaylistItem {
   bvid?: string;
 }
 
-export interface PlaylistInfo {
+interface PlaylistSource {
   platform: PlaylistPlatform;
   sourceType: PlaylistSourceType;
   sourceId: string;
   canonicalSourceUrl: string;
   originalUrl: string;
+}
+
+export interface PlaylistInfo extends PlaylistSource {
   title: string;
   description?: string;
   itemCount: number;
@@ -46,35 +52,15 @@ export interface PlaylistResponse {
 
 export type PlaylistRequester = (request: PlaylistRequest) => Promise<PlaylistResponse>;
 
-export interface PlaylistProcessorOptions {
+interface PlaylistProcessorOptions {
   requester?: PlaylistRequester;
   maxItems?: number;
   pageSize?: number;
   maxPages?: number;
 }
 
-interface ParsedPlaylistUrl {
-  platform: PlaylistPlatform;
-  sourceType: PlaylistSourceType;
-  sourceId: string;
-  canonicalSourceUrl: string;
-  originalUrl: string;
-  ownerId?: string;
-  bilibiliIdParam?: 'fid' | 'media_id' | 'sid';
-}
-
-interface YouTubeBootstrap {
-  initialData: unknown;
-  apiKey?: string;
-  context?: unknown;
-  clientVersion?: string;
-}
-
-const DEFAULT_MAX_ITEMS = 500;
-const DEFAULT_PAGE_SIZE = 50;
-const DEFAULT_MAX_PAGES = 20;
-const BILIBILI_REFERER = 'https://www.bilibili.com/';
 const YOUTUBE_CLIENT_VERSION_FALLBACK = '2.20260701.00.00';
+const BVID = /^BV[a-zA-Z0-9]{10}$/;
 
 /**
  * Fetches bounded public playlist metadata without a CORS proxy. In Obsidian it
@@ -87,11 +73,11 @@ export class PlaylistProcessor {
   private readonly pageSize: number;
   private readonly maxPages: number;
 
-  constructor(options: PlaylistProcessorOptions = {}) {
+  private constructor(options: PlaylistProcessorOptions) {
     this.requester = options.requester ?? obsidianRequester;
-    this.maxItems = boundedInteger(options.maxItems, DEFAULT_MAX_ITEMS, 1, 2_000);
-    this.pageSize = boundedInteger(options.pageSize, DEFAULT_PAGE_SIZE, 1, 100);
-    this.maxPages = boundedInteger(options.maxPages, DEFAULT_MAX_PAGES, 1, 100);
+    this.maxItems = boundedInteger(options.maxItems, 500, 2_000);
+    this.pageSize = boundedInteger(options.pageSize, 50, 100);
+    this.maxPages = boundedInteger(options.maxPages, 20, 100);
   }
 
   static isPlaylistUrl(url: string): boolean {
@@ -104,213 +90,134 @@ export class PlaylistProcessor {
   }
 
   static async extract(url: string, options: PlaylistProcessorOptions = {}): Promise<PlaylistInfo> {
-    return new PlaylistProcessor(options).extract(url);
+    const { source, idParam } = parsePlaylistUrl(url);
+    const processor = new PlaylistProcessor(options);
+    return source.platform === 'youtube'
+      ? processor.extractYouTube(source)
+      : processor.extractBilibili(source, idParam);
   }
 
-  async extract(url: string): Promise<PlaylistInfo> {
-    const parsed = parsePlaylistUrl(url);
-    return parsed.platform === 'youtube'
-      ? this.extractYouTube(parsed)
-      : this.extractBilibili(parsed);
-  }
-
-  private async extractYouTube(parsed: ParsedPlaylistUrl): Promise<PlaylistInfo> {
-    const first = await this.request({
-      url: parsed.canonicalSourceUrl,
+  private async extractYouTube(source: PlaylistSource): Promise<PlaylistInfo> {
+    const page = await this.request({
+      url: source.canonicalSourceUrl,
       headers: {
         Accept: 'text/html',
         'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
       },
     });
-    const bootstrap = parseYouTubeBootstrap(first.text);
+    const { initialData, apiKey, context, clientVersion } = parseYouTubeBootstrap(page.text);
     const items: PlaylistItem[] = [];
-    const seen = new Set<string>();
-    let pageData: unknown = bootstrap.initialData;
+    const usedContinuations = new Set<string>();
+    let pageData: unknown = initialData;
     let pages = 0;
     let truncated = false;
-    const usedContinuations = new Set<string>();
 
-    while (pages < this.maxPages && items.length < this.maxItems) {
+    for (;;) {
       pages += 1;
-      appendYouTubeItems(pageData, items, seen, this.maxItems);
-      const continuation = firstStringAtKey(pageData, 'token', (parent) =>
-        hasOwn(parent, 'continuationCommand'),
-      );
+      appendYouTubeItems(pageData, items, this.maxItems);
+      const continuation = continuationToken(pageData);
       if (!continuation) break;
       if (usedContinuations.has(continuation)) {
         throw new Error('YouTube 返回了重复分页令牌，已停止以避免循环');
       }
       usedContinuations.add(continuation);
-      if (!bootstrap.apiKey || !bootstrap.context) {
-        truncated = true;
-        break;
-      }
-      if (pages >= this.maxPages || items.length >= this.maxItems) {
+      if (!apiKey || !context || pages >= this.maxPages || items.length >= this.maxItems) {
         truncated = true;
         break;
       }
       const next = await this.request({
-        url: `https://www.youtube.com/youtubei/v1/browse?key=${encodeURIComponent(
-          bootstrap.apiKey,
-        )}`,
+        url: `https://www.youtube.com/youtubei/v1/browse?key=${encodeURIComponent(apiKey)}`,
         method: 'POST',
         contentType: 'application/json',
         headers: {
           'Content-Type': 'application/json',
           'X-Youtube-Client-Name': '1',
-          'X-Youtube-Client-Version': bootstrap.clientVersion ?? YOUTUBE_CLIENT_VERSION_FALLBACK,
+          'X-Youtube-Client-Version': clientVersion || YOUTUBE_CLIENT_VERSION_FALLBACK,
         },
-        body: JSON.stringify({
-          context: bootstrap.context,
-          continuation,
-        }),
+        body: JSON.stringify({ context, continuation }),
       });
       pageData = next.json ?? parseJson(next.text, 'YouTube continuation');
     }
 
-    if (items.length >= this.maxItems) truncated = true;
-    const metadata = findFirstRecordAtKey(bootstrap.initialData, 'playlistMetadataRenderer');
-    const sidebar = findFirstRecordAtKey(bootstrap.initialData, 'videoOwnerRenderer');
-    const title = stringField(metadata, 'title') || `YouTube 播放列表 ${parsed.sourceId}`;
-    const description = stringField(metadata, 'description') || textFromRenderer(sidebar);
     if (items.length === 0) {
       throw new Error(
         'YouTube 播放列表没有可读取的公开视频：来源可能为空、私密，或公开页面结构已变化',
       );
     }
-
+    const [metadata] = recordsAtKey(initialData, 'playlistMetadataRenderer');
+    const [owner] = recordsAtKey(initialData, 'videoOwnerRenderer');
     return {
-      platform: parsed.platform,
-      sourceType: parsed.sourceType,
-      sourceId: parsed.sourceId,
-      canonicalSourceUrl: parsed.canonicalSourceUrl,
-      originalUrl: parsed.originalUrl,
-      title,
-      description,
+      ...source,
+      title: stringField(metadata, 'title') || `YouTube 播放列表 ${source.sourceId}`,
+      description: stringField(metadata, 'description') || textFromRenderer(owner),
       itemCount: items.length,
       items,
       fetchedPages: pages,
-      truncated,
+      truncated: truncated || items.length >= this.maxItems,
     };
   }
 
-  private async extractBilibili(parsed: ParsedPlaylistUrl): Promise<PlaylistInfo> {
-    if (parsed.sourceType === 'favorites') {
-      return this.extractBilibiliFavorites(parsed);
-    }
-    return this.extractBilibiliCollection(parsed);
-  }
-
-  private async extractBilibiliFavorites(parsed: ParsedPlaylistUrl): Promise<PlaylistInfo> {
-    const idParam = parsed.bilibiliIdParam === 'fid' ? 'fid' : 'media_id';
-    const info = await this.requestJson(
-      `https://api.bilibili.com/x/v3/fav/folder/info?${idParam}=${encodeURIComponent(
-        parsed.sourceId,
-      )}`,
-    );
-    assertBilibiliSuccess(info, '获取收藏夹信息');
-    const infoData = recordField(info, 'data');
+  private async extractBilibili(source: PlaylistSource, idParam: string): Promise<PlaylistInfo> {
+    const id = source.sourceId;
+    const favorites = source.sourceType === 'favorites';
+    const info = favorites
+      ? await this.bilibiliData(`v3/fav/folder/info?${idParam}=${id}`, '获取收藏夹信息')
+      : await this.bilibiliData(`v1/medialist/info?${idParam}=${id}`, '获取合集信息');
     const items: PlaylistItem[] = [];
-    const seen = new Set<string>();
     let page = 1;
-    let truncated = false;
+    let offset = 0;
 
     while (
       page <= this.maxPages &&
       items.length < this.maxItems &&
-      (page === 1 || items.length > 0)
+      (!favorites || page === 1 || items.length > 0)
     ) {
-      const response = await this.requestJson(
-        `https://api.bilibili.com/x/v3/fav/resource/list?${idParam}=${encodeURIComponent(
-          parsed.sourceId,
-        )}&pn=${page}&ps=${this.pageSize}&order=mtime&type=0&tid=0`,
-      );
-      assertBilibiliSuccess(response, '获取收藏夹视频');
-      const data = recordField(response, 'data');
-      const medias = arrayField(data, 'medias');
-      appendBilibiliItems(medias, items, seen, this.maxItems);
+      const data = favorites
+        ? await this.bilibiliData(
+            `v3/fav/resource/list?${idParam}=${id}&pn=${page}&ps=${this.pageSize}&order=mtime&type=0&tid=0`,
+            '获取收藏夹视频',
+          )
+        : await this.bilibiliData(
+            `v1/medialist/resource/list?type=3&biz_id=${id}&offset_index=${offset}&from=web&first_page=${page === 1}&ps=${this.pageSize}`,
+            '获取合集视频',
+          );
+      const media = asArray(data[favorites ? 'medias' : 'mediaList']);
+      appendBilibiliItems(media, items, this.maxItems);
       const hasMore =
         booleanField(data, 'has_more') ??
-        page * this.pageSize < (numberField(recordField(data, 'info'), 'media_count') ?? 0);
-      if (!hasMore || medias.length === 0) break;
+        (favorites
+          ? page * this.pageSize < (numberField(asRecord(data.info), 'media_count') ?? 0)
+          : booleanField(data, 'hasMore'));
+      if (!hasMore || media.length === 0) break;
+      offset += media.length;
       page += 1;
     }
-    if (page > this.maxPages || items.length >= this.maxItems) truncated = true;
 
     return {
-      platform: parsed.platform,
-      sourceType: parsed.sourceType,
-      sourceId: parsed.sourceId,
-      canonicalSourceUrl: parsed.canonicalSourceUrl,
-      originalUrl: parsed.originalUrl,
-      title: stringField(infoData, 'title') || `B站收藏夹 ${parsed.sourceId}`,
-      description: stringField(infoData, 'intro'),
+      ...source,
+      title: stringField(info, 'title') || `B站${favorites ? '收藏夹' : '合集'} ${id}`,
+      description: stringField(info, 'intro'),
       itemCount: items.length,
       items,
       fetchedPages: Math.min(page, this.maxPages),
-      truncated,
+      truncated: page > this.maxPages || items.length >= this.maxItems,
     };
   }
 
-  private async extractBilibiliCollection(parsed: ParsedPlaylistUrl): Promise<PlaylistInfo> {
-    const infoParam =
-      parsed.bilibiliIdParam === 'media_id' ? 'media_id' : (parsed.bilibiliIdParam ?? 'sid');
-    const info = await this.requestJson(
-      `https://api.bilibili.com/x/v1/medialist/info?${infoParam}=${encodeURIComponent(
-        parsed.sourceId,
-      )}`,
-    );
-    assertBilibiliSuccess(info, '获取合集信息');
-    const infoData = recordField(info, 'data');
-    const items: PlaylistItem[] = [];
-    const seen = new Set<string>();
-    let page = 1;
-    let offset = 0;
-    let truncated = false;
-
-    while (page <= this.maxPages && items.length < this.maxItems) {
-      const response = await this.requestJson(
-        `https://api.bilibili.com/x/v1/medialist/resource/list?type=3&biz_id=${encodeURIComponent(
-          parsed.sourceId,
-        )}&offset_index=${offset}&from=web&first_page=${page === 1 ? 'true' : 'false'}&ps=${
-          this.pageSize
-        }`,
-      );
-      assertBilibiliSuccess(response, '获取合集视频');
-      const data = recordField(response, 'data');
-      const mediaList = arrayField(data, 'mediaList');
-      appendBilibiliItems(mediaList, items, seen, this.maxItems);
-      const hasMore = booleanField(data, 'has_more') ?? booleanField(data, 'hasMore') ?? false;
-      if (!hasMore || mediaList.length === 0) break;
-      offset += mediaList.length;
-      page += 1;
-    }
-    if (page > this.maxPages || items.length >= this.maxItems) truncated = true;
-
-    return {
-      platform: parsed.platform,
-      sourceType: parsed.sourceType,
-      sourceId: parsed.sourceId,
-      canonicalSourceUrl: parsed.canonicalSourceUrl,
-      originalUrl: parsed.originalUrl,
-      title: stringField(infoData, 'title') || `B站合集 ${parsed.sourceId}`,
-      description: stringField(infoData, 'intro'),
-      itemCount: items.length,
-      items,
-      fetchedPages: Math.min(page, this.maxPages),
-      truncated,
-    };
-  }
-
-  private async requestJson(url: string): Promise<unknown> {
+  /** The `data` of one Bilibili answer; `action` names the step in the error when it failed. */
+  private async bilibiliData(path: string, action: string): Promise<JsonRecord> {
+    const url = `https://api.bilibili.com/x/${path}`;
     const response = await this.request({
       url,
-      headers: {
-        Accept: 'application/json',
-        Referer: BILIBILI_REFERER,
-      },
+      headers: { Accept: 'application/json', Referer: 'https://www.bilibili.com/' },
     });
-    return response.json ?? parseJson(response.text, url);
+    const reply = response.json ?? parseJson(response.text, url);
+    if (!isRecord(reply)) throw new Error(`${action}返回格式无效`);
+    const code = numberField(reply, 'code');
+    if (code !== 0) {
+      throw new Error(`${action}失败: ${stringField(reply, 'message') || `code ${String(code)}`}`);
+    }
+    return asRecord(reply.data);
   }
 
   private async request(request: PlaylistRequest): Promise<PlaylistResponse> {
@@ -320,260 +227,203 @@ export class PlaylistProcessor {
     }
     return response;
   }
-
-  static isValidBvid(bvid: string): boolean {
-    return /^BV[a-zA-Z0-9]{10}$/.test(bvid);
-  }
 }
 
-export function canonicalVideoKey(platform: PlaylistPlatform, videoId: string): string {
-  const normalized = normalizeVideoId(platform, videoId);
-  return `${platform}:${normalized}`;
-}
-
-export function canonicalVideoUrl(platform: PlaylistPlatform, videoId: string): string {
-  const normalized = normalizeVideoId(platform, videoId);
-  return platform === 'youtube'
-    ? `https://www.youtube.com/watch?v=${encodeURIComponent(normalized)}`
-    : `https://www.bilibili.com/video/${normalized}`;
-}
-
-export function canonicalizeVideoUrl(url: string): {
+interface VideoIdentity {
   platform: PlaylistPlatform;
   videoId: string;
   canonicalKey: string;
   canonicalUrl: string;
-} {
-  const parsed = new URL(normalizeUrlInput(url));
-  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-  let platform: PlaylistPlatform;
-  let videoId: string | null = null;
+}
+
+function videoIdentity(platform: PlaylistPlatform, rawId: string): VideoIdentity {
+  let videoId = rawId.trim();
+  if (platform === 'youtube') {
+    if (!/^[a-zA-Z0-9_-]{6,}$/.test(videoId)) throw new Error('无效的 YouTube 视频 ID');
+  } else {
+    videoId = videoId.replace(/^bv/, 'BV');
+    if (!BVID.test(videoId)) throw new Error('无效的 B站 BV 号');
+  }
+  return {
+    platform,
+    videoId,
+    canonicalKey: `${platform}:${videoId}`,
+    canonicalUrl:
+      platform === 'youtube'
+        ? `https://www.youtube.com/watch?v=${videoId}`
+        : `https://www.bilibili.com/video/${videoId}`,
+  };
+}
+
+export function canonicalizeVideoUrl(url: string): VideoIdentity {
+  const { parsed, host } = readUrl(url);
+  let platform: PlaylistPlatform = 'youtube';
+  let videoId: string | null | undefined;
   if (host === 'youtu.be') {
-    platform = 'youtube';
-    videoId = parsed.pathname.split('/').filter(Boolean)[0] ?? null;
+    videoId = parsed.pathname.split('/').find(Boolean);
   } else if (host.endsWith('youtube.com')) {
-    platform = 'youtube';
-    videoId =
-      parsed.searchParams.get('v') ??
-      (/^\/shorts\//.test(parsed.pathname) ? parsed.pathname.split('/')[2] : null);
+    videoId = parsed.searchParams.get('v') ?? parsed.pathname.match(/^\/shorts\/([^/]*)/)?.[1];
   } else if (host.endsWith('bilibili.com')) {
     platform = 'bilibili';
-    videoId = parsed.pathname.match(/\/video\/(BV[a-zA-Z0-9]{10})/i)?.[1] ?? null;
+    videoId = parsed.pathname.match(/\/video\/(BV[a-zA-Z0-9]{10})/i)?.[1];
   } else {
     throw new Error('不支持的视频链接');
   }
   if (!videoId) throw new Error('链接中缺少视频 ID');
-  const normalized = normalizeVideoId(platform, videoId);
-  return {
-    platform,
-    videoId: normalized,
-    canonicalKey: canonicalVideoKey(platform, normalized),
-    canonicalUrl: canonicalVideoUrl(platform, normalized),
-  };
+  return videoIdentity(platform, videoId);
 }
 
-export function parsePlaylistUrl(url: string): ParsedPlaylistUrl {
-  const originalUrl = normalizeUrlInput(url);
-  const parsed = new URL(originalUrl);
-  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+/** The list a link points to, and the query parameter Bilibili's API takes its ID in. */
+function parsePlaylistUrl(url: string): { source: PlaylistSource; idParam: string } {
+  const { parsed, host } = readUrl(url);
+  const originalUrl = parsed.toString();
   if (host === 'youtu.be' || host.endsWith('youtube.com')) {
-    const sourceId = parsed.searchParams.get('list')?.trim();
-    if (!sourceId || !/^[a-zA-Z0-9_-]{6,}$/.test(sourceId)) {
+    const sourceId = parsed.searchParams.get('list')?.trim() ?? '';
+    if (!/^[a-zA-Z0-9_-]{6,}$/.test(sourceId)) {
       throw new Error('YouTube 链接中缺少有效的 list 参数');
     }
+    const canonicalSourceUrl = `https://www.youtube.com/playlist?list=${sourceId}`;
     return {
-      platform: 'youtube',
-      sourceType: 'playlist',
-      sourceId,
-      canonicalSourceUrl: `https://www.youtube.com/playlist?list=${encodeURIComponent(sourceId)}`,
-      originalUrl,
+      source: {
+        platform: 'youtube',
+        sourceType: 'playlist',
+        sourceId,
+        canonicalSourceUrl,
+        originalUrl,
+      },
+      idParam: '',
     };
   }
   if (!host.endsWith('bilibili.com')) {
     throw new Error('目前支持 YouTube 播放列表与 B站合集/收藏夹');
   }
 
-  const ownerId = host === 'space.bilibili.com' ? parsed.pathname.split('/')[1] : undefined;
-  const fid = parsed.searchParams.get('fid');
-  if (fid && /^\d+$/.test(fid)) {
-    return {
-      platform: 'bilibili',
-      sourceType: 'favorites',
-      sourceId: fid,
-      canonicalSourceUrl: `https://space.bilibili.com/${
-        ownerId && /^\d+$/.test(ownerId) ? ownerId : '0'
-      }/favlist?fid=${fid}`,
-      originalUrl,
-      ownerId,
-      bilibiliIdParam: 'fid',
-    };
-  }
-
-  const mediaId = parsed.searchParams.get('media_id');
-  if (mediaId && /^\d+$/.test(mediaId)) {
-    const sourceType = /fav/i.test(parsed.pathname) ? 'favorites' : 'collection';
-    return {
-      platform: 'bilibili',
+  const bilibili = (
+    idParam: string,
+    sourceType: PlaylistSourceType,
+    sourceId: string,
+    canonicalSourceUrl: string,
+  ) => ({
+    source: {
+      platform: 'bilibili' as const,
       sourceType,
-      sourceId: mediaId,
-      canonicalSourceUrl:
-        sourceType === 'favorites'
-          ? `https://www.bilibili.com/medialist/detail/ml${mediaId}`
-          : `https://www.bilibili.com/medialist/play/${mediaId}`,
+      sourceId,
+      canonicalSourceUrl,
       originalUrl,
-      ownerId,
-      bilibiliIdParam: 'media_id',
-    };
-  }
+    },
+    idParam,
+  });
+  const isId = (value: string | null | undefined): value is string => /^\d+$/.test(value ?? '');
 
-  const sid =
-    parsed.searchParams.get('sid') ??
-    parsed.pathname.match(/\/medialist\/play\/(\d+)/)?.[1] ??
-    null;
-  if (sid && /^\d+$/.test(sid)) {
-    return {
-      platform: 'bilibili',
-      sourceType: 'collection',
-      sourceId: sid,
-      canonicalSourceUrl: `https://www.bilibili.com/medialist/play/${sid}`,
-      originalUrl,
-      ownerId,
-      bilibiliIdParam: 'sid',
-    };
+  const fid = parsed.searchParams.get('fid');
+  if (isId(fid)) {
+    const owner = host === 'space.bilibili.com' ? parsed.pathname.split('/')[1] : '';
+    const space = `https://space.bilibili.com/${isId(owner) ? owner : '0'}`;
+    return bilibili('fid', 'favorites', fid, `${space}/favlist?fid=${fid}`);
   }
+  const play = 'https://www.bilibili.com/medialist/play/';
+  const mediaId = parsed.searchParams.get('media_id');
+  if (isId(mediaId)) {
+    return /fav/i.test(parsed.pathname)
+      ? bilibili(
+          'media_id',
+          'favorites',
+          mediaId,
+          `https://www.bilibili.com/medialist/detail/ml${mediaId}`,
+        )
+      : bilibili('media_id', 'collection', mediaId, play + mediaId);
+  }
+  const sid =
+    parsed.searchParams.get('sid') ?? parsed.pathname.match(/\/medialist\/play\/(\d+)/)?.[1];
+  if (isId(sid)) return bilibili('sid', 'collection', sid, play + sid);
   throw new Error('无法从 B站链接识别合集或收藏夹 ID');
 }
 
-async function obsidianRequester(request: PlaylistRequest): Promise<PlaylistResponse> {
-  const { requestUrl } = await import('obsidian');
-  const response = await requestUrl({
-    url: request.url,
-    method: request.method,
-    headers: request.headers,
-    body: request.body,
-    contentType: request.contentType,
-    throw: false,
-  });
-  return {
-    status: response.status,
-    text: response.text,
-    json: response.json,
-  };
-}
-
-function parseYouTubeBootstrap(html: string): YouTubeBootstrap {
-  const initialData = extractAssignedJson(html, ['ytInitialData', '"ytInitialData"']);
-  if (!initialData) throw new Error('YouTube 页面没有可识别的公开播放列表数据');
-  const apiKey = captureJsonString(html, 'INNERTUBE_API_KEY');
-  const context = extractJsonAfterKey(html, 'INNERTUBE_CONTEXT');
-  const clientVersion =
-    stringField(recordField(context, 'client'), 'clientVersion') ||
-    captureJsonString(html, 'INNERTUBE_CLIENT_VERSION');
-  return { initialData, apiKey, context, clientVersion: clientVersion || undefined };
-}
-
-function appendYouTubeItems(
-  root: unknown,
-  output: PlaylistItem[],
-  seen: Set<string>,
-  maxItems: number,
-): void {
-  for (const renderer of findAllRecordsAtKey(root, 'playlistVideoRenderer')) {
-    if (output.length >= maxItems) return;
-    const videoId = stringField(renderer, 'videoId');
-    if (!videoId) continue;
-    const key = canonicalVideoKey('youtube', videoId);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const url = canonicalVideoUrl('youtube', videoId);
-    output.push({
-      platform: 'youtube',
-      videoId,
-      canonicalKey: key,
-      canonicalUrl: url,
-      url,
-      title: textFromRenderer(recordField(renderer, 'title')) || `YouTube ${videoId}`,
-      author:
-        textFromRenderer(recordField(renderer, 'shortBylineText')) ||
-        textFromRenderer(recordField(renderer, 'longBylineText')) ||
-        '',
-      duration: textFromRenderer(recordField(renderer, 'lengthText')) || undefined,
-      position: output.length,
-    });
-  }
-}
-
-function appendBilibiliItems(
-  records: unknown[],
-  output: PlaylistItem[],
-  seen: Set<string>,
-  maxItems: number,
-): void {
-  for (const value of records) {
-    if (output.length >= maxItems || !isRecord(value)) break;
-    const bvid = stringField(value, 'bvid');
-    if (!bvid || !PlaylistProcessor.isValidBvid(bvid)) continue;
-    const key = canonicalVideoKey('bilibili', bvid);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const owner = recordField(value, 'owner');
-    const author = recordField(value, 'author');
-    const seconds = numberField(value, 'duration');
-    const url = canonicalVideoUrl('bilibili', bvid);
-    output.push({
-      platform: 'bilibili',
-      videoId: bvid,
-      bvid,
-      canonicalKey: key,
-      canonicalUrl: url,
-      url,
-      title: stringField(value, 'title') || `B站视频 ${bvid}`,
-      author: stringField(owner, 'name') || stringField(author, 'name') || '',
-      duration: typeof seconds === 'number' ? formatDuration(seconds) : undefined,
-      position: output.length,
-    });
-  }
-}
-
-function normalizeVideoId(platform: PlaylistPlatform, videoId: string): string {
-  const value = videoId.trim();
-  if (platform === 'youtube') {
-    if (!/^[a-zA-Z0-9_-]{6,}$/.test(value)) throw new Error('无效的 YouTube 视频 ID');
-    return value;
-  }
-  const normalized = value.startsWith('bv') ? `BV${value.slice(2)}` : value;
-  if (!PlaylistProcessor.isValidBvid(normalized)) throw new Error('无效的 B站 BV 号');
-  return normalized;
-}
-
-function normalizeUrlInput(url: string): string {
+function readUrl(url: string): { parsed: URL; host: string } {
   const value = url.trim();
   if (!value) throw new Error('链接不能为空');
   try {
-    return new URL(value).toString();
+    const parsed = new URL(value);
+    return { parsed, host: parsed.hostname.toLowerCase().replace(/^www\./, '') };
   } catch {
     throw new Error('链接格式无效');
   }
 }
 
-function formatDuration(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  const secs = whole % 60;
-  return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-    : `${minutes}:${String(secs).padStart(2, '0')}`;
+async function obsidianRequester(request: PlaylistRequest): Promise<PlaylistResponse> {
+  const { requestUrl } = await import('obsidian');
+  const response = await requestUrl({ ...request, throw: false });
+  return { status: response.status, text: response.text, json: response.json };
 }
 
-function boundedInteger(
-  value: number | undefined,
-  fallback: number,
-  minimum: number,
-  maximum: number,
-): number {
-  if (!Number.isFinite(value)) return fallback;
-  return Math.max(minimum, Math.min(maximum, Math.floor(value ?? fallback)));
+function parseYouTubeBootstrap(html: string) {
+  const initialData =
+    jsonAfter(html, 'ytInitialData', 'ytInitialData') ??
+    jsonAfter(html, '"ytInitialData"', '"ytInitialData"');
+  if (!initialData) throw new Error('YouTube 页面没有可识别的公开播放列表数据');
+  const setting = (key: string) => html.match(new RegExp(`"${key}"\\s*:\\s*"([^"]+)"`))?.[1];
+  const context = jsonAfter(html, '"INNERTUBE_CONTEXT"', 'INNERTUBE_CONTEXT');
+  return {
+    initialData,
+    apiKey: setting('INNERTUBE_API_KEY'),
+    context,
+    clientVersion:
+      stringField(asRecord(asRecord(context).client), 'clientVersion') ||
+      setting('INNERTUBE_CLIENT_VERSION'),
+  };
+}
+
+/** Adds one video to the list, unless the list already has it. */
+function addItem(
+  items: PlaylistItem[],
+  platform: PlaylistPlatform,
+  rawId: string,
+  details: Pick<PlaylistItem, 'title' | 'author' | 'duration'>,
+): void {
+  const identity = videoIdentity(platform, rawId);
+  if (items.some((item) => item.canonicalKey === identity.canonicalKey)) return;
+  items.push({
+    ...identity,
+    ...(platform === 'bilibili' ? { bvid: identity.videoId } : {}),
+    url: identity.canonicalUrl,
+    ...details,
+    position: items.length,
+  });
+}
+
+function appendYouTubeItems(root: unknown, items: PlaylistItem[], maxItems: number): void {
+  for (const renderer of recordsAtKey(root, 'playlistVideoRenderer')) {
+    if (items.length >= maxItems) return;
+    const videoId = stringField(renderer, 'videoId');
+    if (!videoId) continue;
+    addItem(items, 'youtube', videoId, {
+      title: textFromRenderer(renderer.title) || `YouTube ${videoId}`,
+      author:
+        textFromRenderer(renderer.shortBylineText) || textFromRenderer(renderer.longBylineText),
+      duration: textFromRenderer(renderer.lengthText) || undefined,
+    });
+  }
+}
+
+function appendBilibiliItems(records: unknown[], items: PlaylistItem[], maxItems: number): void {
+  for (const value of records) {
+    if (items.length >= maxItems || !isRecord(value)) return;
+    const bvid = stringField(value, 'bvid');
+    if (!BVID.test(bvid)) continue;
+    const seconds = numberField(value, 'duration');
+    addItem(items, 'bilibili', bvid, {
+      title: stringField(value, 'title') || `B站视频 ${bvid}`,
+      author:
+        stringField(asRecord(value.owner), 'name') || stringField(asRecord(value.author), 'name'),
+      duration: seconds === undefined ? undefined : formatTimestamp(Math.max(0, seconds)),
+    });
+  }
+}
+
+/** The value as a whole number from 1 to `maximum`. */
+function boundedInteger(value: number | undefined, fallback: number, maximum: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.max(1, Math.min(maximum, Math.floor(value)));
 }
 
 function parseJson(text: string, label: string): unknown {
@@ -584,138 +434,70 @@ function parseJson(text: string, label: string): unknown {
   }
 }
 
-function assertBilibiliSuccess(value: unknown, action: string): void {
-  if (!isRecord(value)) throw new Error(`${action}返回格式无效`);
-  const code = numberField(value, 'code');
-  if (code !== 0) {
-    throw new Error(`${action}失败: ${stringField(value, 'message') || `code ${String(code)}`}`);
-  }
+function stringField(record: JsonRecord | undefined, key: string): string {
+  const value = record?.[key];
+  return typeof value === 'string' ? value.trim() : '';
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+function numberField(record: JsonRecord, key: string): number | undefined {
+  const value = record[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function hasOwn(value: Record<string, unknown>, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(value, key);
-}
-
-function recordField(value: unknown, key: string): Record<string, unknown> {
-  if (!isRecord(value)) return {};
-  const result = value[key];
-  return isRecord(result) ? result : {};
-}
-
-function arrayField(value: unknown, key: string): unknown[] {
-  if (!isRecord(value)) return [];
-  const result = value[key];
-  return Array.isArray(result) ? result : [];
-}
-
-function stringField(value: unknown, key: string): string {
-  if (!isRecord(value)) return '';
-  const result = value[key];
-  return typeof result === 'string' ? result.trim() : '';
-}
-
-function numberField(value: unknown, key: string): number | undefined {
-  if (!isRecord(value)) return undefined;
-  const result = value[key];
-  return typeof result === 'number' && Number.isFinite(result) ? result : undefined;
-}
-
-function booleanField(value: unknown, key: string): boolean | undefined {
-  if (!isRecord(value)) return undefined;
-  const result = value[key];
-  return typeof result === 'boolean' ? result : undefined;
+function booleanField(record: JsonRecord, key: string): boolean | undefined {
+  const value = record[key];
+  return typeof value === 'boolean' ? value : undefined;
 }
 
 function textFromRenderer(value: unknown): string {
-  if (!isRecord(value)) return '';
-  const simpleText = stringField(value, 'simpleText');
-  if (simpleText) return simpleText;
-  const runs = arrayField(value, 'runs');
-  return runs
-    .map((run) => (isRecord(run) ? stringField(run, 'text') : ''))
-    .filter(Boolean)
-    .join('')
-    .trim();
+  const renderer = asRecord(value);
+  return (
+    stringField(renderer, 'simpleText') ||
+    asArray(renderer.runs)
+      .map((run) => stringField(asRecord(run), 'text'))
+      .join('')
+  );
 }
 
-function findFirstRecordAtKey(root: unknown, key: string): Record<string, unknown> {
-  return findAllRecordsAtKey(root, key)[0] ?? {};
+/** Calls `visit` for every object in a JSON tree, outer ones first. */
+function eachRecord(
+  value: unknown,
+  visit: (record: JsonRecord, parent?: JsonRecord) => void,
+  parent?: JsonRecord,
+): void {
+  if (Array.isArray(value)) {
+    for (const item of value) eachRecord(item, visit, parent);
+  } else if (isRecord(value)) {
+    visit(value, parent);
+    for (const child of Object.values(value)) eachRecord(child, visit, value);
+  }
 }
 
-function findAllRecordsAtKey(root: unknown, key: string): Record<string, unknown>[] {
-  const results: Record<string, unknown>[] = [];
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    if (!isRecord(value)) return;
-    const candidate = value[key];
+function recordsAtKey(root: unknown, key: string): JsonRecord[] {
+  const results: JsonRecord[] = [];
+  eachRecord(root, (record) => {
+    const candidate = record[key];
     if (isRecord(candidate)) results.push(candidate);
-    for (const child of Object.values(value)) visit(child);
-  };
-  visit(root);
+  });
   return results;
 }
 
-function firstStringAtKey(
-  root: unknown,
-  key: string,
-  parentPredicate?: (parent: Record<string, unknown>) => boolean,
-): string | undefined {
-  let found: string | undefined;
-  const visit = (value: unknown, parent?: Record<string, unknown>): void => {
-    if (found) return;
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item, parent);
-      return;
-    }
-    if (!isRecord(value)) return;
-    const candidate = value[key];
-    if (
-      typeof candidate === 'string' &&
-      (!parentPredicate || (parent ? parentPredicate(parent) : parentPredicate(value)))
-    ) {
-      found = candidate;
-      return;
-    }
-    for (const child of Object.values(value)) visit(child, value);
-  };
-  visit(root);
+/** The token that asks YouTube for the next page, or '' on the last one. */
+function continuationToken(root: unknown): string {
+  let found = '';
+  eachRecord(root, (record, parent) => {
+    if (found || typeof record.token !== 'string') return;
+    if ('continuationCommand' in (parent ?? record)) found = record.token;
+  });
   return found;
 }
 
-function extractAssignedJson(html: string, names: string[]): unknown {
-  for (const name of names) {
-    const index = html.indexOf(name);
-    if (index < 0) continue;
-    const start = html.indexOf('{', index + name.length);
-    if (start < 0) continue;
-    const text = balancedJsonObject(html, start);
-    if (text) return parseJson(text, name);
-  }
-  return undefined;
-}
-
-function extractJsonAfterKey(html: string, key: string): unknown {
-  const marker = `"${key}"`;
+/** The first JSON object after `marker` in a page's source. */
+function jsonAfter(html: string, marker: string, label: string): unknown {
   const index = html.indexOf(marker);
-  if (index < 0) return undefined;
-  const start = html.indexOf('{', index + marker.length);
-  if (start < 0) return undefined;
-  const text = balancedJsonObject(html, start);
-  return text ? parseJson(text, key) : undefined;
-}
-
-function captureJsonString(html: string, key: string): string | undefined {
-  const pattern = new RegExp(
-    `"${key.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}"\\s*:\\s*"([^"]+)"`,
-  );
-  return html.match(pattern)?.[1];
+  const start = index < 0 ? -1 : html.indexOf('{', index + marker.length);
+  const text = start < 0 ? undefined : balancedJsonObject(html, start);
+  return text ? parseJson(text, label) : undefined;
 }
 
 function balancedJsonObject(text: string, start: number): string | undefined {

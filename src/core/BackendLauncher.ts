@@ -7,6 +7,7 @@
  * Running programs, sleeping and probing are passed in, so the sequence can be
  * tested without Docker.
  */
+import { asArray, asRecord } from '../utils/json';
 import { BackendDiagnosis } from './BackendHealth';
 
 export interface CommandResult {
@@ -81,24 +82,14 @@ export function findContainerForPort(inspectOutput: string, port: number): Backe
   for (const line of inspectOutput.split(/\r?\n/)) {
     const [id, running, name, workingDir, image, restart, bindings] = line.split('\t');
     if (!id || !bindings) continue;
-    let parsed: unknown;
+    let ports: unknown;
     try {
-      parsed = JSON.parse(bindings);
+      ports = JSON.parse(bindings);
     } catch {
       continue;
     }
-    if (!parsed || typeof parsed !== 'object') continue;
-    const owns = Object.values(parsed as Record<string, unknown>).some(
-      (hosts) =>
-        Array.isArray(hosts) &&
-        hosts.some(
-          (host) =>
-            !!host &&
-            typeof host === 'object' &&
-            Number((host as { HostPort?: string }).HostPort) === port,
-        ),
-    );
-    if (!owns) continue;
+    const hosts = Object.values(asRecord(ports)).flatMap(asArray);
+    if (!hosts.some((host) => Number(asRecord(host).HostPort) === port)) continue;
     matches.push({
       id,
       running: running === 'true',
@@ -126,53 +117,47 @@ export async function locateContainer(
   return findContainerForPort(inspect.stdout, port);
 }
 
-function lastLine(text: string): string | undefined {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  return lines.length > 0 ? lines[lines.length - 1].slice(0, 200) : undefined;
-}
+/** Whether the Docker engine answers. */
+const askEngine = (run: RunCommand) =>
+  run('docker', ['info', '--format', '{{.ServerVersion}}'], { timeoutMs: 6000 });
+
+const lastLine = (text: string) =>
+  text.trim().split(/\r?\n/).pop()?.trim().slice(0, 200) || undefined;
 
 export async function launchBackend(deps: LaunchDeps): Promise<LaunchResult> {
   const { run, probe, sleep, now } = deps;
   const interval = deps.intervalMs ?? 2000;
   const deadline = now() + (deps.timeoutMs ?? 90_000);
-  const engineUp = async () =>
-    (await run('docker', ['info', '--format', '{{.ServerVersion}}'], { timeoutMs: 6000 })).code ===
-    0;
 
   // 1. Docker engine
   deps.onStep?.('engine');
-  const first = await run('docker', ['info', '--format', '{{.ServerVersion}}'], {
-    timeoutMs: 6000,
-  });
+  const first = await askEngine(run);
   if (first.notFound) return { ok: false, stage: 'no-docker' };
   if (first.code !== 0) {
     await deps.openEngine();
-    let up = false;
-    while (now() < deadline) {
-      await sleep(interval);
-      if (await engineUp()) {
-        up = true;
-        break;
+    do {
+      if (now() >= deadline) {
+        return { ok: false, stage: 'engine', detail: lastLine(first.stderr) };
       }
-    }
-    if (!up) return { ok: false, stage: 'engine', detail: lastLine(first.stderr) };
+      await sleep(interval);
+    } while ((await askEngine(run)).code !== 0);
   }
 
   // 2. Container
   deps.onStep?.('container');
-  let container = await locateContainer(run, deps.port);
-  let backendDir = container?.workingDir ?? deps.backendDir;
+  const container = await locateContainer(run, deps.port);
+  const backendDir = container?.workingDir ?? deps.backendDir;
+  const failed = (detail?: string): LaunchResult => ({
+    ok: false,
+    stage: 'container',
+    detail,
+    backendDir,
+  });
   if (container && !container.running) {
     const started = await run('docker', ['start', container.id], { timeoutMs: 30_000 });
-    if (started.code !== 0) {
-      return { ok: false, stage: 'container', detail: lastLine(started.stderr), backendDir };
-    }
+    if (started.code !== 0) return failed(lastLine(started.stderr));
   } else if (!container) {
     if (!deps.backendDir) return { ok: false, stage: 'no-folder' };
-    backendDir = deps.backendDir;
     // --pull never and --no-build: start what is installed, never fetch or build.
     const up = await run(
       'docker',
@@ -187,14 +172,12 @@ export async function launchBackend(deps: LaunchDeps): Promise<LaunchResult> {
       ],
       { cwd: deps.backendDir, timeoutMs: 60_000 },
     );
-    if (up.code !== 0) {
-      return { ok: false, stage: 'container', detail: lastLine(up.stderr), backendDir };
-    }
+    if (up.code !== 0) return failed(lastLine(up.stderr));
   }
 
   // 3. Webhook answers
   deps.onStep?.('answer');
-  let last: BackendDiagnosis | undefined;
+  let last: BackendDiagnosis;
   for (;;) {
     last = await probe();
     if (last.ok) return { ok: true, backendDir };
@@ -202,19 +185,9 @@ export async function launchBackend(deps: LaunchDeps): Promise<LaunchResult> {
     await sleep(interval);
   }
 
-  container = await locateContainer(run, deps.port);
-  if (!container || !container.running) {
-    return { ok: false, stage: 'container', backendDir };
-  }
-  const workflowFault =
-    last.fault === 'workflow-inactive' ||
-    last.fault === 'empty-response' ||
-    last.fault === 'workflow-error' ||
-    last.fault === 'auth';
-  return {
-    ok: false,
-    stage: workflowFault ? 'workflow' : 'container',
-    detail: last.fault,
-    backendDir,
-  };
+  if (!(await locateContainer(run, deps.port))?.running) return failed();
+  const workflowFaults = ['workflow-inactive', 'empty-response', 'workflow-error', 'auth'];
+  return workflowFaults.includes(last.fault ?? '')
+    ? { ok: false, stage: 'workflow', detail: last.fault, backendDir }
+    : failed(last.fault);
 }

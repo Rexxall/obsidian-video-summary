@@ -3,7 +3,7 @@ import { type App, Notice, TFile } from 'obsidian';
 import { ownBuffer } from '../utils/bytes';
 import { tr } from '../utils/i18n';
 import { notify } from '../utils/notify';
-import { desktopRequire, runProgram } from '../utils/desktop';
+import { desktopRequire, runProgram, words } from '../utils/desktop';
 import { locateContainer } from './BackendLauncher';
 import { endpointPort, isLocalEndpoint } from './BackendHealth';
 import { frameFile } from './FrameFile';
@@ -45,13 +45,6 @@ export {
 
 /** Platforms the backend's yt-dlp can download a picture stream from. */
 const DOWNLOADABLE = new Set(['youtube', 'bilibili', 'douyin', 'tiktok', 'x']);
-const COOKIE_FILES: Record<string, string> = {
-  youtube: '/home/node/cookies/youtube_cookies.txt',
-  bilibili: '/home/node/cookies/bilibili_cookies.txt',
-  douyin: '/home/node/cookies/douyin_cookies.txt',
-  tiktok: '/home/node/cookies/tiktok_cookies.txt',
-  x: '/home/node/cookies/x_cookies.txt',
-};
 const UPLOADS = '/home/node/uploads';
 
 interface NodeFs {
@@ -62,6 +55,8 @@ interface NodeFs {
 }
 
 class VisualError extends Error {}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The full path of agy or Codex on this computer, or null; no process is started. */
 function findReader(reader: ScreenReader): string | null {
@@ -86,6 +81,8 @@ function findReader(reader: ScreenReader): string | null {
   return null;
 }
 
+const PROGRAMS: Record<ScreenReader, string> = { agy: 'agy', codex: 'Codex' };
+
 const notInstalled = (reader: ScreenReader) =>
   reader === 'codex'
     ? tr('没装 Codex', 'Codex is not installed')
@@ -97,7 +94,23 @@ const unreadable = (who: string, reply: string) =>
     `${who}'s reply could not be read: ${reply.trim().slice(0, 160)}`,
   );
 
-export interface VisualReaderDeps {
+/**
+ * The running backend container on this computer and the folder on this disk behind its uploads;
+ * what is missing is left empty.
+ */
+async function findBackend(endpoint: string): Promise<{ id?: string; uploads?: string }> {
+  const container = await locateContainer(runProgram, endpointPort(endpoint));
+  if (!container?.running) return {};
+  const mounts = await runProgram('docker', [
+    'inspect',
+    '--format',
+    `{{range .Mounts}}{{if eq .Destination "${UPLOADS}"}}{{.Source}}{{end}}{{end}}`,
+    container.id,
+  ]);
+  return { id: container.id, uploads: mounts.code === 0 ? mounts.stdout.trim() : '' };
+}
+
+interface VisualReaderDeps {
   app: App;
   endpoint: () => string;
   engine: () => VisualEngine;
@@ -135,16 +148,10 @@ export class VisualReader {
       if (!readers.some(findReader)) return notInstalled(readers[0]);
       if (!isLocalEndpoint(this.deps.endpoint()))
         return tr('后端不在这台电脑上', 'the backend is not on this computer');
-      const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
-      if (!container?.running)
+      const backend = await findBackend(this.deps.endpoint());
+      if (!backend.id)
         return tr('这台电脑上没有在运行的后端', 'no backend is running on this computer');
-      const mounts = await runProgram('docker', [
-        'inspect',
-        '--format',
-        `{{range .Mounts}}{{if eq .Destination "${UPLOADS}"}}{{.Source}}{{end}}{{end}}`,
-        container.id,
-      ]);
-      if (mounts.code !== 0 || !mounts.stdout.trim())
+      if (!backend.uploads)
         return tr('后端没有挂载 uploads 文件夹', 'the backend has no uploads folder mounted');
       return null;
     })().catch(() => tr('检查没成功', 'the check failed'));
@@ -166,41 +173,38 @@ export class VisualReader {
   }
 
   private async read(file: TFile, sourceUrl: string): Promise<void> {
-    const notice = new Notice(
-      tr(`正在读画面：${file.basename}`, `Reading the screen: ${file.basename}`),
-      0,
-    );
+    const name = file.basename;
+    const notice = new Notice(tr(`正在读画面：${name}`, `Reading the screen: ${name}`), 0);
     try {
       const moments = await this.collect(file, sourceUrl, (step) =>
         notice.setMessage(
-          tr(
-            `读画面（${step}）：${file.basename}`,
-            `Reading the screen (${step}): ${file.basename}`,
-          ),
+          tr(`读画面（${step}）：${name}`, `Reading the screen (${step}): ${name}`),
         ),
       );
       const count = moments.length ? await this.place(file, moments, sourceUrl, true) : 0;
       notice.hide();
-      new Notice(
-        count
-          ? tr(
-              `画面已放进「${file.basename}」对应的段落，共 ${count} 处。`,
-              `Placed ${count} screens in "${file.basename}", next to the parts they belong to.`,
-            )
-          : moments.length
-            ? tr(
-                `「${file.basename}」的正文已经包含这些画面，笔记没改。`,
-                `"${file.basename}" already shows these screens; the note is unchanged.`,
-              )
-            : tr(
-                `「${file.basename}」的画面上没有讲话之外的内容，笔记没改。`,
-                `Nothing on screen in "${file.basename}" adds to the speech; the note is unchanged.`,
-              ),
-        8000,
-      );
+      if (count) {
+        notify(
+          `画面已放进「${name}」对应的段落，共 ${count} 处。`,
+          `Placed ${count} screens in "${name}", next to the parts they belong to.`,
+          8000,
+        );
+      } else if (moments.length) {
+        notify(
+          `「${name}」的正文已经包含这些画面，笔记没改。`,
+          `"${name}" already shows these screens; the note is unchanged.`,
+          8000,
+        );
+      } else {
+        notify(
+          `「${name}」的画面上没有讲话之外的内容，笔记没改。`,
+          `Nothing on screen in "${name}" adds to the speech; the note is unchanged.`,
+          8000,
+        );
+      }
     } catch (error) {
       notice.hide();
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorText(error);
       notify(`读画面没成功：${message}`, `Could not read the screen: ${message}`, 12000);
       console.warn('[Video Summary] visual reader', error);
     }
@@ -232,18 +236,17 @@ export class VisualReader {
   ): Promise<number> {
     let previous: string[] = [];
     let placed = 0;
-    let rewritten = '';
-    await this.deps.app.vault.process(file, (note) => {
+    const rewritten = await this.deps.app.vault.process(file, (note) => {
       const stripped = stripScreenBlocks(note, rereading);
       previous = stripped.images;
       const result = placeScreenBlocks(stripped.note, moments, sourceUrl, moments[0]?.reader ?? '');
       placed = result.placed;
-      rewritten = result.note;
       return result.note;
     });
     const kept = new Set(moments.map((moment) => moment.image?.split('/').pop()));
-    for (const link of previous.filter((item) => !kept.has(item.split('/').pop()))) {
+    for (const link of previous) {
       const name = link.split('/').pop() || '';
+      if (kept.has(name)) continue;
       // collect() writes mss, mmss or hmmss before the note may be renamed or moved.
       if (!/^.+-画面-(?:\d|[1-5]\d|[1-9]\d*[0-5]\d)[0-5]\d\.jpg$/.test(name)) continue;
       // Only the exact file this note embedded, and only when nothing still shows it: a re-run
@@ -303,8 +306,8 @@ export class VisualReader {
     const path = desktopRequire('path') as { join(...parts: string[]): string } | undefined;
     if (!fs || !path) throw new VisualError(tr('只能在电脑上用。', 'Desktop only.'));
 
-    const container = await locateContainer(runProgram, endpointPort(this.deps.endpoint()));
-    if (!container?.running) {
+    const { id: container, uploads } = await findBackend(this.deps.endpoint());
+    if (!container) {
       throw new VisualError(
         tr(
           '读画面要用这台电脑上的后端，没找到在运行的后端。',
@@ -312,14 +315,7 @@ export class VisualReader {
         ),
       );
     }
-    const mounts = await runProgram('docker', [
-      'inspect',
-      '--format',
-      `{{range .Mounts}}{{if eq .Destination "${UPLOADS}"}}{{.Source}}{{end}}{{end}}`,
-      container.id,
-    ]);
-    const uploads = mounts.stdout.trim();
-    if (mounts.code !== 0 || !uploads) {
+    if (!uploads) {
       throw new VisualError(
         tr('后端没有挂载 uploads 文件夹。', 'The backend has no uploads folder mounted.'),
       );
@@ -330,7 +326,7 @@ export class VisualReader {
     const inside = `${UPLOADS}/vs-visual/${id}`;
     fs.mkdirSync(hostDir, { recursive: true });
     const exec = (args: string[], timeoutMs: number) =>
-      runProgram('docker', ['exec', container.id, ...args], { timeoutMs });
+      runProgram('docker', ['exec', container, ...args], { timeoutMs });
     /** One request to agy or Codex, run inside a folder that holds only what it should see. */
     const ask = async (
       reader: ScreenReader,
@@ -339,39 +335,37 @@ export class VisualReader {
       images: string[] = [],
     ) => {
       const program = findReader(reader);
-      const result = program
-        ? await (reader === 'codex'
-            ? runProgram(program, codexArgs(images), {
-                cwd,
-                timeoutMs: 31 * 60_000,
-                input: prompt,
-              })
-            : runProgram(
-                program,
-                [
-                  '-p',
-                  prompt,
-                  '--model',
-                  this.deps.model(),
-                  '--sandbox',
-                  '--print-timeout',
-                  '1200s',
-                ],
-                { cwd, timeoutMs: 21 * 60_000 },
-              ))
-        : null;
-      if (!result || result.notFound) throw new VisualError(notInstalled(reader));
-      if (result.code !== 0)
-        throw new VisualError(
-          `${reader === 'codex' ? 'Codex' : 'agy'}: ${(result.stderr || result.stdout).trim().slice(-300)}`,
-        );
+      if (!program) throw new VisualError(notInstalled(reader));
+      const result =
+        reader === 'codex'
+          ? await runProgram(program, codexArgs(images), {
+              cwd,
+              timeoutMs: 31 * 60_000,
+              input: prompt,
+            })
+          : await runProgram(
+              program,
+              [
+                '-p',
+                prompt,
+                '--model',
+                this.deps.model(),
+                ...words('--sandbox --print-timeout 1200s'),
+              ],
+              { cwd, timeoutMs: 21 * 60_000 },
+            );
+      if (result.notFound) throw new VisualError(notInstalled(reader));
+      if (result.code !== 0) {
+        const detail = (result.stderr || result.stdout).trim().slice(-300);
+        throw new VisualError(`${PROGRAMS[reader]}: ${detail}`);
+      }
       return result.stdout;
     };
 
     try {
       step(tr('下载 720p', 'downloading 720p'));
-      const cookie = COOKIE_FILES[platform];
-      const hasCookie = cookie && (await exec(['test', '-s', cookie], 10_000)).code === 0;
+      const cookies = `/home/node/cookies/${platform}_cookies.txt`;
+      const hasCookies = (await exec(['test', '-s', cookies], 10_000)).code === 0;
       const download = await exec(
         [
           'yt-dlp',
@@ -379,7 +373,7 @@ export class VisualReader {
             platform,
             url: sourceUrl,
             output: `${inside}/video.mp4`,
-            cookies: hasCookie ? cookie : undefined,
+            cookies: hasCookies ? cookies : undefined,
           }),
         ],
         30 * 60_000,
@@ -397,13 +391,7 @@ export class VisualReader {
       step(tr('压一份小的', 'making a small copy'));
       const probe = await exec(
         [
-          'ffprobe',
-          '-v',
-          'error',
-          '-show_entries',
-          'format=duration',
-          '-of',
-          'csv=p=0',
+          ...words('ffprobe -v error -show_entries format=duration -of csv=p=0'),
           `${inside}/${video}`,
         ],
         60_000,
@@ -427,7 +415,7 @@ export class VisualReader {
         fs.mkdirSync(dir, { recursive: true });
         await exec(['cp', `${inside}/${shrunk ? copy : video}`, `${dirInside}/${copy}`], 120_000);
 
-        const who = reader === 'codex' ? 'Codex' : 'agy';
+        const who = PROGRAMS[reader];
         step(tr(`${who} 看视频`, `${who} is watching`));
         const reply = await ask(
           reader,
@@ -436,7 +424,7 @@ export class VisualReader {
         );
         const moments = parseMoments(reply, seconds || undefined);
         if (!moments) throw new VisualError(unreadable(who, reply));
-        if (!moments.length) return null;
+        if (!moments.length) return [];
 
         step(tr('截图', 'taking frames'));
         // Several frames per moment: the times picked while watching can be a few seconds off.
@@ -449,20 +437,9 @@ export class VisualReader {
             const name = candidateName(index, k);
             const shot = await exec(
               [
-                'ffmpeg',
-                '-loglevel',
-                'error',
-                '-y',
-                '-ss',
-                String(at),
-                '-i',
+                ...words(`ffmpeg -loglevel error -y -ss ${at} -i`),
                 `${inside}/${video}`,
-                '-frames:v',
-                '1',
-                '-vf',
-                "scale='min(1280,iw)':-2",
-                '-q:v',
-                '3',
+                ...words("-frames:v 1 -vf scale='min(1280,iw)':-2 -q:v 3"),
                 `${dirInside}/${name}`,
               ],
               60_000,
@@ -475,18 +452,16 @@ export class VisualReader {
         // The images are read next; the video in the same folder would only distract.
         fs.rmSync(path.join(dir, copy), { recursive: false, force: true });
         const names = candidates.flat().map((shot) => shot.name);
-        if (!names.length) {
-          throw new VisualError(tr('截图没截下来。', 'No frames could be taken.'));
-        }
+        if (!names.length) throw new VisualError(tr('截图没截下来。', 'No frames could be taken.'));
 
         step(tr(`${who} 挑图并逐字读`, `${who} is reading the frames`));
         const framesReply = await ask(
           reader,
           dir,
           framesPrompt(
-            moments.map((moment, index) => ({
-              title: moment.title,
-              what: moment.what,
+            moments.map(({ title, what }, index) => ({
+              title,
+              what,
               files: candidates[index].map((shot) => shot.name),
             })),
             this.deps.language(),
@@ -495,55 +470,44 @@ export class VisualReader {
           names,
         );
         if (!firstJsonObject(framesReply)) throw new VisualError(unreadable(who, framesReply));
-        return { reader, dir, moments, candidates, choices: parseFrameChoices(framesReply) };
+        const choices = parseFrameChoices(framesReply);
+        return moments.map((moment, index) => {
+          const choice = choices.get(index + 1);
+          const shot = candidates[index].find((item) => item.name === choice?.file);
+          return { moment, choice, shot, dir, reader };
+        });
       };
 
-      const readers = readersFor(this.deps.engine());
       const failures: string[] = [];
       let found: Awaited<ReturnType<typeof readWith>> | undefined;
-      for (const reader of readers) {
+      for (const reader of readersFor(this.deps.engine())) {
         try {
           found = await readWith(reader);
           break;
         } catch (error) {
-          failures.push(error instanceof Error ? error.message : String(error));
+          failures.push(errorText(error));
           console.warn(`[Video Summary] ${reader} could not read the screen`, error);
         }
       }
-      if (found === undefined) throw new VisualError(failures.join(' / '));
-      if (!found) return [];
-      const { moments, candidates, choices, dir } = found;
-      const reader = readerName(found.reader, this.deps.model());
+      if (!found) throw new VisualError(failures.join(' / '));
 
+      const { vault, fileManager } = this.deps.app;
       const stem = frameStem(file.basename);
-      const noteText = await this.deps.app.vault.read(file);
+      const noteText = await vault.read(file);
       const read: ReadMoment[] = [];
-      for (const [index, moment] of moments.entries()) {
-        const choice = choices.get(index + 1);
-        const shot = choice && candidates[index].find((item) => item.name === choice.file);
+      for (const { moment, choice, shot, dir, reader } of found) {
         // No frame shows what the watching pass described: leave the moment out rather than
         // keep a sentence nothing on screen backs up.
         if (!choice || !shot) continue;
         const clock = formatTimestamp(shot.seconds).replace(/:/g, '');
         const data = ownBuffer(fs.readFileSync(path.join(dir, shot.name)));
         // A second run over the same note replaces its frames instead of piling up copies.
-        const { name: imageName, existing } = frameFile(
-          this.deps.app,
-          stem,
-          clock,
-          file.path,
-          noteText,
-        );
-        let image: string;
-        if (existing) {
-          await this.deps.app.vault.modifyBinary(existing, data);
-          image = existing.path;
-        } else {
-          image = await this.deps.app.fileManager.getAvailablePathForAttachment(
-            imageName,
-            file.path,
-          );
-          await this.deps.app.vault.createBinary(image, data);
+        const { name, existing } = frameFile(this.deps.app, stem, clock, file.path, noteText);
+        let image = existing?.path;
+        if (existing) await vault.modifyBinary(existing, data);
+        if (image === undefined) {
+          image = await fileManager.getAvailablePathForAttachment(name, file.path);
+          await vault.createBinary(image, data);
         }
         read.push({
           ...moment,
@@ -552,7 +516,7 @@ export class VisualReader {
           what: choice.what || moment.what,
           image,
           text: choice.text,
-          reader,
+          reader: readerName(reader, this.deps.model()),
         });
       }
       return read;

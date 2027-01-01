@@ -23,11 +23,17 @@ import { detectPlatform } from './Platform';
 import { type Chat, type LiteSegment, generateNote, readableTranscript } from './LiteTier';
 import { normalizeRichProcessingResult, parseTranscriptSegments } from './KnowledgeModel';
 import { tr } from '../utils/i18n';
+import { asArray, isRecord, type JsonRecord } from '../utils/json';
 import { answerQuestion, cleanQuestion, renderQuestionBlock } from './LiteQuestion';
 
 export type LiteDecision =
   | { lite: true }
   | { lite: false; why: 'off' | 'no-key' | 'no-transcript' | 'mode' | 'local' | 'reprocess' };
+
+const isLocal = (input: VideoInput): boolean =>
+  Boolean(input.localFile || input.localFiles?.length);
+const isReprocess = (input: VideoInput): boolean =>
+  Boolean(input.skipSourceFetch || input.persistedSegments?.length);
 
 /**
  * Whether the light tier takes this job: it carries a transcript (from the extension
@@ -42,10 +48,8 @@ export function liteDecision(
 ): LiteDecision {
   if (!enabled) return { lite: false, why: 'off' };
   if (mode === 'info-only') return { lite: false, why: 'mode' };
-  if (input.localFile || input.localFiles?.length) return { lite: false, why: 'local' };
-  if (input.skipSourceFetch || input.persistedSegments?.length) {
-    return { lite: false, why: 'reprocess' };
-  }
+  if (isLocal(input)) return { lite: false, why: 'local' };
+  if (isReprocess(input)) return { lite: false, why: 'reprocess' };
   if (!input.transcript?.trim()) return { lite: false, why: 'no-transcript' };
   if (mode === 'summary' && !hasModel) return { lite: false, why: 'no-key' };
   return { lite: true };
@@ -61,8 +65,7 @@ export function linkWantsPageCapture(
   mode: ProcessingMode = 'summary',
 ): boolean {
   if (!liteReady || mode === 'info-only') return false;
-  if (input.transcript?.trim() || input.localFile || input.localFiles?.length) return false;
-  if (input.skipSourceFetch || input.persistedSegments?.length) return false;
+  if (input.transcript?.trim() || isLocal(input) || isReprocess(input)) return false;
   if (youTubeVideoId(input.url)) return true;
   // A Bilibili video page: the extension reads its subtitles there too.
   return /^https?:\/\/(www\.|m\.)?bilibili\.com\/video\/(BV|av)/i.test(input.url || '');
@@ -139,27 +142,22 @@ export const SELF_TEST_PROMPT_SUFFIX = '+quiz-1';
  * never had are dropped; a question left with none is dropped; at most LITE_QUESTIONS stay.
  */
 export function keepGroundedQuestions(learning: unknown, segments: LiteSegment[]): unknown {
-  if (!learning || typeof learning !== 'object' || Array.isArray(learning)) return learning;
-  const raw = (learning as Record<string, unknown>).questions;
-  if (!Array.isArray(raw)) return learning;
+  if (!isRecord(learning) || !Array.isArray(learning.questions)) return learning;
   const timed = segments.some((segment) => segment.start !== null);
   const usable = new Set(
     segments.filter((segment) => !timed || segment.start !== null).map((segment) => segment.id),
   );
-  const questions = raw
-    .map((question: unknown) => {
-      if (!question || typeof question !== 'object') return null;
-      const record = question as Record<string, unknown>;
-      const ids = Array.isArray(record.evidence_segment_ids)
-        ? record.evidence_segment_ids.filter(
-            (id): id is string => typeof id === 'string' && usable.has(id),
-          )
-        : [];
-      return ids.length ? { ...record, evidence_segment_ids: ids } : null;
-    })
-    .filter(Boolean)
+  const questions = learning.questions
+    .filter(isRecord)
+    .map((question) => ({
+      ...question,
+      evidence_segment_ids: asArray(question.evidence_segment_ids).filter((id) =>
+        usable.has(id as string),
+      ),
+    }))
+    .filter((question) => question.evidence_segment_ids.length > 0)
     .slice(0, LITE_QUESTIONS);
-  return { ...(learning as Record<string, unknown>), questions };
+  return { ...learning, questions };
 }
 
 /** Runs one job in the light tier. */
@@ -180,13 +178,8 @@ export async function runLiteJob(
   if (meta.cover) base.video_cover = meta.cover;
   if (sourceUrl) base.video_platform = detectPlatform(sourceUrl);
   report({ stageLabel: tr('读取文稿', 'Reading the transcript', '文字起こしを読み込み中') });
-  const segments: LiteSegment[] = parseTranscriptSegments(input.transcript || '', sourceUrl).map(
-    (segment) => ({
-      id: segment.id,
-      start: segment.start,
-      end: segment.end ?? null,
-      text: segment.text,
-    }),
+  const segments = parseTranscriptSegments(input.transcript || '', sourceUrl).map(
+    ({ id, start, end, text }): LiteSegment => ({ id, start, end: end ?? null, text }),
   );
   const timing = segments.some((segment) => segment.start !== null) ? 'exact' : 'none';
   const selfTest = input.generateLearning === true && deps.selfTestQuestions === true;
@@ -194,7 +187,7 @@ export async function runLiteJob(
     throw new Error(tr('文稿是空的', 'The transcript is empty', '文字起こしが空です'));
   base.video_transcript = readableTranscript(input.transcript || '', segments);
 
-  const payload: Record<string, unknown> = {
+  const payload: JsonRecord = {
     video_segments: segments.map((segment) => ({
       ...segment,
       source: 'speech',
@@ -286,13 +279,14 @@ function stageText(stage: string): string {
       `長い動画のため、${part[2]} 区間中 ${part[1]} 区間目を要約中`,
     );
   }
-  const other: Record<string, [string, string]> = {
-    正在读文稿: ['Reading the transcript', '文字起こしを読み込み中'],
-    正在写笔记: ['Writing the note', 'ノートを作成中'],
-    '回复格式不对，重写一次': [
+  const other: Record<string, string> = {
+    正在读文稿: tr(stage, 'Reading the transcript', '文字起こしを読み込み中'),
+    正在写笔记: tr(stage, 'Writing the note', 'ノートを作成中'),
+    '回复格式不对，重写一次': tr(
+      stage,
       'Reply was malformed, writing it again',
       '応答の形式が不正なため、書き直し中',
-    ],
+    ),
   };
-  return other[stage] ? tr(stage, other[stage][0], other[stage][1]) : stage;
+  return other[stage] ?? stage;
 }

@@ -1,4 +1,5 @@
 import { tr } from '../utils/i18n';
+import { asArray, asRecord, isRecord } from '../utils/json';
 import { findManagedBlocks } from '../utils/managedBlock';
 import { buildTimestampUrl, formatTimestamp } from './KnowledgeModel';
 import type { ScreenReader } from './VisualEngine';
@@ -14,13 +15,13 @@ import type { ScreenReader } from './VisualEngine';
 
 export type VisualReaderMode = 'off' | 'lessons' | 'always';
 export const DEFAULT_VISUAL_MODEL = 'gemini-4-neon-medium';
-export const MAX_MOMENTS = 12;
+const MAX_MOMENTS = 12;
 
 const START = '<!-- video-summary-visual:start -->';
 const END = '<!-- video-summary-visual:end -->';
-const TRANSCRIPT_START = '<!-- video-summary-transcript:start -->';
+export const TRANSCRIPT_START = '<!-- video-summary-transcript:start -->';
 
-export interface VisualMoment {
+interface VisualMoment {
   seconds: number;
   title: string;
   what: string;
@@ -52,7 +53,7 @@ export function wantsVisualBefore(
   mode: VisualReaderMode,
   requestedType: string | undefined,
 ): boolean {
-  return mode === 'always' || (mode === 'lessons' && wantsVisual(mode, requestedType));
+  return wantsVisual(mode, requestedType);
 }
 
 /**
@@ -126,25 +127,23 @@ export function momentsPrompt(
   ].join('\n');
 }
 
+const textOf = (value: unknown) => String(value ?? '').trim();
+
 /** null when the reply has no moments list at all, which is not the same as an empty one. */
 export function parseMoments(reply: string, duration?: number): VisualMoment[] | null {
-  const parsed = firstJsonObject(reply) as { moments?: unknown; error?: unknown } | null;
-  if (!Array.isArray(parsed?.moments)) return null;
+  const { moments: list, error } = asRecord(firstJsonObject(reply));
   // "Nothing found, because I could not watch it" is a failure, not an empty screen.
-  if (!parsed.moments.length && parsed.error) return null;
-  const list: unknown[] = parsed.moments;
+  if (!Array.isArray(list) || (!list.length && error)) return null;
   const moments: VisualMoment[] = [];
-  for (const raw of list) {
-    if (!raw || typeof raw !== 'object') continue;
-    const item = raw as Record<string, unknown>;
+  for (const item of list.filter(isRecord)) {
     const seconds = parseClock(item.t ?? item.time ?? item.seconds);
     if (seconds === null || (duration && seconds > duration)) continue;
     // A frame within two seconds of one already kept shows the same screen.
     if (moments.some((moment) => Math.abs(moment.seconds - seconds) < 2)) continue;
     moments.push({
       seconds,
-      title: String(item.title ?? '').trim(),
-      what: String(item.what ?? '').trim(),
+      title: textOf(item.title),
+      what: textOf(item.what),
       exact: item.exact !== false,
     });
   }
@@ -186,7 +185,7 @@ export function framesPrompt(
   ].join('\n');
 }
 
-export interface FrameChoice {
+interface FrameChoice {
   file: string;
   title: string;
   what: string;
@@ -195,28 +194,29 @@ export interface FrameChoice {
 
 /** The picked frame per moment number (1-based); moments with no match are left out. */
 export function parseFrameChoices(reply: string): Map<number, FrameChoice> {
-  const parsed = firstJsonObject(reply) as { moments?: unknown } | null;
   const choices = new Map<number, FrameChoice>();
-  for (const raw of Array.isArray(parsed?.moments) ? parsed.moments : []) {
-    if (!raw || typeof raw !== 'object') continue;
-    const item = raw as Record<string, unknown>;
+  for (const item of asArray(asRecord(firstJsonObject(reply)).moments).filter(isRecord)) {
     const n = Number(item.n);
     const file = typeof item.file === 'string' ? item.file.trim() : '';
     if (!Number.isInteger(n) || n < 1 || !/^m\d{2}_[a-h]\.jpg$/.test(file)) continue;
-    choices.set(n, {
-      file,
-      title: String(item.title ?? '').trim(),
-      what: String(item.what ?? '').trim(),
-      text: String(item.text ?? '').trim(),
-    });
+    const { title, what, text } = item;
+    choices.set(n, { file, title: textOf(title), what: textOf(what), text: textOf(text) });
   }
   return choices;
 }
 
-/** A fence longer than any run of backticks inside the text. */
-function fence(text: string): string {
+/** Screen text as a code block, fenced longer than any run of backticks inside it. */
+export function screenText(text: string): string {
   const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  return '`'.repeat(longest + 1);
+  const marks = '`'.repeat(longest + 1);
+  return `${marks}text\n${text}\n${marks}`;
+}
+
+/** A moment's time, linked to that second of the video where the site allows it. */
+export function timeStamp(seconds: number, sourceUrl: string | undefined): string {
+  const clock = formatTimestamp(seconds);
+  const link = sourceUrl ? buildTimestampUrl(sourceUrl, seconds) : undefined;
+  return link ? `[${clock}](${link})` : clock;
 }
 
 export function renderVisualSection(
@@ -234,35 +234,33 @@ export function renderVisualSection(
     ),
   ];
   for (const moment of moments) {
-    const clock = formatTimestamp(moment.seconds);
-    const link = sourceUrl ? buildTimestampUrl(sourceUrl, moment.seconds) : undefined;
-    const stamp = link ? `[${clock}](${link})` : clock;
+    const stamp = timeStamp(moment.seconds, sourceUrl);
     lines.push('', `### ${stamp} ${moment.title}`.trimEnd());
     if (moment.image) lines.push('', `![[${moment.image.split('/').pop()}]]`);
     if (moment.what) lines.push('', moment.what);
-    if (moment.text) {
-      const marks = fence(moment.text);
-      lines.push('', `${marks}text`, moment.text, marks);
-    }
+    if (moment.text) lines.push('', screenText(moment.text));
   }
   lines.push('', END);
   return lines.join('\n');
 }
 
+/** Takes the section an earlier run wrote out of the note, wherever it sits. */
+export function cutVisualSection(note: string): { rest: string; section: string } {
+  const [earlier] = findManagedBlocks(note, START, END);
+  if (!earlier) return { rest: note, section: '' };
+  const before = note.slice(0, earlier.from).replace(/\s*$/, '');
+  const after = note.slice(earlier.to).replace(/^\s*/, '');
+  return { rest: `${before}\n\n${after}`, section: note.slice(earlier.from, earlier.to) };
+}
+
 /** Puts the section at the end of the note, replacing the one an earlier run wrote. */
 export function upsertVisualSection(note: string, section: string): string {
-  const [earlier] = findManagedBlocks(note, START, END);
-  // Drop an earlier run's section first, wherever it sits, then place the new one.
-  const rest = earlier
-    ? `${note.slice(0, earlier.from).replace(/\s*$/, '')}\n\n${note.slice(earlier.to).replace(/^\s*/, '')}`
-    : note;
+  const { rest } = cutVisualSection(note);
   // Before the folded transcript, which ends a video note, so the frames sit next to the summary.
   const transcript = rest.indexOf(TRANSCRIPT_START);
-  if (transcript >= 0) {
-    const before = rest.slice(0, transcript).replace(/\s*$/, '');
-    return `${before}\n\n${section}\n\n${rest.slice(transcript)}`;
-  }
-  return `${rest.replace(/\s*$/, '')}\n\n${section}\n`;
+  const [before, after] =
+    transcript >= 0 ? [rest.slice(0, transcript), `\n${rest.slice(transcript)}`] : [rest, ''];
+  return `${before.replace(/\s*$/, '')}\n\n${section}\n${after}`;
 }
 
 /** File-name-safe stem for the saved frames. */

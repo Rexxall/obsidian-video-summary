@@ -10,15 +10,19 @@
  * Pure apart from the chat call, which comes in as a parameter.
  */
 import type { JobDraft } from './InputParser';
-import type { LiteDecision } from './LiteRunner';
+import type { JobRoute } from './NoBackendPaths';
 import type { ProcessingMode } from '../types';
 import {
   type Chat,
   type ChatMessage,
   type LiteSegment,
   SINGLE_PASS_CHARS,
-  clock,
+  parseJsonReply,
+  promptLength,
+  promptLine,
+  stamp,
 } from './LiteTier';
+import { asArray, asRecord, isRecord, type JsonRecord } from '../utils/json';
 
 /** The three moments the block always has, in this order (after forum t/122060's template). */
 export const MOMENT_ROLES = ['answer', 'counterpoint', 'verify'] as const;
@@ -72,12 +76,8 @@ export function questionAskable(liteReady: boolean, mode: ProcessingMode): boole
  * Whether a job routed this way runs the answer step. Only the light tier writing a summary does;
  * the backend, other modes and jobs still waiting for a model would leave the question unanswered.
  */
-export function answersQuestion(
-  decision: LiteDecision,
-  mode: ProcessingMode,
-  waitsForModel = false,
-): boolean {
-  return decision.lite && mode === 'summary' && !waitsForModel;
+export function answersQuestion(route: JobRoute, mode: ProcessingMode): boolean {
+  return route === 'lite' && mode === 'summary';
 }
 
 /**
@@ -121,10 +121,6 @@ export function unaskedText(count: number, language: string): string {
   return `有 ${count} 条没带上问题：只有带文稿的才会回答。`;
 }
 
-function stampOf(segment: LiteSegment): string {
-  return segment.start === null ? '' : `[${clock(segment.start)}] `;
-}
-
 /** Words of a question for picking passages in a long transcript: Latin words and CJK pairs. */
 function terms(text: string): Set<string> {
   const out = new Set<string>();
@@ -150,8 +146,7 @@ export function passagesForQuestion(
   question: string,
   budget = SINGLE_PASS_CHARS,
 ): LiteSegment[] {
-  const size = (segment: LiteSegment) => segment.text.length + 20;
-  if (segments.reduce((sum, segment) => sum + size(segment), 0) <= budget) return segments;
+  if (promptLength(segments) <= budget) return segments;
   // A passage longer than an eighth of the budget (an untimed transcript is one passage) is cut
   // into pieces that keep its id, so the choice below can take parts of it.
   const piece = Math.max(200, Math.floor(budget / 8));
@@ -176,9 +171,10 @@ export function passagesForQuestion(
   let used = 0;
   const take = (index: number) => {
     if (index < 0 || index >= segments.length || keep.has(index)) return true;
-    if (used + size(segments[index]) > budget) return false;
+    const size = promptLength([segments[index]]);
+    if (used + size > budget) return false;
     keep.add(index);
-    used += size(segments[index]);
+    used += size;
     return true;
   };
   for (const { index } of scored) {
@@ -189,8 +185,7 @@ export function passagesForQuestion(
   // Nothing in common with the question (another language, or words like "conclusion"): passages
   // spread evenly over the whole video, first and last included, up to the budget.
   if (keep.size === 0) {
-    const total = segments.reduce((sum, segment) => sum + size(segment), 0);
-    const stride = Math.max(1, Math.ceil(total / budget));
+    const stride = Math.max(1, Math.ceil(promptLength(segments) / budget));
     take(segments.length - 1);
     for (let i = 0; i < segments.length - 1; i += stride) if (!take(i)) break;
   }
@@ -204,7 +199,6 @@ export function questionMessages(
 ): ChatMessage[] {
   const languageName =
     language === 'en' ? 'English' : language === 'ja' ? 'Japanese' : 'Simplified Chinese';
-  const lines = segments.map((s) => `${stampOf(s)}(${s.id}) ${s.text}`).join('\n');
   return [
     {
       role: 'system',
@@ -218,7 +212,7 @@ export function questionMessages(
         '',
         'Transcript (each line: time, segment id in parentheses, words):',
         '---',
-        lines,
+        ...segments.map(promptLine),
         '---',
         '',
         'Reply with one JSON object:',
@@ -254,24 +248,14 @@ export function findCue(
   const needle = plain(quote);
   if (needle.length < 4) return undefined;
   const named = segments.findIndex((segment) => segment.id === id);
-  const window = (from: number, to: number) => {
-    const part = segments.slice(Math.max(0, from), Math.min(segments.length, to + 1));
-    return plain(part.map((segment) => segment.text).join(''));
-  };
   if (named >= 0) {
     if (plain(segments[named].text).includes(needle)) return segments[named];
-    // Across the named cue and the next: the time is where the quote starts.
-    for (const [from, to] of [
-      [named, named + 1],
-      [named - 1, named],
-    ] as const) {
-      if (from < 0 || to >= segments.length) continue;
-      if (window(from, to).includes(needle)) {
-        // The quote starts in `from` when the first cue alone contains some of its start.
-        return plain(segments[from].text).includes(needle.slice(0, 4))
-          ? segments[from]
-          : segments[to];
-      }
+    // Across the named cue and the next, then the one before: the time is where the quote starts.
+    for (const at of [named, named - 1]) {
+      const [from, to] = [segments[at], segments[at + 1]];
+      if (!from || !to || !plain(from.text + to.text).includes(needle)) continue;
+      // The quote starts in `from` when that cue alone contains some of its start.
+      return plain(from.text).includes(needle.slice(0, 4)) ? from : to;
     }
   }
   return segments.find((segment) => plain(segment.text).includes(needle));
@@ -284,17 +268,14 @@ function strOf(value: unknown): string {
 /** The model's reply, checked: three moments in the fixed order, each tied to a real cue or to none. */
 export function readQuestionReply(
   question: string,
-  reply: Record<string, unknown>,
+  reply: JsonRecord,
   segments: LiteSegment[],
 ): QuestionAnswer {
-  const given = Array.isArray(reply.moments) ? (reply.moments as unknown[]) : [];
-  const byRole = new Map<string, Record<string, unknown>>();
-  given.forEach((item, index) => {
-    if (!item || typeof item !== 'object') return;
-    const record = item as Record<string, unknown>;
+  const byRole = new Map<string, JsonRecord>();
+  asArray(reply.moments).forEach((item, index) => {
     // A reply without roles is read in the asked order.
-    const role = strOf(record.role) || MOMENT_ROLES[index];
-    if (role && !byRole.has(role)) byRole.set(role, record);
+    const role = strOf(asRecord(item).role) || MOMENT_ROLES[index];
+    if (isRecord(item) && role && !byRole.has(role)) byRole.set(role, item);
   });
   const used = new Set<string>();
   const moments = MOMENT_ROLES.map((role): QuestionMoment => {
@@ -302,9 +283,9 @@ export function readQuestionReply(
     const quote = strOf(record.quote);
     const segment = quote ? findCue(quote, strOf(record.id), segments) : undefined;
     // The same cue twice would make two of the three moments one.
-    if (segment && used.has(segment.id)) return { role, quote };
-    if (segment) used.add(segment.id);
-    return segment ? { role, segment, quote } : { role, quote };
+    if (!segment || used.has(segment.id)) return { role, quote };
+    used.add(segment.id);
+    return { role, segment, quote };
   });
   return {
     question,
@@ -312,21 +293,6 @@ export function readQuestionReply(
     moments,
     unanswered: strOf(reply.unanswered),
   };
-}
-
-function parseJsonObject(text: string): Record<string, unknown> {
-  const trimmed = text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '');
-  const first = trimmed.indexOf('{');
-  const last = trimmed.lastIndexOf('}');
-  if (first < 0 || last <= first) throw new Error('no JSON in the reply');
-  const value: unknown = JSON.parse(trimmed.slice(first, last + 1));
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('the reply is not a JSON object');
-  }
-  return value as Record<string, unknown>;
 }
 
 /**
@@ -343,20 +309,11 @@ export async function answerQuestion(
 ): Promise<QuestionAnswer> {
   const passages = passagesForQuestion(segments, question);
   const messages = questionMessages(question, passages, language);
-  const empty: QuestionAnswer = {
-    question,
-    answer: '',
-    moments: MOMENT_ROLES.map((role) => ({ role, quote: '' })),
-    unanswered: '',
-  };
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const reply = await chat(messages, true, () => undefined, signal);
-      const parsed = parseJsonObject(reply);
+      const parsed = parseJsonReply(await chat(messages, true, () => undefined, signal));
       // A reply without the answer field is no answer at all ("{}"), not "the video does not say".
-      if (typeof (parsed as { answer?: unknown } | null)?.answer !== 'string') {
-        throw new Error('The reply has no answer field');
-      }
+      if (typeof parsed.answer !== 'string') throw new Error('The reply has no answer field');
       // Quotes are looked up in the whole transcript, not only the passages the call saw.
       return readQuestionReply(question, parsed, segments);
     } catch (error) {
@@ -364,7 +321,7 @@ export async function answerQuestion(
       console.warn('[Video Summary] question block', error);
     }
   }
-  return { ...empty, failed: true };
+  return { ...readQuestionReply(question, {}, segments), failed: true };
 }
 
 const LABELS = {
@@ -412,22 +369,18 @@ function inline(text: string): string {
 export function renderQuestionBlock(result: QuestionAnswer, language: string): string {
   const label = LABELS[language === 'en' || language === 'ja' ? language : 'zh'];
   const lines = [`> [!question] ${label.title}${label.colon}${inline(result.question)}`];
-  if (result.failed) {
-    lines.push(`> ${label.failed}`);
-    return lines.join('\n');
-  }
+  if (result.failed) return [...lines, `> ${label.failed}`].join('\n');
   lines.push(
     `> **${label.answer}${label.colon.trim()}** ${inline(result.answer) || label.none}`,
     '>',
   );
   for (const moment of result.moments) {
     const role = label.roles[moment.role];
-    if (!moment.segment) {
-      lines.push(`> - ${role} · *${label.missing}*`);
-      continue;
-    }
-    const time = moment.segment.start === null ? '' : `[${clock(moment.segment.start)}] `;
-    lines.push(`> - ${time}${role} · “${inline(moment.quote)}”`);
+    lines.push(
+      moment.segment
+        ? `> - ${stamp(moment.segment)}${role} · “${inline(moment.quote)}”`
+        : `> - ${role} · *${label.missing}*`,
+    );
   }
   if (result.unanswered)
     lines.push('>', `> **${label.open}${label.colon.trim()}** ${inline(result.unanswered)}`);

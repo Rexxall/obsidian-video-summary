@@ -4,12 +4,10 @@ import { tr } from '../utils/i18n';
 import { detectPlatform } from './Platform';
 import { tidyPlayerTranscript, withoutChapterMark } from './PlayerTranscript';
 
-export type DraftSource = 'url' | 'local-file' | 'transcript' | 'json';
-
 export interface JobDraft {
   title: string;
   input: VideoInput;
-  source: DraftSource;
+  source: 'url' | 'local-file' | 'transcript' | 'json';
   platform?: string;
   /** JSON 模式下保留原始文本，走"从 webhook 结果建笔记"的路径 */
   rawJson?: string;
@@ -17,7 +15,7 @@ export interface JobDraft {
   subtitleFile?: string;
 }
 
-export interface ParseOptions {
+interface ParseOptions {
   /** 手动粘贴的文稿，作用于所有 draft */
   transcript?: string;
   /** 本地文件，逗号分隔 */
@@ -35,73 +33,46 @@ const MEDIA_EXTENSIONS = /\.(mp4|mkv|mov|avi|flv|webm|mp3|m4a|wav|aac|flac|ogg)$
 export function parseInput(raw: string, options: ParseOptions = {}): JobDraft[] {
   const text = (raw || '').trim();
   const transcript = (options.transcript || '').trim();
-  const localFiles = splitLocalFiles(options.localFiles || '');
+  const localFiles = splitLocalFiles(options.localFiles);
 
-  if (text && looksLikeJson(text)) {
-    return [
-      {
-        title: 'Webhook JSON',
-        input: {},
-        source: 'json',
-        rawJson: text,
-      },
-    ];
+  if (looksLikeJson(text)) {
+    return [{ title: 'Webhook JSON', input: {}, source: 'json', rawJson: text }];
   }
 
   const urls = extractUrls(text, options.keepPartParam === true);
   // 正文里夹着链接的长文（博客、文章）是一篇文稿，不是一串待处理的链接
   if (urls.length > 0 && !looksLikeLinkList(text)) {
-    return [
-      {
-        title: titleForTranscript(text),
-        input: buildInput({
-          transcript: transcript ? `${text}\n\n${transcript}` : text,
-          localFile: localFiles[0],
-        }),
-        source: 'transcript',
-      },
-    ];
+    const body = transcript ? `${text}\n\n${transcript}` : text;
+    const input = buildInput({ transcript: body, localFile: localFiles[0] });
+    return [{ title: titleForTranscript(text), input, source: 'transcript' }];
   }
   if (urls.length > 0) {
-    return urls.map((url) => ({
-      title: titleForUrl(url),
-      input: buildInput({ url, transcript, localFile: localFiles[0] }),
-      source: 'url' as const,
-      platform: detectPlatform(url),
-    }));
-  }
-
-  if (localFiles.length > 0) {
-    return localFiles.map((file) => ({
-      title: titleForLocalFile(file),
-      input: buildInput({ transcript, localFile: file }),
-      source: 'local-file' as const,
-    }));
+    return urls.map((url) => urlDraft(url, transcript, localFiles[0]));
   }
 
   // 输入框里直接是一条本地路径 / 文件名
-  if (text && (MEDIA_EXTENSIONS.test(text) || isAbsoluteLocalPath(text))) {
-    return [
-      {
-        title: titleForLocalFile(text),
-        input: buildInput({ transcript, localFile: text }),
-        source: 'local-file',
-      },
-    ];
+  const isPath = MEDIA_EXTENSIONS.test(text) || isAbsoluteLocalPath(text);
+  const files = localFiles.length === 0 && isPath ? [text] : localFiles;
+  if (files.length > 0) {
+    return files.map((localFile) => ({
+      title: titleForLocalFile(localFile),
+      input: buildInput({ transcript, localFile }),
+      source: 'local-file',
+    }));
   }
 
-  const body = tidyPlayerTranscript(transcript || text);
-  if (body) {
-    return [
-      {
-        title: titleForTranscript(body),
-        input: buildInput({ transcript: body, tidied: true }),
-        source: 'transcript',
-      },
-    ];
-  }
+  const input = buildInput({ transcript: transcript || text });
+  if (!input.transcript) return [];
+  return [{ title: titleForTranscript(input.transcript), input, source: 'transcript' }];
+}
 
-  return [];
+function urlDraft(url: string, transcript: string, localFile: string | undefined): JobDraft {
+  return {
+    title: titleForUrl(url),
+    input: buildInput({ url, transcript, localFile }),
+    source: 'url',
+    platform: detectPlatform(url),
+  };
 }
 
 /** 分P范围展开：把一条 B站/YouTube 链接展成 start..end 的多个 draft */
@@ -114,29 +85,22 @@ export function expandParts(
   const videoId = extractVideoId(url);
   if (!videoId) return [];
   const transcript = (options.transcript || '').trim();
-  const localFile = splitLocalFiles(options.localFiles || '')[0];
+  const localFile = splitLocalFiles(options.localFiles)[0];
   const drafts: JobDraft[] = [];
   for (let index = startPart; index <= endPart; index += 1) {
-    const partUrl = VideoUtils.generatePartUrl(url, videoId, index);
-    drafts.push({
-      title: `${titleForUrl(partUrl)}_P${index}`,
-      input: buildInput({ url: partUrl, transcript, localFile }),
-      source: 'url',
-      platform: detectPlatform(partUrl),
-    });
+    const draft = urlDraft(VideoUtils.generatePartUrl(url, videoId, index), transcript, localFile);
+    drafts.push({ ...draft, title: `${draft.title}_P${index}` });
   }
   return drafts;
 }
 
-export function extractVideoId(url: string): string | null {
+function extractVideoId(url: string): string | null {
   const cleanUrl = VideoUtils.cleanVideoUrl(url);
-  const bilibili = cleanUrl.match(/\/video\/(BV[a-zA-Z0-9]+)/);
-  if (bilibili) return bilibili[1];
-  const youtube = cleanUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/);
-  if (youtube) return youtube[1];
-  const numeric = cleanUrl.match(/\/video\/(\d+)/);
-  if (numeric) return numeric[1];
-  return null;
+  const match =
+    cleanUrl.match(/\/video\/(BV[a-zA-Z0-9]+)/) ??
+    cleanUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/) ??
+    cleanUrl.match(/\/video\/(\d+)/);
+  return match ? match[1] : null;
 }
 
 export function titleForUrl(url: string): string {
@@ -152,10 +116,8 @@ export function titleForUrl(url: string): string {
       return `${tr('TikTok视频_', 'TikTok_')}${videoId}`;
     case 'xiaohongshu':
       return `${tr('小红书_', 'Xiaohongshu_')}${videoId}`;
-    case 'x': {
-      const status = url.match(/\/status\/(\d+)/);
-      return `X_${status ? status[1] : videoId}`;
-    }
+    case 'x':
+      return `X_${url.match(/\/status\/(\d+)/)?.[1] ?? videoId}`;
     case 'wechat':
       return `${tr('公众号_', 'WeChat_')}${url.split('/s/')[1]?.slice(0, 22) || videoId}`;
     default:
@@ -164,9 +126,7 @@ export function titleForUrl(url: string): string {
 }
 
 export function isAbsoluteLocalPath(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  return /^([a-zA-Z]:\\|\\\\|\/)/.test(trimmed);
+  return /^([a-zA-Z]:\\|\\\\|\/)/.test(value.trim());
 }
 
 function titleForLocalFile(path: string): string {
@@ -179,15 +139,10 @@ const TIME_ONLY = /^\[?\(?\d{1,2}(?::\d{2}){1,2}\)?\]?\s*/;
 
 function titleForTranscript(text: string): string {
   const now = new Date();
-  const stamp = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-    '_',
-    String(now.getHours()).padStart(2, '0'),
-    String(now.getMinutes()).padStart(2, '0'),
-    String(now.getSeconds()).padStart(2, '0'),
-  ].join('');
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const day = [now.getMonth() + 1, now.getDate()].map(pad).join('');
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(pad).join('');
+  const stamp = `${now.getFullYear()}${day}_${time}`;
   // 取第一行有文字的内容：跳过只有链接的行，去掉标题符号和 markdown 链接语法
   const firstLine =
     text
@@ -201,28 +156,20 @@ function titleForTranscript(text: string): string {
   return `${tr('文稿处理', 'Transcript', '文字起こし')}_${stamp}`;
 }
 
-function buildInput(parts: {
-  url?: string;
-  transcript?: string;
-  localFile?: string;
-  /** The transcript was already passed through tidyPlayerTranscript. */
-  tidied?: boolean;
-}): VideoInput {
+/** The input for a job, holding only what was given. */
+function buildInput(parts: { url?: string; transcript?: string; localFile?: string }): VideoInput {
   const input: VideoInput = {};
   if (parts.url) input.url = parts.url;
-  if (parts.transcript) {
-    input.transcript = parts.tidied ? parts.transcript : tidyPlayerTranscript(parts.transcript);
-  }
+  if (parts.transcript) input.transcript = tidyPlayerTranscript(parts.transcript);
   if (parts.localFile) input.localFile = parts.localFile;
   return input;
 }
 
-function splitLocalFiles(value: string): string[] {
-  return value
+const splitLocalFiles = (value = '') =>
+  value
     .split(',')
     .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-}
+    .filter(Boolean);
 
 function looksLikeJson(text: string): boolean {
   if (!/^[[{]/.test(text)) return false;
@@ -235,13 +182,10 @@ function looksLikeJson(text: string): boolean {
 }
 
 function extractUrls(text: string, keepPartParam: boolean): string[] {
-  if (!text) return [];
-  const cleaned = findUrls(text)
-    .map((url) =>
-      keepPartParam ? VideoUtils.cleanVideoUrlKeepP(url) : VideoUtils.cleanVideoUrl(url),
-    )
-    .filter((url) => url.length > 0);
-  return Array.from(new Set(cleaned));
+  const cleaned = findUrls(text).map((url) =>
+    keepPartParam ? VideoUtils.cleanVideoUrlKeepP(url) : VideoUtils.cleanVideoUrl(url),
+  );
+  return Array.from(new Set(cleaned)).filter(Boolean);
 }
 
 // [标题](链接)：链接里允许一层成对括号，例如 wiki/Goya_(painter)
@@ -296,26 +240,19 @@ const PLAIN_LINE_NOTE_LIMIT = 40;
 function looksLikeLinkList(text: string): boolean {
   const lines = text
     .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-  let total = 0;
-  let linkLines = 0;
-  let plainLines = 0;
-  let everyLineShort = true;
-  for (const line of lines) {
-    const hasUrl = /https?:\/\//.test(line);
-    const proseLength = weightedLength(proseOf(line));
-    total += proseLength;
-    if (hasUrl) {
-      linkLines += 1;
-      if (proseLength > LINK_LINE_NOTE_LIMIT) everyLineShort = false;
-    } else {
-      plainLines += 1;
-      if (proseLength > PLAIN_LINE_NOTE_LIMIT) everyLineShort = false;
-    }
-  }
-  if (total < LINK_LIST_PROSE_BUDGET) return true;
-  return everyLineShort && plainLines <= linkLines;
+    .filter((line) => line.trim())
+    .map((line) => ({
+      isLink: /https?:\/\//.test(line),
+      length: weightedLength(proseOf(line)),
+    }));
+  if (lines.reduce((total, line) => total + line.length, 0) < LINK_LIST_PROSE_BUDGET) return true;
+  const linkLines = lines.filter((line) => line.isLink).length;
+  return (
+    lines.length - linkLines <= linkLines &&
+    lines.every(
+      (line) => line.length <= (line.isLink ? LINK_LINE_NOTE_LIMIT : PLAIN_LINE_NOTE_LIMIT),
+    )
+  );
 }
 
 /** 一行里除去链接、markdown 链接语法和列表符号后剩下的文字 */
@@ -329,11 +266,8 @@ function proseOf(line: string): string {
 }
 
 function weightedLength(value: string): number {
-  let length = 0;
-  for (const char of value) {
-    length += /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(char) ? 2 : 1;
-  }
-  return length;
+  const wide = value.match(/[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/g);
+  return Array.from(value).length + (wide?.length ?? 0);
 }
 
 /**

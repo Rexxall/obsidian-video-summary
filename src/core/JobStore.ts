@@ -1,6 +1,4 @@
 import { ProcessingMode, ProcessingResult, SupportedLanguage, VideoInput } from '../types';
-
-import { errorMessage } from '../utils/errors';
 import { WriteFailedError, type PendingRecord } from './PendingResults';
 import type { TurnedAway } from './NoBackendPaths';
 import type { NoteOrigin } from './NoteOrigin';
@@ -12,8 +10,7 @@ export interface JobLogEntry {
   text: string;
 }
 
-export interface Job {
-  id: string;
+export interface JobSpec {
   title: string;
   /** 目标笔记路径；从链接新建的任务在建好笔记后回填 */
   notePath?: string;
@@ -30,6 +27,19 @@ export interface Job {
   mode: ProcessingMode;
   language: SupportedLanguage;
   useCache: boolean;
+  platform?: string;
+  /** 结果先进预览、不直接写笔记。必须在入队时就定，否则任务可能已经跑起来了 */
+  awaitingWrite?: boolean;
+  /** 轻量档任务：不经过后端，后端不在时也照常跑 */
+  lite?: boolean;
+  /** A transcript with no backend set up: it waits for a summary model, then runs on the light tier. */
+  waitsForModel?: boolean;
+  /** Name of the subtitle file (.srt / .vtt / .txt) the transcript was read from. */
+  subtitleFile?: string;
+}
+
+export interface Job extends JobSpec {
+  id: string;
   state: JobState;
   /** 后端上报的阶段文本。n8n 不上报，保持 undefined，界面只显示计时 */
   stageLabel?: string;
@@ -41,38 +51,10 @@ export interface Job {
   error?: string;
   result?: ProcessingResult;
   logs: JobLogEntry[];
-  platform?: string;
-  /** 结果已拿到但还没写入笔记（预览后手动确认时用） */
-  awaitingWrite?: boolean;
   /** The model's result came back but writing the note failed; it can be written again. */
   writeFailed?: boolean;
-  /** 轻量档任务：不经过后端，后端不在时也照常跑 */
-  lite?: boolean;
   /** 轻量档边写边显示的笔记正文 */
   liveText?: string;
-  /** A transcript with no backend set up: it waits for a summary model, then runs on the light tier. */
-  waitsForModel?: boolean;
-  /** Name of the subtitle file (.srt / .vtt / .txt) the transcript was read from. */
-  subtitleFile?: string;
-}
-
-export interface JobSpec {
-  title: string;
-  input: VideoInput;
-  mode: ProcessingMode;
-  language: SupportedLanguage;
-  useCache: boolean;
-  notePath?: string;
-  noteCtime?: number;
-  origin?: NoteOrigin;
-  /** Rename by the video title whatever the setting says (not kept on disk). */
-  autoRename?: boolean;
-  platform?: string;
-  /** 结果先进预览、不直接写笔记。必须在入队时就定，否则任务可能已经跑起来了 */
-  awaitingWrite?: boolean;
-  lite?: boolean;
-  waitsForModel?: boolean;
-  subtitleFile?: string;
 }
 
 export interface JobProgress {
@@ -87,10 +69,6 @@ export type JobRunner = (
   report: (progress: JobProgress) => void,
 ) => Promise<ProcessingResult>;
 
-/**
- * 任务是插件的一等对象：进度、失败原因、日志都挂在这里，视图只订阅不持有。
- * 挂在 plugin 上而不是 view 上，关掉侧栏再打开任务不丢。
- */
 /** A job's input once a pasted transcript replaces its link or file; the link stays as the source. */
 export function transcriptRetryInput(input: VideoInput, transcript: string): VideoInput {
   return {
@@ -103,6 +81,12 @@ export function transcriptRetryInput(input: VideoInput, transcript: string): Vid
   };
 }
 
+const isActive = (job: Job): boolean => job.state === 'queued' || job.state === 'running';
+
+/**
+ * 任务是插件的一等对象：进度、失败原因、日志都挂在这里，视图只订阅不持有。
+ * 挂在 plugin 上而不是 view 上，关掉侧栏再打开任务不丢。
+ */
 export class JobStore {
   private jobs: Job[] = [];
   private listeners = new Set<() => void>();
@@ -205,35 +189,28 @@ export class JobStore {
   }
 
   getActive(): Job[] {
-    return this.jobs.filter((job) => job.state === 'queued' || job.state === 'running');
+    return this.jobs.filter(isActive);
   }
 
   countByState(state: JobState): number {
     return this.jobs.filter((job) => job.state === state).length;
   }
 
-  enqueue(spec: JobSpec): Job {
-    const job: Job = {
-      id: `job-${Date.now().toString(36)}-${(this.seq += 1)}`,
-      title: spec.title,
-      notePath: spec.notePath,
-      noteCtime: spec.noteCtime,
-      origin: spec.origin,
-      input: spec.input,
-      mode: spec.mode,
-      language: spec.language,
-      useCache: spec.useCache,
-      platform: spec.platform,
-      awaitingWrite: spec.awaitingWrite === true,
-      lite: spec.lite === true,
-      ...(spec.waitsForModel ? { waitsForModel: true } : {}),
-      ...(spec.subtitleFile ? { subtitleFile: spec.subtitleFile } : {}),
-      state: 'queued',
-      createdAt: Date.now(),
-      logs: [],
-    };
+  private add(spec: JobSpec, rest: Partial<Job> & Pick<Job, 'state'>): Job {
+    const now = Date.now();
+    const id = `job-${now.toString(36)}-${(this.seq += 1)}`;
+    const job: Job = { ...spec, id, createdAt: now, logs: [], ...rest };
     this.jobs.unshift(job);
     this.emit();
+    return job;
+  }
+
+  enqueue(spec: JobSpec): Job {
+    const job = this.add(spec, {
+      state: 'queued',
+      awaitingWrite: spec.awaitingWrite === true,
+      lite: spec.lite === true,
+    });
     this.pump();
     return job;
   }
@@ -243,29 +220,12 @@ export class JobStore {
    * confirmed, or to be written again when `error` says why it could not be.
    */
   hold(spec: JobSpec, result: ProcessingResult, error?: string): Job {
-    const now = Date.now();
-    const job: Job = {
-      id: `job-${now.toString(36)}-${(this.seq += 1)}`,
-      title: spec.title,
-      notePath: spec.notePath,
-      noteCtime: spec.noteCtime,
-      origin: spec.origin,
-      autoRename: spec.autoRename,
-      input: spec.input,
-      mode: spec.mode,
-      language: spec.language,
-      useCache: spec.useCache,
-      platform: spec.platform,
+    return this.add(spec, {
       state: 'review',
       result,
-      createdAt: now,
-      endedAt: now,
-      logs: [],
+      endedAt: Date.now(),
       ...(error ? { writeFailed: true, error } : { awaitingWrite: true }),
-    };
-    this.jobs.unshift(job);
-    this.emit();
-    return job;
+    });
   }
 
   /** A result kept from an earlier session (PendingResults): back as ready to write. */
@@ -290,17 +250,14 @@ export class JobStore {
 
   /** 等一个任务跑到终态（命令面板走的是同步语义，需要等结果） */
   waitFor(id: string): Promise<Job | undefined> {
-    const terminal = (state: JobState) =>
-      state === 'success' || state === 'error' || state === 'cancelled' || state === 'review';
     const current = this.get(id);
-    if (!current || terminal(current.state)) return Promise.resolve(current);
+    if (!current || !isActive(current)) return Promise.resolve(current);
     return new Promise((resolve) => {
       const off = this.subscribe(() => {
         const job = this.get(id);
-        if (!job || terminal(job.state)) {
-          off();
-          resolve(job);
-        }
+        if (job && isActive(job)) return;
+        off();
+        resolve(job);
       });
     });
   }
@@ -327,9 +284,7 @@ export class JobStore {
       job.state = 'cancelled';
       job.endedAt = Date.now();
       this.emit();
-      return;
-    }
-    if (job.state === 'running') {
+    } else if (job.state === 'running') {
       // 实际中止由 runner 侧的 api.cancelByNoteName 完成，这里只登记意图
       this.cancelled.add(id);
       this.log(id, '已请求取消');
@@ -344,14 +299,16 @@ export class JobStore {
     const job = this.get(id);
     if (!job) return;
     this.cancelled.delete(id);
-    job.state = 'queued';
-    job.error = undefined;
-    job.result = undefined;
-    job.stageLabel = undefined;
-    job.progress = undefined;
-    job.startedAt = undefined;
-    job.endedAt = undefined;
-    job.useCache = false; // 重试一律绕开缓存，否则会拿回同一个坏结果
+    Object.assign(job, {
+      state: 'queued',
+      error: undefined,
+      result: undefined,
+      stageLabel: undefined,
+      progress: undefined,
+      startedAt: undefined,
+      endedAt: undefined,
+      useCache: false, // 重试一律绕开缓存，否则会拿回同一个坏结果
+    } satisfies Partial<Job>);
     this.log(id, '重新排队（跳过缓存）');
     this.emit();
     this.pump();
@@ -381,9 +338,7 @@ export class JobStore {
   }
 
   clearFinished() {
-    this.jobs = this.jobs.filter(
-      (job) => job.state === 'queued' || job.state === 'running' || job.state === 'review',
-    );
+    this.jobs = this.jobs.filter((job) => isActive(job) || job.state === 'review');
     this.emit();
   }
 
@@ -437,7 +392,7 @@ export class JobStore {
       }
     } catch (error) {
       job.state = this.cancelled.has(job.id) ? 'cancelled' : 'error';
-      job.error = error instanceof Error ? errorMessage(error) : String(error);
+      job.error = error instanceof Error ? error.message : String(error);
       if (error instanceof WriteFailedError && job.state === 'error') {
         // The model's work is not lost: the result waits to be written again.
         job.state = 'review';

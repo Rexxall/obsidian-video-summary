@@ -17,6 +17,8 @@ import { faultNextStep, faultReason, launchFailureText } from '../views/backendT
 
 const FRESH_MS = 60_000;
 const INTERVAL_MS = 5 * 60_000;
+/** The settings page takes a step without its Japanese (it is still English there). */
+const inSettings: typeof tr = (zh, en) => tr(zh, en);
 
 /**
  * Plugin-side glue around BackendMonitor: when to check, holding the queue
@@ -38,8 +40,7 @@ export class BackendControl {
     this.monitor.subscribe((snapshot) => {
       if (snapshot.status === 'online') {
         this.lastStartFailure = '';
-        this.notice?.hide();
-        this.notice = null;
+        this.hideNotice();
         // An answer just before a restart comes from the process about to stop: keep the queue held.
         if (!this.plugin.installer?.restarting) this.plugin.jobs.setHeld(false);
       } else if (snapshot.status === 'offline' && this.preflightOn()) {
@@ -78,6 +79,11 @@ export class BackendControl {
     );
   }
 
+  private hideNotice() {
+    this.notice?.hide();
+    this.notice = null;
+  }
+
   endpoint(): string {
     return (this.plugin.activeEndpoint() || '').trim();
   }
@@ -97,8 +103,8 @@ export class BackendControl {
    * Before a job is queued. true: the backend is up. false: it is not, the
    * queue is held and the person was told; the job is still queued and runs
    * once the backend answers.
+   * fromPage: the held job is a YouTube link the extension could send with its captions.
    */
-  /** fromPage: the held job is a YouTube link the extension could send with its captions. */
   async readyOrHold(fromPage = false): Promise<boolean> {
     if (!this.preflightOn()) return true;
     const diagnosis = await this.freshDiagnosis();
@@ -108,7 +114,7 @@ export class BackendControl {
     const snapshot = this.monitor.snapshot();
     if (snapshot.status === 'starting') {
       // The backend is being started or is restarting with new settings: no button, it comes back by itself.
-      this.notice?.hide();
+      this.hideNotice();
       this.notice = new Notice(
         tr(
           `任务在等后端：${snapshot.step || '正在启动'}。后端应答后自动开始。`,
@@ -145,21 +151,17 @@ export class BackendControl {
   async goneAfterFailure(): Promise<boolean> {
     for (const wait of [0, 3000, 5000]) {
       if (wait) await new Promise((resolve) => window.setTimeout(resolve, wait));
-      const diagnosis = await this.monitor.check();
-      if (!diagnosis.ok && (diagnosis.fault === 'unreachable' || diagnosis.fault === 'timeout')) {
-        return true;
-      }
+      const { fault } = await this.monitor.check();
+      if (fault === 'unreachable' || fault === 'timeout') return true;
     }
     return false;
   }
 
   /** Opens Docker, starts the backend container and waits for the webhook. true when it answers. */
   start(): Promise<boolean> {
-    if (this.launching) return this.launching;
-    this.launching = this.runStart().finally(() => {
+    return (this.launching ??= this.runStart().finally(() => {
       this.launching = null;
-    });
-    return this.launching;
+    }));
   }
 
   private preflightOn(): boolean {
@@ -181,26 +183,24 @@ export class BackendControl {
     return parent && pathExists(joinPath(parent, 'compose.yaml')) ? parent : '';
   }
 
-  /** The settings page takes the step without its Japanese (it is still English there). */
-  private stepText(step: LaunchStep, surface: 'panel' | 'settings' = 'panel'): string {
-    const say = (zh: string, en: string, ja: string) =>
-      surface === 'settings' ? tr(zh, en) : tr(zh, en, ja);
-    if (step === 'engine') {
-      const app = dockerEngineApp();
-      return app
-        ? say(`正在打开 ${app.name}`, `Opening ${app.name}`, `${app.name} を開いています`)
-        : say('正在等 Docker', 'Waiting for Docker', 'Docker を待っています');
-    }
-    if (step === 'container')
+  private stepText(step: LaunchStep, say: typeof tr = tr): string {
+    if (step === 'container') {
       return say('正在启动容器', 'Starting the container', 'コンテナを起動中');
-    return say(
-      '等后端应答',
-      'Waiting for the backend to answer',
-      'バックエンドの応答を待っています',
-    );
+    }
+    if (step === 'answer') {
+      return say(
+        '等后端应答',
+        'Waiting for the backend to answer',
+        'バックエンドの応答を待っています',
+      );
+    }
+    const app = dockerEngineApp();
+    return app
+      ? say(`正在打开 ${app.name}`, `Opening ${app.name}`, `${app.name} を開いています`)
+      : say('正在等 Docker', 'Waiting for Docker', 'Docker を待っています');
   }
 
-  private async launchOnce(backendDir: string): Promise<LaunchResult> {
+  private launchOnce(backendDir: string): Promise<LaunchResult> {
     return launchBackend({
       run: runProgram,
       probe: async () => {
@@ -214,17 +214,16 @@ export class BackendControl {
       port: endpointPort(this.endpoint()),
       backendDir: backendDir || undefined,
       hasEnvFile: backendDir ? pathExists(joinPath(backendDir, '.env')) : false,
-      onStep: (step) => this.monitor.setStep(this.stepText(step), this.stepText(step, 'settings')),
+      onStep: (step) => this.monitor.setStep(this.stepText(step), this.stepText(step, inSettings)),
     });
   }
 
   private async runStart(): Promise<boolean> {
     if (!this.canStart()) return false;
-    this.notice?.hide();
-    this.notice = null;
+    this.hideNotice();
     this.lastStartFailure = '';
     const waiting = this.plugin.jobs.countByState('queued');
-    this.monitor.beginStart(this.stepText('engine'), this.stepText('engine', 'settings'));
+    this.monitor.beginStart(this.stepText('engine'), this.stepText('engine', inSettings));
     try {
       let result = await this.launchOnce(this.backendDir());
       if (!result.ok && result.stage === 'no-folder') {
@@ -275,8 +274,8 @@ export class BackendControl {
     }
   }
 
-  private async rememberBackendDir(dir: string) {
-    // A folder the person set themselves is never replaced.
+  /** Keeps the backend folder in settings; one the person set themselves is never replaced. */
+  async rememberBackendDir(dir: string) {
     if ((this.plugin.settings.backendDirPath || '').trim()) return;
     this.plugin.settings.backendDirPath = dir;
     await this.plugin.saveSettings();
@@ -284,42 +283,44 @@ export class BackendControl {
 
   /** One notice at a time: what is wrong, the next step, and Start backend when that can help. */
   private tellOffline(diagnosis: BackendDiagnosis, held: boolean, fromPage = false) {
-    this.notice?.hide();
+    this.hideNotice();
     const endpoint = this.endpoint();
     const startable = this.canStart() && diagnosis.fault === 'unreachable';
     const fragment = createFragment();
     const box = fragment.createDiv({ cls: 'vs-backend-notice' });
+    const line = (part: 'title' | 'step', text: string) =>
+      box.createDiv({ cls: `vs-backend-notice-${part}`, text });
     const reason = faultReason(diagnosis, endpoint);
-    box.createDiv({
-      cls: 'vs-backend-notice-title',
-      text: held
+    line(
+      'title',
+      held
         ? tr(
             `任务在等后端：${reason}`,
             `The job is waiting: ${reason}`,
             `ジョブは待機中です：${reason}`,
           )
         : tr(`没有发出：${reason}`, `Not sent: ${reason}`, `送信していません：${reason}`),
-    });
-    box.createDiv({
-      cls: 'vs-backend-notice-step',
-      text: startable
+    );
+    line(
+      'step',
+      startable
         ? tr(
             '“启动后端”会打开 Docker 并启动后端容器。',
             'Start backend opens Docker and starts the backend container.',
             '「バックエンドを起動」を押すと、Docker を開いてバックエンドのコンテナを起動します。',
           )
         : faultNextStep(diagnosis, endpoint, false),
-    });
+    );
     if (fromPage) {
       const keys = captureShortcut(Platform.isMacOS);
-      box.createDiv({
-        cls: 'vs-backend-notice-step',
-        text: tr(
+      line(
+        'step',
+        tr(
           `不用后端：在 YouTube 或 B 站的视频页按 ${keys}，扩展会带上字幕，走轻量档。`,
           `No backend needed: press ${keys} on the YouTube or Bilibili page; the extension sends the captions and the light tier writes the note.`,
           `バックエンドなしでも、YouTube か Bilibili のページで ${keys} を押せば、拡張機能が字幕を送り、ライトティアがノートを書きます。`,
         ),
-      });
+      );
     }
     if (startable) {
       const button = box.createEl('button', {

@@ -1,4 +1,5 @@
 /** Bilibili link parsing and frame picking, free of Obsidian imports so they can be tested. */
+import { asArray, isRecord, type JsonRecord } from '../utils/json';
 
 export interface BilibiliRef {
   bvid: string;
@@ -21,7 +22,7 @@ export function bilibiliRef(url: string | undefined): BilibiliRef | null {
 }
 
 /** One frame inside a Bilibili preview sheet, as the browser extension found it on the page. */
-export interface SheetFrame {
+interface SheetFrame {
   u: string;
   x: number;
   y: number;
@@ -45,83 +46,61 @@ export interface FrameImage {
 
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 
+/** What the extension sent or the note kept: a JSON list, of which at most four items count. */
+function listOf(text: string | undefined): JsonRecord[] {
+  try {
+    return asArray(JSON.parse(text || '[]'))
+      .slice(0, 4)
+      .filter(isRecord);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The full-size frames the extension sent over the background channel, kept only when each
  * one is a JPEG of sane size at a sane time. Anything else is dropped, never saved.
  */
 export function parseFrameImages(text: string | undefined): FrameImage[] {
-  let list: unknown;
-  try {
-    list = JSON.parse(String(text || '[]'));
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(list)) return [];
-  const out: FrameImage[] = [];
-  for (const item of list.slice(0, 4)) {
-    if (!item || typeof item !== 'object') continue;
-    const { t, d } = item as { t?: unknown; d?: unknown };
-    if (typeof t !== 'number' || !Number.isFinite(t) || t < 0 || t > 86400) continue;
-    if (typeof d !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(d)) continue;
-    if ((d.length * 3) / 4 > MAX_FRAME_BYTES) continue;
-    let bytes: Uint8Array;
+  return listOf(text).flatMap(({ t, d }) => {
+    if (typeof t !== 'number' || t < 0 || t > 86400) return [];
+    if (typeof d !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(d)) return [];
+    if ((d.length * 3) / 4 > MAX_FRAME_BYTES) return [];
     try {
-      bytes = Uint8Array.from(atob(d), (c) => c.charCodeAt(0));
+      const bytes = Uint8Array.from(atob(d), (c) => c.charCodeAt(0));
+      const isJpeg = bytes.length >= 4 && [0xff, 0xd8, 0xff].every((byte, i) => bytes[i] === byte);
+      return isJpeg ? [{ t, bytes }] : [];
     } catch {
-      continue;
+      return [];
     }
-    if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) continue;
-    out.push({ t, bytes });
-  }
-  return out;
+  });
 }
 
 /** Where full-size frames were saved: vault paths and their seconds. */
 export function parseFrameFiles(text: string | undefined): { p: string; t: number }[] {
-  let list: unknown;
-  try {
-    list = JSON.parse(String(text || '[]'));
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(list)) return [];
-  return list
-    .slice(0, 4)
-    .filter(
-      (item): item is { p: string; t: number } =>
-        !!item &&
-        typeof item === 'object' &&
-        typeof (item as { p?: unknown }).p === 'string' &&
-        /\.jpg$/i.test((item as { p: string }).p) &&
-        !(item as { p: string }).p.split('/').includes('..') &&
-        typeof (item as { t?: unknown }).t === 'number',
-    );
+  return listOf(text).flatMap(({ p, t }) =>
+    typeof p === 'string' &&
+    /\.jpg$/i.test(p) &&
+    !p.split('/').includes('..') &&
+    typeof t === 'number'
+      ? [{ p, t }]
+      : [],
+  );
 }
 
 /** The frames the extension sent, kept only when each one is a sane cut of a Bilibili sheet. */
 export function parseSheetFrames(text: string | undefined): SheetFrame[] {
-  let list: unknown;
-  try {
-    list = JSON.parse(String(text || '[]'));
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(list)) return [];
-  const whole = (n: unknown, max: number) =>
-    typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= max;
-  return list
-    .slice(0, 4)
-    .filter(
-      (item): item is SheetFrame =>
-        !!item &&
-        typeof item === 'object' &&
-        isBilibiliImage((item as SheetFrame).u) &&
-        whole((item as SheetFrame).x, 20000) &&
-        whole((item as SheetFrame).y, 20000) &&
-        whole((item as SheetFrame).w, 4000) &&
-        (item as SheetFrame).w > 0 &&
-        whole((item as SheetFrame).h, 4000) &&
-        (item as SheetFrame).h > 0 &&
-        typeof (item as SheetFrame).t === 'number',
-    );
+  const whole = (n: unknown, min: number, max: number): n is number =>
+    Number.isInteger(n) && Number(n) >= min && Number(n) <= max;
+  return listOf(text).flatMap(({ u, x, y, w, h, t }) =>
+    typeof u === 'string' &&
+    isBilibiliImage(u) &&
+    whole(x, 0, 20000) &&
+    whole(y, 0, 20000) &&
+    whole(w, 1, 4000) &&
+    whole(h, 1, 4000) &&
+    typeof t === 'number'
+      ? [{ u, x, y, w, h, t }]
+      : [],
+  );
 }

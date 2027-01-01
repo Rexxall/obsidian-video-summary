@@ -18,7 +18,7 @@ import {
 } from '../vendor/rex-ai-kit/index';
 
 /** What a new install uses when no key is in the Keychain yet. */
-export const DEFAULT_AI_SLOT: AiSlot = { provider: 'anthropic', model: 'claude-sonnet-5-6' };
+const DEFAULT_AI_SLOT: AiSlot = { provider: 'anthropic', model: 'claude-sonnet-5-6' };
 
 /**
  * A new install takes the first of these whose key another plugin already put in the
@@ -106,17 +106,14 @@ export const LEGACY_LLM_FIELDS = ['llmProvider', 'llmModel', 'llmBaseUrl', 'llmK
  * cannot (Claude Code and Codex run on this computer, not in the backend).
  */
 export function openAiCompatibleBase(provider: Provider): string {
-  switch (provider.protocol) {
-    case 'openai':
-    case 'anthropic':
-      return provider.baseUrl;
-    case 'gemini':
-      return provider.baseUrl ? `${provider.baseUrl}/openai` : '';
-    case 'ollama':
-      return provider.baseUrl ? `${provider.baseUrl}/v1` : '';
-    default:
-      return '';
-  }
+  const paths: Record<string, string> = {
+    openai: '',
+    anthropic: '',
+    gemini: '/openai',
+    ollama: '/v1',
+  };
+  const path = paths[provider.protocol];
+  return path !== undefined && provider.baseUrl ? provider.baseUrl + path : '';
 }
 
 export const SPEECH_DEFAULTS = {
@@ -126,7 +123,7 @@ export const SPEECH_DEFAULTS = {
 };
 
 /** The settings fields this module reads. */
-export interface ModelSettingsFields {
+interface ModelSettingsFields {
   ai: AiSlot;
   speechKeySecret: string;
   speechBaseUrl: string;
@@ -135,10 +132,7 @@ export interface ModelSettingsFields {
 
 export function resolveSpeech(
   settings: Pick<ModelSettingsFields, 'speechBaseUrl' | 'speechModel'>,
-): {
-  baseUrl: string;
-  model: string;
-} {
+) {
   return {
     baseUrl: ((settings.speechBaseUrl || '').trim() || SPEECH_DEFAULTS.baseUrl).replace(/\/+$/, ''),
     model: (settings.speechModel || '').trim() || SPEECH_DEFAULTS.model,
@@ -154,7 +148,7 @@ export function hasSecretStorage(app: App): boolean {
 }
 
 /** The key stored under `name`, or null when the name is empty, unknown, or there is no secret storage. */
-export function readSecret(app: App, name: string): string | null {
+function readSecret(app: App, name: string): string | null {
   const id = (name || '').trim();
   if (!id || !hasSecretStorage(app)) return null;
   try {

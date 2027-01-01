@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { test } from 'node:test';
 import type { JobDraft } from '../src/core/InputParser';
-import type { LiteDecision } from '../src/core/LiteRunner';
 import {
   answersQuestion,
   dropUnansweredQuestions,
@@ -44,13 +43,11 @@ test('the side panel draws the icon only behind questionAskable(liteReady, mode)
 });
 
 test('only the light tier writing a summary answers', () => {
-  const lite: LiteDecision = { lite: true };
-  const backend: LiteDecision = { lite: false, why: 'no-transcript' };
-  assert.equal(answersQuestion(lite, 'summary'), true);
-  assert.equal(answersQuestion(lite, 'transcript-only'), false);
-  assert.equal(answersQuestion(backend, 'summary'), false);
-  assert.equal(answersQuestion({ lite: false, why: 'local' }, 'summary'), false);
-  assert.equal(answersQuestion({ lite: false, why: 'no-key' }, 'summary', true), false);
+  assert.equal(answersQuestion('lite', 'summary'), true);
+  assert.equal(answersQuestion('lite', 'transcript-only'), false);
+  for (const route of ['backend', 'away', 'model'] as const) {
+    assert.equal(answersQuestion(route, 'summary'), false, route);
+  }
 });
 
 test('drafts that will not answer lose the question; the count says how many', () => {

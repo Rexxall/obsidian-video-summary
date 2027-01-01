@@ -40,6 +40,17 @@ export function hydratePersistedReprocessResult(
   result.timing_quality ||= previous?.timing_quality;
 }
 
+export function clearKeyframePaths(result: ProcessingResult): void {
+  result.video_segments = result.video_segments?.map((segment) => ({
+    ...segment,
+    keyframe: segment.keyframe ? { ...segment.keyframe, path: undefined } : undefined,
+  }));
+  result.visual_evidence = result.visual_evidence?.map((evidence) => ({
+    ...evidence,
+    keyframe: evidence.keyframe ? { ...evidence.keyframe, path: undefined } : undefined,
+  }));
+}
+
 /**
  * Legacy artifacts predate the provenance binding for localized assets. Never
  * upgrade their paths into a newly trusted artifact unless the recorded root
@@ -50,20 +61,9 @@ export function stripUntrustedPersistedMediaAssetPaths(
   previous: VideoKnowledgeArtifact | undefined,
   managedMediaRoot: string,
 ): void {
-  if (
-    previous?.provenance.media_asset_root &&
-    previous.provenance.media_asset_root === managedMediaRoot
-  ) {
-    return;
-  }
-  result.video_segments = result.video_segments?.map((segment) => ({
-    ...segment,
-    keyframe: segment.keyframe ? { ...segment.keyframe, path: undefined } : undefined,
-  }));
-  result.visual_evidence = result.visual_evidence?.map((evidence) => ({
-    ...evidence,
-    keyframe: evidence.keyframe ? { ...evidence.keyframe, path: undefined } : undefined,
-  }));
+  const recordedRoot = previous?.provenance.media_asset_root;
+  if (recordedRoot && recordedRoot === managedMediaRoot) return;
+  clearKeyframePaths(result);
 }
 
 /**

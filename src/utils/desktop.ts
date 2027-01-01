@@ -4,12 +4,30 @@ export function desktopRequire(id: string): unknown {
   return nodeRequire?.(id);
 }
 
+type Environment = Record<string, string | undefined>;
+const environment = () => (desktopRequire('process') as { env?: Environment }).env ?? {};
+
+interface ElectronShell {
+  openPath?: (path: string) => Promise<string>;
+}
+/** Opens a path with the system; undefined where that is not possible. */
+const systemOpener = () =>
+  (desktopRequire('electron') as { shell?: ElectronShell } | undefined)?.shell?.openPath;
+
 /** The parts of Node's fs and path that the cookies folder check reads. */
 export interface DesktopFs {
   existsSync(path: string): boolean;
   statSync(path: string): { isDirectory(): boolean; mtimeMs: number; size: number };
   readdirSync(path: string): string[];
 }
+interface DesktopFsWrite {
+  mkdirSync(path: string, options: { recursive: boolean }): unknown;
+  writeFileSync(path: string, text: string, options: { mode: number }): void;
+  readFileSync(path: string, encoding: 'utf8'): string;
+  chmodSync(path: string, mode: number): void;
+}
+/** Undefined on mobile. */
+const nodeFs = () => desktopRequire('fs') as (DesktopFs & DesktopFsWrite) | undefined;
 export interface DesktopPath {
   join(...parts: string[]): string;
 }
@@ -35,20 +53,16 @@ export interface DesktopHttp {
 
 /** Opens a folder in the system file manager. Returns false where that is not possible. */
 export function openPathInSystem(path: string): boolean {
-  const electron = desktopRequire('electron') as
-    | { shell?: { openPath?: (path: string) => Promise<string> } }
-    | undefined;
-  const openPath = electron?.shell?.openPath;
-  if (!openPath) return false;
-  void openPath(path);
-  return true;
+  const open = systemOpener();
+  void open?.(path);
+  return !!open;
 }
 
 interface ChildProcessModule {
   execFile(
     file: string,
     args: string[],
-    options: { cwd?: string; timeout?: number; env?: Record<string, string | undefined> },
+    options: { cwd?: string; timeout?: number; env?: Environment },
     callback: (
       error: (Error & { code?: number | string }) | null,
       stdout: string,
@@ -57,12 +71,15 @@ interface ChildProcessModule {
   ): { stdin?: { end(text: string): void; on(event: 'error', listener: () => void): void } };
 }
 
+/** An argument list written as one line; for arguments without spaces in them. */
+export const words = (line: string) => line.split(' ');
+
 /** Folders where Docker's command-line tool lives when Obsidian was started from the Dock. */
 function dockerSearchPath(): string {
-  const env = (desktopRequire('process') as { env?: Record<string, string | undefined> }).env ?? {};
-  const home = env.HOME || env.USERPROFILE || '';
-  const separator = env.USERPROFILE && !env.HOME ? ';' : ':';
-  const extra = env.HOME
+  const env = environment();
+  const home = env.HOME;
+  const separator = env.USERPROFILE && !home ? ';' : ':';
+  const extra = home
     ? [
         '/usr/local/bin',
         '/opt/homebrew/bin',
@@ -88,7 +105,7 @@ export function runProgram(
   if (!childProcess?.execFile) {
     return Promise.resolve({ code: null, stdout: '', stderr: '', notFound: true });
   }
-  const env = (desktopRequire('process') as { env?: Record<string, string | undefined> }).env ?? {};
+  const env = environment();
   return new Promise((resolve) => {
     try {
       const child = childProcess.execFile(
@@ -100,15 +117,12 @@ export function runProgram(
           env: { ...env, PATH: dockerSearchPath() },
         },
         (error, stdout, stderr) => {
-          if (!error) {
-            resolve({ code: 0, stdout: String(stdout), stderr: String(stderr) });
-            return;
-          }
+          const code = error ? error.code : 0;
           resolve({
-            code: typeof error.code === 'number' ? error.code : null,
+            code: typeof code === 'number' ? code : null,
             stdout: String(stdout || ''),
-            stderr: String(stderr || error.message || ''),
-            notFound: error.code === 'ENOENT',
+            stderr: String(stderr || error?.message || ''),
+            notFound: code === 'ENOENT',
           });
         },
       );
@@ -125,14 +139,12 @@ export function runProgram(
 
 /** The Docker engine app installed on this computer, or null. macOS and Windows only. */
 export function dockerEngineApp(): { name: string; path: string } | null {
-  const fs = desktopRequire('fs') as DesktopFs | undefined;
-  if (!fs) return null;
   const candidates = [
     { name: 'OrbStack', path: '/Applications/OrbStack.app' },
     { name: 'Docker Desktop', path: '/Applications/Docker.app' },
     { name: 'Docker Desktop', path: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe' },
   ];
-  return candidates.find((candidate) => fs.existsSync(candidate.path)) ?? null;
+  return candidates.find((candidate) => nodeFs()?.existsSync(candidate.path)) ?? null;
 }
 
 /** Opens the Docker engine app without bringing it to the front. */
@@ -142,17 +154,12 @@ export async function openDockerEngine(): Promise<boolean> {
   if (app.path.endsWith('.app')) {
     return (await runProgram('/usr/bin/open', ['-g', app.path], { timeoutMs: 8000 })).code === 0;
   }
-  const electron = desktopRequire('electron') as
-    | { shell?: { openPath?: (path: string) => Promise<string> } }
-    | undefined;
-  if (!electron?.shell?.openPath) return false;
-  return (await electron.shell.openPath(app.path)) === '';
+  return openFileInSystem(app.path);
 }
 
 export function pathExists(path: string): boolean {
-  const fs = desktopRequire('fs') as DesktopFs | undefined;
   try {
-    return !!fs?.existsSync(path);
+    return !!nodeFs()?.existsSync(path);
   } catch {
     return false;
   }
@@ -171,32 +178,23 @@ export async function pickFolderInSystem(title: string): Promise<string | null> 
       properties: string[];
     }): Promise<{ canceled: boolean; filePaths: string[] }>;
   }
-  const electron = desktopRequire('electron') as { remote?: { dialog?: Dialog } } | undefined;
-  let dialog = electron?.remote?.dialog;
-  if (!dialog) {
-    try {
-      dialog = (desktopRequire('@electron/remote') as { dialog?: Dialog } | undefined)?.dialog;
-    } catch {
-      dialog = undefined;
-    }
+  interface Remote {
+    dialog?: Dialog;
   }
-  if (!dialog) return null;
-  const result = await dialog.showOpenDialog({ title, properties: ['openDirectory'] });
-  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
-}
-
-interface DesktopFsWrite {
-  mkdirSync(path: string, options: { recursive: boolean }): unknown;
-  writeFileSync(path: string, text: string, options: { mode: number }): void;
-  readFileSync(path: string, encoding: 'utf8'): string;
-  chmodSync(path: string, mode: number): void;
+  let dialog = (desktopRequire('electron') as { remote?: Remote } | undefined)?.remote?.dialog;
+  try {
+    dialog ??= (desktopRequire('@electron/remote') as Remote | undefined)?.dialog;
+  } catch {
+    // Not every Obsidian has the module; there is no dialog then.
+  }
+  const result = await dialog?.showOpenDialog({ title, properties: ['openDirectory'] });
+  return (!result?.canceled && result?.filePaths[0]) || null;
 }
 
 /** Text of a file outside the vault, or null when it does not exist or cannot be read. */
 export function readTextOutsideVault(path: string): string | null {
-  const fs = desktopRequire('fs') as DesktopFsWrite | undefined;
   try {
-    return fs ? fs.readFileSync(path, 'utf8') : null;
+    return nodeFs()?.readFileSync(path, 'utf8') ?? null;
   } catch {
     return null;
   }
@@ -204,7 +202,7 @@ export function readTextOutsideVault(path: string): string | null {
 
 /** Writes a text file outside the vault, creating its folder. Throws when that is not possible. */
 export function writeTextOutsideVault(dir: string, name: string, text: string, mode = 0o644) {
-  const fs = desktopRequire('fs') as DesktopFsWrite | undefined;
+  const fs = nodeFs();
   if (!fs) throw new Error('No file access on this device');
   fs.mkdirSync(dir, { recursive: true });
   const target = joinPath(dir, name);
@@ -213,8 +211,7 @@ export function writeTextOutsideVault(dir: string, name: string, text: string, m
 }
 
 export function makeFolderOutsideVault(path: string) {
-  const fs = desktopRequire('fs') as DesktopFsWrite | undefined;
-  fs?.mkdirSync(path, { recursive: true });
+  nodeFs()?.mkdirSync(path, { recursive: true });
 }
 
 export function homeFolder(): string {
@@ -224,11 +221,7 @@ export function homeFolder(): string {
 
 /** Opens a file with the system's default app, for example a .command file in Terminal. */
 export async function openFileInSystem(path: string): Promise<boolean> {
-  const electron = desktopRequire('electron') as
-    | { shell?: { openPath?: (path: string) => Promise<string> } }
-    | undefined;
-  if (!electron?.shell?.openPath) return false;
-  return (await electron.shell.openPath(path)) === '';
+  return (await systemOpener()?.(path)) === '';
 }
 
 /** true when nothing on this computer listens on the port. */

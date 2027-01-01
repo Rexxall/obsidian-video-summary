@@ -23,6 +23,7 @@ import {
   backendNeverSetUp,
   describeTurnedAway,
   mergeTurnedAway,
+  type JobRoute,
   noBackendActions,
   nothingInstalled,
   routeJob,
@@ -51,12 +52,12 @@ import { createReproducibilityManifest } from './ReproducibilityManifest';
 import type { CourseProgressStatus } from './CourseStore';
 import { syncCourseIndexAtomic } from './CourseIndexWriter';
 import {
+  clearKeyframePaths,
   hydratePersistedReprocessResult,
   resolveArtifactPersistenceIdentity,
   stripUntrustedPersistedMediaAssetPaths,
 } from './ReprocessPersistence';
 
-import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
 import { type ReadMoment, wantsVisual, wantsVisualBefore } from './VisualSection';
 import { canReadScreen } from './VisualReader';
@@ -102,7 +103,6 @@ export class JobService {
   private store: JobStore;
   private noteProcessor: NoteProcessor;
   private noteFactory: NoteFactory;
-  private readonly courseProgressLocks = new Map<string, Promise<unknown>>();
   /** Light-tier jobs talk to the model directly; cancelling aborts that request. */
   private readonly liteControllers = new Map<string, AbortController>();
 
@@ -170,15 +170,13 @@ export class JobService {
 
   startModelJob(id: string) {
     const released = this.store.releaseModelWaits(
-      (job) => job.id === id && this.liteFor(job.input, job.mode).lite,
+      (job) => job.id === id && this.takesLite(job.input, job.mode).lite,
     );
     if (!released) {
-      new Notice(
-        tr(
-          '未能开始处理，请检查总结模型和任务状态。',
-          'Could not start processing. Check the summary model and job status.',
-          '処理を開始できませんでした。要約モデルとジョブの状態を確認してください。',
-        ),
+      tell(
+        '未能开始处理，请检查总结模型和任务状态。',
+        'Could not start processing. Check the summary model and job status.',
+        '処理を開始できませんでした。要約モデルとジョブの状態を確認してください。',
       );
     }
     this.watchModel();
@@ -222,116 +220,75 @@ export class JobService {
     return this.unasked;
   }
 
+  private noteOptions() {
+    const { outputFolder, successStatusValue } = this.plugin.settings;
+    return {
+      outputFolder: outputFolder || '',
+      successStatusValue: successStatusValue ?? 'success',
+    };
+  }
+
   /** 提交一批草稿：JSON 直接落笔记，其余建占位笔记后入队 */
   async submit(drafts: JobDraft[], options: SubmitOptions): Promise<number> {
+    const { mode } = options;
     this.unasked = 0;
     if (drafts.length === 0) return 0;
 
     const jsonDrafts = drafts.filter((draft) => draft.source === 'json');
-    const runnableDrafts = drafts.filter((draft) => draft.source !== 'json');
+    const runnable = drafts.filter((draft) => draft.source !== 'json');
     // A result pasted as JSON is written as it is: nothing answers a question for it.
-    this.unasked += dropUnansweredQuestions(
-      jsonDrafts,
-      jsonDrafts.map(() => false),
-    );
+    this.unasked += dropUnansweredQuestions(jsonDrafts, []);
 
-    let jsonCreated = 0;
+    let submitted = 0;
     for (const draft of jsonDrafts) {
-      if (await this.createNoteFromJson(draft.rawJson || '', options.language)) {
-        jsonCreated += 1;
-      }
+      if (await this.createNoteFromJson(draft.rawJson || '', options.language)) submitted += 1;
     }
 
     this.store.setTurnedAway(
       awayAfterSubmit(
         this.store.turnedAway(),
-        runnableDrafts.flatMap((draft) => (draft.input.url ? [draft.input.url] : [])),
+        runnable.flatMap((draft) => draft.input.url || []),
       ),
     );
-    if (runnableDrafts.length === 0) return jsonCreated;
-    await this.readArticles(runnableDrafts, options.mode);
+    if (runnable.length === 0) return submitted;
+    await this.readArticles(runnable, mode);
 
-    let decisions = runnableDrafts.map((draft) =>
-      this.liteFor(withAnalysisOptions(draft.input, options), options.mode),
-    );
     // No backend was ever set up: what needs one is not queued and gets no note. The side panel
     // shows the ways without a backend instead. A transcript that only lacks a model waits for it.
-    const waitsForModel = decisions.map(() => false);
-    if (this.backendNeverSetUp()) {
-      const away = runnableDrafts.filter((_, i) => routeJob(decisions[i], true) === 'away');
-      if (away.length > 0) {
-        this.store.setTurnedAway(
-          describeTurnedAway(
-            away.map((draft) => draft.input),
-            options.mode,
-            // readArticles reads a page only with a model ready.
-            { pagesUnread: !this.plugin.liteReady() },
-          ),
-        );
-      }
-      const kept = runnableDrafts.filter((draft) => !away.includes(draft));
-      decisions = kept.map((draft) => decisions[runnableDrafts.indexOf(draft)]);
-      runnableDrafts.splice(0, runnableDrafts.length, ...kept);
-      decisions.forEach((decision, i) => {
-        if (routeJob(decision, true) === 'model') waitsForModel[i] = true;
-      });
-      if (runnableDrafts.length === 0) return jsonCreated;
+    const routed = runnable.map((draft) => ({ draft, route: this.routeOf(draft.input, mode) }));
+    const inputsFor = (route: JobRoute) =>
+      routed.filter((item) => item.route === route).map((item) => item.draft.input);
+    const away = inputsFor('away');
+    if (away.length > 0) {
+      // readArticles reads a page only with a model ready.
+      const pagesUnread = !this.plugin.liteReady();
+      this.store.setTurnedAway(describeTurnedAway(away, mode, { pagesUnread }));
     }
-    const liteFlags = decisions.map((decision) => decision.lite);
+    const kept = routed.filter((item) => item.route !== 'away');
     // Only jobs that run the answer step keep the question; the rest never record it.
     this.unasked += dropUnansweredQuestions(
-      runnableDrafts,
-      decisions.map((decision, i) => answersQuestion(decision, options.mode, waitsForModel[i])),
+      kept.map((item) => item.draft),
+      kept.map((item) => answersQuestion(item.route, mode)),
     );
 
     // 轻量档任务不经过后端；只有要后端的任务才去问后端在不在
-    if (liteFlags.some((lite, i) => !lite && !waitsForModel[i])) {
-      await this.waitForBackendOrExplain(
-        runnableDrafts
-          .filter((_, i) => !liteFlags[i])
-          .map((draft) => withAnalysisOptions(draft.input, options)),
-        options.mode,
-      );
-    }
+    const forBackend = inputsFor('backend');
+    if (forBackend.length > 0) await this.waitForBackend(forBackend, mode);
 
-    let queued = 0;
-    for (const draft of runnableDrafts) {
-      const file = await this.noteFactory.createStubNote(draft, {
-        outputFolder: this.plugin.settings.outputFolder || '',
-        successStatusValue: this.plugin.settings.successStatusValue ?? 'success',
-      });
+    for (const { draft, route } of kept) {
+      const file = await this.noteFactory.createStubNote(draft, this.noteOptions());
       if (!file) {
-        new Notice(
-          tr(
-            `创建笔记失败: ${draft.title}`,
-            `Could not create the note: ${draft.title}`,
-            `ノートを作成できませんでした：${draft.title}`,
-          ),
+        tell(
+          `创建笔记失败: ${draft.title}`,
+          `Could not create the note: ${draft.title}`,
+          `ノートを作成できませんでした：${draft.title}`,
         );
         continue;
       }
-      let origin = await this.originOf(file);
-      if (waitsForModel[runnableDrafts.indexOf(draft)]) {
-        origin = await this.showTranscript(file, options.previewBeforeWrite, origin);
-      }
-      this.store.enqueue({
-        title: draft.title,
-        input: withAnalysisOptions(draft.input, options),
-        mode: options.mode,
-        language: options.language,
-        useCache: options.useCache,
-        notePath: file.path,
-        noteCtime: file.stat.ctime,
-        origin,
-        platform: draft.platform,
-        awaitingWrite: options.previewBeforeWrite,
-        lite: liteFlags[runnableDrafts.indexOf(draft)],
-        waitsForModel: waitsForModel[runnableDrafts.indexOf(draft)],
-        subtitleFile: draft.subtitleFile,
-      });
-      queued += 1;
+      this.enqueue(file, draft, route, await this.originFor(file, route, options), options);
+      submitted += 1;
     }
-    return queued + jsonCreated;
+    return submitted;
   }
 
   /** 对已有笔记发起处理（笔记库里的 ▶ 和重跑都走这里） */
@@ -353,30 +310,32 @@ export class JobService {
    * it, so the two results can be compared. Notes that never finished run in place.
    */
   async submitRerun(file: TFile, options: SubmitOptions): Promise<Job | null> {
-    const content = await this.plugin.app.vault.read(file);
-    const done = this.plugin.settings.successStatusValue ?? 'success';
-    if (!VideoUtils.isFinishedNote(content, done)) return this.submitFile(file, options);
+    const { vault, fileManager } = this.plugin.app;
+    const content = await vault.read(file);
+    if (!VideoUtils.isFinishedNote(content, this.noteOptions().successStatusValue)) {
+      return this.submitFile(file, options);
+    }
     // No copy for a run that has nowhere to go.
-    if (this.turnedAwayWithoutBackend(this.noteProcessor.buildVideoInput(content), options)) {
+    const original = this.noteProcessor.buildVideoInput(content);
+    if (hasSource(original) && this.routeOf(original, options.mode) === 'away') {
+      this.showTurnedAway(original, options.mode);
       return null;
     }
     // The copy is a new note: it gets its own record, starting from the original's highlights.
     const copiedFrom = this.recordIdOf(file);
     const copy = await this.noteFactory.copyForRerun(file);
-    this.copyOrigins.set(copy.path, copiedFrom);
-    const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(copy));
+    this.rememberCopy(copy.path, copiedFrom);
+    const input = this.noteProcessor.buildVideoInput(await vault.read(copy));
     input.copiedFromArtifactId = copiedFrom;
     const job = await this.submitPreparedFile(copy, input, options);
     if (!job) {
-      await this.plugin.app.fileManager.trashFile(copy);
+      await fileManager.trashFile(copy);
       return null;
     }
-    new Notice(
-      tr(
-        `新结果写进「${copy.basename}」，原笔记保留`,
-        `The new result goes to “${copy.basename}”; the original note stays`,
-        `新しい結果は「${copy.basename}」に書き込みます。元のノートはそのまま残ります`,
-      ),
+    tell(
+      `新结果写进「${copy.basename}」，原笔记保留`,
+      `The new result goes to “${copy.basename}”; the original note stays`,
+      `新しい結果は「${copy.basename}」に書き込みます。元のノートはそのまま残ります`,
     );
     return job;
   }
@@ -390,72 +349,73 @@ export class JobService {
     input: VideoInput,
     options: SubmitOptions,
   ): Promise<Job | null> {
-    if (!input.url && !input.transcript && !input.localFile && !input.localFiles?.length) {
-      new Notice(
-        tr(
-          '笔记里没有链接、文稿或本地文件',
-          'The note has no link, transcript or local file',
-          'ノートにリンク、文字起こし、ローカルファイルのどれもありません',
-        ),
+    if (!hasSource(input)) {
+      tell(
+        '笔记里没有链接、文稿或本地文件',
+        'The note has no link, transcript or local file',
+        'ノートにリンク、文字起こし、ローカルファイルのどれもありません',
       );
       return null;
     }
-    const decision = this.liteFor(withAnalysisOptions(input, options), options.mode);
     // With no backend ever set up, a transcript only lacks a model and waits for one; anything
     // else would wait forever, so the note stays as it is and the card says what to do.
-    const route = routeJob(decision, this.backendNeverSetUp());
+    const route = this.routeOf(input, options.mode);
     if (route === 'away') {
       this.showTurnedAway(input, options.mode, options.fromCapture);
       return null;
     }
-    const lite = route === 'lite';
-    const waitsForModel = route === 'model';
     // Before any wait: what the note says now is what this input was built from.
-    let origin = await this.originOf(file);
-    if (waitsForModel) {
-      origin = await this.showTranscript(file, options.previewBeforeWrite, origin);
-    }
-    if (route === 'backend')
-      await this.waitForBackendOrExplain([withAnalysisOptions(input, options)], options.mode);
+    const origin = await this.originFor(file, route, options);
+    if (route === 'backend') await this.waitForBackend([input], options.mode);
 
     await this.updateCourseProgressForFile(file, 'queued', 0, input.artifactId);
     try {
-      return this.store.enqueue({
-        lite,
-        waitsForModel,
-        title: file.basename,
-        input: withAnalysisOptions(input, options),
-        mode: options.mode,
-        language: options.language,
-        useCache: options.useCache,
-        notePath: file.path,
-        noteCtime: file.stat.ctime,
-        origin,
-        platform: input.url ? detectPlatform(input.url) : undefined,
-        awaitingWrite: options.previewBeforeWrite,
-      });
+      const platform = input.url ? detectPlatform(input.url) : undefined;
+      return this.enqueue(file, { title: file.basename, input, platform }, route, origin, options);
     } catch (error) {
       await this.updateCourseProgressForFile(file, 'pending', 0, input.artifactId);
       throw error;
     }
   }
 
-  /** Whether running this note now would need a backend nobody set up. Changes nothing. */
-  async needsMissingBackend(file: TFile, mode: ProcessingMode): Promise<boolean> {
-    if (!this.backendNeverSetUp()) return false;
-    const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(file));
-    return routeJob(this.liteFor(input, mode), true) === 'away';
+  private enqueue(
+    file: TFile,
+    draft: Pick<JobDraft, 'title' | 'input' | 'subtitleFile'> & { platform?: string },
+    route: JobRoute,
+    origin: NoteOrigin | undefined,
+    options: SubmitOptions,
+  ): Job {
+    return this.store.enqueue({
+      title: draft.title,
+      input: withAnalysisOptions(draft.input, options),
+      mode: options.mode,
+      language: options.language,
+      useCache: options.useCache,
+      notePath: file.path,
+      noteCtime: file.stat.ctime,
+      origin,
+      platform: draft.platform,
+      awaitingWrite: options.previewBeforeWrite,
+      lite: route === 'lite',
+      waitsForModel: route === 'model',
+      subtitleFile: draft.subtitleFile,
+    });
   }
 
-  /** Whether this input, run from a note, needs a backend nobody set up; if so, says so. */
-  private turnedAwayWithoutBackend(input: VideoInput, options: SubmitOptions): boolean {
-    if (!input.url && !input.transcript && !input.localFile && !input.localFiles?.length) {
-      return false;
-    }
-    const decision = this.liteFor(withAnalysisOptions(input, options), options.mode);
-    if (routeJob(decision, this.backendNeverSetUp()) !== 'away') return false;
-    this.showTurnedAway(input, options.mode);
-    return true;
+  /** Whether running this note now would need a backend nobody set up. Changes nothing. */
+  async needsMissingBackend(file: TFile, mode: ProcessingMode): Promise<boolean> {
+    return (await this.routeWithoutBackend(file, mode)) === 'away';
+  }
+
+  /** Whether running this note now would only wait for a summary model. Changes nothing. */
+  async needsModel(file: TFile, mode: ProcessingMode): Promise<boolean> {
+    return (await this.routeWithoutBackend(file, mode)) === 'model';
+  }
+
+  private async routeWithoutBackend(file: TFile, mode: ProcessingMode) {
+    if (!this.backendNeverSetUp()) return undefined;
+    const content = await this.plugin.app.vault.read(file);
+    return this.routeOf(this.noteProcessor.buildVideoInput(content), mode);
   }
 
   private awayNotice: Notice | null = null;
@@ -536,20 +496,16 @@ export class JobService {
    */
   retryWithTranscript(job: Job, transcript: string): boolean {
     if (!transcript.trim()) return false;
-    if (this.backendNeverSetUp()) {
-      const input = transcriptRetryInput(job.input, transcript);
-      if (routeJob(this.liteFor(input, job.mode), true) === 'away') {
-        this.showTurnedAway(input, job.mode);
-        return false;
-      }
+    const input = transcriptRetryInput(job.input, transcript);
+    if (this.routeOf(input, job.mode) === 'away') {
+      this.showTurnedAway(input, job.mode);
+      return false;
     }
     this.store.retryWithTranscript(job.id, transcript, (retried) => {
       // With a backend set up, the job goes where it went before.
       if (!this.backendNeverSetUp()) return undefined;
-      const route = routeJob(this.liteFor(retried.input, retried.mode), true);
-      if (route === 'lite') return { lite: true };
-      if (route === 'model') return { lite: false, waitsForModel: true };
-      return undefined;
+      const waitsForModel = this.routeOf(retried.input, retried.mode) === 'model';
+      return { lite: !waitsForModel, waitsForModel };
     });
     return true;
   }
@@ -557,20 +513,14 @@ export class JobService {
   async cancel(job: Job) {
     this.store.cancel(job.id);
     this.liteControllers.get(job.id)?.abort();
-    const noteName = job.notePath ? basenameOf(job.notePath) : job.title;
-    await this.plugin.api.cancelByNoteName(noteName);
-    const file = this.fileFor(job);
-    if (file) {
-      await this.noteProcessor.setProcessingStatus(file, 'pending');
-      await this.updateCourseProgressForFile(file, 'pending', 0);
-    }
+    await this.plugin.api.cancelByNoteName(job.notePath ? basenameOf(job.notePath) : job.title);
+    await this.backToPending(this.fileFor(job));
   }
 
   /** The text writeResult would put into the note. */
   previewText(job: Job): string {
     if (!job.result) return '';
-    const link = job.input.url || job.input.sourceUrl;
-    return this.noteProcessor.previewText(job.result, link, job.notePath);
+    return this.noteProcessor.previewText(job.result, linkOf(job.input), job.notePath);
   }
 
   /** 预览确认后写入笔记 */
@@ -578,9 +528,7 @@ export class JobService {
     if (!job.result) return false;
     const file = this.fileFor(job);
     if (!file) {
-      new Notice(
-        tr('目标笔记已不存在', 'The target note no longer exists', '対象のノートがもうありません'),
-      );
+      tell('目标笔记已不存在', 'The target note no longer exists', '対象のノートがもうありません');
       return false;
     }
     try {
@@ -608,30 +556,33 @@ export class JobService {
       await this.dropPending(job.id);
       this.plugin.addToHistory(file.basename, 'success', job.mode, {
         path: file.path,
-        url: job.input.url || job.input.sourceUrl,
-        platform: job.platform,
-        durationMs: job.endedAt && job.startedAt ? job.endedAt - job.startedAt : undefined,
+        ...historyOf(job, job.endedAt),
       });
       return true;
     } catch (error) {
-      new Notice(
-        tr(
-          `写入失败: ${messageOf(error)}`,
-          `Could not write: ${messageOf(error)}`,
-          `書き込めませんでした：${messageOf(error)}`,
-        ),
+      tell(
+        `写入失败: ${messageOf(error)}`,
+        `Could not write: ${messageOf(error)}`,
+        `書き込めませんでした：${messageOf(error)}`,
       );
       return false;
     }
   }
 
-  /** What a note says its source is, read when a run is submitted for it. */
-  private async originOf(file: TFile): Promise<NoteOrigin | undefined> {
+  /**
+   * What a note says its source is, read when a run is submitted for it. While the run waits for a
+   * model, its transcript is shown in the note.
+   */
+  private async originFor(file: TFile, route: JobRoute, options: SubmitOptions) {
+    let origin: NoteOrigin | undefined;
     try {
-      return this.noteProcessor.readOrigin(await this.plugin.app.vault.read(file));
+      origin = this.noteProcessor.readOrigin(await this.plugin.app.vault.read(file));
     } catch {
-      return undefined;
+      // Unknown: the result is written without the check.
     }
+    return route === 'model'
+      ? this.showTranscript(file, options.previewBeforeWrite, origin)
+      : origin;
   }
 
   /**
@@ -645,12 +596,14 @@ export class JobService {
     earlierPath = file.path,
   ): void {
     const paths = [file.path, earlierPath];
-    const jobs = this.store
-      .getAll()
-      .filter((job) => job.origin && job.notePath && paths.includes(job.notePath));
-    for (const job of jobs) {
-      if (job.origin) {
-        job.origin = { ...job.origin, ...now };
+    this.updateOrigins(paths, (origin) => ({ ...origin, ...now }));
+  }
+
+  /** Changes what the queue's jobs for a note at one of these paths take its source to have been. */
+  private updateOrigins(paths: string[], change: (origin: NoteOrigin) => NoteOrigin) {
+    for (const job of this.store.getAll()) {
+      if (job.origin && job.notePath && paths.includes(job.notePath)) {
+        job.origin = change(job.origin);
       }
     }
   }
@@ -666,23 +619,18 @@ export class JobService {
     origin?: NoteOrigin,
   ): Promise<NoteOrigin | undefined> {
     if (previewBeforeWrite) return origin;
-    const paths = [file.path];
+    const earlierPath = file.path;
     try {
       const shown = await this.noteProcessor.showTranscript(file, {
         autoRename: this.plugin.settings.autoRenameEnabled,
         conflictStrategy: this.plugin.settings.renameConflictStrategy,
       });
       if (!shown) return origin;
-      paths.push(file.path);
       // Only a run started from exactly what was moved follows it; for any other, the note has
       // changed, and that must still show.
       const follow = (from: NoteOrigin): NoteOrigin =>
         originChange(from, shown.was) ? from : { ...shown.now, url: from.url };
-      for (const job of this.store.getAll()) {
-        if (job.origin && job.notePath && paths.includes(job.notePath)) {
-          job.origin = follow(job.origin);
-        }
-      }
+      this.updateOrigins([earlierPath, file.path], follow);
       return origin && follow(origin);
     } catch (error) {
       // It stays in the properties; the run goes on.
@@ -691,22 +639,17 @@ export class JobService {
     }
   }
 
-  /** Whether running this note now would only wait for a summary model. Changes nothing. */
-  async needsModel(file: TFile, mode: ProcessingMode): Promise<boolean> {
-    if (!this.backendNeverSetUp()) return false;
-    const input = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(file));
-    return routeJob(this.liteFor(input, mode), true) === 'model';
-  }
-
   /** 丢弃结果，把笔记退回待处理 */
   async discardResult(job: Job) {
-    const file = this.fileFor(job);
-    if (file) {
-      await this.noteProcessor.setProcessingStatus(file, 'pending');
-      await this.updateCourseProgressForFile(file, 'pending', 0);
-    }
+    await this.backToPending(this.fileFor(job));
     this.store.update(job.id, { state: 'cancelled', awaitingWrite: false, writeFailed: false });
     await this.dropPending(job.id);
+  }
+
+  private async backToPending(file: TFile | null) {
+    if (!file) return;
+    await this.noteProcessor.setProcessingStatus(file, 'pending');
+    await this.updateCourseProgressForFile(file, 'pending', 0);
   }
 
   private async dropPending(id: string) {
@@ -724,88 +667,65 @@ export class JobService {
     }
   }
 
+  private activeNote(): TFile | null {
+    const file = this.plugin.app.workspace.getActiveFile();
+    if (!file) tell('请先打开一个笔记', 'Open a note first', '先にノートを開いてください');
+    return file;
+  }
+
   /** 把结果按正常写入规则应用到当前打开的笔记（等价旧版"应用到当前文件"） */
   async applyToActiveNote(result: ProcessingResult, mode: ProcessingMode) {
-    const activeFile = this.plugin.app.workspace.getActiveFile();
-    if (!activeFile) {
-      new Notice(tr('请先打开一个笔记', 'Open a note first', '先にノートを開いてください'));
-      return;
-    }
+    const file = this.activeNote();
+    if (!file) return;
     try {
-      const noteInput = this.noteProcessor.buildVideoInput(
-        await this.plugin.app.vault.read(activeFile),
-      );
+      const noteInput = this.noteProcessor.buildVideoInput(await this.plugin.app.vault.read(file));
       const inferredInput = extractVideoInputFromPayload(result);
-      const context: ArtifactJobContext = {
-        title: activeFile.basename,
-        notePath: activeFile.path,
-        noteCtime: activeFile.stat.ctime,
-        input: {
-          ...inferredInput,
-          url: noteInput.url || inferredInput.url,
-          localFile: noteInput.localFile,
-          transcript: noteInput.transcript || inferredInput.transcript,
-        },
-        platform: result.video_platform,
+      const input = {
+        ...inferredInput,
+        url: noteInput.url || inferredInput.url,
+        localFile: noteInput.localFile,
+        transcript: noteInput.transcript || inferredInput.transcript,
       };
+      const context = noteContext(file, input, result);
       const saved = await this.persistArtifact(context, result);
-      await this.applyResult(activeFile, result, mode, context);
-      await this.updateCourseProgressForFile(activeFile, 'complete', 100, saved.artifact_id);
-      new Notice(
-        tr('已应用到当前笔记', 'Applied to the current note', '現在のノートに適用しました'),
-      );
+      await this.applyResult(file, result, mode, context);
+      await this.updateCourseProgressForFile(file, 'complete', 100, saved.artifact_id);
+      tell('已应用到当前笔记', 'Applied to the current note', '現在のノートに適用しました');
     } catch (error) {
-      new Notice(
-        tr(
-          `应用失败: ${messageOf(error)}`,
-          `Could not apply: ${messageOf(error)}`,
-          `適用できませんでした：${messageOf(error)}`,
-        ),
+      tell(
+        `应用失败: ${messageOf(error)}`,
+        `Could not apply: ${messageOf(error)}`,
+        `適用できませんでした：${messageOf(error)}`,
       );
     }
   }
 
   /** 把结果插到当前打开的笔记末尾 */
   async insertIntoActiveNote(result: ProcessingResult) {
-    const activeFile = this.plugin.app.workspace.getActiveFile();
-    if (!activeFile) {
-      new Notice(tr('请先打开一个笔记', 'Open a note first', '先にノートを開いてください'));
-      return;
-    }
+    const file = this.activeNote();
+    if (!file) return;
     // Read and write in one step, so an edit made meanwhile is not overwritten.
     await this.plugin.app.vault.process(
-      activeFile,
+      file,
       (content) => `${content.trim()}\n\n${buildInsertionContent(result)}`,
     );
-    new Notice(
-      tr('已插入当前笔记', 'Inserted into the current note', '現在のノートに挿入しました'),
-    );
+    tell('已插入当前笔记', 'Inserted into the current note', '現在のノートに挿入しました');
   }
 
   /** 用结果新建一篇笔记 */
   async createNoteFromResult(job: Job) {
-    if (!job.result) return;
+    const { result, input, mode, language } = job;
+    if (!result) return;
     const file = await this.noteFactory.createNoteFromResult(
-      {
-        result: job.result,
-        input: job.input,
-        mode: job.mode,
-        language: job.language,
-        timestamp: job.endedAt || Date.now(),
-      },
-      {
-        outputFolder: this.plugin.settings.outputFolder || '',
-        successStatusValue: this.plugin.settings.successStatusValue ?? 'success',
-      },
+      { result, input, mode, language, timestamp: job.endedAt || Date.now() },
+      this.noteOptions(),
     );
-    if (file)
-      new Notice(
-        tr(
-          `已创建笔记: ${file.basename}`,
-          `Created note: ${file.basename}`,
-          `ノートを作成しました：${file.basename}`,
-        ),
-      );
+    if (!file) return;
+    tell(
+      `已创建笔记: ${file.basename}`,
+      `Created note: ${file.basename}`,
+      `ノートを作成しました：${file.basename}`,
+    );
   }
 
   /**
@@ -817,20 +737,17 @@ export class JobService {
     language: SupportedLanguage,
     asNewNote = false,
   ): Promise<TFile | null> {
-    let parsed: unknown;
     let result: ProcessingResult;
     let input: VideoInput;
     try {
-      parsed = JSON.parse(jsonText);
+      const parsed: unknown = JSON.parse(jsonText);
       result = this.plugin.api.normalizeWebhookPayload(parsed);
       input = extractVideoInputFromPayload(parsed);
     } catch (error) {
-      new Notice(
-        tr(
-          `JSON 解析失败: ${messageOf(error)}`,
-          `Could not parse the JSON: ${messageOf(error)}`,
-          `JSON を解析できませんでした：${messageOf(error)}`,
-        ),
+      tell(
+        `JSON 解析失败: ${messageOf(error)}`,
+        `Could not parse the JSON: ${messageOf(error)}`,
+        `JSON を解析できませんでした：${messageOf(error)}`,
       );
       return null;
     }
@@ -844,79 +761,45 @@ export class JobService {
       // The note that owns the video's record (NoteRecords), or the one note that owns a record of
       // this video (an earlier import went to it); none, or several, means a new note.
       await this.plugin.noteLinks.ready;
-      const ownerPath =
-        videoId && !asNewNote ? this.plugin.noteRecords.noteForVideo(videoId) : undefined;
-      const owner = ownerPath ? this.plugin.app.vault.getAbstractFileByPath(ownerPath) : null;
-      const existingFile = owner instanceof TFile ? owner : null;
+      const existingFile =
+        videoId && !asNewNote ? this.fileAt(this.plugin.noteRecords.noteForVideo(videoId)) : null;
       const file =
         existingFile ||
         (await this.noteFactory.createNoteFromResult(
-          {
-            result,
-            input,
-            mode: 'summary',
-            language,
-            timestamp: Date.now(),
-          },
-          {
-            outputFolder: this.plugin.settings.outputFolder || '',
-            successStatusValue: this.plugin.settings.successStatusValue ?? 'success',
-          },
+          { result, input, mode: 'summary', language, timestamp: Date.now() },
+          this.noteOptions(),
         ));
-      if (file) {
-        try {
-          await this.persistArtifact(
-            {
-              title: file.basename,
-              notePath: file.path,
-              noteCtime: file.stat.ctime,
-              input,
-              platform: result.video_platform,
-            },
-            result,
-          );
-          await this.noteProcessor.updateNote(file, result, 'summary');
-          await this.noteProcessor.markProcessingSuccess(
-            file,
-            this.plugin.settings.successStatusValue ?? 'success',
-          );
-          new Notice(
-            tr(
-              `${existingFile ? '已更新' : '已根据 JSON 创建'}笔记: ${file.basename}`,
-              `${existingFile ? 'Updated' : 'Created from JSON'}: ${file.basename}`,
-              `${existingFile ? '更新しました' : 'JSON から作成しました'}：${file.basename}`,
-            ),
-          );
-          return file;
-        } catch (error) {
-          try {
-            await this.noteProcessor.setProcessingError(file, error, false);
-          } catch (statusError) {
-            console.error('[Video Summary] JSON 失败状态写回失败', statusError);
-          }
-          new Notice(
-            tr(
-              `JSON 笔记写入失败，已保留为错误状态: ${messageOf(error)}`,
-              `Could not write the JSON note; kept as an error: ${messageOf(error)}`,
-              `JSON のノートを書き込めませんでした。エラーとして残しています：${messageOf(error)}`,
-            ),
-            8000,
-          );
-          return null;
-        }
+      if (!file) return null;
+      try {
+        await this.persistArtifact(noteContext(file, input, result), result);
+        await this.noteProcessor.updateNote(file, result, 'summary');
+        await this.noteProcessor.markProcessingSuccess(file, this.noteOptions().successStatusValue);
+        tell(
+          `${existingFile ? '已更新' : '已根据 JSON 创建'}笔记: ${file.basename}`,
+          `${existingFile ? 'Updated' : 'Created from JSON'}: ${file.basename}`,
+          `${existingFile ? '更新しました' : 'JSON から作成しました'}：${file.basename}`,
+        );
+        return file;
+      } catch (error) {
+        await this.noteProcessor.setProcessingError(file, error, false).catch((statusError) => {
+          console.error('[Video Summary] JSON 失败状态写回失败', statusError);
+        });
+        tell(
+          `JSON 笔记写入失败，已保留为错误状态: ${messageOf(error)}`,
+          `Could not write the JSON note; kept as an error: ${messageOf(error)}`,
+          `JSON のノートを書き込めませんでした。エラーとして残しています：${messageOf(error)}`,
+          8000,
+        );
       }
-      return null;
     } catch (error) {
-      new Notice(
-        tr(
-          `JSON 工件或笔记创建失败: ${messageOf(error)}`,
-          `Could not create the JSON artifact or note: ${messageOf(error)}`,
-          `JSON のアーティファクトまたはノートを作成できませんでした：${messageOf(error)}`,
-        ),
+      tell(
+        `JSON 工件或笔记创建失败: ${messageOf(error)}`,
+        `Could not create the JSON artifact or note: ${messageOf(error)}`,
+        `JSON のアーティファクトまたはノートを作成できませんでした：${messageOf(error)}`,
         8000,
       );
-      return null;
     }
+    return null;
   }
 
   /**
@@ -937,26 +820,16 @@ export class JobService {
    */
   async finishExternalResult(
     file: TFile,
-    run: {
-      input: VideoInput;
-      mode: ProcessingMode;
-      language: SupportedLanguage;
-      /** The note's source, read when its input was built. */
-      origin: NoteOrigin;
-      autoRename?: boolean;
-    },
+    /** `origin`: the note's source, read when its input was built. */
+    run: Pick<JobSpec, 'input' | 'mode' | 'language' | 'autoRename'> & { origin: NoteOrigin },
     result: ProcessingResult,
   ): Promise<'written' | 'review'> {
     const spec: JobSpec = {
-      title: file.basename,
-      notePath: file.path,
-      noteCtime: file.stat.ctime,
+      ...noteContext(file, run.input, result),
       origin: run.origin,
       autoRename: run.autoRename,
-      input: run.input,
       mode: run.mode,
       language: run.language,
-      platform: result.video_platform,
       useCache: false,
     };
     if (this.plugin.settings.previewBeforeWrite === true) {
@@ -967,16 +840,12 @@ export class JobService {
     try {
       await this.noteProcessor.assertOrigin(file, run.mode, run.origin);
       await this.persistArtifact(spec, result);
-      await this.applyResult(file, result, run.mode, spec, {
-        origin: run.origin,
-        autoRename: run.autoRename,
-      });
+      const { origin, autoRename } = run;
+      await this.applyResult(file, result, run.mode, spec, { origin, autoRename });
     } catch (error) {
       const message = messageOf(error);
       const job = this.store.hold({ ...spec, notePath: file.path }, result, message);
-      await this.pending.save(job, result, message).catch((failure) => {
-        console.warn('[Video Summary] 暂存结果失败', failure);
-      });
+      await this.pending.save(job, result, message).catch(keepFailed);
       throw error;
     }
     await this.updateCourseProgressForFile(file, 'complete', 100, result.artifact?.artifact_id);
@@ -995,10 +864,13 @@ export class JobService {
 
   private async runJob(
     job: Job,
-    report: (progress: { stageLabel?: string; progress?: number; message?: string }) => void,
+    report: (progress: JobProgress) => void,
   ): Promise<ProcessingResult> {
+    const { api, backend, settings } = this.plugin;
     const file = this.fileFor(job);
     const noteName = file ? file.basename : job.title;
+    const cancelled = (error: unknown) =>
+      error instanceof JobCancelledError || this.store.isCancelRequested(job.id);
 
     this.assertNotCancelled(job);
     if (file) {
@@ -1022,13 +894,11 @@ export class JobService {
 
     // Read the screen first when asked, so the note is written from the speech and the screen
     // together. A failure here only means the note is written from the speech alone.
-    const sourceUrl = job.input.url || job.input.sourceUrl;
+    const sourceUrl = linkOf(job.input);
     let screens: ReadMoment[] = [];
-    const requestedType = job.input.contentType || this.plugin.settings.defaultContentType;
+    const requestedType = job.input.contentType || settings.defaultContentType;
     const screenFirst =
-      !!file &&
-      canReadScreen(sourceUrl) &&
-      wantsVisualBefore(this.plugin.settings.visualReader, requestedType);
+      !!file && canReadScreen(sourceUrl) && wantsVisualBefore(settings.visualReader, requestedType);
     if (file && sourceUrl && screenFirst) {
       try {
         report({ stageLabel: tr('读画面', 'Reading the screen', '画面を読み取り中'), progress: 5 });
@@ -1049,12 +919,10 @@ export class JobService {
         }
       } catch (error) {
         if (error instanceof JobCancelledError) throw error;
-        new Notice(
-          tr(
-            `读画面没成功，这篇先只用文稿写：${messageOf(error)}`,
-            `Could not read the screen; this note is written from the speech only: ${messageOf(error)}`,
-            `画面を読み取れませんでした。このノートは音声だけから書いています：${messageOf(error)}`,
-          ),
+        tell(
+          `读画面没成功，这篇先只用文稿写：${messageOf(error)}`,
+          `Could not read the screen; this note is written from the speech only: ${messageOf(error)}`,
+          `画面を読み取れませんでした。このノートは音声だけから書いています：${messageOf(error)}`,
           10000,
         );
       }
@@ -1066,19 +934,12 @@ export class JobService {
       const result = job.lite
         ? await this.runLite(job, report)
         : await withBackendWatch(
-            this.plugin.api.processVideo(
-              noteName,
-              job.input,
-              job.mode,
-              job.language,
-              job.useCache,
-              report,
-            ),
+            api.processVideo(noteName, job.input, job.mode, job.language, job.useCache, report),
             {
-              ping: () => this.plugin.api.pingService(),
+              ping: () => api.pingService(),
               onLost: () => {
-                void this.plugin.api.cancelByNoteName(noteName);
-                this.plugin.backend.lostWhileRunning();
+                void api.cancelByNoteName(noteName);
+                backend.lostWhileRunning();
               },
               lostMessage: backendLostText(),
             },
@@ -1093,22 +954,17 @@ export class JobService {
         // Review gate: keep the result only in JobStore. No artifact,
         // reproducibility sidecar, memory index, or note body is written until
         // writeResult receives explicit confirmation.
-        if (file) {
-          await this.updateCourseProgressForFile(file, 'processing', 90, job.input.artifactId);
-        }
+        await this.updateCourseProgressForFile(file, 'processing', 90, job.input.artifactId);
         return result;
       }
 
       // Kept before anything is written: if the note cannot be written, the model's work waits.
-      await this.pending.save(job, result).catch((error) => {
-        console.warn('[Video Summary] 暂存结果失败', error);
-      });
+      await this.pending.save(job, result).catch(keepFailed);
       try {
         if (file) await this.noteProcessor.assertOrigin(file, job.mode, job.origin);
         await this.persistArtifact(job, result);
         this.assertNotCancelled(job);
         if (file) {
-          this.assertNotCancelled(job);
           await this.applyResult(file, result, job.mode, job, { origin: job.origin });
           this.assertNotCancelled(job);
           await this.updateCourseProgressForFile(
@@ -1119,7 +975,7 @@ export class JobService {
           );
         }
       } catch (error) {
-        if (error instanceof JobCancelledError || this.store.isCancelRequested(job.id)) {
+        if (cancelled(error)) {
           await this.dropPending(job.id);
           throw error;
         }
@@ -1142,32 +998,28 @@ export class JobService {
         );
       }
       await this.dropPending(job.id);
+      const { visualReader } = this.plugin;
       if (file && sourceUrl && screens.length) {
         // Screens the writer left out go next to the part of the note they belong to.
-        void this.plugin.visualReader.place(file, screens, sourceUrl).catch((error) => {
+        void visualReader.place(file, screens, sourceUrl).catch((error) => {
           console.warn('[Video Summary] placing screens', error);
         });
       } else if (
         file &&
         sourceUrl &&
         !screenFirst &&
-        wantsVisual(this.plugin.settings.visualReader, result.content_type)
+        wantsVisual(settings.visualReader, result.content_type)
       ) {
-        this.plugin.visualReader.enqueue(file, sourceUrl);
+        visualReader.enqueue(file, sourceUrl);
       }
       this.plugin.addToHistory(file?.basename || noteName, 'success', job.mode, {
         path: file?.path,
-        url: job.input.url || job.input.sourceUrl,
-        platform: job.platform,
-        durationMs: job.startedAt ? Date.now() - job.startedAt : undefined,
+        ...historyOf(job),
       });
       return result;
     } catch (error) {
-      if (error instanceof JobCancelledError || this.store.isCancelRequested(job.id)) {
-        if (file) {
-          await this.noteProcessor.setProcessingStatus(file, 'pending');
-          await this.updateCourseProgressForFile(file, 'pending', 0);
-        }
+      if (cancelled(error)) {
+        await this.backToPending(file);
         throw error instanceof JobCancelledError ? error : new JobCancelledError();
       }
       // n8n 被停掉时会先给还没答完的请求回一个空响应，再关端口。所以“空响应”和连接错误
@@ -1183,20 +1035,15 @@ export class JobService {
       ) {
         failure = new BackendLostError(backendLostText());
       }
-      const message = messageOf(failure);
-      if (file) {
-        // A summary that only could not be written is still to come.
-        if (!(failure instanceof WriteFailedError)) {
-          await this.showTranscript(file, job.awaitingWrite === true);
-        }
-        await this.noteProcessor.setProcessingError(file, failure, !job.lite);
-        await this.updateCourseProgressForFile(file, 'error', 0, job.input.artifactId);
+      // A summary that only could not be written is still to come.
+      if (file && !(failure instanceof WriteFailedError)) {
+        await this.showTranscript(file, job.awaitingWrite === true);
       }
+      if (file) await this.noteProcessor.setProcessingError(file, failure, !job.lite);
+      await this.updateCourseProgressForFile(file, 'error', 0, job.input.artifactId);
       this.plugin.addToHistory(noteName, 'error', job.mode, {
-        url: job.input.url || job.input.sourceUrl,
-        platform: job.platform,
-        error: message,
-        durationMs: job.startedAt ? Date.now() - job.startedAt : undefined,
+        ...historyOf(job),
+        error: messageOf(failure),
       });
       throw failure;
     }
@@ -1212,17 +1059,15 @@ export class JobService {
     if (!this.plugin.liteReady()) return;
     const videoSitesAsPages = !this.backendNeverSetUp();
     const pages = drafts.filter(
-      (draft) =>
-        isArticleLink(draft.input.url, { videoSitesAsPages }) &&
-        !draft.input.transcript?.trim() &&
-        !draft.input.localFile &&
-        !draft.input.localFiles?.length,
+      ({ input }) =>
+        isArticleLink(input.url, { videoSitesAsPages }) &&
+        !input.transcript?.trim() &&
+        !input.localFile &&
+        !input.localFiles?.length,
     );
     if (pages.length === 0) return;
-    const notice = new Notice(
-      tr('正在读取网页正文…', 'Reading the page…', 'ページを読み込み中…'),
-      0,
-    );
+    const reading = tr('正在读取网页正文…', 'Reading the page…', 'ページを読み込み中…');
+    const notice = new Notice(reading, 0);
     try {
       await Promise.all(
         pages.map(async (draft) => {
@@ -1252,55 +1097,39 @@ export class JobService {
   }
 
   /** Whether the light tier takes this input: on in settings, a transcript, a summary key. */
-  liteFor(input: VideoInput, mode: ProcessingMode) {
+  private takesLite(input: VideoInput, mode: ProcessingMode) {
     const enabled = this.plugin.settings.liteTierEnabled !== false;
     return liteDecision(enabled, this.plugin.liteReady(), input, mode);
   }
 
-  /**
-   * Before queueing a job that needs the backend. With no backend at all, says what the
-   * full tier is for and holds the job; otherwise the usual check, which holds the queue
-   * and offers Start backend when the backend is off.
-   */
-  private async waitForBackendOrExplain(inputs: VideoInput[], mode: ProcessingMode) {
-    // The same test as the routing above: anyone on the backend path (a connection, a backend
-    // folder, links sent unchecked, a finished backend job) gets the usual check.
-    if (!this.backendNeverSetUp()) {
-      const liteReady = this.plugin.liteReady();
-      const fromPage = inputs.some((input) => linkWantsPageCapture(input, liteReady, mode));
-      await this.plugin.backend.readyOrHold(fromPage);
-      return;
-    }
-    this.plugin.jobs.setHeld(true);
-    new Notice(
-      tr(
-        '这条要完整档：只有链接或本地文件时，由后端下载并转写。装好后端后它会自动开始。\n不装后端：在 YouTube 或 B 站的视频页用浏览器扩展发送，或贴文稿。',
-        'This one needs the full tier: with only a link or a local file, the backend downloads and transcribes it. It starts by itself once a backend is installed.\nWithout a backend: send from the YouTube or Bilibili page with the browser extension, or paste a transcript.',
-        'これにはフルティアが必要です。リンクやローカルファイルだけのときは、バックエンドがダウンロードして文字起こしします。バックエンドをインストールすると自動で始まります。\nバックエンドなしなら、YouTube か Bilibili のページからブラウザ拡張機能で送るか、文字起こしを貼り付けてください。',
-      ),
-      12_000,
+  private routeOf(input: VideoInput, mode: ProcessingMode): JobRoute {
+    return routeJob(this.takesLite(input, mode), this.backendNeverSetUp());
+  }
+
+  /** Before queueing jobs for the backend: holds the queue and offers Start backend when it is off. */
+  private async waitForBackend(inputs: VideoInput[], mode: ProcessingMode) {
+    const liteReady = this.plugin.liteReady();
+    await this.plugin.backend.readyOrHold(
+      inputs.some((input) => linkWantsPageCapture(input, liteReady, mode)),
     );
   }
 
   /** Title, uploader, duration and cover already on the job's note, as the backend would have them. */
   private async videoMetaFor(job: Job): Promise<LiteVideoMeta> {
     const file = this.fileFor(job);
-    let fm: Record<string, unknown> | undefined = file
-      ? this.plugin.app.metadataCache.getFileCache(file)?.frontmatter
-      : undefined;
+    let fm = file ? this.frontmatterOf(file) : undefined;
     // Right after Obsidian starts (a link can be what starts it) the cache may not have the
     // note yet; read it, or the note's file name would replace the video's title.
     if (file && !fm) {
       try {
         const info = getFrontMatterInfo(await this.plugin.app.vault.read(file));
-        fm = info.exists ? (parseYaml(info.frontmatter) as Record<string, unknown>) : undefined;
+        if (info.exists) fm = parseYaml(info.frontmatter) as Record<string, unknown>;
       } catch {
-        fm = undefined;
+        // The file name stands in for the title.
       }
     }
-    const text = (value: unknown) =>
-      typeof value === 'string' && value.trim() ? value.trim() : undefined;
-    const url = job.input?.url || job.input?.sourceUrl;
+    const text = (value: unknown) => stringValue(value) || undefined;
+    const url = linkOf(job.input);
     let title = text(fm?.video_title) || job.title;
     let author = text(fm?.video_author);
     // A pasted link carries no title: ask YouTube once, or the note keeps the made-up
@@ -1336,24 +1165,23 @@ export class JobService {
     let lastLive = 0;
     let lastStage = '';
     const throttled = (progress: JobProgress) => {
-      // While a reasoning model thinks, the same stage arrives many times a second.
-      if (progress.liveText === undefined && !progress.message) {
-        if (progress.stageLabel === lastStage) return;
+      if (!progress.message) {
+        // While a reasoning model thinks, the same stage arrives many times a second.
+        if (progress.liveText === undefined && progress.stageLabel === lastStage) return;
         lastStage = progress.stageLabel || '';
-      }
-      if (progress.liveText !== undefined && !progress.message) {
-        lastStage = progress.stageLabel || '';
-        const now = Date.now();
-        if (now - lastLive < 150 && progress.liveText) return;
-        lastLive = now;
+        if (progress.liveText !== undefined) {
+          const now = Date.now();
+          if (now - lastLive < 150 && progress.liveText) return;
+          lastLive = now;
+        }
       }
       report(progress);
     };
     try {
-      // Bilibili's pictures only load with a Bilibili referer: saved into the vault first.
       let images: NoteImage[] = [];
-      const source = job.input.url || job.input.sourceUrl;
+      const source = linkOf(job.input);
       if (job.mode === 'summary' && bilibiliRef(source) && job.notePath) {
+        // Bilibili's pictures only load with a Bilibili referer: saved into the vault first.
         throttled({
           stageLabel: tr(
             '保存封面和截帧',
@@ -1362,23 +1190,23 @@ export class JobService {
           ),
         });
         try {
-          const meta = await this.videoMetaFor(job);
+          const { cover, frames, frameFiles } = await this.videoMetaFor(job);
           images = await bilibiliNoteImages(
             this.plugin.app,
             source,
             job.notePath,
-            meta.cover,
-            meta.frames,
-            meta.frameFiles,
+            cover,
+            frames,
+            frameFiles,
           );
         } catch (error) {
           console.warn('[Video Summary] B 站图片保存失败', error);
         }
       } else if (job.mode === 'summary') {
-        images = await sharpestNoteImages(noteImagesFor(source), async (url) => {
-          const reply = await requestUrl({ url, method: 'HEAD', throw: false });
-          return reply.status === 200;
-        });
+        images = await sharpestNoteImages(
+          noteImagesFor(source),
+          async (url) => (await requestUrl({ url, method: 'HEAD', throw: false })).status === 200,
+        );
       }
       return await runLiteJob(
         {
@@ -1413,47 +1241,42 @@ export class JobService {
     write: { origin?: NoteOrigin; keepEditedTranscript?: boolean; autoRename?: boolean } = {},
   ) {
     const originalPath = file.path;
-    const now = await this.noteProcessor.updateNote(file, result, mode, {
-      autoRename: write.autoRename ?? this.plugin.settings.autoRenameEnabled,
-      conflictStrategy: this.plugin.settings.renameConflictStrategy,
+    const { settings } = this.plugin;
+    const { provided, written } = await this.noteProcessor.updateNote(file, result, mode, {
+      autoRename: write.autoRename ?? settings.autoRenameEnabled,
+      conflictStrategy: settings.renameConflictStrategy,
       origin: write.origin,
       keepEditedTranscript: write.keepEditedTranscript,
       usedTranscript: write.origin ? context?.input.transcript : undefined,
     });
-    this.transcriptWritten(file, { provided: now.provided, written: now.written }, originalPath);
+    this.transcriptWritten(file, { provided, written }, originalPath);
     if (context && file.path !== originalPath) {
       await this.persistArtifact({ ...context, notePath: file.path }, result);
     }
-    await this.noteProcessor.markProcessingSuccess(
-      file,
-      this.plugin.settings.successStatusValue ?? 'success',
-    );
+    await this.noteProcessor.markProcessingSuccess(file, this.noteOptions().successStatusValue);
   }
 
   private async persistArtifact(
     job: ArtifactJobContext,
     result: ProcessingResult,
   ): Promise<VideoKnowledgeArtifact> {
-    let previous: VideoKnowledgeArtifact | undefined;
-    if (job.input.skipSourceFetch && job.input.artifactId) {
-      try {
-        previous = await this.plugin.artifactStore.load(job.input.artifactId);
-      } catch (error) {
-        if (!(error instanceof ArtifactNotFoundError)) throw error;
-      }
-    }
-    const managedMediaRoot = mediaAssetRoot(this.plugin.settings.outputFolder);
-    stripBackendMediaAssetPaths(result);
+    const { settings, artifactStore, memoryIndex } = this.plugin;
+    const previous =
+      job.input.skipSourceFetch && job.input.artifactId
+        ? await this.loadIfStored(job.input.artifactId)
+        : undefined;
+    const managedMediaRoot = mediaAssetRoot(settings.outputFolder);
+    // Fresh backend payloads never get to assert that a Vault path is already trusted.
+    clearKeyframePaths(result);
     hydratePersistedReprocessResult(result, job.input, previous);
     stripUntrustedPersistedMediaAssetPaths(result, previous, managedMediaRoot);
 
-    const requestedContentType =
-      job.input.contentType || this.plugin.settings.defaultContentType || 'auto';
+    const requestedContentType = job.input.contentType || settings.defaultContentType || 'auto';
     const contentRouting =
       requestedContentType !== 'auto' || !result.content_routing
         ? resolveContentRoute({
             requestedType: requestedContentType,
-            autoRoute: job.input.autoRoute ?? this.plugin.settings.autoRouteContent,
+            autoRoute: job.input.autoRoute ?? settings.autoRouteContent,
             backendType: result.content_type,
             backendConfidence: result.content_routing?.confidence,
             backendReasons: result.content_routing?.reasons,
@@ -1465,13 +1288,13 @@ export class JobService {
     result.content_type = contentRouting.type;
     result.content_routing = contentRouting;
 
-    const attentionEnabled =
-      job.input.attentionAssessment ?? this.plugin.settings.attentionAssessmentEnabled;
-    const hasAttentionEvidence =
-      (result.video_segments?.length || 0) > 0 ||
-      (result.evidence_claims?.length || 0) > 0 ||
-      result.attention !== undefined;
-    if (attentionEnabled && hasAttentionEvidence) {
+    if (!(job.input.attentionAssessment ?? settings.attentionAssessmentEnabled)) {
+      result.attention = undefined;
+    } else if (
+      result.video_segments?.length ||
+      result.evidence_claims?.length ||
+      result.attention !== undefined
+    ) {
       result.attention = evaluateAttention({
         segments: result.video_segments,
         claims: result.evidence_claims,
@@ -1480,8 +1303,6 @@ export class JobService {
         userContext: this.attentionContextFor(job),
         backendAssessment: result.attention,
       }).assessment;
-    } else if (!attentionEnabled) {
-      result.attention = undefined;
     }
 
     const identity = await resolveArtifactPersistenceIdentity({
@@ -1491,6 +1312,11 @@ export class JobService {
       previous,
     });
     const { source, sourceHash } = identity;
+    const saveRecord = async (record: VideoKnowledgeArtifact) => {
+      const written = await artifactStore.save(record);
+      memoryIndex.upsert(written);
+      return written;
+    };
     // Claims for one video run one at a time, so two notes saved at once never both take the
     // video's record; the note is checked, the record chosen and written, and an out-of-date id
     // property dropped, all under that claim (saveNoteRecord). Other videos still save in parallel.
@@ -1524,13 +1350,11 @@ export class JobService {
       async (target, noteCreated) => {
         // One record per note, decided by NoteRecords: a copy of the same video gets its own record
         // instead of taking over the original's evidence, study cards, highlights and progress.
-        const artifactId = target.artifactId;
-        const previous = target.previous;
-        const forkedFrom = target.forkedFrom;
+        const { artifactId, previous, forkedFrom } = target;
         if (job.mode === 'info-only' && previous) {
           // The record keeps its transcript, evidence, cards and highlights.
           const info = videoInfoOf(result);
-          const written = await this.plugin.artifactStore.save({
+          return saveRecord({
             ...previous,
             source: {
               ...previous.source,
@@ -1545,8 +1369,6 @@ export class JobService {
             cover: info.video_cover || previous.cover,
             updated_at: new Date().toISOString(),
           });
-          this.plugin.memoryIndex.upsert(written);
-          return written;
         }
         const localizedMedia = await new MediaAssetLocalizer(
           this.plugin.app.vault.adapter,
@@ -1565,13 +1387,13 @@ export class JobService {
           // What actually wrote the note: the light tier and its model, or the backend and the
           // model it reports. The setting is only a fallback for backends that report nothing.
           backend: result.artifact?.backend || (job.lite ? 'lite' : 'n8n'),
-          model: result.artifact?.model || (job.lite ? undefined : this.plugin.settings.aiModel),
+          model: result.artifact?.model || (job.lite ? undefined : settings.aiModel),
           prompt_profile: contentRouting.prompt_profile.id,
           prompt_version: result.artifact?.prompt_version || 'video-knowledge-v3',
           processing_depth:
             result.artifact?.processing_depth ||
             job.input.processingDepth ||
-            this.plugin.settings.defaultProcessingDepth,
+            settings.defaultProcessingDepth,
           content_routing: {
             source: contentRouting.source,
             confidence: contentRouting.confidence,
@@ -1627,9 +1449,7 @@ export class JobService {
           created_at: carried.createdAt || now,
           updated_at: now,
         };
-        const written = await this.plugin.artifactStore.save(artifact);
-        this.plugin.memoryIndex.upsert(written);
-        return written;
+        return saveRecord(artifact);
       },
     );
     if (job.mode !== 'info-only' && saved.transcript?.trim()) {
@@ -1642,10 +1462,10 @@ export class JobService {
           evidence_claims: saved.claims,
           visual_evidence: saved.visual_evidence,
           backend: saved.provenance.backend || 'n8n',
-          model: saved.provenance.model || this.plugin.settings.aiModel,
+          model: saved.provenance.model || settings.aiModel,
           prompt: saved.provenance.prompt_profile || 'video-content-general-v1',
           version: saved.provenance.prompt_version || 'video-knowledge-v3',
-          depth: saved.provenance.processing_depth || this.plugin.settings.defaultProcessingDepth,
+          depth: saved.provenance.processing_depth || settings.defaultProcessingDepth,
           generated_at: saved.provenance.generated_at || saved.updated_at,
         });
         await this.plugin.reproducibilityStore.save(reproducibility);
@@ -1698,7 +1518,8 @@ export class JobService {
     return this.plugin.noteRecords.recordIdFor(file.path) || '';
   }
 
-  private claimLocks = new ClaimLocks();
+  private readonly claimLocks = new ClaimLocks();
+  private readonly courseLocks = new ClaimLocks();
 
   /**
    * After a note got its own record, an older id in its properties (copied from the original)
@@ -1709,25 +1530,22 @@ export class JobService {
     staleId: string,
     created: number | undefined,
   ): Promise<void> {
-    const file = this.plugin.app.vault.getAbstractFileByPath(notePath);
+    const file = this.fileAt(notePath);
     // Only the note this save was for: another file put at its path keeps its properties.
-    if (!(file instanceof TFile) || file.stat.ctime !== created) return;
+    if (!file || file.stat.ctime !== created) return;
     await this.plugin.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
       if (fm.video_artifact_id === staleId) delete fm.video_artifact_id;
     });
   }
 
-  /** Whether study progress or a reproducibility manifest still use an id whose record is gone. */
+  /**
+   * Whether study progress or a reproducibility manifest still use an id whose record is gone. A
+   * file that cannot be read counts as used: only an id known to be free is handed out.
+   */
   private async idStillUsed(id: string): Promise<boolean> {
-    // A file that cannot be read counts as used: only an id known to be free is handed out.
-    let progress;
     try {
-      progress = await this.plugin.learningStore.getArtifactProgress(id);
-    } catch {
-      return true;
-    }
-    if (progress && Object.keys(progress.items).length > 0) return true;
-    try {
+      const progress = await this.plugin.learningStore.getArtifactProgress(id);
+      if (progress && Object.keys(progress.items).length > 0) return true;
       await this.plugin.reproducibilityStore.load(id);
       return true;
     } catch (error) {
@@ -1745,22 +1563,16 @@ export class JobService {
   }
 
   private attentionContextFor(job: ArtifactJobContext): AttentionUserContext | undefined {
-    if (!job.notePath) return undefined;
-    const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
-    if (!(file instanceof TFile)) return undefined;
-    const frontmatter = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
+    const file = this.fileAt(job.notePath);
+    if (!file) return undefined;
+    const fm = this.frontmatterOf(file);
     const terms = uniqueStrings(
-      [
-        ...toStrings(frontmatter?.video_interest_terms),
-        ...toStrings(frontmatter?.research_topics),
-        ...toStrings(frontmatter?.tags),
-      ].filter((value) => !/^video-summary(?:\/|$)/i.test(value)),
+      toStrings([fm?.video_interest_terms, fm?.research_topics, fm?.tags]).filter(
+        (value) => !/^video-summary(?:\/|$)/i.test(value),
+      ),
     ).slice(0, 100);
     return terms.length
-      ? {
-          query_terms: terms,
-          label: `笔记 ${file.path} 的显式 tags / research_topics`,
-        }
+      ? { query_terms: terms, label: `笔记 ${file.path} 的显式 tags / research_topics` }
       : undefined;
   }
 
@@ -1769,23 +1581,26 @@ export class JobService {
    * whether processing was launched from the sidebar, command, or batch modal.
    */
   async updateCourseProgressForFile(
-    file: TFile,
+    file: TFile | null,
     status: CourseProgressStatus,
     percent: number,
     artifactId?: string,
   ): Promise<void> {
+    if (!file) return;
+    const { app, courseStore } = this.plugin;
     try {
-      const cached = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
+      const cached = this.frontmatterOf(file);
       let courseId = stringValue(cached?.video_course_id);
       let itemId = stringValue(cached?.video_course_item_id);
       if (!courseId || !itemId) {
-        const content = await this.plugin.app.vault.read(file);
+        const content = await app.vault.read(file);
         courseId ||= frontmatterScalar(content, 'video_course_id');
         itemId ||= frontmatterScalar(content, 'video_course_item_id');
       }
       if (!courseId || !itemId) return;
-      await this.withCourseProgressLock(courseId, async () => {
-        const saved = await this.plugin.courseStore.update(courseId, (manifest) => {
+      const release = await this.courseLocks.acquire(courseId);
+      try {
+        const saved = await courseStore.update(courseId, (manifest) => {
           const item = manifest.items.find((candidate) => candidate.item_id === itemId);
           if (!item) return;
           item.progress = {
@@ -1797,33 +1612,15 @@ export class JobService {
             updated_at: new Date().toISOString(),
           };
         });
-        if (!saved?.index_note_path) return;
-        await syncCourseIndexAtomic(
-          this.plugin.app.vault,
-          this.plugin.courseStore,
-          saved.course_id,
-          false,
-        );
-      });
+        if (saved?.index_note_path) {
+          await syncCourseIndexAtomic(app.vault, courseStore, saved.course_id, false);
+        }
+      } finally {
+        release();
+      }
     } catch (error) {
       console.warn('[Video Summary] 课程进度更新失败', error);
       throw error;
-    }
-  }
-
-  private async withCourseProgressLock<T>(
-    courseId: string,
-    operation: () => Promise<T>,
-  ): Promise<T> {
-    const previous = this.courseProgressLocks.get(courseId) ?? Promise.resolve();
-    const current = previous.catch(() => undefined).then(operation);
-    this.courseProgressLocks.set(courseId, current);
-    try {
-      return await current;
-    } finally {
-      if (this.courseProgressLocks.get(courseId) === current) {
-        this.courseProgressLocks.delete(courseId);
-      }
     }
   }
 
@@ -1831,33 +1628,36 @@ export class JobService {
     job: ArtifactJobContext,
     previous: VideoKnowledgeArtifact | undefined,
   ): Promise<string[]> {
-    const ids = new Set(previous?.course_ids || []);
-    if (!job.notePath) return [...ids].sort();
-    const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
-    if (!(file instanceof TFile)) return [...ids].sort();
-    const frontmatter = this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
-    const values = [frontmatter?.video_course_id, frontmatter?.video_course_ids].flat();
-    const currentFileIds = new Set<string>();
-    values.forEach((value) => {
-      if (typeof value === 'string' && value.trim()) {
-        currentFileIds.add(value.trim());
-        ids.add(value.trim());
+    const ids = new Set(previous?.course_ids);
+    const file = this.fileAt(job.notePath);
+    if (file) {
+      const frontmatter = this.frontmatterOf(file);
+      const own = [frontmatter?.video_course_id, frontmatter?.video_course_ids]
+        .flat()
+        .map(stringValue)
+        .filter(Boolean);
+      if (own.length === 0) {
+        const scalar = frontmatterScalar(await this.plugin.app.vault.read(file), 'video_course_id');
+        if (scalar) own.push(scalar);
       }
-    });
-    if (currentFileIds.size === 0) {
-      const content = await this.plugin.app.vault.read(file);
-      const scalar = frontmatterScalar(content, 'video_course_id');
-      if (scalar) ids.add(scalar);
+      own.forEach((id) => ids.add(id));
     }
     return [...ids].sort();
   }
 
+  private fileAt(path: string | undefined): TFile | null {
+    const file = path ? this.plugin.app.vault.getAbstractFileByPath(path) : null;
+    return file instanceof TFile ? file : null;
+  }
+
+  private frontmatterOf(file: TFile): Record<string, unknown> | undefined {
+    return this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
+  }
+
   /** The job's note, only while it is the same note (a note put at its path since is another). */
   private fileFor(job: Job): TFile | null {
-    if (!job.notePath) return null;
-    const file = this.plugin.app.vault.getAbstractFileByPath(job.notePath);
-    if (!(file instanceof TFile)) return null;
-    return job.noteCtime === undefined || file.stat.ctime === job.noteCtime ? file : null;
+    const file = this.fileAt(job.notePath);
+    return job.noteCtime === undefined || file?.stat.ctime === job.noteCtime ? file : null;
   }
 }
 
@@ -1866,31 +1666,50 @@ export class JobService {
  * A reprocess of stored text names the record's link, which may be written another way.
  */
 function originFromInput(input: VideoInput): NoteOrigin {
-  return {
-    url: input.skipSourceFetch ? '' : input.url || input.sourceUrl || '',
-    provided: input.transcript || '',
-    written: input.transcript || '',
-  };
+  const text = input.transcript || '';
+  return { url: input.skipSourceFetch ? '' : linkOf(input) || '', provided: text, written: text };
+}
+
+function linkOf(input: VideoInput): string | undefined {
+  return input.url || input.sourceUrl;
+}
+
+function hasSource(input: VideoInput): boolean {
+  return !!(input.url || input.transcript || input.localFile || input.localFiles?.length);
+}
+
+function tell(zh: string, en: string, ja: string, ms?: number): void {
+  new Notice(tr(zh, en, ja), ms);
+}
+
+function keepFailed(error: unknown): void {
+  console.warn('[Video Summary] 暂存结果失败', error);
 }
 
 /** How long the notice for notes turned away stays, and how close in time they share it. */
 const AWAY_NOTICE_MS = 8000;
 
-function basenameOf(path: string): string {
-  const name = path.split('/').pop() || path;
-  return name.replace(/\.md$/i, '');
+/** The note a result goes to, and what it came from, for saving its record. */
+function noteContext(file: TFile, input: VideoInput, result: ProcessingResult) {
+  return {
+    title: file.basename,
+    notePath: file.path,
+    noteCtime: file.stat.ctime,
+    input,
+    platform: result.video_platform,
+  };
 }
 
-/** Fresh backend payloads never get to assert that a Vault path is already trusted. */
-function stripBackendMediaAssetPaths(result: ProcessingResult): void {
-  result.video_segments = result.video_segments?.map((segment) => ({
-    ...segment,
-    keyframe: segment.keyframe ? { ...segment.keyframe, path: undefined } : undefined,
-  }));
-  result.visual_evidence = result.visual_evidence?.map((evidence) => ({
-    ...evidence,
-    keyframe: evidence.keyframe ? { ...evidence.keyframe, path: undefined } : undefined,
-  }));
+function historyOf(job: Job, endedAt = Date.now()) {
+  return {
+    url: linkOf(job.input),
+    platform: job.platform,
+    durationMs: job.startedAt ? endedAt - job.startedAt : undefined,
+  };
+}
+
+function basenameOf(path: string): string {
+  return (path.split('/').pop() || path).replace(/\.md$/i, '');
 }
 
 function backendLostText(): string {
@@ -1902,7 +1721,7 @@ function backendLostText(): string {
 }
 
 function messageOf(error: unknown): string {
-  return error instanceof Error ? errorMessage(error) : String(error);
+  return error instanceof Error ? error.message : String(error);
 }
 
 function uniqueStrings(values: string[]): string[] {
@@ -1922,19 +1741,15 @@ function stringValue(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function frontmatterScalar(content: string, key: string): string {
+function frontmatterScalar(content: string, key: 'video_course_id' | 'video_course_item_id') {
   const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
-  if (!block) return '';
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = block.match(new RegExp(`^${escaped}:\\s*(.+?)\\s*$`, 'm'));
-  if (!match) return '';
-  return match[1].trim().replace(/^['"]|['"]$/g, '');
+  const value = block?.match(new RegExp(`^${key}:\\s*(.+?)\\s*$`, 'm'))?.[1] ?? '';
+  return value.trim().replace(/^['"]|['"]$/g, '');
 }
 
 function hasPreNoteArtifactIdentity(input: VideoInput, result: ProcessingResult): boolean {
   return Boolean(
-    input.url ||
-    input.sourceUrl ||
+    linkOf(input) ||
     input.localFile ||
     input.localFiles?.length ||
     result.video_transcript?.trim() ||

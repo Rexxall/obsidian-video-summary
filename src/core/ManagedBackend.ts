@@ -12,8 +12,8 @@ import { DEFAULT_WEBHOOK_AUTH_HEADER } from '../constants';
 import { type BackendContainer, type RunCommand, locateContainer } from './BackendLauncher';
 import type { BackendModelConfig } from './ModelSettings';
 
-export const BACKEND_IMAGE_REPO = 'ghcr.io/rexxall/video-summary-backend';
-export const BACKEND_WEBHOOK_PATH = '/webhook/obsidian-video-summary';
+const BACKEND_IMAGE_REPO = 'ghcr.io/rexxall/video-summary-backend';
+const BACKEND_WEBHOOK_PATH = '/webhook/obsidian-video-summary';
 export const BACKEND_DEFAULT_PORT = 5678;
 export const INSTALL_SCRIPT_NAME = 'install-backend.command';
 
@@ -24,21 +24,16 @@ export function requiredImage(pluginVersion: string, override = ''): string {
 
 /** Version tag of a bundled backend image, or '' for any other image. */
 export function bundledImageVersion(image: string): string {
-  const match = /(?:^|\/)video-summary-backend:([0-9][0-9A-Za-z._-]*)$/.exec(image || '');
-  return match ? match[1] : '';
+  return /(?:^|\/)video-summary-backend:([0-9][0-9A-Za-z._-]*)$/.exec(image)?.[1] ?? '';
 }
 
 /** true for the packaged backend, whichever registry or local tag it came from. */
 export function isBundledImage(image: string): boolean {
-  return /(?:^|\/)video-summary-backend(?::|@|$)/.test(image || '');
+  return /(?:^|\/)video-summary-backend(?::|@|$)/.test(image);
 }
 
-/**
- * compose.yaml for a backend folder the plugin writes. The same service as
- * backend/compose.yaml, without the build section: this folder has no Dockerfile.
- */
 /** The first line of every compose.yaml the plugin writes. */
-export const MANAGED_COMPOSE_MARK = '# Written by the Video Summary plugin.';
+const MANAGED_COMPOSE_MARK = '# Written by the Video Summary plugin.';
 
 /** A compose.yaml the plugin may replace: none yet, or one it wrote itself. */
 export function composeWritable(compose: string | null): boolean {
@@ -69,6 +64,10 @@ export function composeEdited(current: string, next: string): boolean {
   return plain(current) !== plain(next);
 }
 
+/**
+ * compose.yaml for a backend folder the plugin writes. The same service as
+ * backend/compose.yaml, without the build section: this folder has no Dockerfile.
+ */
 export function managedCompose(pluginVersion: string): string {
   return `${MANAGED_COMPOSE_MARK} Settings are in .env next to this file.
 name: \${VS_PROJECT:-video-summary}
@@ -121,25 +120,20 @@ export function newToken(): string {
 }
 
 export function readEnvValue(envText: string, key: string): string {
-  for (const raw of envText.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.startsWith(`${key}=`)) return line.slice(key.length + 1).trim();
-  }
-  return '';
+  const line = envText.split(/\r?\n/).find((raw) => raw.trim().startsWith(`${key}=`));
+  return line
+    ? line
+        .trim()
+        .slice(key.length + 1)
+        .trim()
+    : '';
 }
 
 function setEnvValue(envText: string, key: string, value: string): string {
   const lines = envText.split(/\r?\n/);
   const index = lines.findIndex((line) => line.trim().startsWith(`${key}=`));
-  if (index >= 0) lines[index] = `${key}=${value}`;
-  else lines.push(`${key}=${value}`);
+  lines[index >= 0 ? index : lines.length] = `${key}=${value}`;
   return lines.join('\n');
-}
-
-export interface EnvPlan {
-  text: string;
-  token: string;
-  port: number;
 }
 
 /**
@@ -150,7 +144,7 @@ export interface EnvPlan {
 export function planEnv(
   existing: string | null,
   wanted: { port: number; timeZone: string; image?: string },
-): EnvPlan {
+): { text: string; token: string; port: number } {
   let text =
     existing ??
     [
@@ -275,8 +269,9 @@ export async function backendFacts(run: RunCommand, port: number): Promise<Backe
   const info = await run('docker', ['info', '--format', '{{.ServerVersion}}'], {
     timeoutMs: 6000,
   });
-  if (info.notFound) return { docker: 'missing', bundled: false, imageVersion: '' };
-  if (info.code !== 0) return { docker: 'stopped', bundled: false, imageVersion: '' };
+  if (info.code !== 0) {
+    return { docker: info.notFound ? 'missing' : 'stopped', bundled: false, imageVersion: '' };
+  }
   const container = (await locateContainer(run, port)) ?? undefined;
   const image = container?.image ?? '';
   return {
@@ -298,7 +293,7 @@ export function backendOutdated(
   return !!facts.imageVersion && facts.imageVersion !== pluginVersion;
 }
 
-export type ApplyResult =
+type ApplyResult =
   | { ok: true }
   /** 'old-backend': the image predates settings-driven keys. */
   | { ok: false; reason: 'old-backend' | 'rejected' | 'failed'; detail?: string };

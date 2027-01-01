@@ -1,4 +1,4 @@
-import { Notice, Platform } from 'obsidian';
+import { Notice, Platform, getLanguage } from 'obsidian';
 import type VideoSummaryPlugin from '../main';
 import { setupTrialTranscript } from '../constants';
 import { endpointPort } from './BackendHealth';
@@ -37,11 +37,11 @@ import {
   runProgram,
   writeTextOutsideVault,
 } from '../utils/desktop';
-import { getLanguage } from 'obsidian';
+import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
 import { notify } from '../utils/notify';
 
-export type InstallPhase =
+type InstallPhase =
   | 'idle'
   /** Terminal is open; waiting for the person to press Return and for the download. */
   | 'terminal'
@@ -51,7 +51,7 @@ export type InstallPhase =
   | 'done'
   | 'failed';
 
-export interface InstallProgress {
+interface InstallProgress {
   phase: InstallPhase;
   /** One line saying what is happening now, or why it stopped. */
   message: string;
@@ -109,54 +109,57 @@ export class BackendInstaller {
     );
   }
 
+  private has(name: string): boolean {
+    return pathExists(joinPath(this.backendDir(), name));
+  }
+
+  private read(name: string): string | null {
+    return readTextOutsideVault(joinPath(this.backendDir(), name));
+  }
+
   /** The backend folder was written by this installer, not brought by the person (see folderOwnedByPlugin). */
   folderOwnedByPlugin(): boolean {
-    const dir = this.backendDir();
-    if (this.otherComposeFile()) return false;
-    return folderOwnedByPlugin({
-      compose: readTextOutsideVault(joinPath(dir, 'compose.yaml')),
-      hasInstallScript: pathExists(joinPath(dir, INSTALL_SCRIPT_NAME)),
-    });
+    return (
+      !this.otherComposeFile() &&
+      folderOwnedByPlugin({
+        compose: this.read('compose.yaml'),
+        hasInstallScript: this.has(INSTALL_SCRIPT_NAME),
+      })
+    );
   }
 
   /** A compose file under another name (compose.yml, docker-compose.yml…): the person's own setup. */
   private otherComposeFile(): boolean {
-    const dir = this.backendDir();
     return ['compose.yml', 'docker-compose.yml', 'docker-compose.yaml'].some((name) =>
-      pathExists(joinPath(dir, name)),
+      this.has(name),
     );
   }
 
   /** The active connection is the backend in this folder (its port in .env), not another one. */
   connectionIsFolders(): boolean {
-    const env = readTextOutsideVault(joinPath(this.backendDir(), '.env'));
-    const port = Number(readEnvValue(env ?? '', 'VS_PORT') || BACKEND_DEFAULT_PORT);
+    const port = Number(readEnvValue(this.read('.env') ?? '', 'VS_PORT') || BACKEND_DEFAULT_PORT);
     const mine = connectionFor(port, '').url;
     return this.plugin.backend.endpoint().replace(/[?#].*$/, '') === mine;
   }
 
   /** Install or update may write here: a start-script folder, or a compose.yaml the plugin wrote. */
   folderWritable(): boolean {
-    const dir = this.backendDir();
-    if (this.otherComposeFile()) return false;
-    return (
-      pathExists(joinPath(dir, 'Dockerfile')) ||
-      composeWritable(readTextOutsideVault(joinPath(dir, 'compose.yaml')))
-    );
+    return !this.otherComposeFile() && this.composeReplaceable();
+  }
+
+  private composeReplaceable(): boolean {
+    return this.has('Dockerfile') || composeWritable(this.read('compose.yaml'));
   }
 
   async refreshFacts(): Promise<BackendFacts> {
-    const endpoint = this.plugin.backend.endpoint();
+    const { backend } = this.plugin;
     const port =
-      this.plugin.hasBackend() && this.plugin.backend.canStart() ? endpointPort(endpoint) : 0;
+      this.plugin.hasBackend() && backend.canStart() ? endpointPort(backend.endpoint()) : 0;
     const facts = await backendFacts(runProgram, port);
     this.lastFacts = facts;
     // A backend made with the start script is adopted as it is: remember its folder, keep its token.
     const dir = facts.bundled ? facts.container?.workingDir : undefined;
-    if (dir && !(this.plugin.settings.backendDirPath || '').trim()) {
-      this.plugin.settings.backendDirPath = dir;
-      await this.plugin.saveSettings();
-    }
+    if (dir) await backend.rememberBackendDir(dir);
     this.emit();
     return facts;
   }
@@ -177,18 +180,12 @@ export class BackendInstaller {
    * Install and start: writes the backend folder, points the plugin at it, opens
    * Terminal for the download, then waits and finishes the setup by itself.
    */
-  async install(): Promise<void> {
-    if (this.running) return;
-    this.running = true;
-    this.cancelled = false;
-    try {
+  install(): Promise<void> {
+    return this.runOnce(async () => {
       // A folder with a compose.yaml the installer did not write (a start-script checkout, the
       // person's own) is theirs: install writes nothing there and leaves the connection alone.
       const dir = this.backendDir();
-      if (
-        (pathExists(joinPath(dir, 'compose.yaml')) && !this.folderOwnedByPlugin()) ||
-        this.otherComposeFile()
-      ) {
+      if ((this.has('compose.yaml') && !this.folderOwnedByPlugin()) || this.otherComposeFile()) {
         throw new Error(
           tr(
             `${dir} 里已经有一个不是插件装的后端，没有改动它，也没有改连接。要用插件装的后端，在“高级”里换一个空文件夹再装。`,
@@ -200,30 +197,27 @@ export class BackendInstaller {
       await this.plugin.applyConnection(connectionFor(port, token), true);
       await this.openTerminal();
       await this.finishAfterTerminal(false);
-    } catch (error) {
-      this.set({
-        phase: 'failed',
-        message: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      this.running = false;
-    }
+    });
   }
 
   /** Update: the same Terminal step with the new image, then the check again. */
-  async update(): Promise<void> {
+  update(): Promise<void> {
+    return this.runOnce(async () => {
+      await this.writeBackendFolder(true);
+      await this.openTerminal();
+      await this.finishAfterTerminal(true);
+    });
+  }
+
+  /** One install or update at a time; what stops it is shown on the page. */
+  private async runOnce(work: () => Promise<void>): Promise<void> {
     if (this.running) return;
     this.running = true;
     this.cancelled = false;
     try {
-      await this.writeBackendFolder(true);
-      await this.openTerminal();
-      await this.finishAfterTerminal(true);
+      await work();
     } catch (error) {
-      this.set({
-        phase: 'failed',
-        message: error instanceof Error ? error.message : String(error),
-      });
+      this.show('failed', errorMessage(error));
     } finally {
       this.running = false;
     }
@@ -237,13 +231,13 @@ export class BackendInstaller {
   /** Stops waiting. Nothing already installed is removed. */
   cancel() {
     this.cancelled = true;
-    if (!this.running) this.set({ phase: 'idle', message: '' });
+    if (!this.running) this.show('idle', '');
   }
 
   /** Runs the full check and shows its steps; used by the Check button. */
   async check(): Promise<SetupStep[]> {
     const steps = await this.fullCheck();
-    this.set({ phase: 'idle', message: '', steps });
+    this.show('idle', '', steps);
     return steps;
   }
 
@@ -286,10 +280,6 @@ export class BackendInstaller {
     }, delayMs);
   }
 
-  private async waitForRunningJobs() {
-    while (this.plugin.jobs.countByState('running') > 0 && !this.cancelled) await sleep(2000);
-  }
-
   dispose() {
     if (this.applyTimer !== null) window.clearTimeout(this.applyTimer);
     this.applyTimer = null;
@@ -301,11 +291,9 @@ export class BackendInstaller {
    * what it was last given. true when the backend is current afterwards.
    */
   applyIfChanged(announce: boolean): Promise<boolean> {
-    if (this.applying) return this.applying;
-    this.applying = this.runApply(announce).finally(() => {
+    return (this.applying ??= this.runApply(announce).finally(() => {
       this.applying = null;
-    });
-    return this.applying;
+    }));
   }
 
   private async runApply(announce: boolean): Promise<boolean> {
@@ -325,7 +313,7 @@ export class BackendInstaller {
         this.scheduleApply(15_000);
         return false;
       }
-      await this.waitForRunningJobs();
+      while (this.plugin.jobs.countByState('running') > 0 && !this.cancelled) await sleep(2000);
     }
 
     const { monitor } = this.plugin.backend;
@@ -333,40 +321,10 @@ export class BackendInstaller {
     // Jobs sent during the restart wait in the queue; it is released when the backend answers again.
     this.plugin.jobs.setHeld(true);
     try {
-      this.restarting = true;
-      const result = await applyModelConfig(runProgram, facts.container.id, config).finally(() => {
-        this.restarting = false;
-      });
-      if (!result.ok) {
-        const message =
-          result.reason === 'old-backend'
-            ? tr(
-                '这个后端是旧版，还不能从设置里接收模型和密钥。先更新后端。',
-                'This backend is an older version and cannot take the model and keys from settings yet. Update the backend first.',
-              )
-            : result.reason === 'rejected'
-              ? tr(
-                  `后端不接受这组设置：${result.detail || ''}`,
-                  `The backend did not accept these settings: ${result.detail || ''}`,
-                )
-              : tr(
-                  `没能把设置交给后端：${result.detail || '未知原因'}`,
-                  `Could not hand the settings to the backend: ${result.detail || 'unknown reason'}`,
-                );
-        if (announce) new Notice(message, 10_000);
-        throw new Error(message);
-      }
-      monitor.setStep(
-        tr('后端正在带着新设置重启', 'The backend is restarting with the new settings'),
-      );
-      const online = await this.waitOnline(RESTART_WAIT_MS);
-      if (!online) {
-        const message = tr(
-          '后端重启后没有应答。打开后端体检看卡在哪一步。',
-          'The backend did not answer after restarting. Open the backend check-up to see where it stopped.',
-        );
-        if (announce) new Notice(message, 10_000);
-        throw new Error(message);
+      const failure = await this.handOver(facts.container.id, config);
+      if (failure) {
+        if (announce) new Notice(failure, 10_000);
+        throw new Error(failure);
       }
       settings.backendAppliedConfig = fingerprint;
       await this.plugin.saveSettings();
@@ -384,15 +342,49 @@ export class BackendInstaller {
     }
   }
 
+  /** Gives the container the settings and waits for it to answer again; '' or why it did not work. */
+  private async handOver(
+    containerId: string,
+    config: ReturnType<typeof backendModelConfig>,
+  ): Promise<string> {
+    this.restarting = true;
+    const result = await applyModelConfig(runProgram, containerId, config).finally(() => {
+      this.restarting = false;
+    });
+    if (result.ok) {
+      this.plugin.backend.monitor.setStep(
+        tr('后端正在带着新设置重启', 'The backend is restarting with the new settings'),
+      );
+      if (await this.waitOnline(RESTART_WAIT_MS)) return '';
+      return tr(
+        '后端重启后没有应答。打开后端体检看卡在哪一步。',
+        'The backend did not answer after restarting. Open the backend check-up to see where it stopped.',
+      );
+    }
+    const { reason, detail } = result;
+    if (reason === 'old-backend') {
+      return tr(
+        '这个后端是旧版，还不能从设置里接收模型和密钥。先更新后端。',
+        'This backend is an older version and cannot take the model and keys from settings yet. Update the backend first.',
+      );
+    }
+    return reason === 'rejected'
+      ? tr(
+          `后端不接受这组设置：${detail || ''}`,
+          `The backend did not accept these settings: ${detail || ''}`,
+        )
+      : tr(
+          `没能把设置交给后端：${detail || '未知原因'}`,
+          `Could not hand the settings to the backend: ${detail || 'unknown reason'}`,
+        );
+  }
+
   /** Writes compose.yaml, .env, the two data folders and the Terminal script. */
   private async writeBackendFolder(update: boolean): Promise<{ token: string; port: number }> {
     const dir = this.backendDir();
     const { settings, manifest } = this.plugin;
     // A folder with a compose.yaml of the person's own is theirs: nothing in it is written or replaced.
-    if (
-      !pathExists(joinPath(dir, 'Dockerfile')) &&
-      !composeWritable(readTextOutsideVault(joinPath(dir, 'compose.yaml')))
-    ) {
+    if (!this.composeReplaceable()) {
       throw new Error(
         tr(
           `${dir} 里已经有一份不是插件写的 compose.yaml，没有改动它，也没有改连接。要用插件装的后端，在“高级”里换一个空文件夹再装。`,
@@ -400,7 +392,7 @@ export class BackendInstaller {
         ),
       );
     }
-    const existingEnv = readTextOutsideVault(joinPath(dir, '.env'));
+    const existingEnv = this.read('.env');
     let port = BACKEND_DEFAULT_PORT;
     // Only a folder without a port of its own gets one picked: the first free one from 5678 up.
     if (!/^\s*VS_PORT=\d+/m.test(existingEnv ?? '')) {
@@ -415,9 +407,9 @@ export class BackendInstaller {
       makeFolderOutsideVault(joinPath(dir, 'uploads'));
       makeFolderOutsideVault(joinPath(dir, 'cookies'));
       // A folder from the start script keeps its own compose.yaml (it can build the image locally).
-      if (!pathExists(joinPath(dir, 'Dockerfile'))) {
+      if (!this.has('Dockerfile')) {
         const next = managedCompose(manifest.version);
-        const current = readTextOutsideVault(joinPath(dir, 'compose.yaml'));
+        const current = this.read('compose.yaml');
         // An edited copy of the plugin's compose.yaml is kept beside it before it is replaced.
         if (current !== null && composeEdited(current, next)) {
           writeTextOutsideVault(dir, `compose.yaml.before-${Date.now()}`, current);
@@ -432,17 +424,15 @@ export class BackendInstaller {
         0o755,
       );
     } catch (error) {
+      const reason = errorMessage(error);
       throw new Error(
         tr(
-          `写不了后端文件夹 ${dir}：${error instanceof Error ? error.message : String(error)}`,
-          `Cannot write the backend folder ${dir}: ${error instanceof Error ? error.message : String(error)}`,
+          `写不了后端文件夹 ${dir}：${reason}`,
+          `Cannot write the backend folder ${dir}: ${reason}`,
         ),
       );
     }
-    if ((settings.backendDirPath || '').trim() !== dir) {
-      settings.backendDirPath = dir;
-      await this.plugin.saveSettings();
-    }
+    await this.plugin.backend.rememberBackendDir(dir);
     return { token: plan.token, port: plan.port };
   }
 
@@ -472,99 +462,80 @@ export class BackendInstaller {
 
   /** After the Terminal step: wait for the backend, give it the keys, check, trial run. */
   private async finishAfterTerminal(update: boolean) {
-    const expected = requiredImage(this.plugin.manifest.version, this.plugin.settings.backendImage);
-    const deadline = Date.now() + ONLINE_WAIT_MS;
-    let ready = false;
-    while (Date.now() < deadline && !this.cancelled) {
-      await sleep(2500);
-      const diagnosis = await this.plugin.backend.monitor.check();
-      if (!diagnosis.ok) continue;
-      if (!update) {
-        ready = true;
-        break;
-      }
-      // An update is done once the container runs the new image, not merely when the old one answers.
-      const facts = await this.refreshFacts();
-      if (
-        facts.container?.image === expected ||
-        !backendOutdated(facts, this.plugin.manifest.version, this.plugin.settings.backendImage)
-      ) {
-        ready = true;
-        break;
-      }
-    }
+    const ready = await this.waitForInstall(update);
     if (this.cancelled) {
-      this.set({ phase: 'idle', message: '' });
+      this.show('idle', '');
       return;
     }
     if (!ready) {
-      this.set({
-        phase: 'failed',
-        message: tr(
+      this.show(
+        'failed',
+        tr(
           '等了 30 分钟后端还没上线。看终端窗口里的提示，处理后再点一次。',
           'The backend did not come up within 30 minutes. See what the Terminal window says, then try again.',
         ),
-      });
+      );
       return;
     }
 
     await this.refreshFacts();
-    this.set({
-      phase: 'configure',
-      message: tr(
-        '后端已上线，正在把模型和密钥交给它…',
-        'The backend is up; giving it the model and keys…',
-      ),
-    });
+    this.show(
+      'configure',
+      tr('后端已上线，正在把模型和密钥交给它…', 'The backend is up; giving it the model and keys…'),
+    );
     await this.applyIfChanged(false);
 
-    this.set({
-      phase: 'check',
-      message: tr(
+    this.show(
+      'check',
+      tr(
         '正在做完整检查，会调用一次模型和语音转写，约 10–30 秒…',
         'Running the full check; it calls the model and speech-to-text once, about 10–30 seconds…',
       ),
-    });
+    );
     const steps = await this.fullCheck();
     const blocking = steps.find(
-      (item) =>
-        item.state === 'missing' &&
-        item.id !== 'speech' &&
-        item.id !== 'vision' &&
-        item.id !== 'bilibili',
+      ({ state, id }) => state === 'missing' && !['speech', 'vision', 'bilibili'].includes(id),
     );
     if (blocking) {
-      this.set({
-        phase: 'failed',
-        message: tr(`检查没通过：${blocking.label}`, `The check did not pass: ${blocking.label}`),
-        steps,
-      });
+      const { label } = blocking;
+      this.show('failed', tr(`检查没通过：${label}`, `The check did not pass: ${label}`), steps);
       return;
     }
 
-    this.set({
-      phase: 'trial',
-      message: tr('正在用一段短文稿试跑一次总结…', 'Trying one summary on a short sample text…'),
+    const { api, settings } = this.plugin;
+    this.show(
+      'trial',
+      tr('正在用一段短文稿试跑一次总结…', 'Trying one summary on a short sample text…'),
       steps,
-    });
-    const trial = await this.plugin.api.trialRun(
-      setupTrialTranscript(),
-      this.plugin.settings.defaultLanguage,
     );
+    const trial = await api.trialRun(setupTrialTranscript(), settings.defaultLanguage);
     if (!trial.ok) {
-      this.set({ phase: 'failed', message: trial.message, steps });
+      this.show('failed', trial.message, steps);
       return;
     }
-    this.plugin.settings.setupGuideDismissed = true;
+    settings.setupGuideDismissed = true;
     await this.plugin.saveSettings();
-    this.set({
-      phase: 'done',
-      message: tr(
-        `装好了，试跑用时 ${(trial.durationMs / 1000).toFixed(1)} 秒。`,
-        `All set; the trial took ${(trial.durationMs / 1000).toFixed(1)} s.`,
-      ),
+    const seconds = (trial.durationMs / 1000).toFixed(1);
+    this.show(
+      'done',
+      tr(`装好了，试跑用时 ${seconds} 秒。`, `All set; the trial took ${seconds} s.`),
       steps,
-    });
+    );
+  }
+
+  /** Waits for the download in Terminal; false when it took too long or was cancelled. */
+  private async waitForInstall(update: boolean): Promise<boolean> {
+    const expected = requiredImage(this.plugin.manifest.version, this.plugin.settings.backendImage);
+    const deadline = Date.now() + ONLINE_WAIT_MS;
+    while (Date.now() < deadline && !this.cancelled) {
+      await sleep(2500);
+      if (!(await this.plugin.backend.monitor.check()).ok) continue;
+      if (!update) return true;
+      // An update is done once the container runs the new image, not merely when the old one answers.
+      const facts = await this.refreshFacts();
+      if (facts.container?.image === expected || !this.outdated()) return true;
+    }
+    return false;
   }
 
   private async fullCheck(): Promise<SetupStep[]> {
@@ -590,6 +561,10 @@ export class BackendInstaller {
       await sleep(2500);
     }
     return false;
+  }
+
+  private show(phase: InstallPhase, message: string, steps?: SetupStep[]) {
+    this.set({ phase, message, steps });
   }
 
   private set(next: InstallProgress) {
