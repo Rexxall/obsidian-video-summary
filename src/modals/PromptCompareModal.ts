@@ -1,5 +1,6 @@
 import { App, Modal } from 'obsidian';
 
+import { fire } from '../utils/fire';
 import { tr } from '../utils/i18n';
 import { notify } from '../utils/notify';
 import { diffLines, hasConflictMarks } from '../core/PromptVersions';
@@ -14,37 +15,33 @@ import {
 import type { EditableKey, EditablePromptSettings } from '../core/EditablePrompts';
 
 /** What the compare needs from the plugin: the settings, and a way to save them. */
-export interface PromptCompareHost {
+interface PromptCompareHost {
   settings: EditablePromptSettings;
   editablePromptsChanged(): Promise<void>;
 }
 
+const CONTEXT = 2;
+
 // One column of line changes; long unchanged runs fold up and open on click.
-export function renderPromptDiff(parent: HTMLElement, lines: DiffLine[]): HTMLElement {
-  const box = parent.createDiv({ cls: 'vs-prompt-diff' });
-  const CONTEXT = 2;
+function renderPromptDiff(parent: HTMLElement, title: string, lines: DiffLine[]) {
+  const column = parent.createDiv({ cls: 'vs-prompt-column' });
+  column.createDiv({ cls: 'vs-prompt-column-title', text: title });
+  const box = column.createDiv({ cls: 'vs-prompt-diff' });
   const row = (line: DiffLine, into: HTMLElement = box) => {
     const el = into.createDiv({ cls: `vs-diff-line is-${line.type}` });
-    el.createSpan({
-      cls: 'vs-diff-sign',
-      text: line.type === 'add' ? '+' : line.type === 'del' ? '−' : '',
-    });
+    el.createSpan({ cls: 'vs-diff-sign', text: { add: '+', del: '−', same: '' }[line.type] });
     el.createSpan({ cls: 'vs-diff-text', text: line.text || ' ' });
   };
-  let i = 0;
-  while (i < lines.length) {
-    if (lines[i].type !== 'same') {
-      row(lines[i++]);
-      continue;
-    }
-    let j = i;
-    while (j < lines.length && lines[j].type === 'same') j++;
-    const run = lines.slice(i, j);
-    const head = i === 0 ? 0 : CONTEXT;
-    const tail = j === lines.length ? 0 : CONTEXT;
-    if (run.length <= head + tail + 1) run.forEach((line) => row(line));
+  const rows = (some: DiffLine[], into?: HTMLElement) => some.forEach((line) => row(line, into));
+  for (let start = 0, end = 0; start < lines.length; start = end) {
+    while (end < lines.length && (lines[end].type === 'same') === (lines[start].type === 'same'))
+      end++;
+    const run = lines.slice(start, end);
+    const head = start === 0 ? 0 : CONTEXT;
+    const tail = end === lines.length ? 0 : CONTEXT;
+    if (lines[start].type !== 'same' || run.length <= head + tail + 1) rows(run);
     else {
-      run.slice(0, head).forEach((line) => row(line));
+      rows(run.slice(0, head));
       const hidden = run.slice(head, run.length - tail);
       // Not a <button>: themes draw buttons as pills, and this is one quiet line.
       const fold = box.createDiv({
@@ -53,7 +50,7 @@ export function renderPromptDiff(parent: HTMLElement, lines: DiffLine[]): HTMLEl
         attr: { role: 'button', tabindex: '0' },
       });
       const hiddenBox = box.createDiv();
-      hidden.forEach((line) => row(line, hiddenBox));
+      rows(hidden, hiddenBox);
       hiddenBox.hide();
       const open = () => {
         hiddenBox.show();
@@ -61,16 +58,24 @@ export function renderPromptDiff(parent: HTMLElement, lines: DiffLine[]): HTMLEl
       };
       fold.addEventListener('click', open);
       fold.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          open();
-        }
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        open();
       });
-      run.slice(run.length - tail).forEach((line) => row(line));
+      rows(run.slice(run.length - tail));
     }
-    i = j;
   }
-  return box;
+}
+
+function drawFrame(modal: Modal, name: string) {
+  modal.modalEl.addClass('ap', 'ap-modal', 'vs-prompt-compare-modal');
+  modal.contentEl.createEl('h2', { text: name });
+}
+
+function buttonRow(modal: Modal) {
+  const row = modal.contentEl.createDiv({ cls: 'modal-button-container' });
+  return (text: string, onClick: () => unknown, cls?: string) =>
+    row.createEl('button', { text, cls }).addEventListener('click', fire(onClick));
 }
 
 // Updated default: two columns, your changes and the new default's, both against the old default.
@@ -90,10 +95,10 @@ export class PromptCompareModal extends Modal {
     const state = editableState(this.host.settings, this.key);
     // The writing style follows a preset; the quote format has a default.
     const preset = this.key === 'noteStyle';
-    const { contentEl, modalEl } = this;
-    modalEl.addClass('ap', 'ap-modal', 'vs-prompt-compare-modal');
-    if (state.status === 'updated') modalEl.addClass('is-split');
-    contentEl.createEl('h2', { text: this.name });
+    const updated = state.status === 'updated';
+    const { contentEl } = this;
+    drawFrame(this, this.name);
+    if (updated) this.modalEl.addClass('is-split');
     const done = async (work: () => void) => {
       work();
       await this.host.editablePromptsChanged();
@@ -101,73 +106,59 @@ export class PromptCompareModal extends Modal {
       this.close();
     };
 
-    if (state.status === 'updated' && state.base !== undefined) {
+    if (updated && state.base !== undefined) {
       const grid = contentEl.createDiv({ cls: 'vs-prompt-compare' });
-      const mine = grid.createDiv({ cls: 'vs-prompt-column' });
-      mine.createDiv({ cls: 'vs-prompt-column-title', text: tr('你的改动', 'Your changes') });
-      renderPromptDiff(mine, diffLines(state.base, state.text));
-      const theirs = grid.createDiv({ cls: 'vs-prompt-column' });
-      theirs.createDiv({
-        cls: 'vs-prompt-column-title',
-        text: preset
+      renderPromptDiff(grid, tr('你的改动', 'Your changes'), diffLines(state.base, state.text));
+      renderPromptDiff(
+        grid,
+        preset
           ? tr('新预设的改动', 'Changes in the new preset')
           : tr('新默认的改动', 'Changes in the new default'),
-      });
-      renderPromptDiff(theirs, diffLines(state.base, state.current));
+        diffLines(state.base, state.current),
+      );
     } else {
-      const column = contentEl.createDiv({ cls: 'vs-prompt-column' });
-      column.createDiv({
-        cls: 'vs-prompt-column-title',
-        text: preset
+      renderPromptDiff(
+        contentEl,
+        preset
           ? tr('当前预设 → 你的文本', 'Current preset → your text')
           : tr('当前默认 → 你的文本', 'Current default → your text'),
-      });
-      renderPromptDiff(column, diffLines(state.current, state.text));
+        diffLines(state.current, state.text),
+      );
     }
 
-    const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
-    const replace =
-      state.status === 'updated'
-        ? preset
-          ? tr('换成新预设（替换你的文本）', 'Use new preset (replaces your text)')
-          : tr('换成新默认（替换你的文本）', 'Use new default (replaces your text)')
-        : preset
-          ? tr('恢复预设（替换你的文本）', 'Use preset (replaces your text)')
-          : tr('恢复默认（替换你的文本）', 'Use default (replaces your text)');
-    buttons
-      .createEl('button', { cls: 'mod-warning', text: replace })
-      .addEventListener(
-        'click',
-        () => void done(() => resetEditable(this.host.settings, this.key)),
-      );
-    if (state.status === 'updated') {
-      buttons
-        .createEl('button', { text: tr('编辑合并稿', 'Edit merged') })
-        .addEventListener('click', () => {
-          const merged = mergedDraft(this.host.settings, this.key, {
-            mine: tr('你的版本', 'yours'),
-            theirs: preset ? tr('新预设', 'new preset') : tr('新默认', 'new default'),
-          });
-          this.close();
-          new PromptMergeModal(
-            this.app,
-            this.host,
-            this.key,
-            this.name,
-            merged.text,
-            this.onChanged,
-          ).open();
+    const button = buttonRow(this);
+    const replace = updated
+      ? preset
+        ? tr('换成新预设（替换你的文本）', 'Use new preset (replaces your text)')
+        : tr('换成新默认（替换你的文本）', 'Use new default (replaces your text)')
+      : preset
+        ? tr('恢复预设（替换你的文本）', 'Use preset (replaces your text)')
+        : tr('恢复默认（替换你的文本）', 'Use default (replaces your text)');
+    button(replace, () => done(() => resetEditable(this.host.settings, this.key)), 'mod-warning');
+    if (updated) {
+      button(tr('编辑合并稿', 'Edit merged'), () => {
+        const merged = mergedDraft(this.host.settings, this.key, {
+          mine: tr('你的版本', 'yours'),
+          theirs: preset ? tr('新预设', 'new preset') : tr('新默认', 'new default'),
         });
+        this.close();
+        new PromptMergeModal(
+          this.app,
+          this.host,
+          this.key,
+          this.name,
+          merged.text,
+          this.onChanged,
+        ).open();
+      });
     }
-    if (state.status === 'custom') {
-      buttons
-        .createEl('button', { cls: 'mod-cta', text: tr('完成', 'Done') })
-        .addEventListener('click', () => this.close());
-    } else {
-      buttons
-        .createEl('button', { cls: 'mod-cta', text: tr('保留我的', 'Keep mine') })
-        .addEventListener('click', () => void done(() => keepMine(this.host.settings, this.key)));
-    }
+    if (state.status === 'custom') button(tr('完成', 'Done'), () => this.close(), 'mod-cta');
+    else
+      button(
+        tr('保留我的', 'Keep mine'),
+        () => done(() => keepMine(this.host.settings, this.key)),
+        'mod-cta',
+      );
   }
 
   onClose() {
@@ -176,36 +167,30 @@ export class PromptCompareModal extends Modal {
 }
 
 // The merged draft in a box of its own; saving records the new default as the text's base.
-export class PromptMergeModal extends Modal {
-  private draft: string;
-
+class PromptMergeModal extends Modal {
   constructor(
     app: App,
     private host: PromptCompareHost,
     private key: EditableKey,
     private name: string,
-    initial: string,
+    private draft: string,
     private onChanged: () => void,
   ) {
     super(app);
-    this.draft = initial;
   }
 
   onOpen() {
-    const { contentEl, modalEl } = this;
-    modalEl.addClass('ap', 'ap-modal', 'vs-prompt-compare-modal');
-    contentEl.createEl('h2', { text: this.name });
+    const { contentEl } = this;
+    drawFrame(this, this.name);
     const area = contentEl.createEl('textarea', { cls: 'vs-prompt-merge-input' });
     area.value = this.draft;
     area.spellcheck = false;
     area.addEventListener('input', () => (this.draft = area.value));
-    const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
-    buttons
-      .createEl('button', { text: tr('取消', 'Cancel') })
-      .addEventListener('click', () => this.close());
-    buttons
-      .createEl('button', { cls: 'mod-cta', text: tr('保存', 'Save') })
-      .addEventListener('click', () => {
+    const button = buttonRow(this);
+    button(tr('取消', 'Cancel'), () => this.close());
+    button(
+      tr('保存', 'Save'),
+      async () => {
         if (hasConflictMarks(this.draft)) {
           notify(
             '还有 <<<<<<< 和 >>>>>>> 标出的段落：选好保留哪段并删掉标记后再保存。',
@@ -214,13 +199,13 @@ export class PromptMergeModal extends Modal {
           );
           return;
         }
-        void (async () => {
-          saveEditable(this.host.settings, this.key, this.draft, true);
-          await this.host.editablePromptsChanged();
-          this.onChanged();
-          this.close();
-        })();
-      });
+        saveEditable(this.host.settings, this.key, this.draft, true);
+        await this.host.editablePromptsChanged();
+        this.onChanged();
+        this.close();
+      },
+      'mod-cta',
+    );
     area.focus();
   }
 
