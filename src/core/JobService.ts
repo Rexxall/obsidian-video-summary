@@ -1719,6 +1719,8 @@ function historyOf(job: Job, endedAt = Date.now()) {
   return {
     url: linkOf(job.input),
     platform: job.platform,
+    // The choice in the side panel may have changed while this ran.
+    language: job.language,
     durationMs: job.startedAt ? endedAt - job.startedAt : undefined,
   };
 }

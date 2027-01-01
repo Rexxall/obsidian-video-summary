@@ -483,6 +483,22 @@ test('sending a video again in another language keeps the first note and writes 
   assert.match(memory.text[first], /Body in zh/);
 });
 
+test('the history names the language a note was asked in, not the one chosen since', async () => {
+  const memory = kit.memoryVault();
+  const file = memory.add('n.md', waitingNote('the words'));
+  const { plugin, service, store } = jobService(memory, {
+    answer: async () => {
+      plugin.settings.defaultLanguage = 'zh';
+      return SUMMARY;
+    },
+  });
+  let kept;
+  plugin.addToHistory = (_file, _result, _mode, meta) => (kept = meta);
+  const { id } = await service.submitFile(file, RUN);
+  await store.waitFor(id);
+  assert.equal(kept.language, 'en');
+});
+
 test('sending it again after the second summary failed goes on with the same copy', async () => {
   const memory = kit.memoryVault();
   let down = false;

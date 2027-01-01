@@ -1070,7 +1070,7 @@ export default class VideoSummaryPlugin extends Plugin {
     result: 'success' | 'error',
     mode: ProcessingMode,
     meta: Partial<
-      Pick<ProcessingHistory, 'url' | 'platform' | 'error' | 'durationMs' | 'path'>
+      Pick<ProcessingHistory, 'url' | 'platform' | 'language' | 'error' | 'durationMs' | 'path'>
     > = {},
   ) {
     (this.settings.history ??= []).push({
