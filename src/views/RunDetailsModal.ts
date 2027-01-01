@@ -4,10 +4,10 @@ import { tr } from '../utils/i18n';
 import { contentTypeLabel } from '../utils/labels';
 import { formatElapsed, languageLabel, modeLabel } from './ui';
 
-/** How this result was made: what the run was, what it could not do, and its log. */
 /** How the attention scores were checked (AttentionEngine); the scores themselves are not shown. */
 const SCORE_NOTES = /vault relevance|透明阈值|透明公式/;
 
+/** How this result was made: what the run was, what it could not do, and its log. */
 export class RunDetailsModal extends Modal {
   constructor(
     app: App,
@@ -24,32 +24,25 @@ export class RunDetailsModal extends Modal {
     this.modalEl.addClass('vs-modal', 'vs-run-modal');
     this.setTitle(tr('处理记录', 'About this run', '処理の記録'));
 
-    const rows: Array<[string, string | undefined]> = [
+    const transcript = result?.video_transcript?.length.toLocaleString();
+    const rows: Array<[string, string | false | undefined]> = [
       [tr('视频', 'Video', '動画'), job.input.url || job.input.localFile],
       [
         tr('内容类型', 'Kind of content', '内容の種類'),
-        result?.content_type ? contentTypeLabel(result.content_type) : undefined,
+        result?.content_type && contentTypeLabel(result.content_type),
       ],
-      [tr('处理方式', 'Mode', 'モード'), this.stored ? undefined : modeLabel(job.mode)],
-      [tr('语言', 'Language', '言語'), this.stored ? undefined : languageLabel(job.language)],
+      [tr('处理方式', 'Mode', 'モード'), !this.stored && modeLabel(job.mode)],
+      [tr('语言', 'Language', '言語'), !this.stored && languageLabel(job.language)],
       [
         tr('用时', 'Took', '所要時間'),
-        job.startedAt ? formatElapsed((job.endedAt || Date.now()) - job.startedAt) : undefined,
+        !!job.startedAt && formatElapsed((job.endedAt || Date.now()) - job.startedAt),
       ],
-      [
-        tr('完成时间', 'Finished', '完了'),
-        job.endedAt ? new Date(job.endedAt).toLocaleString() : undefined,
-      ],
+      [tr('完成时间', 'Finished', '完了'), !!job.endedAt && new Date(job.endedAt).toLocaleString()],
       [tr('模型', 'Model', 'モデル'), result?.artifact?.model],
       [
         tr('文稿长度', 'Transcript', '文字起こし'),
-        result?.video_transcript
-          ? tr(
-              `${result.video_transcript.length.toLocaleString()} 字`,
-              `${result.video_transcript.length.toLocaleString()} characters`,
-              `${result.video_transcript.length.toLocaleString()} 文字`,
-            )
-          : undefined,
+        !!result?.video_transcript &&
+          tr(`${transcript} 字`, `${transcript} characters`, `${transcript} 文字`),
       ],
     ];
     const list = contentEl.createEl('dl', { cls: 'vs-run-facts' });
@@ -69,10 +62,7 @@ export class RunDetailsModal extends Modal {
       const box = contentEl.createDiv({ cls: 'vs-run-log' });
       [...job.logs].reverse().forEach((entry) => {
         const line = box.createDiv({ cls: 'vs-log-line' });
-        line.createSpan({
-          text: new Date(entry.time).toLocaleTimeString(),
-          cls: 'vs-log-time',
-        });
+        line.createSpan({ text: new Date(entry.time).toLocaleTimeString(), cls: 'vs-log-time' });
         line.createSpan({ text: entry.text, cls: 'vs-log-text' });
       });
     }
