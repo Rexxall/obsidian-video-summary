@@ -86,7 +86,7 @@ test('only doubtful points are marked, and a missing transcript is not held agai
 test('a failed job has the same bar as a result, and no empty box where a cover would be', () => {
   const detail = source('src/views/panels/DetailPanel.ts');
   assert.doesNotMatch(detail + source('styles.css'), /vs-banner/);
-  assert.match(detail, /if \(!cover\) return;/);
+  assert.match(detail, /if \(run\.cover\) \{/);
 });
 
 test('the Bilibili player waits for the person before it plays', () => {
