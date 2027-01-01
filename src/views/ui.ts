@@ -1,9 +1,27 @@
-import { Menu, setIcon } from 'obsidian';
+import { Menu, Notice, setIcon } from 'obsidian';
 import { isPlaceholderCover, smallerCover } from '../core/CoverPlaceholder';
+import type { Job } from '../core/JobStore';
+import { normalizeRemoteCoverUrl, VideoNoteEntry } from '../core/NoteIndex';
 import { fire } from '../utils/fire';
-
 import { interfaceLanguage, tr } from '../utils/i18n';
 import { keepTogetherParts } from '../utils/phrases';
+import type { ViewContext } from './context';
+
+/** A notice in all three interface languages. */
+export function toast(zh: string, en: string, ja: string, ms?: number) {
+  new Notice(tr(zh, en, ja), ms);
+}
+
+export function copyText(text: string) {
+  void navigator.clipboard.writeText(text);
+  toast('已复制', 'Copied', 'コピーしました');
+}
+
+/** What was caught, for a notice. */
+export function caughtText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export interface MenuItemSpec {
   title: string;
   icon?: string;
@@ -15,16 +33,29 @@ export interface MenuItemSpec {
   onClick: () => void | Promise<void>;
 }
 
+/** A button without a style of its own. */
+export function plainButton(
+  parent: HTMLElement,
+  text: string,
+  onClick: () => unknown,
+  cls = '',
+  attr: Record<string, string> = {},
+): HTMLButtonElement {
+  const button = parent.createEl('button', { text, cls, attr: { type: 'button', ...attr } });
+  button.addEventListener('click', fire(onClick));
+  return button;
+}
+
 /** 图标按钮，统一走 lucide，不再用 emoji 当图标 */
 export function iconButton(
   parent: HTMLElement,
   icon: string,
   label: string,
   onClick: (event: MouseEvent) => void,
-  extraCls?: string,
+  extraCls = '',
 ): HTMLButtonElement {
   const button = parent.createEl('button', {
-    cls: `vs-icon-btn${extraCls ? ` ${extraCls}` : ''}`,
+    cls: `vs-icon-btn ${extraCls}`.trim(),
     attr: { type: 'button', 'aria-label': label, title: label },
   });
   setIcon(button, icon);
@@ -41,11 +72,11 @@ export function textButton(
   parent: HTMLElement,
   label: string,
   onClick: () => void,
-  extraCls?: string,
+  extraCls = '',
 ): HTMLButtonElement {
   const button = parent.createEl('button', {
     text: label,
-    cls: `vs-text-btn${extraCls ? ` ${extraCls}` : ''}`,
+    cls: `vs-text-btn ${extraCls}`.trim(),
     attr: { type: 'button' },
   });
   button.addEventListener('click', (event) => {
@@ -53,6 +84,26 @@ export function textButton(
     onClick();
   });
   return button;
+}
+
+/** Makes a row's text work as a button, from the keyboard too. */
+export function pressable(el: HTMLElement, label: string, onPress: () => void) {
+  el.addEventListener('click', onPress);
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', label);
+  el.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    el.click();
+  });
+}
+
+/** Opens the options with the transcript field and the file field out. */
+export function openSourceFields(ctx: ViewContext) {
+  ctx.state.advancedOpen = true;
+  ctx.state.sourcesOpen = true;
+  ctx.renderAll();
 }
 
 /** 配置 chip：一行显示当前值，点开是菜单，省掉一排 select */
@@ -67,8 +118,7 @@ export function configChip(
     attr: { type: 'button', 'aria-label': label, title: `${label}：${value}` },
   });
   chip.createSpan({ text: value, cls: 'vs-chip-value' });
-  const caret = chip.createSpan({ cls: 'vs-chip-caret' });
-  setIcon(caret, 'chevron-down');
+  setIcon(chip.createSpan({ cls: 'vs-chip-caret' }), 'chevron-down');
   chip.addEventListener('click', (event) => {
     event.preventDefault();
     showMenu(event, items);
@@ -76,9 +126,11 @@ export function configChip(
   return chip;
 }
 
-export function showMenu(event: MouseEvent, items: MenuItemSpec[]) {
+/** Items that are false or null are left out. */
+export function showMenu(event: MouseEvent, items: Array<MenuItemSpec | false | null>) {
   const menu = new Menu();
   items.forEach((spec) => {
+    if (!spec) return;
     if (spec.separatorBefore) menu.addSeparator();
     menu.addItem((item) => {
       item.setTitle(spec.title);
@@ -100,24 +152,17 @@ export function showMenu(event: MouseEvent, items: MenuItemSpec[]) {
 
 /** 状态点 + 文案 */
 export function statusMeta(status: string): { label: string; cls: string } {
-  switch (status) {
-    case 'success':
-      return { label: tr('已完成', 'Done', '完了'), cls: 'is-success' };
-    case 'running':
-      return { label: tr('处理中', 'Processing', '処理中'), cls: 'is-running' };
-    case 'interrupted':
-      return { label: tr('已中断', 'Interrupted', '中断'), cls: 'is-interrupted' };
-    case 'error':
-      return { label: tr('失败', 'Failed', '失敗'), cls: 'is-error' };
-    case 'review':
-      return { label: tr('待确认', 'To confirm', '確認待ち'), cls: 'is-review' };
-    case 'cancelled':
-      return { label: tr('已取消', 'Cancelled', 'キャンセル済み'), cls: 'is-muted' };
-    case 'queued':
-      return { label: tr('排队中', 'Queued', '待機中'), cls: 'is-queued' };
-    default:
-      return { label: tr('待处理', 'Pending', '未処理'), cls: 'is-pending' };
-  }
+  const known: Record<string, [label: string, cls: string]> = {
+    success: [tr('已完成', 'Done', '完了'), 'is-success'],
+    running: [tr('处理中', 'Processing', '処理中'), 'is-running'],
+    interrupted: [tr('已中断', 'Interrupted', '中断'), 'is-interrupted'],
+    error: [tr('失败', 'Failed', '失敗'), 'is-error'],
+    review: [tr('待确认', 'To confirm', '確認待ち'), 'is-review'],
+    cancelled: [tr('已取消', 'Cancelled', 'キャンセル済み'), 'is-muted'],
+    queued: [tr('排队中', 'Queued', '待機中'), 'is-queued'],
+  };
+  const [label, cls] = known[status] ?? [tr('待处理', 'Pending', '未処理'), 'is-pending'];
+  return { label, cls };
 }
 
 /** 状态胶囊：彩字 + 同色淡底。可点击时（例如失败行的"重试"）传 onClick */
@@ -127,21 +172,19 @@ export function statusPill(
   options: { label?: string; onClick?: () => void | Promise<void>; title?: string } = {},
 ): HTMLElement {
   const meta = statusMeta(status);
-  const cls = `vs-pill ${meta.cls}${options.onClick ? ' is-clickable' : ''}`;
-  const pill = options.onClick
-    ? parent.createEl('button', {
-        text: options.label ?? meta.label,
-        cls,
-        attr: { type: 'button', title: options.title ?? options.label ?? meta.label },
-      })
-    : parent.createSpan({ text: options.label ?? meta.label, cls });
-  if (options.onClick) {
-    pill.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (options.onClick) fire(options.onClick)();
-    });
-  }
+  const text = options.label ?? meta.label;
+  const { onClick } = options;
+  if (!onClick) return parent.createSpan({ text, cls: `vs-pill ${meta.cls}` });
+  const pill = parent.createEl('button', {
+    text,
+    cls: `vs-pill ${meta.cls} is-clickable`,
+    attr: { type: 'button', title: options.title ?? text },
+  });
+  pill.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    fire(onClick)();
+  });
   return pill;
 }
 
@@ -154,41 +197,88 @@ export function segmented<T extends string>(
 ): HTMLElement {
   const row = parent.createDiv({ cls: 'vs-seg', attr: { role: 'tablist' } });
   items.forEach((item) => {
+    const selected = item.value === active;
     const seg = row.createEl('button', {
-      cls: `vs-seg-item${item.value === active ? ' is-active' : ''}`,
-      attr: {
-        type: 'button',
-        role: 'tab',
-        'aria-selected': item.value === active ? 'true' : 'false',
-      },
+      cls: `vs-seg-item${selected ? ' is-active' : ''}`,
+      attr: { type: 'button', role: 'tab', 'aria-selected': String(selected) },
     });
-    if (item.icon) {
-      const icon = seg.createSpan({ cls: 'vs-seg-icon' });
-      setIcon(icon, item.icon);
-    }
+    if (item.icon) setIcon(seg.createSpan({ cls: 'vs-seg-icon' }), item.icon);
     seg.createSpan({ text: item.label });
     if (item.count) seg.createSpan({ text: item.count, cls: 'vs-seg-count' });
     seg.addEventListener('click', (event) => {
       event.preventDefault();
-      if (item.value !== active) onSelect(item.value);
+      if (!selected) onSelect(item.value);
     });
   });
   return row;
 }
 
-export interface ThumbOptions {
-  cover?: string;
-  platform?: string;
-  duration?: string;
-  /** sm = 44×26 列表行用；lg = 76×44 任务卡用 */
-  size?: 'sm' | 'lg';
+/**
+ * A cover from the web. A YouTube cover too large for the video gives way to the next size; with
+ * none left, `onGone` runs.
+ */
+export function coverImage(
+  parent: HTMLElement,
+  cls: string,
+  cover: string,
+  onGone: (img: HTMLImageElement) => void,
+  attr: Record<string, string> = {},
+) {
+  const img = parent.createEl('img', {
+    cls,
+    attr: { src: cover, alt: '', decoding: 'async', referrerpolicy: 'no-referrer', ...attr },
+  });
+  let src = cover;
+  const drop = () => {
+    const smaller = smallerCover(src);
+    if (!smaller) {
+      onGone(img);
+      return;
+    }
+    src = smaller;
+    img.src = smaller;
+  };
+  img.addEventListener('error', drop);
+  // YouTube 对没有封面的视频返回一张 120×90 的灰色占位图，也当作没有封面
+  img.addEventListener('load', () => {
+    if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
+  });
+}
+
+/** 后端封面只允许受信平台的 HTTPS 图片；本机/私网资源必须先本地化。 */
+export function safeCoverUrl(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? normalizeRemoteCoverUrl(value) : undefined;
+}
+
+/** The cover for a job or past run; one nobody has yet is looked up, for the next draw. */
+export function coverFor(
+  ctx: ViewContext,
+  entry: VideoNoteEntry | undefined,
+  url: string | undefined,
+  fromResult?: unknown,
+): string | undefined {
+  const { noteIndex } = ctx.plugin;
+  const cover = safeCoverUrl(fromResult) || entry?.cover;
+  if (cover) return cover;
+  if (entry) noteIndex.ensureCover(entry.path);
+  if (url) noteIndex.ensureCoverForUrl(url);
+  return noteIndex.coverForUrl(url);
 }
 
 /**
  * 视频缩略图：有封面用封面，没有就用斜纹占位；左缘一道平台色条，右下角时长。
  * 封面来源是笔记 frontmatter 的 cover/image，拿不到很正常，不当错误处理。
  */
-export function thumbnail(parent: HTMLElement, options: ThumbOptions = {}): HTMLElement {
+export function thumbnail(
+  parent: HTMLElement,
+  options: {
+    cover?: string;
+    platform?: string;
+    duration?: string;
+    /** sm = 44×26 列表行用；lg = 76×44 任务卡用 */
+    size?: 'sm' | 'lg';
+  },
+): HTMLElement {
   const thumb = parent.createDiv({
     cls: `vs-thumb${options.size === 'lg' ? ' is-lg' : ''} ${platformClass(options.platform)}`,
   });
@@ -199,40 +289,19 @@ export function thumbnail(parent: HTMLElement, options: ThumbOptions = {}): HTML
     cls: 'vs-thumb-placeholder',
     attr: { 'aria-hidden': 'true' },
   });
-  setIcon(placeholder, platformIcon(options.platform));
+  setIcon(placeholder, PLATFORM_ICONS[options.platform ?? ''] ?? 'link');
   // Obsidian 自带的 lucide 不含品牌图标，缺图时退回播放图标
   if (!placeholder.firstChild) setIcon(placeholder, 'play');
 
+  const markEmpty = () => thumb.addClass('is-empty');
   if (options.cover) {
-    const img = thumb.createEl('img', {
-      cls: 'vs-thumb-img',
-      attr: {
-        src: options.cover,
-        alt: '',
-        loading: 'lazy',
-        decoding: 'async',
-        referrerpolicy: 'no-referrer',
-      },
-    });
-    let src = options.cover;
-    // A YouTube cover too large for this video: try the next size before giving up.
-    const drop = () => {
-      const smaller = smallerCover(src);
-      if (smaller) {
-        src = smaller;
-        img.src = smaller;
-        return;
-      }
+    const onGone = (img: HTMLImageElement) => {
       img.remove();
-      thumb.addClass('is-empty');
+      markEmpty();
     };
-    img.addEventListener('error', drop);
-    // YouTube 对没有封面的视频返回一张 120×90 的灰色占位图，也当作没有封面
-    img.addEventListener('load', () => {
-      if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
-    });
+    coverImage(thumb, 'vs-thumb-img', options.cover, onGone, { loading: 'lazy' });
   } else {
-    thumb.addClass('is-empty');
+    markEmpty();
   }
   thumb.createSpan({ cls: 'vs-thumb-bar' });
   if (options.duration) {
@@ -242,17 +311,20 @@ export function thumbnail(parent: HTMLElement, options: ThumbOptions = {}): HTML
   return thumb;
 }
 
-export function platformClass(platform?: string): string {
-  switch (platform) {
-    case 'youtube':
-    case 'bilibili':
-    case 'douyin':
-    case 'tiktok':
-    case 'xiaohongshu':
-      return `is-${platform}`;
-    default:
-      return 'is-generic';
-  }
+const PLATFORM_ICONS: Record<string, string> = {
+  youtube: 'play',
+  bilibili: 'tv',
+  douyin: 'music',
+  tiktok: 'music',
+  xiaohongshu: 'book-open',
+  x: 'message-circle',
+  wechat: 'newspaper',
+  local: 'file-video',
+};
+const PLATFORMS_WITH_COLOUR = ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu'];
+
+export function platformClass(platform = ''): string {
+  return PLATFORMS_WITH_COLOUR.includes(platform) ? `is-${platform}` : 'is-generic';
 }
 
 /** 平台名，带平台色 */
@@ -260,84 +332,39 @@ export function platformText(parent: HTMLElement, platform: string | undefined, 
   return parent.createSpan({ text: label, cls: `vs-platform ${platformClass(platform)}` });
 }
 
+const twoDigits = (value: number) => String(value).padStart(2, '0');
+
 /** mm:ss，用于"已用 01:24" */
 export function formatClock(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '00:00';
   const total = Math.floor(ms / 1000);
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-}
-
-export function platformIcon(platform?: string): string {
-  switch (platform) {
-    case 'youtube':
-      return 'play';
-    case 'bilibili':
-      return 'tv';
-    case 'douyin':
-    case 'tiktok':
-      return 'music';
-    case 'xiaohongshu':
-      return 'book-open';
-    case 'x':
-      return 'message-circle';
-    case 'wechat':
-      return 'newspaper';
-    case 'local':
-      return 'file-video';
-    default:
-      return 'link';
-  }
+  return `${twoDigits(Math.floor(total / 60))}:${twoDigits(total % 60)}`;
 }
 
 export function modeLabel(mode: string): string {
-  switch (mode) {
-    case 'transcript-only':
-      return tr('仅文稿', 'Transcript only', '文字起こしのみ');
-    case 'info-only':
-      return tr('仅信息', 'Info only', '情報のみ');
-    default:
-      return tr('完整总结', 'Full summary', 'フル要約');
-  }
+  if (mode === 'transcript-only') return tr('仅文稿', 'Transcript only', '文字起こしのみ');
+  if (mode === 'info-only') return tr('仅信息', 'Info only', '情報のみ');
+  return tr('完整总结', 'Full summary', 'フル要約');
 }
 
 export function languageLabel(language: string): string {
-  switch (language) {
-    case 'en':
-      return 'English';
-    case 'ja':
-      return '日本語';
-    default:
-      return '中文';
-  }
+  return language === 'en' ? 'English' : language === 'ja' ? '日本語' : '中文';
 }
 
 export function formatElapsed(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '0s';
-  const totalSeconds = Math.floor(ms / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  if (minutes === 0) return `${seconds}s`;
-  return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
+  const total = Math.floor(ms / 1000);
+  const minutes = Math.floor(total / 60);
+  return minutes === 0 ? `${total}s` : `${minutes}m ${twoDigits(total % 60)}s`;
 }
 
 export function formatRelative(timestamp: number): string {
-  const diff = Date.now() - timestamp;
-  if (diff < 60_000) return tr('刚刚', 'Just now', 'たった今');
-  if (diff < 3_600_000)
-    return tr(
-      `${Math.floor(diff / 60_000)} 分钟前`,
-      `${Math.floor(diff / 60_000)} min ago`,
-      `${Math.floor(diff / 60_000)} 分前`,
-    );
-  if (diff < 86_400_000)
-    return tr(
-      `${Math.floor(diff / 3_600_000)} 小时前`,
-      `${Math.floor(diff / 3_600_000)} h ago`,
-      `${Math.floor(diff / 3_600_000)} 時間前`,
-    );
-  const days = Math.floor(diff / 86_400_000);
+  const minutes = Math.floor((Date.now() - timestamp) / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (minutes < 1) return tr('刚刚', 'Just now', 'たった今');
+  if (hours < 1) return tr(`${minutes} 分钟前`, `${minutes} min ago`, `${minutes} 分前`);
+  if (days < 1) return tr(`${hours} 小时前`, `${hours} h ago`, `${hours} 時間前`);
   if (days < 30) return tr(`${days} 天前`, `${days} days ago`, `${days} 日前`);
   return new Date(timestamp).toLocaleDateString('zh-CN');
 }
@@ -348,18 +375,11 @@ export function parseLocaleTime(value: string): number | null {
   if (!Number.isNaN(parsed)) return parsed;
   const match = value.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D+(\d{1,2}):(\d{2}):?(\d{2})?/);
   if (!match) return null;
-  const [, year, month, day, hour, minute, second] = match;
-  return new Date(
-    Number(year),
-    Number(month) - 1,
-    Number(day),
-    Number(hour),
-    Number(minute),
-    Number(second || '0'),
-  ).getTime();
+  const [year, month, day, hour, minute, second] = match.slice(1).map((part) => Number(part || 0));
+  return new Date(year, month - 1, day, hour, minute, second).getTime();
 }
 
-export interface EmptyAction {
+interface EmptyAction {
   label: string;
   run: () => void;
 }
@@ -375,25 +395,22 @@ export function emptyState(
 ) {
   // The interface language, so Japanese lines break between phrases (see styles.css).
   const wrapper = parent.createDiv({ cls: 'vs-empty', attr: { lang: interfaceLanguage() } });
-  const iconEl = wrapper.createDiv({ cls: 'vs-empty-icon' });
-  setIcon(iconEl, icon);
+  setIcon(wrapper.createDiv({ cls: 'vs-empty-icon' }), icon);
   wrapper.createDiv({ text: title, cls: 'vs-empty-title' });
   if (hint) wrapper.createDiv({ text: hint, cls: 'vs-empty-hint' });
-  if (action || secondary) {
-    const row = wrapper.createDiv({ cls: 'vs-empty-actions' });
-    if (action) {
-      const button = row.createEl('button', {
-        text: action.label,
-        cls: 'mod-cta',
-        attr: { type: 'button' },
-      });
-      button.addEventListener('click', action.run);
-    }
-    if (secondary) {
-      const button = row.createEl('button', { text: secondary.label, attr: { type: 'button' } });
-      button.addEventListener('click', secondary.run);
-    }
-  }
+  if (!action && !secondary) return;
+  const row = wrapper.createDiv({ cls: 'vs-empty-actions' });
+  if (action) plainButton(row, action.label, action.run, 'mod-cta');
+  if (secondary) plainButton(row, secondary.label, secondary.run);
+}
+
+/** A run's log, newest first. */
+export function logLines(box: HTMLElement, logs: Job['logs'], locale?: string) {
+  [...logs].reverse().forEach((entry) => {
+    const line = box.createDiv({ cls: 'vs-log-line' });
+    line.createSpan({ text: new Date(entry.time).toLocaleTimeString(locale), cls: 'vs-log-time' });
+    line.createSpan({ text: entry.text, cls: 'vs-log-text' });
+  });
 }
 
 /** Writes a sentence in which quoted names (a button, a menu item) stay on one line. */

@@ -1,21 +1,25 @@
-import { Notice, TFile, setIcon } from 'obsidian';
-import { ViewContext, LibraryFilter } from '../context';
-import { canLoadRemoteCover, VideoNoteEntry } from '../../core/NoteIndex';
+import { TFile, setIcon } from 'obsidian';
+import { canLoadRemoteCover, type VideoNoteEntry } from '../../core/NoteIndex';
+import type { SubmitOptions } from '../../core/JobService';
 import { entrySourceLabel } from '../../core/Platform';
 import { ConfirmModal } from '../../modals';
-import { liveJobForNote, noteDisplayStatus, NoteDisplayStatus } from '../noteStatus';
+import { fire } from '../../utils/fire';
+import { tr } from '../../utils/i18n';
+import type { LibraryFilter, ViewContext } from '../context';
+import { type NoteDisplayStatus, liveJobForNote, noteDisplayStatus } from '../noteStatus';
 import {
   emptyState,
   formatRelative,
   iconButton,
+  plainButton,
   platformText,
+  pressable,
   showMenu,
   statusPill,
   thumbnail,
+  toast,
 } from '../ui';
 
-import { fire } from '../../utils/fire';
-import { tr } from '../../utils/i18n';
 /**
  * Rows drawn at a time. Every row in the visible sidebar is restyled whenever a note opens, so a
  * short first page keeps opening notes fast; scrolling to the end draws the next page.
@@ -54,8 +58,7 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
 
   const header = container.createDiv({ cls: 'vs-library-header' });
   const searchWrap = header.createDiv({ cls: 'vs-search' });
-  const searchIcon = searchWrap.createDiv({ cls: 'vs-search-icon' });
-  setIcon(searchIcon, 'search');
+  setIcon(searchWrap.createDiv({ cls: 'vs-search-icon' }), 'search');
   const search = searchWrap.createEl('input', {
     cls: 'vs-search-input',
     attr: {
@@ -85,166 +88,124 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
     );
   });
 
-  const counts = countByStatus(entries, ctx);
+  const counts: Record<NoteDisplayStatus, number> = {
+    pending: 0,
+    queued: 0,
+    running: 0,
+    review: 0,
+    interrupted: 0,
+    success: 0,
+    error: 0,
+  };
+  entries.forEach((entry) => (counts[noteDisplayStatus(entry, plugin.jobs)] += 1));
+  const { pending, interrupted, success, error } = counts;
+  const active = counts.queued + counts.running + counts.review;
   const runningLabel =
-    counts.active > 0 && counts.interrupted > 0
-      ? tr(
-          `进行 ${counts.active} · 中断 ${counts.interrupted}`,
-          `Running ${counts.active} · interrupted ${counts.interrupted}`,
-          `実行中 ${counts.active} · 中断 ${counts.interrupted}`,
-        )
-      : counts.active > 0
-        ? tr(`处理中 ${counts.active}`, `Processing ${counts.active}`, `処理中 ${counts.active}`)
-        : counts.interrupted > 0
-          ? tr(
-              `已中断 ${counts.interrupted}`,
-              `Interrupted ${counts.interrupted}`,
-              `中断 ${counts.interrupted}`,
-            )
-          : tr('处理中 0', 'Processing 0', '処理中 0');
+    interrupted === 0
+      ? tr(`处理中 ${active}`, `Processing ${active}`, `処理中 ${active}`)
+      : active === 0
+        ? tr(`已中断 ${interrupted}`, `Interrupted ${interrupted}`, `中断 ${interrupted}`)
+        : tr(
+            `进行 ${active} · 中断 ${interrupted}`,
+            `Running ${active} · interrupted ${interrupted}`,
+            `実行中 ${active} · 中断 ${interrupted}`,
+          );
+  const all = entries.length;
+  const chips: Array<[LibraryFilter, label: string, tone: string]> = [
+    ['all', tr(`全部 ${all}`, `All ${all}`, `すべて ${all}`), ''],
+    ['pending', tr(`待处理 ${pending}`, `Pending ${pending}`, `未処理 ${pending}`), 'is-pending'],
+    ['running', runningLabel, active === 0 && interrupted > 0 ? 'is-interrupted' : 'is-running'],
+    ['error', tr(`失败 ${error}`, `Failed ${error}`, `失敗 ${error}`), 'is-error'],
+    ['success', tr(`已完成 ${success}`, `Done ${success}`, `完了 ${success}`), 'is-success'],
+  ];
   const filters = container.createDiv({ cls: 'vs-filter-row' });
-  (
-    [
-      [
-        'all',
-        tr(`全部 ${entries.length}`, `All ${entries.length}`, `すべて ${entries.length}`),
-        '',
-      ],
-      [
-        'pending',
-        tr(`待处理 ${counts.pending}`, `Pending ${counts.pending}`, `未処理 ${counts.pending}`),
-        'is-pending',
-      ],
-      [
-        'running',
-        runningLabel,
-        counts.active === 0 && counts.interrupted > 0 ? 'is-interrupted' : 'is-running',
-      ],
-      [
-        'error',
-        tr(`失败 ${counts.error}`, `Failed ${counts.error}`, `失敗 ${counts.error}`),
-        'is-error',
-      ],
-      [
-        'success',
-        tr(`已完成 ${counts.success}`, `Done ${counts.success}`, `完了 ${counts.success}`),
-        'is-success',
-      ],
-    ] as Array<[LibraryFilter, string, string]>
-  ).forEach(([value, label, tone]) => {
-    const chip = filters.createEl('button', {
-      text: label,
-      cls: `vs-filter-chip ${tone}${state.libraryFilter === value ? ' is-active' : ''}`,
-      attr: {
-        type: 'button',
-        title:
-          value === 'running'
-            ? tr(
-                '查看本次会话中进行的任务和上次中断的笔记',
-                'Jobs from this session and notes that were interrupted last time',
-                'このセッションのジョブと、前回中断したノート',
-              )
-            : label,
-      },
-    });
-    chip.addEventListener(
-      'click',
-      fire(async () => {
-        state.libraryFilter = value;
-        plugin.settings.statusFilterValue = value;
-        await plugin.saveSettings();
-        resetLibraryPaging();
-        ctx.renderPanels();
-      }),
+  chips.forEach(([value, label, tone]) => {
+    const title =
+      value === 'running'
+        ? tr(
+            '查看本次会话中进行的任务和上次中断的笔记',
+            'Jobs from this session and notes that were interrupted last time',
+            'このセッションのジョブと、前回中断したノート',
+          )
+        : label;
+    plainButton(
+      filters,
+      label,
+      () => setFilter(ctx, value),
+      `vs-filter-chip ${tone}${state.libraryFilter === value ? ' is-active' : ''}`,
+      { title },
     );
   });
 
   const listEl = container.createDiv({ cls: 'vs-list' });
-  const filtered = filterAndSort(
-    entries,
-    state.librarySearch,
-    state.libraryFilter,
-    state.librarySort,
-    ctx,
-  );
+  let filtered = filterAndSort(entries, ctx);
 
   const renderList = () => {
     coverObserver?.disconnect();
     coverObserver = null;
     if (typeof IntersectionObserver !== 'undefined') {
       const observer = new IntersectionObserver(
-        (observed) => {
+        (observed) =>
           observed.forEach((item) => {
             if (!item.isIntersecting) return;
             const element = item.target as HTMLElement;
             observer.unobserve(element);
             const path = element.dataset.coverPath;
             if (path) plugin.noteIndex.ensureCover(path);
-          });
-        },
+          }),
         { rootMargin: '96px 0px', threshold: 0.01 },
       );
       coverObserver = observer;
     }
 
     listEl.empty();
-    if (filtered.length === 0) {
-      if (plugin.noteIndex.isScanning()) {
-        emptyState(
-          listEl,
-          'loader',
-          tr('正在建立索引…', 'Building the index…', 'インデックスを作成中…'),
-          tr(
-            '第一次打开会扫一遍库，稍等几秒',
-            'The first time scans the vault; wait a few seconds',
-            '初回は保管庫をスキャンします。数秒お待ちください',
-          ),
-        );
-      } else {
-        emptyState(
-          listEl,
-          'file-search',
-          tr('没有匹配的视频笔记', 'No matching video notes', '該当する動画ノートはありません'),
-          tr(
-            '换个关键词，或清掉状态筛选',
-            'Try another word, or clear the status filter',
-            '別の言葉で検索するか、状態の絞り込みを解除してください',
-          ),
-        );
-      }
-      return;
+    if (filtered.length > 0) drawRows(0);
+    else if (plugin.noteIndex.isScanning()) {
+      emptyState(
+        listEl,
+        'loader',
+        tr('正在建立索引…', 'Building the index…', 'インデックスを作成中…'),
+        tr(
+          '第一次打开会扫一遍库，稍等几秒',
+          'The first time scans the vault; wait a few seconds',
+          '初回は保管庫をスキャンします。数秒お待ちください',
+        ),
+      );
+    } else {
+      emptyState(
+        listEl,
+        'file-search',
+        tr('没有匹配的视频笔记', 'No matching video notes', '該当する動画ノートはありません'),
+        tr(
+          '换个关键词，或清掉状态筛选',
+          'Try another word, or clear the status filter',
+          '別の言葉で検索するか、状態の絞り込みを解除してください',
+        ),
+      );
     }
-    filtered
-      .slice(0, visibleCount)
-      .forEach((entry) => renderRow(listEl, ctx, entry, coverObserver));
-    addMoreButton();
   };
 
-  /** Draws the next page under the rows already there, without redrawing them. */
-  const addMoreButton = () => {
+  /** Draws the page that starts here under the rows already there, without redrawing them. */
+  const drawRows = (from: number) => {
+    filtered
+      .slice(from, visibleCount)
+      .forEach((entry) => renderRow(listEl, ctx, entry, coverObserver));
     moreObserver?.disconnect();
     moreObserver = null;
-    if (filtered.length <= visibleCount) return;
-    const more = listEl.createEl('button', {
-      text: tr(
-        `显示更多 · 还有 ${filtered.length - visibleCount} 条`,
-        `Show more · ${filtered.length - visibleCount} more`,
-        `さらに表示 · あと ${filtered.length - visibleCount} 件`,
-      ),
-      cls: 'vs-more-btn',
-      attr: { type: 'button' },
-    });
+    const left = filtered.length - visibleCount;
+    if (left <= 0) return;
+    const label = tr(
+      `显示更多 · 还有 ${left} 条`,
+      `Show more · ${left} more`,
+      `さらに表示 · あと ${left} 件`,
+    );
     const showMore = () => {
       if (!more.isConnected) return;
       more.remove();
-      const from = visibleCount;
       visibleCount += PAGE_SIZE;
-      filtered
-        .slice(from, visibleCount)
-        .forEach((entry) => renderRow(listEl, ctx, entry, coverObserver));
-      addMoreButton();
+      drawRows(visibleCount - PAGE_SIZE);
     };
-    more.addEventListener('click', showMore);
+    const more = plainButton(listEl, label, showMore, 'vs-more-btn');
     if (typeof IntersectionObserver !== 'undefined') {
       moreObserver = new IntersectionObserver(
         (seen) => {
@@ -261,15 +222,7 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
   search.addEventListener('input', () => {
     state.librarySearch = search.value;
     resetLibraryPaging();
-    const next = filterAndSort(
-      entries,
-      state.librarySearch,
-      state.libraryFilter,
-      state.librarySort,
-      ctx,
-    );
-    filtered.length = 0;
-    filtered.push(...next);
+    filtered = filterAndSort(entries, ctx);
     renderList();
   });
   search.addEventListener('focus', () => {
@@ -295,6 +248,14 @@ export function renderLibraryPanel(container: HTMLElement, ctx: ViewContext) {
   }
 }
 
+async function setFilter(ctx: ViewContext, value: LibraryFilter) {
+  ctx.state.libraryFilter = value;
+  ctx.plugin.settings.statusFilterValue = value;
+  await ctx.plugin.saveSettings();
+  resetLibraryPaging();
+  ctx.renderPanels();
+}
+
 function renderRow(
   listEl: HTMLElement,
   ctx: ViewContext,
@@ -314,7 +275,6 @@ function renderRow(
     }
   }
   const displayStatus = noteDisplayStatus(entry, ctx.plugin.jobs);
-  const filterStatus = filterForDisplayStatus(displayStatus);
   thumbnail(row, { cover: entry.cover, duration: entry.duration, platform: entry.platform });
 
   const body = row.createDiv({ cls: 'vs-row-body' });
@@ -322,47 +282,45 @@ function renderRow(
   const sub = body.createDiv({ cls: 'vs-row-sub' });
   platformText(sub, entry.platform, entrySourceLabel(entry));
   sub.createSpan({ text: formatRelative(entry.mtime) });
-  body.addEventListener(
-    'click',
+  const openLabel = tr(
+    `打开笔记：${entry.basename}`,
+    `Open note: ${entry.basename}`,
+    `ノートを開く：${entry.basename}`,
+  );
+  pressable(
+    body,
+    openLabel,
     fire(() => ctx.openNote(entry.path)),
   );
-  body.tabIndex = 0;
-  body.setAttribute('role', 'button');
-  body.setAttribute(
-    'aria-label',
-    tr(
-      `打开笔记：${entry.basename}`,
-      `Open note: ${entry.basename}`,
-      `ノートを開く：${entry.basename}`,
-    ),
-  );
-  body.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    body.click();
-  });
 
   // 状态胶囊即筛选：点一下就把列表收敛到同状态。已完成是常态，不标。
   if (displayStatus !== 'success') {
-    const statePill = statusPill(row, displayStatus, {
-      onClick: async () => {
-        ctx.state.libraryFilter = filterStatus;
-        ctx.plugin.settings.statusFilterValue = filterStatus;
-        await ctx.plugin.saveSettings();
-        resetLibraryPaging();
-        ctx.renderPanels();
-      },
+    const failed = displayStatus === 'error';
+    statusPill(row, displayStatus, {
+      onClick: () => setFilter(ctx, filterForDisplayStatus(displayStatus)),
       title:
         entry.status === 'running'
           ? tr('只看进行中或已中断', 'Only running or interrupted', '実行中・中断のみ')
           : tr(
-              `只看${displayStatus === 'error' ? '失败' : '待处理'}`,
-              `Only ${displayStatus === 'error' ? 'failed' : 'pending'}`,
-              `${displayStatus === 'error' ? '失敗' : '未処理'}のみ`,
+              `只看${failed ? '失败' : '待处理'}`,
+              `Only ${failed ? 'failed' : 'pending'}`,
+              `${failed ? '失敗' : '未処理'}のみ`,
             ),
-    });
-    statePill.addClass('vs-row-status');
+    }).addClass('vs-row-status');
   }
+
+  const rerun = async (options: SubmitOptions) => {
+    const file = fileOf(ctx, entry);
+    if (!file) return;
+    // A finished note keeps what it says: submitRerun writes the new run to a copy.
+    await ctx.plugin.jobService.submitRerun(file, options);
+    ctx.state.tab = 'jobs';
+    ctx.renderPanels();
+  };
+  const { artifactId } = entry;
+  const openReader = () => {
+    if (artifactId) ctx.openDetail({ kind: 'note', path: entry.path, artifactId });
+  };
 
   const actions = row.createDiv({ cls: 'vs-row-actions' });
   const liveJob = liveJobForNote(ctx.plugin.jobs, entry.path);
@@ -392,29 +350,17 @@ function renderRow(
       displayStatus === 'success' || displayStatus === 'interrupted'
         ? tr('重跑', 'Run again', 'もう一度実行')
         : tr('处理', 'Process', '処理する'),
-      fire(async () => {
-        const file = fileOf(ctx, entry);
-        if (!file) return;
-        // A finished note keeps what it says: submitRerun writes the new run to a copy.
-        await ctx.plugin.jobService.submitRerun(file, ctx.submitOptions());
-        ctx.state.tab = 'jobs';
-        ctx.renderPanels();
-      }),
+      fire(() => rerun(ctx.submitOptions())),
       'is-accent',
     );
   }
 
-  if (entry.artifactId) {
+  if (artifactId) {
     iconButton(
       actions,
       'book-open',
       tr('打开同步陪读', 'Open synced read-along', '同期して読む'),
-      () =>
-        ctx.openDetail({
-          kind: 'note',
-          path: entry.path,
-          artifactId: entry.artifactId!,
-        }),
+      openReader,
       'is-accent',
     );
   }
@@ -424,39 +370,21 @@ function renderRow(
     'more-horizontal',
     tr('更多操作', 'More actions', 'その他の操作'),
     (event) => {
-      const menuItems = [
+      showMenu(event, [
         {
           title: tr('打开笔记', 'Open note', 'ノートを開く'),
           icon: 'file-text',
           onClick: () => ctx.openNote(entry.path),
         },
-        ...(entry.artifactId
-          ? [
-              {
-                title: tr('同步陪读', 'Reader', 'リーダー'),
-                icon: 'book-open',
-                onClick: () =>
-                  ctx.openDetail({
-                    kind: 'note' as const,
-                    path: entry.path,
-                    artifactId: entry.artifactId!,
-                  }),
-              },
-            ]
-          : []),
+        !!artifactId && {
+          title: tr('同步陪读', 'Reader', 'リーダー'),
+          icon: 'book-open',
+          onClick: openReader,
+        },
         {
           title: tr('重跑（跳过缓存）', 'Run again (skip cache)', 'もう一度実行（キャッシュなし）'),
           icon: 'refresh-cw',
-          onClick: async () => {
-            const file = fileOf(ctx, entry);
-            if (!file) return;
-            await ctx.plugin.jobService.submitRerun(file, {
-              ...ctx.submitOptions(),
-              useCache: false,
-            });
-            ctx.state.tab = 'jobs';
-            ctx.renderPanels();
-          },
+          onClick: () => rerun({ ...ctx.submitOptions(), useCache: false }),
         },
         {
           title: tr('复制链接', 'Copy link', 'リンクをコピー'),
@@ -464,7 +392,7 @@ function renderRow(
           disabled: !entry.link,
           onClick: () => {
             void navigator.clipboard.writeText(entry.link || '');
-            new Notice(tr('已复制链接', 'Link copied', 'リンクをコピーしました'));
+            toast('已复制链接', 'Link copied', 'リンクをコピーしました');
           },
         },
         {
@@ -481,8 +409,7 @@ function renderRow(
           icon: 'trash-2',
           onClick: () => confirmDelete(ctx, entry),
         },
-      ];
-      showMenu(event, menuItems);
+      ]);
     },
   );
 }
@@ -501,12 +428,10 @@ function confirmDelete(ctx: ViewContext, entry: VideoNoteEntry) {
       const file = fileOf(ctx, entry);
       if (!file) return;
       await ctx.plugin.app.fileManager.trashFile(file);
-      new Notice(
-        tr(
-          `已删除 ${entry.basename}`,
-          `Deleted ${entry.basename}`,
-          `${entry.basename} を削除しました`,
-        ),
+      toast(
+        `已删除 ${entry.basename}`,
+        `Deleted ${entry.basename}`,
+        `${entry.basename} を削除しました`,
       );
       ctx.renderPanels();
     }),
@@ -518,74 +443,29 @@ function fileOf(ctx: ViewContext, entry: VideoNoteEntry): TFile | null {
   return file instanceof TFile ? file : null;
 }
 
-function countByStatus(entries: VideoNoteEntry[], ctx: ViewContext) {
-  const counts = { pending: 0, active: 0, interrupted: 0, success: 0, error: 0 };
-  entries.forEach((entry) => {
-    const displayStatus = noteDisplayStatus(entry, ctx.plugin.jobs);
-    if (displayStatus === 'queued' || displayStatus === 'running' || displayStatus === 'review') {
-      counts.active += 1;
-    } else if (displayStatus === 'interrupted') {
-      counts.interrupted += 1;
-    } else if (displayStatus === 'success') {
-      counts.success += 1;
-    } else if (displayStatus === 'error') {
-      counts.error += 1;
-    } else {
-      counts.pending += 1;
-    }
-  });
-  return counts;
-}
-
-function filterAndSort(
-  entries: VideoNoteEntry[],
-  keyword: string,
-  filter: LibraryFilter,
-  sort: string,
-  ctx: ViewContext,
-): VideoNoteEntry[] {
-  const lowered = keyword.trim().toLowerCase();
-  const filtered = entries.filter((entry) => {
-    const nameMatch = !lowered || entry.basename.toLowerCase().includes(lowered);
-    const statusMatch =
-      filter === 'all' ||
-      filterForDisplayStatus(noteDisplayStatus(entry, ctx.plugin.jobs)) === filter;
-    return nameMatch && statusMatch;
-  });
-
-  const statusOrder: Record<NoteDisplayStatus, number> = {
-    error: 0,
-    interrupted: 1,
-    pending: 2,
-    queued: 3,
-    running: 3,
-    review: 3,
-    success: 4,
+function filterAndSort(entries: VideoNoteEntry[], ctx: ViewContext): VideoNoteEntry[] {
+  const { librarySearch, libraryFilter, librarySort } = ctx.state;
+  const keyword = librarySearch.trim().toLowerCase();
+  const statusOf = (entry: VideoNoteEntry) => noteDisplayStatus(entry, ctx.plugin.jobs);
+  const filtered = entries.filter(
+    (entry) =>
+      entry.basename.toLowerCase().includes(keyword) &&
+      (libraryFilter === 'all' || filterForDisplayStatus(statusOf(entry)) === libraryFilter),
+  );
+  const order = ['error', 'interrupted', 'pending', 'running', 'success'];
+  const rank = (entry: VideoNoteEntry) => {
+    const status = statusOf(entry);
+    return order.indexOf(status === 'queued' || status === 'review' ? 'running' : status);
   };
-  switch (sort) {
-    case 'name-asc':
-      return filtered.sort((a, b) => a.basename.localeCompare(b.basename));
-    case 'ctime-desc':
-      return filtered.sort((a, b) => b.ctime - a.ctime);
-    case 'status':
-      return filtered.sort(
-        (a, b) =>
-          statusOrder[noteDisplayStatus(a, ctx.plugin.jobs)] -
-            statusOrder[noteDisplayStatus(b, ctx.plugin.jobs)] || b.mtime - a.mtime,
-      );
-    default:
-      return filtered.sort((a, b) => b.mtime - a.mtime);
-  }
+  return filtered.sort((a, b) => {
+    if (librarySort === 'name-asc') return a.basename.localeCompare(b.basename);
+    if (librarySort === 'ctime-desc') return b.ctime - a.ctime;
+    return (librarySort === 'status' ? rank(a) - rank(b) : 0) || b.mtime - a.mtime;
+  });
 }
 
 function filterForDisplayStatus(status: NoteDisplayStatus): LibraryFilter {
-  if (
-    status === 'queued' ||
-    status === 'running' ||
-    status === 'review' ||
-    status === 'interrupted'
-  ) {
-    return 'running';
-  }
-  return status;
+  return status === 'queued' || status === 'review' || status === 'interrupted'
+    ? 'running'
+    : status;
 }

@@ -2,14 +2,14 @@ import { App, Modal } from 'obsidian';
 
 import { tr } from '../utils/i18n';
 export class FolderSelectModal extends Modal {
-  private folders: string[];
-  private onSelect: (path: string) => void;
-  private folderContainer: HTMLElement | null = null;
+  private folderContainer!: HTMLElement;
 
-  constructor(app: App, folders: string[], onSelect: (path: string) => void) {
+  constructor(
+    app: App,
+    private folders: string[],
+    private onSelect: (path: string) => void,
+  ) {
     super(app);
-    this.folders = folders;
-    this.onSelect = onSelect;
   }
 
   onOpen() {
@@ -33,27 +33,18 @@ export class FolderSelectModal extends Modal {
   }
 
   private renderOptions(keyword: string) {
-    if (!this.folderContainer) return;
     this.folderContainer.empty();
-
-    const current = this.folderContainer.createDiv({ cls: 'vs-folder-option' });
-    current.setText(tr('当前文件夹（留空）', 'Current folder (leave empty)'));
-    current.onclick = () => {
-      this.onSelect('');
-      this.close();
+    const option = (text: string, path: string) => {
+      this.folderContainer.createDiv({ cls: 'vs-folder-option', text }).onclick = () => {
+        this.onSelect(path);
+        this.close();
+      };
     };
-
+    option(tr('当前文件夹（留空）', 'Current folder (leave empty)'), '');
     this.folders
-      .filter((path) => !keyword || path.toLowerCase().includes(keyword))
+      .filter((path) => path.toLowerCase().includes(keyword))
       .slice(0, 200)
-      .forEach((path) => {
-        const option = this.folderContainer!.createDiv({ cls: 'vs-folder-option' });
-        option.setText(path);
-        option.onclick = () => {
-          this.onSelect(path);
-          this.close();
-        };
-      });
+      .forEach((path) => option(path, path));
   }
 
   onClose() {

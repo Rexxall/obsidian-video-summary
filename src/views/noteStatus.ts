@@ -16,25 +16,18 @@ export type NoteDisplayStatus =
  */
 export function noteDisplayStatus(entry: VideoNoteEntry, jobs: JobStore): NoteDisplayStatus {
   if (entry.status !== 'running') {
-    if (entry.status === 'success' || entry.status === 'error' || entry.status === 'pending') {
-      return entry.status;
-    }
-    return 'pending';
+    return entry.status === 'success' || entry.status === 'error' ? entry.status : 'pending';
   }
 
   const job = liveJobForNote(jobs, entry.path);
   if (!job) return entry.hasGeneratedOutput ? 'success' : 'interrupted';
-  if (job.state === 'review') return 'review';
-  if (job.state === 'queued') return 'queued';
-  return 'running';
+  return job.state === 'review' || job.state === 'queued' ? job.state : 'running';
 }
 
 export function liveJobForNote(jobs: JobStore, notePath: string): Job | undefined {
   return jobs
     .getAll()
     .find(
-      (job) =>
-        job.notePath === notePath &&
-        (job.state === 'queued' || job.state === 'running' || job.state === 'review'),
+      (job) => job.notePath === notePath && ['queued', 'running', 'review'].includes(job.state),
     );
 }

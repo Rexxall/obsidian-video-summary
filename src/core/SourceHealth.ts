@@ -5,13 +5,7 @@
  * instead: wait, log in, set up speech-to-text, or paste a transcript into the same job.
  */
 
-export type SourceProblem =
-  | 'no-subtitles'
-  | 'speech-off'
-  | 'login'
-  | 'rate-limit'
-  | 'blocked'
-  | 'backend';
+type SourceProblem = 'no-subtitles' | 'speech-off' | 'login' | 'rate-limit' | 'blocked' | 'backend';
 
 export interface SourceDiagnosis {
   problem: SourceProblem;
@@ -38,7 +32,7 @@ const BILIBILI_567 = /http error 567/;
 const BILIBILI_URL = /(?:^|\.|\/\/)(?:bilibili\.com|b23\.tv)\b/i;
 const SPEECH =
   /语音转写|speech.?to.?text|audio\/transcriptions|transcription failed|siliconflow|sensevoice/;
-const NO_SUBTITLES =
+export const NO_SUBTITLES =
   /无字幕|没有字幕|未找到字幕|字幕不可用|no subtitles?|no captions?|subtitles? not (?:found|available)|transcript (?:not available|unavailable)|没有文稿/;
 const BACKEND =
   /econnrefused|enotfound|failed to fetch|fetch failed|无法连接|连接失败|cannot reach the backend/;
@@ -57,30 +51,23 @@ export function diagnoseSource(
   ): SourceDiagnosis => ({
     problem,
     subtitles,
-    speech,
+    speech: problem === 'speech-off' ? 'off' : speech,
     retryUseless,
     canPaste: options.isLink && problem !== 'backend',
   });
 
   if (BACKEND.test(text)) return diagnosis('backend', 'unknown', false);
   if (!options.isLink) {
-    return SPEECH.test(text)
-      ? { ...diagnosis('speech-off', 'unknown', true), speech: 'off' }
-      : null;
+    return SPEECH.test(text) ? diagnosis('speech-off', 'unknown', true) : null;
   }
   if (BLOCKED.test(text)) return diagnosis('blocked', 'blocked', true);
   if (RATE_LIMIT.test(text)) return diagnosis('rate-limit', 'rate-limit', false);
-  if (LOGIN.test(text)) return diagnosis('login', 'login', false);
-  if (BILIBILI_567.test(text) && BILIBILI_URL.test(options.url ?? '')) {
+  if (LOGIN.test(text) || (BILIBILI_567.test(text) && BILIBILI_URL.test(options.url ?? ''))) {
     return diagnosis('login', 'login', false);
   }
-  if (SPEECH.test(text)) return { ...diagnosis('speech-off', 'missing', true), speech: 'off' };
+  if (SPEECH.test(text)) return diagnosis('speech-off', 'missing', true);
   if (NO_SUBTITLES.test(text)) {
-    return diagnosis(
-      options.speechConfigured === false ? 'speech-off' : 'no-subtitles',
-      'missing',
-      true,
-    );
+    return diagnosis(speech === 'off' ? 'speech-off' : 'no-subtitles', 'missing', true);
   }
   return null;
 }

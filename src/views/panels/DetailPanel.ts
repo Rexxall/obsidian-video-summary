@@ -1,56 +1,55 @@
 import { Component, MarkdownRenderer, Notice, TFile, setIcon } from 'obsidian';
-import { DetailTab, ViewContext } from '../context';
-import { Job } from '../../core/JobStore';
-import { ProcessingHistory, VideoKnowledgeArtifact } from '../../types';
+import type { SubmitOptions } from '../../core/JobService';
+import type { Job } from '../../core/JobStore';
+import { historyDetailTarget } from '../../core/NoteArtifactLinks';
+import { jobSourceLabel, platformLabel } from '../../core/NoteIndex';
+import { notePreviewMarkdown } from '../../core/NotePreview';
+import { hasPoints } from '../../core/PointList';
+import type { ProcessingHistory, VideoKnowledgeArtifact } from '../../types';
+import { openPathInSystem } from '../../utils/desktop';
+import { fire } from '../../utils/fire';
+import { tr } from '../../utils/i18n';
+import { safeExternalHttpUrl } from '../../utils/SafeExternalUrl';
+import type { DetailTab, ViewContext } from '../context';
+import { RunDetailsModal } from '../RunDetailsModal';
 import {
+  caughtText,
+  copyText,
+  coverFor,
+  coverImage,
   emptyState,
   formatElapsed,
   formatRelative,
   iconButton,
-  MenuItemSpec,
   languageLabel,
+  logLines,
   modeLabel,
   parseLocaleTime,
-  platformClass,
+  platformText,
+  safeCoverUrl,
   segmented,
   showMenu,
-  statusMeta,
   statusPill,
   textButton,
+  toast,
 } from '../ui';
-import { jobSourceLabel, normalizeRemoteCoverUrl, platformLabel } from '../../core/NoteIndex';
-import { notePreviewMarkdown } from '../../core/NotePreview';
-import { mountPlayer, renderTranscriptPage } from './ReaderPanel';
 import { renderPointsPage } from './PointsPage';
-import { hasPoints } from '../../core/PointList';
-
-import { fire } from '../../utils/fire';
-import { errorMessage } from '../../utils/errors';
-import { openPathInSystem } from '../../utils/desktop';
-import { isPlaceholderCover, smallerCover } from '../../core/CoverPlaceholder';
-import { safeExternalHttpUrl } from '../../utils/SafeExternalUrl';
-import { tr } from '../../utils/i18n';
-import { RunDetailsModal } from '../RunDetailsModal';
+import { mountPlayer, renderTranscriptPage } from './ReaderPanel';
 import { renderSourceHealth } from './SourceHealthCard';
-import { historyDetailTarget } from '../../core/NoteArtifactLinks';
 
 /** 详情层：有结果时视频在上、要点和文稿在下；没有结果时是失败原因和日志。 */
 export function renderDetailPanel(container: HTMLElement, ctx: ViewContext) {
   const ref = ctx.state.detail;
   if (!ref) return;
 
-  if (ref.kind === 'job') {
-    const job = ctx.plugin.jobs.get(ref.id);
-    if (!job) {
-      ctx.closeDetail();
-      return;
-    }
-    renderJobDetail(container, ctx, job);
-    return;
-  }
-
   if (ref.kind === 'note') {
     renderStoredArtifactDetail(container, ctx, ref.path, ref.artifactId);
+    return;
+  }
+  if (ref.kind === 'job') {
+    const job = ctx.plugin.jobs.get(ref.id);
+    if (job) renderJobDetail(container, ctx, job);
+    else ctx.closeDetail();
     return;
   }
 
@@ -76,35 +75,65 @@ export function renderDetailPanel(container: HTMLElement, ctx: ViewContext) {
   renderRecordDetail(container, ctx, record);
 }
 
-/** The top of a page without a player: the same bar as a result, and the cover when there is one. */
-function renderPlainHead(container: HTMLElement, ctx: ViewContext, cover?: string) {
-  const head = container.createDiv({ cls: 'vs-detail-head' });
+function detailBar(head: HTMLElement, ctx: ViewContext): HTMLElement {
   const bar = head.createDiv({ cls: 'vs-detail-bar' });
   iconButton(bar, 'arrow-left', tr('返回列表', 'Back to list', '一覧に戻る'), () =>
     ctx.closeDetail(),
   );
-  if (!cover) return;
-  const box = head.createDiv({ cls: 'vs-reader-player' });
-  const img = box.createEl('img', {
-    cls: 'vs-reader-player-cover',
-    attr: { src: cover, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' },
-  });
-  let src = cover;
-  // A YouTube cover too large for this video: try the next size before giving up.
-  const drop = () => {
-    const smaller = smallerCover(src);
-    if (smaller) {
-      src = smaller;
-      img.src = smaller;
-      return;
-    }
-    box.remove();
-  };
-  img.addEventListener('error', drop);
-  // YouTube's grey 120×90 stand-in is not a cover
-  img.addEventListener('load', () => {
-    if (isPlaceholderCover(src, img.naturalWidth, img.naturalHeight)) drop();
-  });
+  return bar;
+}
+
+interface RunFacts {
+  title: string;
+  state: string;
+  platform?: string;
+  /** What to call the source; nothing when it is not known. */
+  source: string;
+  author?: string;
+  mode: string;
+  language?: string;
+  when?: string;
+  tookMs?: number;
+  url?: string;
+  cover?: string;
+}
+
+/**
+ * A page without a player: the same bar as a result, the cover when there is one, and what the
+ * run was. Returns the page's body.
+ */
+function renderPlainPage(container: HTMLElement, ctx: ViewContext, run: RunFacts): HTMLElement {
+  const head = container.createDiv({ cls: 'vs-detail-head' });
+  detailBar(head, ctx);
+  if (run.cover) {
+    const box = head.createDiv({ cls: 'vs-reader-player' });
+    coverImage(box, 'vs-reader-player-cover', run.cover, () => box.remove());
+  }
+
+  const body = container.createDiv({ cls: 'vs-detail-main' });
+  body.createDiv({ text: run.title, cls: 'vs-detail-title' });
+  const meta = body.createDiv({ cls: 'vs-meta-line' });
+  const pill = (text?: string) => meta.createSpan({ text, cls: 'vs-meta-pill' });
+  statusPill(meta, run.state);
+  if (run.source) {
+    const source = pill();
+    platformText(source, run.platform, run.source);
+    if (run.author) source.createSpan({ text: ` · ${run.author}` });
+  }
+  pill(`${modeLabel(run.mode)}${run.language ? ` · ${languageLabel(run.language)}` : ''}`);
+  if (run.when) pill(run.when);
+  if (run.tookMs !== undefined) {
+    const took = formatElapsed(run.tookMs);
+    pill(tr(`耗时 ${took}`, `Took ${took}`, `所要時間 ${took}`));
+  }
+  if (run.url) body.createDiv({ text: run.url, cls: 'vs-meta-link' });
+  return body;
+}
+
+function errorBox(body: HTMLElement, text: string) {
+  const box = body.createDiv({ cls: 'vs-error-box' });
+  setIcon(box.createDiv({ cls: 'vs-error-icon' }), 'alert-triangle');
+  box.createDiv({ text, cls: 'vs-error-text' });
 }
 
 function renderJobDetail(
@@ -118,59 +147,26 @@ function renderJobDetail(
     return;
   }
   const entry = job.notePath ? ctx.plugin.noteIndex.get(job.notePath) : undefined;
-  const resultCover = safeCoverUrl(job.result?.video_cover);
-  if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
-  if (!resultCover && !entry?.cover && job.input.url) {
-    ctx.plugin.noteIndex.ensureCoverForUrl(job.input.url);
-  }
-
-  renderPlainHead(
-    container,
-    ctx,
-    resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(job.input.url),
-  );
-
-  const body = container.createDiv({ cls: 'vs-detail-main' });
-  body.createDiv({ text: job.title, cls: 'vs-detail-title' });
-
-  const meta = body.createDiv({ cls: 'vs-meta-line' });
-  statusPill(meta, job.state, { label: statusMeta(job.state).label });
-  const platformPill = meta.createSpan({ cls: 'vs-meta-pill' });
-  platformPill.createSpan({
-    text: jobSourceLabel({ platform: job.platform || entry?.platform, input: job.input }),
-    cls: `vs-platform ${platformClass(job.platform || entry?.platform)}`,
+  const platform = job.platform || entry?.platform;
+  const body = renderPlainPage(container, ctx, {
+    title: job.title,
+    state: job.state,
+    platform,
+    source: jobSourceLabel({ platform, input: job.input }),
+    author: job.result?.video_author,
+    mode: job.mode,
+    language: job.language,
+    tookMs: job.startedAt ? (job.endedAt || Date.now()) - job.startedAt : undefined,
+    url: job.input.url,
+    cover: coverFor(ctx, entry, job.input.url, job.result?.video_cover),
   });
-  if (job.result?.video_author) platformPill.createSpan({ text: ` · ${job.result.video_author}` });
-  meta.createSpan({
-    text: `${modeLabel(job.mode)} · ${languageLabel(job.language)}`,
-    cls: 'vs-meta-pill',
-  });
-  if (job.startedAt) {
-    meta.createSpan({
-      text: tr(
-        `耗时 ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`,
-        `Took ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`,
-        `所要時間 ${formatElapsed((job.endedAt || Date.now()) - job.startedAt)}`,
-      ),
-      cls: 'vs-meta-pill',
-    });
-  }
-  if (job.input.url) body.createDiv({ text: job.input.url, cls: 'vs-meta-link' });
 
-  if (job.state === 'error' && job.error && renderSourceHealth(body, ctx, job)) {
-    renderLogs(body, job);
-    return;
-  }
-
-  if (job.state === 'error' && job.error) {
-    const errorBox = body.createDiv({ cls: 'vs-error-box' });
-    const icon = errorBox.createDiv({ cls: 'vs-error-icon' });
-    setIcon(icon, 'alert-triangle');
-    errorBox.createDiv({ text: job.error, cls: 'vs-error-text' });
-
-    const errorActions = body.createDiv({ cls: 'vs-detail-actions' });
+  const { error } = job;
+  if (job.state === 'error' && error && !renderSourceHealth(body, ctx, job)) {
+    errorBox(body, error);
+    const actions = body.createDiv({ cls: 'vs-detail-actions' });
     textButton(
-      errorActions,
+      actions,
       tr('重试（跳过缓存）', 'Retry (skip cache)', '再試行（キャッシュなし）'),
       () => {
         ctx.plugin.jobs.retry(job.id);
@@ -178,21 +174,15 @@ function renderJobDetail(
       },
       'is-primary is-fill',
     );
-    textButton(errorActions, tr('复制错误', 'Copy error', 'エラーをコピー'), () => {
-      void navigator.clipboard.writeText(job.error || '');
-      new Notice(tr('已复制', 'Copied', 'コピーしました'));
-    });
-    if (isCookieError(job.error)) {
+    textButton(actions, tr('复制错误', 'Copy error', 'エラーをコピー'), () => copyText(error));
+    if (/cookie|登录|login|403|需要验证/i.test(error)) {
       textButton(
-        errorActions,
+        actions,
         tr('打开 cookies 目录', 'Open cookies folder', 'cookies フォルダを開く'),
         () => openCookiesFolder(ctx),
       );
     }
-    renderLogs(body, job);
-    return;
   }
-
   renderLogs(body, job);
 }
 
@@ -302,17 +292,14 @@ function renderResultDetail(
 }
 
 function renderDetailBar(head: HTMLElement, ctx: ViewContext, job: Job, persisted: boolean) {
-  const bar = head.createDiv({ cls: 'vs-detail-bar' });
-  iconButton(bar, 'arrow-left', tr('返回列表', 'Back to list', '一覧に戻る'), () =>
-    ctx.closeDetail(),
-  );
+  const bar = detailBar(head, ctx);
   if (job.state === 'review') {
     textButton(
       bar,
       tr('写入笔记', 'Write note', 'ノートに書き込む'),
       fire(async () => {
         if (await ctx.plugin.jobService.writeResult(job)) {
-          new Notice(tr('已写入笔记', 'Written to the note', 'ノートに書き込みました'));
+          toast('已写入笔记', 'Written to the note', 'ノートに書き込みました');
           ctx.closeDetail();
         }
       }),
@@ -331,41 +318,111 @@ function renderDetailBar(head: HTMLElement, ctx: ViewContext, job: Job, persiste
   );
 }
 
-function detailMenu(ctx: ViewContext, job: Job, persisted: boolean): MenuItemSpec[] {
+function detailMenu(
+  ctx: ViewContext,
+  job: Job,
+  persisted: boolean,
+): Parameters<typeof showMenu>[1] {
   const { result } = job;
   if (!result) return [];
-  const items: MenuItemSpec[] = [];
+  const { jobService } = ctx.plugin;
   const url = safeExternalHttpUrl(job.input.url || result.artifact?.source_url || '');
-  if (url) {
-    items.push({
-      title: tr('在浏览器里打开视频', 'Open the video in the browser', '動画をブラウザで開く'),
-      icon: 'external-link',
-      onClick: () => void window.open(url, '_blank', 'noopener,noreferrer'),
-    });
-  }
-  items.push(...studyMenu(ctx, job));
-  if (!persisted) items.push(...writeMenu(ctx, job));
-
+  const { video_transcript: transcript, learning } = result;
+  const cards = (learning?.flashcards?.length || 0) + (learning?.questions?.length || 0);
+  const study = job.state === 'success' || job.state === 'review';
   const copy = (text: string, done: string) => async () => {
     await navigator.clipboard.writeText(text);
     new Notice(done);
   };
-  if (result.video_transcript) {
-    items.push({
+  return [
+    !!url && {
+      title: tr('在浏览器里打开视频', 'Open the video in the browser', '動画をブラウザで開く'),
+      icon: 'external-link',
+      onClick: () => void window.open(url, '_blank', 'noopener,noreferrer'),
+    },
+    study &&
+      !!job.notePath &&
+      (cards > 0
+        ? {
+            title: tr(`开始复习 · ${cards}`, `Start review · ${cards}`, `復習を始める · ${cards}`),
+            icon: 'graduation-cap',
+            onClick: async () => {
+              const file = targetNote(ctx, job);
+              if (file) await ctx.plugin.openLearningReviewForFile(file);
+            },
+          }
+        : {
+            title: tr('生成学习卡', 'Make study cards', '学習カードを作る'),
+            icon: 'graduation-cap',
+            onClick: () =>
+              queueUpgrade(
+                ctx,
+                job,
+                {
+                  processingDepth: job.input.processingDepth || 'evidence',
+                  attentionAssessment: Boolean(result.attention),
+                  generateLearning: true,
+                },
+                tr(
+                  '已提交学习卡生成任务',
+                  'Sent to generate learning cards',
+                  '学習カードの生成に送りました',
+                ),
+              ),
+          }),
+    study &&
+      !result.attention && {
+        title: tr('判断值不值得看', 'Check if it is worth watching', '見る価値を判定する'),
+        icon: 'eye',
+        onClick: () =>
+          queueUpgrade(
+            ctx,
+            job,
+            { processingDepth: 'quick', attentionAssessment: true, generateLearning: false },
+            tr(
+              '已提交快速观看判断',
+              'Sent for a quick worth-watching check',
+              '見る価値の簡易判定に送りました',
+            ),
+          ),
+      },
+    // 三个低频写入动作：只有刚处理完的结果才有
+    !persisted && {
+      title: tr('新建笔记', 'New note', '新しいノート'),
+      icon: 'file-plus',
+      separatorBefore: true,
+      onClick: async () => {
+        await jobService.createNoteFromResult(job);
+        ctx.renderPanels();
+      },
+    },
+    !persisted && {
+      title: tr('应用到当前笔记', 'Apply to the current note', '現在のノートに適用'),
+      icon: 'save',
+      onClick: () => jobService.applyToActiveNote(result, job.mode),
+    },
+    !persisted && {
+      title: tr(
+        '插入当前笔记末尾',
+        'Insert at the end of the current note',
+        '現在のノートの末尾に挿入',
+      ),
+      icon: 'text-cursor-input',
+      onClick: () => jobService.insertIntoActiveNote(result),
+    },
+    !!transcript && {
       title: tr('复制文稿', 'Copy transcript', '文字起こしをコピー'),
       icon: 'copy',
       separatorBefore: true,
       onClick: copy(
-        result.video_transcript,
+        transcript,
         tr('已复制文稿', 'Transcript copied', '文字起こしをコピーしました'),
       ),
-    });
-  }
-  items.push(
+    },
     {
       title: tr('复制数据（JSON）', 'Copy data (JSON)', 'データをコピー（JSON）'),
       icon: 'braces',
-      separatorBefore: !result.video_transcript,
+      separatorBefore: !transcript,
       onClick: copy(
         JSON.stringify(result, null, 2),
         tr('已复制数据', 'Data copied', 'データをコピーしました'),
@@ -376,91 +433,13 @@ function detailMenu(ctx: ViewContext, job: Job, persisted: boolean): MenuItemSpe
       icon: 'file-clock',
       onClick: () => new RunDetailsModal(ctx.plugin.app, job, persisted).open(),
     },
-  );
-  if (job.state === 'review') {
-    items.push({
+    job.state === 'review' && {
       title: tr('丢弃结果', 'Discard result', '結果を破棄'),
       icon: 'trash-2',
       separatorBefore: true,
       onClick: async () => {
-        await ctx.plugin.jobService.discardResult(job);
+        await jobService.discardResult(job);
         ctx.closeDetail();
-      },
-    });
-  }
-  return items;
-}
-
-function studyMenu(ctx: ViewContext, job: Job): MenuItemSpec[] {
-  if (job.state !== 'success' && job.state !== 'review') return [];
-  const { result } = job;
-  const items: MenuItemSpec[] = [];
-  const count =
-    (result?.learning?.flashcards?.length || 0) + (result?.learning?.questions?.length || 0);
-  if (count > 0 && job.notePath) {
-    items.push({
-      title: tr(`开始复习 · ${count}`, `Start review · ${count}`, `復習を始める · ${count}`),
-      icon: 'graduation-cap',
-      onClick: async () => {
-        const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath || '');
-        if (file instanceof TFile) {
-          await ctx.plugin.openLearningReviewForFile(file);
-          return;
-        }
-        new Notice(
-          tr(
-            '目标笔记已不存在',
-            'The target note no longer exists',
-            '対象のノートがもうありません',
-          ),
-        );
-      },
-    });
-  } else if (job.notePath) {
-    items.push({
-      title: tr('生成学习卡', 'Make study cards', '学習カードを作る'),
-      icon: 'graduation-cap',
-      onClick: () => queueLearningUpgrade(ctx, job),
-    });
-  }
-  if (!result?.attention) {
-    items.push({
-      title: tr('判断值不值得看', 'Check if it is worth watching', '見る価値を判定する'),
-      icon: 'eye',
-      onClick: () => queueKnowledgeUpgrade(ctx, job, 'quick'),
-    });
-  }
-  return items;
-}
-
-/** 四个低频写入动作：只有刚处理完的结果才有 */
-function writeMenu(ctx: ViewContext, job: Job): MenuItemSpec[] {
-  return [
-    {
-      title: tr('新建笔记', 'New note', '新しいノート'),
-      icon: 'file-plus',
-      separatorBefore: true,
-      onClick: async () => {
-        await ctx.plugin.jobService.createNoteFromResult(job);
-        ctx.renderPanels();
-      },
-    },
-    {
-      title: tr('应用到当前笔记', 'Apply to the current note', '現在のノートに適用'),
-      icon: 'save',
-      onClick: async () => {
-        if (job.result) await ctx.plugin.jobService.applyToActiveNote(job.result, job.mode);
-      },
-    },
-    {
-      title: tr(
-        '插入当前笔记末尾',
-        'Insert at the end of the current note',
-        '現在のノートの末尾に挿入',
-      ),
-      icon: 'text-cursor-input',
-      onClick: async () => {
-        if (job.result) await ctx.plugin.jobService.insertIntoActiveNote(job.result);
       },
     },
   ];
@@ -509,7 +488,7 @@ function renderStoredArtifactDetail(
         container,
         'alert-triangle',
         tr('打不开这条记录', 'Cannot open this record', 'この記録を開けません'),
-        error instanceof Error ? errorMessage(error) : String(error),
+        caughtText(error),
       );
       const actions = container.createDiv({ cls: 'vs-detail-actions' });
       textButton(
@@ -527,6 +506,7 @@ function renderStoredArtifactDetail(
 }
 
 function artifactToJob(artifact: VideoKnowledgeArtifact, notePath: string): Job {
+  const { source, provenance } = artifact;
   const createdAt = Date.parse(artifact.created_at) || Date.now();
   const endedAt = Date.parse(artifact.updated_at) || createdAt;
   return {
@@ -537,10 +517,10 @@ function artifactToJob(artifact: VideoKnowledgeArtifact, notePath: string): Job 
       tr('视频工件', 'Video artifact', '動画アーティファクト'),
     notePath,
     input: {
-      url: artifact.source.url,
-      localFile: artifact.source.local_file,
+      url: source.url,
+      localFile: source.local_file,
       artifactId: artifact.artifact_id,
-      processingDepth: artifact.provenance.processing_depth,
+      processingDepth: provenance.processing_depth,
     },
     mode: 'summary',
     language: 'zh',
@@ -557,7 +537,7 @@ function artifactToJob(artifact: VideoKnowledgeArtifact, notePath: string): Job 
       video_cover: artifact.cover,
       video_platform: artifact.platform,
       video_transcript: artifact.transcript,
-      transcript_source: artifact.provenance.transcript_source,
+      transcript_source: provenance.transcript_source,
       timing_quality: artifact.timing_quality,
       video_segments: artifact.segments,
       evidence_claims: artifact.claims,
@@ -567,85 +547,50 @@ function artifactToJob(artifact: VideoKnowledgeArtifact, notePath: string): Job 
       learning: artifact.learning,
       related_notes: artifact.related_notes,
       artifact: {
-        ...artifact.provenance,
+        ...provenance,
         artifact_id: artifact.artifact_id,
-        source_url: artifact.source.url,
-        source_hash: artifact.source.source_hash,
+        source_url: source.url,
+        source_hash: source.source_hash,
       },
     },
   };
 }
 
-async function queueKnowledgeUpgrade(ctx: ViewContext, job: Job, depth: 'quick') {
-  if (!job.notePath) {
-    new Notice(
-      tr(
-        '先把结果保存为笔记，才能追加处理',
-        'Save the result as a note before adding processing',
-        '処理を追加する前に、結果をノートとして保存してください',
-      ),
-    );
-    return;
-  }
-  const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath);
-  if (!(file instanceof TFile)) {
-    new Notice(
-      tr('目标笔记已不存在', 'The target note no longer exists', '対象のノートがもうありません'),
-    );
-    return;
-  }
-  const queued = await ctx.plugin.jobService.submitFile(file, {
-    ...ctx.submitOptions(),
-    processingDepth: depth,
-    attentionAssessment: true,
-    generateLearning: false,
-    previewBeforeWrite: true,
-    useCache: true,
-  });
-  if (!queued) return;
-  ctx.state.tab = 'jobs';
-  ctx.closeDetail();
-  new Notice(
-    tr(
-      '已提交快速观看判断',
-      'Sent for a quick worth-watching check',
-      '見る価値の簡易判定に送りました',
-    ),
-  );
+/** The note of a result; says so when it is gone. */
+function targetNote(ctx: ViewContext, job: Job): TFile | null {
+  const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath || '');
+  if (file instanceof TFile) return file;
+  toast('目标笔记已不存在', 'The target note no longer exists', '対象のノートがもうありません');
+  return null;
 }
 
-async function queueLearningUpgrade(ctx: ViewContext, job: Job) {
+/** Runs the note again for something its result does not have yet, shown before it is written. */
+async function queueUpgrade(
+  ctx: ViewContext,
+  job: Job,
+  options: Partial<SubmitOptions>,
+  sent: string,
+) {
   if (!job.notePath) {
-    new Notice(
-      tr(
-        '先把结果保存为笔记，才能生成学习卡',
-        'Save the result as a note before generating learning cards',
-        '学習カードを作る前に、結果をノートとして保存してください',
-      ),
+    toast(
+      '先把结果保存为笔记，才能追加处理',
+      'Save the result as a note before adding processing',
+      '処理を追加する前に、結果をノートとして保存してください',
     );
     return;
   }
-  const file = ctx.plugin.app.vault.getAbstractFileByPath(job.notePath);
-  if (!(file instanceof TFile)) {
-    new Notice(
-      tr('目标笔记已不存在', 'The target note no longer exists', '対象のノートがもうありません'),
-    );
-    return;
-  }
+  const file = targetNote(ctx, job);
+  if (!file) return;
   const queued = await ctx.plugin.jobService.submitFile(file, {
     ...ctx.submitOptions(),
-    processingDepth: job.input.processingDepth || 'evidence',
-    attentionAssessment: Boolean(job.result?.attention),
-    generateLearning: true,
+    ...options,
     previewBeforeWrite: true,
     useCache: true,
   });
   if (!queued) return;
   ctx.state.tab = 'jobs';
   ctx.closeDetail();
-  new Notice(
-    tr('已提交学习卡生成任务', 'Sent to generate learning cards', '学習カードの生成に送りました'),
-  );
+  new Notice(sent);
 }
 
 function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job) {
@@ -671,7 +616,6 @@ function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job) {
   }
 
   const markdown = notePreviewMarkdown(ctx.plugin.jobService.previewText(job));
-
   const markdownEl = body.createDiv({ cls: 'vs-markdown' });
   if (!markdown) {
     markdownEl.setText(
@@ -683,56 +627,32 @@ function renderPreview(body: HTMLElement, ctx: ViewContext, job: Job) {
     );
     return;
   }
-  void MarkdownRenderer.render(
-    ctx.plugin.app,
-    markdown,
-    markdownEl,
-    job.notePath || '',
-    panelComponent(ctx),
-  );
+  // Markdown 渲染挂在当前面板的生命周期上，面板重画时一并卸载，不挂在插件实例上。
+  const component = new Component();
+  component.load();
+  ctx.registerPanelCleanup(() => component.unload());
+  void MarkdownRenderer.render(ctx.plugin.app, markdown, markdownEl, job.notePath || '', component);
 }
 
 function renderRecordDetail(container: HTMLElement, ctx: ViewContext, record: ProcessingHistory) {
   const entry = ctx.plugin.noteIndex.getAll().find((item) => item.basename === record.file);
-  if (entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
-  if (!entry?.cover && record.url) ctx.plugin.noteIndex.ensureCoverForUrl(record.url);
-  renderPlainHead(container, ctx, entry?.cover || ctx.plugin.noteIndex.coverForUrl(record.url));
-
-  const body = container.createDiv({ cls: 'vs-detail-main' });
-  body.createDiv({ text: record.file, cls: 'vs-detail-title' });
-
-  const meta = body.createDiv({ cls: 'vs-meta-line' });
-  statusPill(meta, record.result, { label: statusMeta(record.result).label });
-  if (record.platform || entry?.platform) {
-    const pill = meta.createSpan({ cls: 'vs-meta-pill' });
-    pill.createSpan({
-      text: platformLabel(record.platform || entry?.platform),
-      cls: `vs-platform ${platformClass(record.platform || entry?.platform)}`,
-    });
-  }
-  meta.createSpan({
-    text: `${modeLabel(record.mode)}${record.language ? ` · ${languageLabel(record.language)}` : ''}`,
-    cls: 'vs-meta-pill',
-  });
+  const platform = record.platform || entry?.platform;
   const time = parseLocaleTime(record.time);
-  meta.createSpan({ text: time ? formatRelative(time) : record.time, cls: 'vs-meta-pill' });
-  if (record.durationMs) {
-    meta.createSpan({
-      text: tr(
-        `耗时 ${formatElapsed(record.durationMs)}`,
-        `Took ${formatElapsed(record.durationMs)}`,
-        `所要時間 ${formatElapsed(record.durationMs)}`,
-      ),
-      cls: 'vs-meta-pill',
-    });
-  }
-  if (record.url) body.createDiv({ text: record.url, cls: 'vs-meta-link' });
+  const body = renderPlainPage(container, ctx, {
+    title: record.file,
+    state: record.result,
+    platform,
+    source: platform ? platformLabel(platform) : '',
+    mode: record.mode,
+    language: record.language,
+    when: time ? formatRelative(time) : record.time,
+    tookMs: record.durationMs || undefined,
+    url: record.url,
+    cover: coverFor(ctx, entry, record.url),
+  });
 
   if (record.error) {
-    const errorBox = body.createDiv({ cls: 'vs-error-box' });
-    const icon = errorBox.createDiv({ cls: 'vs-error-icon' });
-    setIcon(icon, 'alert-triangle');
-    errorBox.createDiv({ text: record.error, cls: 'vs-error-text' });
+    errorBox(body, record.error);
   } else if (record.result === 'error') {
     body.createDiv({
       text: tr(
@@ -773,13 +693,6 @@ function renderRecordDetail(container: HTMLElement, ctx: ViewContext, record: Pr
   }
 }
 
-function safeCoverUrl(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const cover = value.trim();
-  if (!cover) return undefined;
-  return normalizeRemoteCoverUrl(cover);
-}
-
 function renderLogs(container: HTMLElement, job: Job) {
   const box = container.createDiv({ cls: 'vs-log-box' });
   if (job.logs.length === 0) {
@@ -795,45 +708,21 @@ function renderLogs(container: HTMLElement, job: Job) {
     );
     return;
   }
-  job.logs
-    .slice()
-    .reverse()
-    .forEach((entry) => {
-      const line = box.createDiv({ cls: 'vs-log-line' });
-      line.createSpan({
-        text: new Date(entry.time).toLocaleTimeString('zh-CN'),
-        cls: 'vs-log-time',
-      });
-      line.createSpan({ text: entry.text, cls: 'vs-log-text' });
-    });
-}
-
-function isCookieError(error: string): boolean {
-  return /cookie|登录|login|403|需要验证/i.test(error);
+  logLines(box, job.logs, 'zh-CN');
 }
 
 function openCookiesFolder(ctx: ViewContext) {
   const path = ctx.plugin.settings.cookiesDirPath;
   if (!path) {
-    new Notice(
-      tr(
-        '还没配置 cookies 目录，先去插件设置里填',
-        'No cookies folder yet; set it in the plugin settings first',
-        'cookies フォルダがまだありません。先にプラグインの設定で指定してください',
-      ),
+    toast(
+      '还没配置 cookies 目录，先去插件设置里填',
+      'No cookies folder yet; set it in the plugin settings first',
+      'cookies フォルダがまだありません。先にプラグインの設定で指定してください',
     );
     return;
   }
   // 桌面端才有 shell；移动端直接提示
   if (!openPathInSystem(path)) {
-    new Notice(tr(`cookies 目录：${path}`, `Cookies folder: ${path}`, `cookies フォルダ：${path}`));
+    toast(`cookies 目录：${path}`, `Cookies folder: ${path}`, `cookies フォルダ：${path}`);
   }
-}
-
-/** Markdown 渲染挂在当前面板的生命周期上，面板重画时一并卸载，不挂在插件实例上。 */
-function panelComponent(ctx: ViewContext): Component {
-  const component = new Component();
-  component.load();
-  ctx.registerPanelCleanup(() => component.unload());
-  return component;
 }

@@ -4,7 +4,8 @@ import { doubtOf, pointsInOrder } from '../../core/PointList';
 import { AttentionAssessment, ProcessingResult, VisualEvidence } from '../../types';
 import { tr } from '../../utils/i18n';
 import { safeManagedVaultImagePath, safeRemoteImageUrl } from '../../utils/SafeExternalUrl';
-import { ViewContext } from '../context';
+import type { ViewContext } from '../context';
+import { plainButton } from '../ui';
 
 interface PointsPageOptions {
   /** Plays from there. Not called for a point without a reliable time. */
@@ -28,13 +29,14 @@ export function renderPointsPage(
   const timed = result.timing_quality !== 'none';
   const points = pointsInOrder(result);
 
-  const rows: Array<{ start: number | null; row: HTMLElement }> = [];
   const mark = (target: HTMLElement | undefined) =>
-    rows.forEach(({ row }) => row.toggleClass('is-active', row === target));
+    list
+      .querySelectorAll('.vs-point')
+      .forEach((row) => row.toggleClass('is-active', row === target));
 
   const list = container.createDiv({ cls: 'vs-points' });
   if (points.every(({ start }) => start === null)) list.addClass('is-untimed');
-  points.forEach(({ claim, start, quotes, sourced }) => {
+  const rows = points.map(({ claim, start, quotes, sourced }) => {
     const row = pointRow(list, start, claim.claim, () => {
       list.querySelectorAll('.vs-point.is-open').forEach((other) => {
         if (other !== row.el) setOpen(other as HTMLElement, false);
@@ -43,7 +45,6 @@ export function renderPointsPage(
       mark(row.el);
       if (start !== null) options.onSeek(start);
     });
-    rows.push({ start, row: row.el });
     const doubt = doubtOf(claim, sourced);
     if (doubt) row.text.createSpan({ text: doubt, cls: 'vs-point-doubt' });
     if (quotes.length > 0) {
@@ -56,16 +57,12 @@ export function renderPointsPage(
       });
     }
     setOpen(row.el, false);
+    return { start, row: row.el };
   });
 
   renderOnScreen(container, ctx, result, timed, options.onSeek);
   if (result.attention) {
-    renderVerdict(
-      container,
-      result.attention,
-      timed && options.canSeek !== false ? options.onSeek : undefined,
-      timed,
-    );
+    renderVerdict(container, result.attention, timed, options);
   }
 
   return {
@@ -149,8 +146,8 @@ function keyframeFile(ctx: ViewContext, item: VisualEvidence, root?: string): TF
 function renderVerdict(
   container: HTMLElement,
   attention: AttentionAssessment,
-  onSeek: ((seconds: number) => void) | undefined,
   timed: boolean,
+  { onSeek, canSeek }: PointsPageOptions,
 ) {
   const box = container.createDiv({ cls: 'vs-verdict' });
   box.createDiv({ text: attentionLabel(attention.action), cls: 'vs-page-heading' });
@@ -161,16 +158,11 @@ function renderVerdict(
   line.createSpan({ text: tr('先看', 'Start with', '先に見る') });
   ranges.forEach((range) => {
     const text = `${formatTimestamp(range.start)}–${formatTimestamp(range.end)}`;
-    if (!onSeek) {
+    if (canSeek === false) {
       line.createSpan({ text, attr: { title: range.reason } });
       return;
     }
-    const button = line.createEl('button', {
-      text,
-      cls: 'vs-link-btn',
-      attr: { type: 'button', title: range.reason },
-    });
-    button.addEventListener('click', () => onSeek(range.start));
+    plainButton(line, text, () => onSeek(range.start), 'vs-link-btn', { title: range.reason });
   });
 }
 

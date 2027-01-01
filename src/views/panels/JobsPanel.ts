@@ -1,27 +1,35 @@
+import { Platform, TFile } from 'obsidian';
+import { captureShortcut, linkWantsPageCapture } from '../../core/LiteRunner';
+import type { Job } from '../../core/JobStore';
+import { jobSourceLabel } from '../../core/NoteIndex';
+import { NO_SUBTITLES, diagnoseSource } from '../../core/SourceHealth';
+import type { ProcessingHistory, WebhookHistoryEntry } from '../../types';
+import { fire } from '../../utils/fire';
 import { tr } from '../../utils/i18n';
-import { diagnoseSource } from '../../core/SourceHealth';
-import { Notice, Platform, TFile } from 'obsidian';
-import { ViewContext } from '../context';
-import { Job } from '../../core/JobStore';
-import { ProcessingHistory } from '../../types';
+import type { ViewContext } from '../context';
+import { readableLive } from '../liveText';
 import {
+  caughtText,
+  copyText,
+  coverFor,
   emptyState,
   formatClock,
   formatElapsed,
   formatRelative,
   iconButton,
   modeLabel,
+  openSourceFields,
   parseLocaleTime,
+  plainButton,
   platformText,
+  pressable,
   showMenu,
   statusPill,
   textButton,
   thumbnail,
+  toast,
 } from '../ui';
-import { jobSourceLabel, normalizeRemoteCoverUrl } from '../../core/NoteIndex';
 import { openSettings } from './ActionBar';
-import { readableLive } from '../liveText';
-import { captureShortcut, linkWantsPageCapture } from '../../core/LiteRunner';
 import {
   modelWaitLabel,
   noBackendHint,
@@ -29,9 +37,6 @@ import {
   renderNoBackendCard,
 } from './NoBackendCard';
 
-import { fire } from '../../utils/fire';
-import { errorMessage } from '../../utils/errors';
-import type { WebhookHistoryEntry } from '../../types';
 const RECENT_HISTORY_LIMIT = 3;
 let historyExpanded = false;
 
@@ -40,31 +45,16 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
   const jobs = ctx.plugin.jobs.getAll();
   const active = jobs.filter((job) => job.state === 'queued' || job.state === 'running');
   const review = jobs.filter((job) => job.state === 'review');
-  const finished = jobs.filter(
-    (job) => job.state === 'success' || job.state === 'error' || job.state === 'cancelled',
-  );
+  const finished = jobs.filter((job) => ['success', 'error', 'cancelled'].includes(job.state));
 
   const away = ctx.plugin.jobs.turnedAway();
   if (away) renderNoBackendCard(container, ctx, away);
 
-  if (active.length + review.length > 0) {
-    section(
-      container,
-      tr(
-        `进行中 ${active.length + review.length}`,
-        `In progress ${active.length + review.length}`,
-        `処理中 ${active.length + review.length}`,
-      ),
-    );
-  }
-  if (active.length > 0) {
-    active.forEach((job) => renderActiveJob(container, ctx, job));
-    if (active.some((job) => job.lite)) followLiveText(container, ctx);
-  }
-
-  if (review.length > 0) {
-    review.forEach((job) => renderReviewJob(container, ctx, job));
-  }
+  const open = active.length + review.length;
+  if (open > 0) section(container, tr(`进行中 ${open}`, `In progress ${open}`, `処理中 ${open}`));
+  active.forEach((job) => renderActiveJob(container, ctx, job));
+  if (active.some((job) => job.lite)) followLiveText(container, ctx);
+  review.forEach((job) => renderReviewJob(container, ctx, job));
 
   const historyRows = buildHistoryRows(ctx, finished);
   if (historyRows.length > 0) {
@@ -73,9 +63,7 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
       header,
       'history',
       tr('从 webhook 历史结果里取回', 'Fetched from webhook history', 'Webhook の履歴から取得'),
-      (event) => {
-        showWebhookHistoryMenu(ctx, event);
-      },
+      (event) => showWebhookHistoryMenu(ctx, event),
     );
     iconButton(header, 'more-horizontal', tr('列表操作', 'List actions', '一覧の操作'), (event) => {
       // While the index is still reading notes, a title match may not be known yet.
@@ -89,29 +77,23 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
             ctx.renderPanels();
           },
         },
-        ...(missing > 0
-          ? [
-              {
-                title: tr(
-                  `清理找不到笔记的记录（${missing} 条）`,
-                  `Remove records whose note is gone (${missing})`,
-                  `ノートが見つからない記録を削除（${missing} 件）`,
-                ),
-                icon: 'file-x',
-                onClick: async () => {
-                  const removed = await ctx.plugin.pruneMissingHistory();
-                  new Notice(
-                    tr(
-                      `已清理 ${removed} 条记录，笔记本身没动`,
-                      `Removed ${removed} records; no note was touched`,
-                      `${removed} 件の記録を削除しました。ノートには触れていません`,
-                    ),
-                  );
-                  ctx.renderPanels();
-                },
-              },
-            ]
-          : []),
+        missing > 0 && {
+          title: tr(
+            `清理找不到笔记的记录（${missing} 条）`,
+            `Remove records whose note is gone (${missing})`,
+            `ノートが見つからない記録を削除（${missing} 件）`,
+          ),
+          icon: 'file-x',
+          onClick: async () => {
+            const removed = await ctx.plugin.pruneMissingHistory();
+            toast(
+              `已清理 ${removed} 条记录，笔记本身没动`,
+              `Removed ${removed} records; no note was touched`,
+              `${removed} 件の記録を削除しました。ノートには触れていません`,
+            );
+            ctx.renderPanels();
+          },
+        },
         {
           title: tr('清空处理历史', 'Clear processing history', '処理履歴を消去'),
           icon: 'trash',
@@ -135,47 +117,45 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
                   ),
                 );
               }
-              new Notice(tr('缓存已清空', 'Cache cleared', 'キャッシュを消去しました'));
+              toast('缓存已清空', 'Cache cleared', 'キャッシュを消去しました');
             } catch (error) {
-              new Notice(
-                tr(
-                  `清空缓存失败: ${error instanceof Error ? errorMessage(error) : error}`,
-                  `Could not clear the cache: ${error instanceof Error ? errorMessage(error) : error}`,
-                  `キャッシュを消去できませんでした：${error instanceof Error ? errorMessage(error) : error}`,
-                ),
+              toast(
+                `清空缓存失败: ${caughtText(error)}`,
+                `Could not clear the cache: ${caughtText(error)}`,
+                `キャッシュを消去できませんでした：${caughtText(error)}`,
               );
             }
           },
         },
       ]);
     });
-    const visibleHistory = historyExpanded
-      ? historyRows.slice(0, 60)
-      : historyRows.slice(0, RECENT_HISTORY_LIMIT);
     // 任务列表单独成一组
     const group = container.createDiv({ cls: 'vs-history-group ap-group' });
-    visibleHistory.forEach((row) => renderHistoryRow(group, ctx, row));
+    historyRows
+      .slice(0, historyExpanded ? 60 : RECENT_HISTORY_LIMIT)
+      .forEach((row) => renderHistoryRow(group, ctx, row));
 
-    if (historyRows.length > RECENT_HISTORY_LIMIT) {
-      const more = container.createEl('button', {
-        text: historyExpanded
+    const hidden = historyRows.length - RECENT_HISTORY_LIMIT;
+    if (hidden > 0) {
+      plainButton(
+        container,
+        historyExpanded
           ? tr('收起最近完成', 'Hide recent jobs', '最近のジョブを隠す')
           : tr(
-              `显示更多 · 还有 ${historyRows.length - RECENT_HISTORY_LIMIT} 条`,
-              `Show more · ${historyRows.length - RECENT_HISTORY_LIMIT} more`,
-              `さらに表示 · あと ${historyRows.length - RECENT_HISTORY_LIMIT} 件`,
+              `显示更多 · 还有 ${hidden} 条`,
+              `Show more · ${hidden} more`,
+              `さらに表示 · あと ${hidden} 件`,
             ),
-        cls: 'vs-more-btn vs-history-more',
-        attr: { type: 'button' },
-      });
-      more.addEventListener('click', () => {
-        historyExpanded = !historyExpanded;
-        ctx.renderPanels();
-      });
+        () => {
+          historyExpanded = !historyExpanded;
+          ctx.renderPanels();
+        },
+        'vs-more-btn vs-history-more',
+      );
     }
   }
 
-  if (!away && active.length === 0 && review.length === 0 && historyRows.length === 0) {
+  if (!away && open === 0 && historyRows.length === 0) {
     const demo = {
       label: tr('看示例笔记', 'See an example note', 'サンプルノートを見る'),
       run: () => void ctx.plugin.openDemoNote(),
@@ -220,19 +200,32 @@ function section(container: HTMLElement, title: string): HTMLElement {
   return header.createDiv({ cls: 'vs-section-actions' });
 }
 
-function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
-  const card = container.createDiv({ cls: 'vs-job-card' });
+/** A job's card with its picture and title; `body` has room for more on the right. */
+function jobCard(container: HTMLElement, ctx: ViewContext, job: Job, cls = '') {
+  const card = container.createDiv({ cls: `vs-job-card${cls}` });
   const body = card.createDiv({ cls: 'vs-job-body' });
-
-  const media = mediaOf(ctx, job);
-  thumbnail(body, { ...media, size: 'lg' });
-
+  // 任务对应笔记的封面/时长（拿不到就用占位斜纹）
+  const entry = job.notePath ? ctx.plugin.noteIndex.get(job.notePath) : undefined;
+  thumbnail(body, {
+    cover: coverFor(ctx, entry, job.input.url, job.result?.video_cover),
+    duration: entry?.duration || job.result?.video_duration,
+    platform: job.platform || entry?.platform,
+    size: 'lg',
+  });
   const info = body.createDiv({ cls: 'vs-job-info' });
   info.createDiv({
     text: displayTaskTitle(job.title),
     cls: 'vs-job-title',
     attr: { title: job.title },
   });
+  return { card, body, info };
+}
+
+function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
+  const { card, body, info } = jobCard(container, ctx, job);
+  const queued = job.state === 'queued';
+  // A light-tier job never waits for the backend, only for a free slot.
+  const held = queued && !job.lite && ctx.plugin.jobs.isHeld();
   const sub = info.createDiv({ cls: 'vs-job-sub' });
   platformText(sub, job.platform, jobSourceLabel(job));
   if (job.lite) {
@@ -248,12 +241,9 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
     });
   }
   if (job.startedAt) {
+    const clock = formatClock(Date.now() - job.startedAt);
     sub.createSpan({
-      text: tr(
-        `已用 ${formatClock(Date.now() - job.startedAt)}`,
-        `${formatClock(Date.now() - job.startedAt)} so far`,
-        `経過 ${formatClock(Date.now() - job.startedAt)}`,
-      ),
+      text: tr(`已用 ${clock}`, `${clock} so far`, `経過 ${clock}`),
       cls: 'vs-mono',
     });
   }
@@ -261,15 +251,13 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
 
   const side = body.createDiv({ cls: 'vs-job-side' });
   // n8n 是一次性请求拿不到中间态，这里就只说"处理中"，不编造阶段
-  statusPill(side, job.state === 'queued' ? 'queued' : 'running', {
-    label:
-      modelWaitLabel(job, ctx) ??
-      (job.state === 'queued'
-        ? // A light-tier job never waits for the backend, only for a free slot.
-          ctx.plugin.jobs.isHeld() && !job.lite
-          ? tr('等待后端', 'Waiting for backend', 'バックエンド待ち')
-          : tr('排队中', 'Queued', '待機中')
-        : job.stageLabel || tr('处理中', 'Processing', '処理中')),
+  const stage = held
+    ? tr('等待后端', 'Waiting for backend', 'バックエンド待ち')
+    : queued
+      ? tr('排队中', 'Queued', '待機中')
+      : job.stageLabel || tr('处理中', 'Processing', '処理中');
+  statusPill(side, queued ? 'queued' : 'running', {
+    label: modelWaitLabel(job, ctx) ?? stage,
     title:
       job.stageLabel || job.lite || job.waitsForModel
         ? undefined
@@ -289,7 +277,7 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
     }),
   );
 
-  if (job.state === 'queued' && job.waitsForModel) {
+  if (queued && job.waitsForModel) {
     renderModelWait(card, ctx, job);
   } else {
     const bar = card.createDiv({ cls: 'vs-progress' });
@@ -300,18 +288,14 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
   }
 
   // Held for a backend that is off, though the extension could send this one with captions.
-  if (
-    job.state === 'queued' &&
-    !job.lite &&
-    ctx.plugin.jobs.isHeld() &&
-    linkWantsPageCapture(job.input, ctx.plugin.liteReady(), job.mode)
-  ) {
+  if (held && linkWantsPageCapture(job.input, ctx.plugin.liteReady(), job.mode)) {
+    const keys = captureShortcut(Platform.isMacOS);
     card.createDiv({
       cls: 'vs-job-hint',
       text: tr(
-        `不想开后端：取消这条，在视频页按 ${captureShortcut(Platform.isMacOS)}。`,
-        `No backend? Cancel this one and press ${captureShortcut(Platform.isMacOS)} on the video page.`,
-        `バックエンドなしで進めるなら、これをキャンセルして動画ページで ${captureShortcut(Platform.isMacOS)} を押します。`,
+        `不想开后端：取消这条，在视频页按 ${keys}。`,
+        `No backend? Cancel this one and press ${keys} on the video page.`,
+        `バックエンドなしで進めるなら、これをキャンセルして動画ページで ${keys} を押します。`,
       ),
     });
   }
@@ -335,33 +319,21 @@ function renderActiveJob(container: HTMLElement, ctx: ViewContext, job: Job) {
 
 /** New text for a note being written goes straight into its box. */
 function followLiveText(container: HTMLElement, ctx: ViewContext) {
-  const off = ctx.plugin.jobs.subscribeLive((id, text) => {
-    const live = Array.from(container.querySelectorAll<HTMLElement>('.vs-job-live')).find(
-      (el) => el.dataset.job === id,
-    );
+  const follow = (id: string, text: string) => {
+    const boxes = Array.from(container.querySelectorAll<HTMLElement>('.vs-job-live'));
+    const live = boxes.find((el) => el.dataset.job === id);
     const body = live?.querySelector('.vs-job-live-text');
     if (!live || !body) return;
     // Keep following the end unless the person scrolled up to read.
     const atEnd = live.scrollHeight - live.scrollTop - live.clientHeight < 24;
     body.setText(readableLive(text));
     if (atEnd) live.scrollTop = live.scrollHeight;
-  });
-  ctx.registerPanelCleanup(off);
+  };
+  ctx.registerPanelCleanup(ctx.plugin.jobs.subscribeLive(follow));
 }
 
 function renderReviewJob(container: HTMLElement, ctx: ViewContext, job: Job) {
-  const card = container.createDiv({ cls: 'vs-job-card is-review' });
-  const body = card.createDiv({ cls: 'vs-job-body' });
-
-  const media = mediaOf(ctx, job);
-  thumbnail(body, { ...media, size: 'lg' });
-
-  const info = body.createDiv({ cls: 'vs-job-info' });
-  info.createDiv({
-    text: displayTaskTitle(job.title),
-    cls: 'vs-job-title',
-    attr: { title: job.title },
-  });
+  const { card, body, info } = jobCard(container, ctx, job, ' is-review');
   info.createDiv({ text: summarize(job), cls: 'vs-job-sub' });
 
   statusPill(
@@ -388,7 +360,7 @@ function renderReviewJob(container: HTMLElement, ctx: ViewContext, job: Job) {
       : tr('直接写入', 'Write now', '今すぐ書き込む'),
     fire(async () => {
       if (await ctx.plugin.jobService.writeResult(job)) {
-        new Notice(tr('已写入笔记', 'Written to the note', 'ノートに書き込みました'));
+        toast('已写入笔记', 'Written to the note', 'ノートに書き込みました');
         ctx.renderPanels();
       }
     }),
@@ -406,31 +378,13 @@ function renderReviewJob(container: HTMLElement, ctx: ViewContext, job: Job) {
   );
 }
 
-/** 任务对应笔记的封面/时长（拿不到就用占位斜纹） */
-function mediaOf(
-  ctx: ViewContext,
-  job: Job,
-): { cover?: string; duration?: string; platform?: string } {
-  const entry = job.notePath ? ctx.plugin.noteIndex.get(job.notePath) : undefined;
-  const resultCover = safeCoverUrl(job.result?.video_cover);
-  if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
-  if (!resultCover && !entry?.cover && job.input.url) {
-    ctx.plugin.noteIndex.ensureCoverForUrl(job.input.url);
-  }
-  return {
-    cover: resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(job.input.url),
-    duration: entry?.duration || job.result?.video_duration,
-    platform: job.platform || entry?.platform,
-  };
-}
-
 interface HistoryRow {
-  key: string;
   title: string;
   state: 'success' | 'error' | 'cancelled';
   time: number;
   mode: string;
   platform?: string;
+  url?: string;
   error?: string;
   durationMs?: number;
   job?: Job;
@@ -439,32 +393,30 @@ interface HistoryRow {
 
 function buildHistoryRows(ctx: ViewContext, finishedJobs: Job[]): HistoryRow[] {
   const rows: HistoryRow[] = finishedJobs.map((job) => ({
-    key: job.id,
     title: job.title,
-    state: job.state === 'success' ? 'success' : job.state === 'error' ? 'error' : 'cancelled',
+    state: job.state as HistoryRow['state'],
     time: job.endedAt || job.createdAt,
     mode: job.mode,
     platform: job.platform,
+    url: job.input.url,
     error: job.error,
     durationMs: job.endedAt && job.startedAt ? job.endedAt - job.startedAt : undefined,
     job,
   }));
 
   const seen = new Set(rows.map((row) => `${row.title}|${Math.floor(row.time / 1000)}`));
-  const history = ctx.plugin.settings.history || [];
-  for (let index = history.length - 1; index >= 0; index -= 1) {
-    const record = history[index];
+  for (const record of [...(ctx.plugin.settings.history || [])].reverse()) {
     const time = parseLocaleTime(record.time) ?? 0;
     const key = `${record.file}|${Math.floor(time / 1000)}`;
     if (seen.has(key)) continue;
     seen.add(key);
     rows.push({
-      key: `h-${record.file}-${record.time}`,
       title: record.file,
       state: record.result === 'success' ? 'success' : 'error',
       time,
       mode: record.mode,
       platform: record.platform,
+      url: record.url,
       error: record.error,
       durationMs: record.durationMs,
       record,
@@ -478,14 +430,8 @@ function renderHistoryRow(container: HTMLElement, ctx: ViewContext, row: History
   const item = container.createDiv({ cls: 'vs-row' });
   const noteFile = noteFor(ctx, row);
   const entry = noteFile ? ctx.plugin.noteIndex.get(noteFile.path) : undefined;
-  const sourceUrl = row.job?.input.url || row.record?.url;
-  const resultCover = safeCoverUrl(row.job?.result?.video_cover);
-  if (!resultCover && entry && !entry.cover) ctx.plugin.noteIndex.ensureCover(entry.path);
-  if (!resultCover && !entry?.cover && sourceUrl) {
-    ctx.plugin.noteIndex.ensureCoverForUrl(sourceUrl);
-  }
   thumbnail(item, {
-    cover: resultCover || entry?.cover || ctx.plugin.noteIndex.coverForUrl(sourceUrl),
+    cover: coverFor(ctx, entry, row.url, row.job?.result?.video_cover),
     duration: entry?.duration,
     platform: row.platform || entry?.platform,
   });
@@ -530,40 +476,29 @@ function renderHistoryRow(container: HTMLElement, ctx: ViewContext, row: History
   }
 
   const openDetails = () => {
-    if (row.job) {
-      ctx.openDetail({ kind: 'job', id: row.job.id });
-    } else if (row.record) {
+    if (row.job) ctx.openDetail({ kind: 'job', id: row.job.id });
+    else if (row.record) {
       ctx.openDetail({ kind: 'history', file: row.record.file, time: row.record.time });
     }
   };
   // A finished job opens its note; the details are one button away. Failed and cancelled
   // jobs, and a finished one whose note is gone, open the details.
-  const notePath = row.state === 'success' ? (noteFile?.path ?? null) : null;
-  body.addEventListener('click', () => {
-    if (notePath) void ctx.openNote(notePath);
-    else openDetails();
-  });
-  body.tabIndex = 0;
-  body.setAttribute('role', 'button');
-  body.setAttribute(
-    'aria-label',
-    notePath
-      ? tr(
-          `打开笔记：${displayTitle}`,
-          `Open the note: ${displayTitle}`,
-          `ノートを開く：${displayTitle}`,
-        )
-      : tr(
-          `查看任务详情：${displayTitle}`,
-          `Job details: ${displayTitle}`,
-          `ジョブの詳細：${displayTitle}`,
-        ),
-  );
-  body.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    body.click();
-  });
+  const notePath = row.state === 'success' && noteFile?.path;
+  if (notePath) {
+    const label = tr(
+      `打开笔记：${displayTitle}`,
+      `Open the note: ${displayTitle}`,
+      `ノートを開く：${displayTitle}`,
+    );
+    pressable(body, label, () => void ctx.openNote(notePath));
+  } else {
+    const label = tr(
+      `查看任务详情：${displayTitle}`,
+      `Job details: ${displayTitle}`,
+      `ジョブの詳細：${displayTitle}`,
+    );
+    pressable(body, label, openDetails);
+  }
 
   // 状态胶囊即动作：失败行点一下就是跳过缓存重跑
   const statePill =
@@ -596,15 +531,11 @@ function renderHistoryRow(container: HTMLElement, ctx: ViewContext, row: History
     tr('更多操作', 'More actions', 'その他の操作'),
     (event) => {
       showMenu(event, [
-        ...(noteFile
-          ? [
-              {
-                title: tr('打开笔记', 'Open note', 'ノートを開く'),
-                icon: 'file-text',
-                onClick: () => void ctx.openNote(noteFile.path),
-              },
-            ]
-          : []),
+        noteFile && {
+          title: tr('打开笔记', 'Open note', 'ノートを開く'),
+          icon: 'file-text',
+          onClick: () => ctx.openNote(noteFile.path),
+        },
         {
           title: tr('重跑（跳过缓存）', 'Run again (skip cache)', 'もう一度実行（キャッシュなし）'),
           icon: 'refresh-cw',
@@ -614,10 +545,7 @@ function renderHistoryRow(container: HTMLElement, ctx: ViewContext, row: History
           title: tr('复制失败原因', 'Copy the failure reason', '失敗の理由をコピー'),
           icon: 'clipboard',
           disabled: !row.error,
-          onClick: () => {
-            void navigator.clipboard.writeText(row.error || '');
-            new Notice(tr('已复制', 'Copied', 'コピーしました'));
-          },
+          onClick: () => copyText(row.error || ''),
         },
       ]);
     },
@@ -626,63 +554,58 @@ function renderHistoryRow(container: HTMLElement, ctx: ViewContext, row: History
 
 /** 失败行下面给一个能直接做的下一步；认不出原因时不加 */
 function renderNextStep(container: HTMLElement, ctx: ViewContext, row: HistoryRow) {
-  const url = row.job?.input.url || row.record?.url || '';
-  const diagnosis = diagnoseSource(row.error || '', { isLink: !!url, url });
-  if (!diagnosis) return;
+  const { url = '', job } = row;
+  const problem = diagnoseSource(row.error || '', { isLink: !!url, url })?.problem;
+  if (!problem) return;
   const strip = container.createDiv({ cls: 'vs-next-step' });
-  if (diagnosis.problem === 'backend') {
-    strip.createSpan({
-      text: tr(
-        '处理服务没有连上',
-        'The backend is not connected',
-        'バックエンドに接続していません',
-      ),
-    });
-    textButton(strip, tr('重新检测 →', 'Check again →', 'もう一度確認 →'), () => {
-      document.querySelector<HTMLButtonElement>('.vs-backend-line')?.click();
-    });
+  const offer = (text: string, label: string, run: () => void) => {
+    strip.createSpan({ text });
+    textButton(strip, label, run);
+  };
+  if (problem === 'backend') {
+    offer(
+      tr('处理服务没有连上', 'The backend is not connected', 'バックエンドに接続していません'),
+      tr('重新检测 →', 'Check again →', 'もう一度確認 →'),
+      () => document.querySelector<HTMLButtonElement>('.vs-backend-line')?.click(),
+    );
     return;
   }
-  if (diagnosis.problem === 'login' && (row.job?.platform || row.record?.platform) === 'bilibili') {
-    strip.createSpan({
-      text: tr('需要登录 B 站', 'Needs a Bilibili login', 'Bilibili へのログインが必要です'),
-    });
-    textButton(strip, tr('打开设置 →', 'Open settings →', '設定を開く →'), () => openSettings(ctx));
+  if (problem === 'login' && row.platform === 'bilibili') {
+    offer(
+      tr('需要登录 B 站', 'Needs a Bilibili login', 'Bilibili へのログインが必要です'),
+      tr('打开设置 →', 'Open settings →', '設定を開く →'),
+      () => openSettings(ctx),
+    );
     return;
   }
-  strip.createSpan({
-    text:
-      diagnosis.problem === 'rate-limit'
-        ? tr(
-            '请求太频繁，过 10 分钟再试',
-            'Too many requests; try again in 10 minutes',
-            'リクエストが多すぎます。10 分後に再試行してください',
-          )
-        : tr(
-            '拿不到文稿，可以贴一份接着总结',
-            'No transcript; paste one to finish',
-            '文字起こしがありません。貼り付けると完了できます',
-          ),
-  });
-  textButton(strip, tr('贴文稿 →', 'Paste a transcript →', '文字起こしを貼り付け →'), () => {
-    if (row.job) {
-      // 同一个任务接着跑：标题、笔记、来源链接不变
-      ctx.state.pasteForJob = row.job.id;
-      ctx.openDetail({ kind: 'job', id: row.job.id });
-      return;
-    }
-    ctx.state.inputDraft = url;
-    ctx.state.advancedOpen = true;
-    ctx.state.sourcesOpen = true;
-    ctx.renderAll();
-    window.setTimeout(() => {
-      document.querySelector<HTMLTextAreaElement>('.vs-fold .vs-transcript-input')?.focus();
-    }, 0);
-  });
+  offer(
+    problem === 'rate-limit'
+      ? tr(
+          '请求太频繁，过 10 分钟再试',
+          'Too many requests; try again in 10 minutes',
+          'リクエストが多すぎます。10 分後に再試行してください',
+        )
+      : tr(
+          '拿不到文稿，可以贴一份接着总结',
+          'No transcript; paste one to finish',
+          '文字起こしがありません。貼り付けると完了できます',
+        ),
+    tr('贴文稿 →', 'Paste a transcript →', '文字起こしを貼り付け →'),
+    () => {
+      if (job) {
+        // 同一个任务接着跑：标题、笔记、来源链接不变
+        ctx.state.pasteForJob = job.id;
+        ctx.openDetail({ kind: 'job', id: job.id });
+        return;
+      }
+      ctx.state.inputDraft = url;
+      openSourceFields(ctx);
+      window.setTimeout(() => {
+        document.querySelector<HTMLTextAreaElement>('.vs-fold .vs-transcript-input')?.focus();
+      }, 0);
+    },
+  );
 }
-
-const NO_TRANSCRIPT =
-  /无字幕|没有字幕|未找到字幕|字幕不可用|no subtitles?|no captions?|subtitles? not (?:found|available)|transcript (?:not available|unavailable)|没有文稿/;
 
 /** 历史里保留原始文件名用于重跑；列表只隐藏时间戳和机器式前缀。 */
 function displayTaskTitle(raw: string): string {
@@ -692,128 +615,103 @@ function displayTaskTitle(raw: string): string {
   );
   if (!match) return raw;
 
-  const transcript = tr('文稿', 'Transcript', '文字起こし');
-  const local = tr('本地', 'Local', 'ローカル');
-  const sourceLabel: Record<string, string> = {
-    文稿: transcript,
-    文稿处理: transcript,
-    Transcript: transcript,
-    文字起こし: transcript,
-    本地文件: local,
-    'Local file': local,
-    ローカルファイル: local,
-    YouTube视频: 'YouTube',
-    YouTube: 'YouTube',
-    B站视频: tr('B站', 'Bilibili', 'Bilibili'),
-    Bilibili: tr('B站', 'Bilibili', 'Bilibili'),
-  };
-  const title = match[2]
+  const [, prefix, rest] = match;
+  const source = /^(文稿|Transcript|文字)/.test(prefix)
+    ? tr('文稿', 'Transcript', '文字起こし')
+    : /^(本地|Local|ローカル)/.test(prefix)
+      ? tr('本地', 'Local', 'ローカル')
+      : prefix.startsWith('YouTube')
+        ? 'YouTube'
+        : tr('B站', 'Bilibili', 'Bilibili');
+  const title = rest
     .replace(/_\d{13}$/, '')
     .replace(/_/g, ' ')
     .trim();
-  return title ? `${sourceLabel[match[1]]} · ${title}` : raw;
+  return title ? `${source} · ${title}` : raw;
 }
 
-/** 后端封面只允许受信平台的 HTTPS 图片；本机/私网资源必须先本地化。 */
-function safeCoverUrl(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const cover = value.trim();
-  if (!cover) return undefined;
-  const remote = normalizeRemoteCoverUrl(cover);
-  return remote;
-}
+/** What a failure says (in lower case), and the sentence for it; the first match counts. */
+const FAILURES: Array<[pattern: RegExp, zh: string, en: string, ja: string]> = [
+  [NO_SUBTITLES, '没有字幕', 'No subtitles', '字幕なし'],
+  [
+    /cookie|登录|login|session|需要验证|扫码|验证码/,
+    '登录状态已失效 · 更新凭证后重试',
+    'Login expired · update the credentials and retry',
+    'ログインの期限切れ · 認証情報を更新して再試行',
+  ],
+  [
+    /429|rate.?limit|too many requests|请求过于频繁|限流|quota/,
+    '请求过于频繁 · 稍后重试',
+    'Too many requests · try again later',
+    'リクエストが多すぎます · 時間をおいて再試行',
+  ],
+  [
+    /401|unauthorized|api.?key|鉴权|授权失败|invalid.?key/,
+    '服务授权失败 · 检查密钥配置',
+    'Auth failed · check the key',
+    '認証に失敗 · キーを確認',
+  ],
+  [
+    /403|forbidden|拒绝访问|access denied/,
+    '访问被拒绝 · 检查账号权限',
+    "Access denied · check the account's permissions",
+    'アクセスが拒否されました · アカウントの権限を確認',
+  ],
+  [
+    /404|webhook.*(?:不存在|not found)|workflow.*(?:未激活|inactive)/,
+    '处理流程未启用 · 检查 Webhook',
+    'Workflow not active · check the webhook',
+    'ワークフローが無効 · Webhook を確認',
+  ],
+  [
+    /空响应|empty response|no response body/,
+    '服务端未返回内容 · 检查处理流程',
+    'The backend returned nothing · check the workflow',
+    'バックエンドから何も返ってきません · ワークフローを確認',
+  ],
+  [
+    /json|返回格式|unexpected token|parse response/,
+    '服务返回格式异常 · 查看详情',
+    'The backend returned a bad format · see details',
+    'バックエンドの応答形式が不正 · 詳細を表示',
+  ],
+  [
+    /timeout|timed out|etimedout|超时|aborterror/,
+    '连接超时 · 检查服务或网络',
+    'Timed out · check the backend or network',
+    'タイムアウト · バックエンドかネットワークを確認',
+  ],
+  [
+    /econnrefused|enotfound|network|failed to fetch|fetch failed|无法连接|连接失败/,
+    '无法连接处理服务 · 检查后端',
+    'Cannot reach the backend · check it',
+    'バックエンドに接続できません · 状態を確認',
+  ],
+  [
+    /download|下载|video unavailable|视频不可用|解析视频|提取视频/,
+    '视频读取失败 · 查看详情',
+    'Could not read the video · see details',
+    '動画を読み込めません · 詳細を表示',
+  ],
+  [
+    /enoent|eacces|permission denied|本地文件|local file|文件不存在/,
+    '本机文件无法读取 · 检查路径权限',
+    'Cannot read the local file · check its path and permissions',
+    'ローカルファイルを読めません · パスと権限を確認',
+  ],
+  [
+    /model|模型|gemini|openai|anthropic/,
+    '模型处理失败 · 查看详情',
+    'The model failed · see details',
+    'モデルでエラー · 詳細を表示',
+  ],
+];
 
 /** 把可能包含 URL、路径和服务端原文的错误压成稳定、安全的一句话。 */
 function summarizeError(raw: string): string {
   const error = raw.toLowerCase();
-
-  if (NO_TRANSCRIPT.test(error)) {
-    return tr('没有字幕', 'No subtitles', '字幕なし');
-  }
-  if (/cookie|登录|login|session|需要验证|扫码|验证码/.test(error)) {
-    return tr(
-      '登录状态已失效 · 更新凭证后重试',
-      'Login expired · update the credentials and retry',
-      'ログインの期限切れ · 認証情報を更新して再試行',
-    );
-  }
-  if (/429|rate.?limit|too many requests|请求过于频繁|限流|quota/.test(error)) {
-    return tr(
-      '请求过于频繁 · 稍后重试',
-      'Too many requests · try again later',
-      'リクエストが多すぎます · 時間をおいて再試行',
-    );
-  }
-  if (/401|unauthorized|api.?key|鉴权|授权失败|invalid.?key/.test(error)) {
-    return tr(
-      '服务授权失败 · 检查密钥配置',
-      'Auth failed · check the key',
-      '認証に失敗 · キーを確認',
-    );
-  }
-  if (/403|forbidden|拒绝访问|access denied/.test(error)) {
-    return tr(
-      '访问被拒绝 · 检查账号权限',
-      "Access denied · check the account's permissions",
-      'アクセスが拒否されました · アカウントの権限を確認',
-    );
-  }
-  if (/404|webhook.*(?:不存在|not found)|workflow.*(?:未激活|inactive)/.test(error)) {
-    return tr(
-      '处理流程未启用 · 检查 Webhook',
-      'Workflow not active · check the webhook',
-      'ワークフローが無効 · Webhook を確認',
-    );
-  }
-  if (/空响应|empty response|no response body/.test(error)) {
-    return tr(
-      '服务端未返回内容 · 检查处理流程',
-      'The backend returned nothing · check the workflow',
-      'バックエンドから何も返ってきません · ワークフローを確認',
-    );
-  }
-  if (/json|返回格式|unexpected token|parse response/.test(error)) {
-    return tr(
-      '服务返回格式异常 · 查看详情',
-      'The backend returned a bad format · see details',
-      'バックエンドの応答形式が不正 · 詳細を表示',
-    );
-  }
-  if (/timeout|timed out|etimedout|超时|aborterror/.test(error)) {
-    return tr(
-      '连接超时 · 检查服务或网络',
-      'Timed out · check the backend or network',
-      'タイムアウト · バックエンドかネットワークを確認',
-    );
-  }
-  if (/econnrefused|enotfound|network|failed to fetch|fetch failed|无法连接|连接失败/.test(error)) {
-    return tr(
-      '无法连接处理服务 · 检查后端',
-      'Cannot reach the backend · check it',
-      'バックエンドに接続できません · 状態を確認',
-    );
-  }
-  if (/cookie|download|下载|video unavailable|视频不可用|解析视频|提取视频/.test(error)) {
-    return tr(
-      '视频读取失败 · 查看详情',
-      'Could not read the video · see details',
-      '動画を読み込めません · 詳細を表示',
-    );
-  }
-  if (/enoent|eacces|permission denied|本地文件|local file|文件不存在/.test(error)) {
-    return tr(
-      '本机文件无法读取 · 检查路径权限',
-      'Cannot read the local file · check its path and permissions',
-      'ローカルファイルを読めません · パスと権限を確認',
-    );
-  }
-  if (/model|模型|gemini|openai|anthropic/.test(error)) {
-    return tr(
-      '模型处理失败 · 查看详情',
-      'The model failed · see details',
-      'モデルでエラー · 詳細を表示',
-    );
-  }
+  const known = FAILURES.find(([pattern]) => pattern.test(error));
+  if (known) return tr(known[1], known[2], known[3]);
   return tr('处理失败 · 点击查看详情', 'Failed · click for details', '失敗 · クリックで詳細');
 }
 
@@ -826,12 +724,10 @@ async function rerun(ctx: ViewContext, row: HistoryRow) {
   }
   const file = noteFor(ctx, row);
   if (!file) {
-    new Notice(
-      tr(
-        `这篇笔记已改名或删除：${row.title}`,
-        `This note was renamed or deleted: ${row.title}`,
-        `このノートは名前変更または削除されています：${row.title}`,
-      ),
+    toast(
+      `这篇笔记已改名或删除：${row.title}`,
+      `This note was renamed or deleted: ${row.title}`,
+      `このノートは名前変更または削除されています：${row.title}`,
     );
     return;
   }
@@ -847,32 +743,26 @@ function noteFor(ctx: ViewContext, row: HistoryRow): TFile | null {
   return ctx.plugin.resolveHistoryNote({
     file: row.title,
     path: row.record?.path,
-    url: row.job?.input.url || row.record?.url,
+    url: row.url,
   });
 }
 
 function summarize(job: Job): string {
   const result = job.result;
   if (!result) return tr('等待确认', 'Waiting for confirmation', '確認待ち');
-  const bits: string[] = [];
-  if (result.video_title) bits.push(result.video_title);
-  if (result.video_duration) bits.push(result.video_duration);
-  if (result.summary)
-    bits.push(
+  const summary = result.summary?.length;
+  const transcript = result.video_transcript?.length;
+  const bits = [
+    result.video_title,
+    result.video_duration,
+    summary && tr(`总结 ${summary} 字`, `Summary ${summary} chars`, `要約 ${summary} 文字`),
+    transcript &&
       tr(
-        `总结 ${result.summary.length} 字`,
-        `Summary ${result.summary.length} chars`,
-        `要約 ${result.summary.length} 文字`,
+        `文稿 ${transcript} 字`,
+        `Transcript ${transcript} chars`,
+        `文字起こし ${transcript} 文字`,
       ),
-    );
-  if (result.video_transcript)
-    bits.push(
-      tr(
-        `文稿 ${result.video_transcript.length} 字`,
-        `Transcript ${result.video_transcript.length} chars`,
-        `文字起こし ${result.video_transcript.length} 文字`,
-      ),
-    );
+  ].filter(Boolean);
   return (
     bits.join(' · ') ||
     tr(
@@ -887,23 +777,17 @@ function summarize(job: Job): string {
 function showWebhookHistoryMenu(ctx: ViewContext, event: MouseEvent) {
   const history = ctx.plugin.api.getWebhookHistory();
   if (!history || history.length === 0) {
-    new Notice(
-      tr(
-        '还没有可复用的 webhook 结果',
-        'No reusable webhook result yet',
-        '再利用できる Webhook の結果はまだありません',
-      ),
+    toast(
+      '还没有可复用的 webhook 结果',
+      'No reusable webhook result yet',
+      '再利用できる Webhook の結果はまだありません',
     );
     return;
   }
   showMenu(
     event,
     history.slice(0, 12).map((entry, index) => ({
-      title: tr(
-        `${index + 1}. ${entry.result.video_title || entry.input.url || '未命名'}`,
-        `${index + 1}. ${entry.result.video_title || entry.input.url || 'untitled'}`,
-        `${index + 1}. ${entry.result.video_title || entry.input.url || '無題'}`,
-      ),
+      title: `${index + 1}. ${entry.result.video_title || entry.input.url || tr('未命名', 'untitled', '無題')}`,
       icon: 'file-plus',
       onClick: () => showWebhookEntryActions(ctx, entry, event),
     })),
@@ -944,10 +828,7 @@ function showWebhookEntryActions(ctx: ViewContext, entry: WebhookHistoryEntry, e
     {
       title: tr('复制 JSON', 'Copy JSON', 'JSON をコピー'),
       icon: 'clipboard',
-      onClick: () => {
-        void navigator.clipboard.writeText(JSON.stringify(entry.result, null, 2));
-        new Notice(tr('已复制', 'Copied', 'コピーしました'));
-      },
+      onClick: () => copyText(JSON.stringify(entry.result, null, 2)),
     },
   ]);
 }

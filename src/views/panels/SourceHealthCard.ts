@@ -1,10 +1,9 @@
-import { Notice } from 'obsidian';
 import type { Job } from '../../core/JobStore';
 import { diagnoseSource, type SourceDiagnosis } from '../../core/SourceHealth';
 import { tr } from '../../utils/i18n';
 import { isRecord } from '../../utils/json';
 import type { ViewContext } from '../context';
-import { textButton } from '../ui';
+import { copyText, textButton, toast } from '../ui';
 import { openSettings } from './ActionBar';
 
 /** The quick check does not call any service; one answer is good for a few minutes. */
@@ -26,32 +25,27 @@ function speechConfigured(ctx: ViewContext): boolean | undefined {
   return undefined;
 }
 
-function subtitlesText(diagnosis: SourceDiagnosis): string {
-  switch (diagnosis.subtitles) {
-    case 'missing':
-      return tr('这条视频没有', 'None for this video', 'この動画にはありません');
-    case 'login':
-      return tr('需要登录', 'Needs a login', 'ログインが必要です');
-    case 'rate-limit':
-      return tr(
-        '请求太频繁，被暂时挡住',
-        'Blocked for now: too many requests',
-        'リクエストが多すぎるため一時的にブロックされています',
-      );
-    case 'blocked':
-      return tr(
-        '平台不让读取',
-        'The platform does not allow reading it',
-        'このプラットフォームでは読み込めません',
-      );
-    default:
-      return tr('没拿到', 'Not received', '受信していません');
-  }
+function subtitlesText({ subtitles }: SourceDiagnosis): string {
+  return {
+    missing: tr('这条视频没有', 'None for this video', 'この動画にはありません'),
+    login: tr('需要登录', 'Needs a login', 'ログインが必要です'),
+    'rate-limit': tr(
+      '请求太频繁，被暂时挡住',
+      'Blocked for now: too many requests',
+      'リクエストが多すぎるため一時的にブロックされています',
+    ),
+    blocked: tr(
+      '平台不让读取',
+      'The platform does not allow reading it',
+      'このプラットフォームでは読み込めません',
+    ),
+    unknown: tr('没拿到', 'Not received', '受信していません'),
+  }[subtitles];
 }
 
-function speechText(diagnosis: SourceDiagnosis): string {
-  if (diagnosis.speech === 'off') return tr('没有配置', 'Not set up', '未設定');
-  if (diagnosis.speech === 'on') return tr('已配置', 'Set up', '設定済み');
+function speechText({ speech }: SourceDiagnosis): string {
+  if (speech === 'off') return tr('没有配置', 'Not set up', '未設定');
+  if (speech === 'on') return tr('已配置', 'Set up', '設定済み');
   return speechCheck.pending
     ? tr('正在检查…', 'Checking…', '確認中…')
     : tr(
@@ -62,92 +56,68 @@ function speechText(diagnosis: SourceDiagnosis): string {
 }
 
 /** The one next step for each cause. */
-function nextStep(
-  diagnosis: SourceDiagnosis,
-  platform: string | undefined,
-): { text: string; action?: 'settings' | 'paste' } {
-  switch (diagnosis.problem) {
+function nextStep({ problem, speech }: SourceDiagnosis, platform: string | undefined): string {
+  switch (problem) {
     case 'rate-limit':
-      return {
-        text: tr(
-          '过 10 分钟再试。现在重试还会被挡；急用就贴文稿。',
-          'Try again in 10 minutes; retrying now gets blocked again. If it is urgent, paste a transcript.',
-          '10 分後に再試行してください。今すぐ再試行すると、またブロックされます。急ぐなら文字起こしを貼り付けてください。',
-        ),
-        action: 'paste',
-      };
+      return tr(
+        '过 10 分钟再试。现在重试还会被挡；急用就贴文稿。',
+        'Try again in 10 minutes; retrying now gets blocked again. If it is urgent, paste a transcript.',
+        '10 分後に再試行してください。今すぐ再試行すると、またブロックされます。急ぐなら文字起こしを貼り付けてください。',
+      );
     case 'login':
-      return platform === 'bilibili'
-        ? {
-            text: tr(
-              '在首次配置里扫码登录 B 站，再重试。',
-              'Log in to Bilibili in first-run setup, then retry.',
-              '設定の「First-run setup」で Bilibili にログインしてから、再試行してください。',
-            ),
-            action: 'settings',
-          }
-        : platform === 'x' || platform === 'douyin'
-          ? {
-              text: tr(
-                `在 Chrome 里登录${platform === 'x' ? ' x.com' : '抖音'}，在浏览器扩展设置里点“${platform === 'x' ? 'X' : '抖音'}登录 · 同步”，再重试。`,
-                `Sign in at ${platform === 'x' ? 'x.com' : 'douyin.com'} in Chrome, press ${platform === 'x' ? 'X' : 'Douyin'} sign-in · Sync in the browser extension settings, then retry.`,
-                `Chrome で ${platform === 'x' ? 'x.com' : 'douyin.com'} にログインし、ブラウザ拡張機能の設定で「${platform === 'x' ? 'X' : 'Douyin'} sign-in · Sync」を押してから、再試行してください。`,
-              ),
-              action: 'paste',
-            }
-          : {
-              text: tr(
-                '登录后再重试，或者贴文稿。',
-                'Log in and retry, or paste a transcript.',
-                'ログインして再試行するか、文字起こしを貼り付けてください。',
-              ),
-              action: 'paste',
-            };
+      if (platform === 'bilibili') {
+        return tr(
+          '在首次配置里扫码登录 B 站，再重试。',
+          'Log in to Bilibili in first-run setup, then retry.',
+          '設定の「First-run setup」で Bilibili にログインしてから、再試行してください。',
+        );
+      }
+      if (platform === 'x' || platform === 'douyin') {
+        const [site, siteZh, name, nameZh] =
+          platform === 'x'
+            ? ['x.com', ' x.com', 'X', 'X']
+            : ['douyin.com', '抖音', 'Douyin', '抖音'];
+        return tr(
+          `在 Chrome 里登录${siteZh}，在浏览器扩展设置里点“${nameZh}登录 · 同步”，再重试。`,
+          `Sign in at ${site} in Chrome, press ${name} sign-in · Sync in the browser extension settings, then retry.`,
+          `Chrome で ${site} にログインし、ブラウザ拡張機能の設定で「${name} sign-in · Sync」を押してから、再試行してください。`,
+        );
+      }
+      return tr(
+        '登录后再重试，或者贴文稿。',
+        'Log in and retry, or paste a transcript.',
+        'ログインして再試行するか、文字起こしを貼り付けてください。',
+      );
     case 'blocked':
-      return {
-        text: tr(
-          '把文案贴进来总结；也可以手动下载视频，拖进侧栏。',
-          'Paste the text to summarise it, or download the video yourself and drop it into the side panel.',
-          '本文を貼り付けて要約するか、動画を自分でダウンロードしてサイドパネルにドロップしてください。',
-        ),
-        action: 'paste',
-      };
+      return tr(
+        '把文案贴进来总结；也可以手动下载视频，拖进侧栏。',
+        'Paste the text to summarise it, or download the video yourself and drop it into the side panel.',
+        '本文を貼り付けて要約するか、動画を自分でダウンロードしてサイドパネルにドロップしてください。',
+      );
     case 'speech-off':
-      return {
-        text: tr(
-          '贴一份文稿；或者在“设置 → Video Summary → 连接 → 模型”里添上语音转写密钥（硅基流动，余额不能为 0），以后没字幕的视频也能转写。用启动脚本装的后端，在它的文件夹运行 ./vs-backend.sh keys。',
-          'Paste a transcript, or add a speech-to-text key (SiliconFlow, with a balance above 0) in Settings → Video Summary → Connection → Model so videos without subtitles get transcribed. For a backend set up with the start script, run ./vs-backend.sh keys in its folder.',
-          '文字起こしを貼り付けるか、Settings → Video Summary → Connection → Model で音声認識のキー（SiliconFlow。残高が 0 だと使えません）を追加すると、字幕のない動画も文字起こしできます。起動スクリプトで入れたバックエンドは、そのフォルダで ./vs-backend.sh keys を実行します。',
-        ),
-        action: 'paste',
-      };
+      return tr(
+        '贴一份文稿；或者在“设置 → Video Summary → 连接 → 模型”里添上语音转写密钥（硅基流动，余额不能为 0），以后没字幕的视频也能转写。用启动脚本装的后端，在它的文件夹运行 ./vs-backend.sh keys。',
+        'Paste a transcript, or add a speech-to-text key (SiliconFlow, with a balance above 0) in Settings → Video Summary → Connection → Model so videos without subtitles get transcribed. For a backend set up with the start script, run ./vs-backend.sh keys in its folder.',
+        '文字起こしを貼り付けるか、Settings → Video Summary → Connection → Model で音声認識のキー（SiliconFlow。残高が 0 だと使えません）を追加すると、字幕のない動画も文字起こしできます。起動スクリプトで入れたバックエンドは、そのフォルダで ./vs-backend.sh keys を実行します。',
+      );
     case 'no-subtitles':
-      if (diagnosis.speech !== 'on') {
-        return {
-          text: tr(
+      return speech === 'on'
+        ? tr(
+            '语音转写也没成功。贴一份文稿就能接着总结。',
+            'Speech-to-text did not work either. Paste a transcript to finish.',
+            '音声認識でも取得できませんでした。文字起こしを貼り付けると完了できます。',
+          )
+        : tr(
             '贴一份文稿就能接着总结。',
             'Paste a transcript to finish.',
             '文字起こしを貼り付けると完了できます。',
-          ),
-          action: 'paste',
-        };
-      }
-      return {
-        text: tr(
-          '语音转写也没成功。贴一份文稿就能接着总结。',
-          'Speech-to-text did not work either. Paste a transcript to finish.',
-          '音声認識でも取得できませんでした。文字起こしを貼り付けると完了できます。',
-        ),
-        action: 'paste',
-      };
-    default:
-      return {
-        text: tr(
-          '后端没有连上。打开 Docker，再运行启动脚本。',
-          'The backend is not connected. Open Docker, then run the start script.',
-          'バックエンドに接続していません。Docker を開いて、起動スクリプトを実行してください。',
-        ),
-      };
+          );
+    case 'backend':
+      return tr(
+        '后端没有连上。打开 Docker，再运行启动脚本。',
+        'The backend is not connected. Open Docker, then run the start script.',
+        'バックエンドに接続していません。Docker を開いて、起動スクリプトを実行してください。',
+      );
   }
 }
 
@@ -156,20 +126,15 @@ function nextStep(
  * route, and the one step that can work. Returns false when the failure is not about the source.
  */
 export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job): boolean {
-  const isLink = !!job.input.url;
-  const url = job.input.url;
-  const first = diagnoseSource(job.error || '', { isLink, url });
+  const { url } = job.input;
+  const isLink = !!url;
+  const diagnose = (speech?: boolean) =>
+    diagnoseSource(job.error || '', { isLink, url, speechConfigured: speech });
+  const first = diagnose();
   if (!first) return false;
   // Speech-to-text only matters when the video simply has no subtitles; ask the backend then.
   const speechMatters = first.problem === 'no-subtitles' || first.problem === 'speech-off';
-  const diagnosis =
-    speechMatters && isLink
-      ? (diagnoseSource(job.error || '', {
-          isLink,
-          url,
-          speechConfigured: speechConfigured(ctx),
-        }) ?? first)
-      : first;
+  const diagnosis = (speechMatters && isLink && diagnose(speechConfigured(ctx))) || first;
 
   const card = body.createDiv({ cls: 'vs-source-health' });
   if (diagnosis.problem !== 'backend') {
@@ -190,13 +155,13 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
     }
   }
 
-  const step = nextStep(diagnosis, job.platform);
-  card.createDiv({ cls: 'vs-source-next', text: step.text });
+  card.createDiv({ cls: 'vs-source-next', text: nextStep(diagnosis, job.platform) });
+  const bilibiliLogin = diagnosis.problem === 'login' && job.platform === 'bilibili';
 
   const actions = card.createDiv({ cls: 'vs-detail-actions' });
   const pasteBox = card.createDiv({ cls: 'vs-source-paste' });
   pasteBox.hide();
-  if (step.action === 'paste' && diagnosis.canPaste) {
+  if (diagnosis.canPaste && !bilibiliLogin) {
     const area = pasteBox.createEl('textarea', {
       cls: 'vs-field-input',
       attr: { rows: '6', 'aria-label': tr('文稿', 'Transcript', '文字起こし') },
@@ -207,14 +172,12 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
     area.addEventListener('input', () => {
       ctx.state.sourcePasteDraft = { jobId: job.id, text: area.value };
     });
-    const run = textButton(
+    textButton(
       pasteBox,
       tr('用这份文稿总结', 'Summarise this transcript', 'この文字起こしを要約'),
       () => {
         if (!area.value.trim()) {
-          new Notice(
-            tr('先贴一份文稿', 'Paste a transcript first', '先に文字起こしを貼り付けてください'),
-          );
+          toast('先贴一份文稿', 'Paste a transcript first', '先に文字起こしを貼り付けてください');
           return;
         }
         ctx.state.sourcePasteDraft = { jobId: job.id, text: area.value };
@@ -223,9 +186,8 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
         ctx.state.sourcePasteDraft = undefined;
         ctx.closeDetail();
       },
-      'is-primary is-fill',
+      'is-primary is-fill vs-source-run',
     );
-    run.addClass('vs-source-run');
     const open = () => {
       pasteBox.show();
       area.focus();
@@ -243,7 +205,7 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
       // Drawn again with a transcript in it: the box stays open, without taking the focus.
       pasteBox.show();
     }
-  } else if (step.action === 'settings') {
+  } else if (bilibiliLogin) {
     textButton(
       actions,
       tr('打开首次配置', 'Open first-run setup', '初回設定を開く'),
@@ -257,9 +219,8 @@ export function renderSourceHealth(body: HTMLElement, ctx: ViewContext, job: Job
       ctx.closeDetail();
     });
   }
-  textButton(actions, tr('复制错误', 'Copy error', 'エラーをコピー'), () => {
-    void navigator.clipboard.writeText(job.error || '');
-    new Notice(tr('已复制', 'Copied', 'コピーしました'));
-  });
+  textButton(actions, tr('复制错误', 'Copy error', 'エラーをコピー'), () =>
+    copyText(job.error || ''),
+  );
   return true;
 }

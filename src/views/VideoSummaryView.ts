@@ -1,8 +1,7 @@
-import { ItemView, Notice, TFile, WorkspaceLeaf } from 'obsidian';
+import { ItemView, TFile, WorkspaceLeaf } from 'obsidian';
 import { relinkVideoJobs } from '../utils/NoteOutput';
 import VideoSummaryPlugin from '../main';
-import { SubmitOptions } from '../core/JobService';
-import { BackendState, DetailRef, PanelTab, ViewContext, ViewState } from './context';
+import { DetailRef, PanelTab, ViewContext, ViewState } from './context';
 import { refreshContextStrip, renderActionBar } from './panels/ActionBar';
 import { renderJobsPanel } from './panels/JobsPanel';
 import { revealNoBackendCard } from './panels/NoBackendCard';
@@ -12,15 +11,13 @@ import {
   resetLibraryPaging,
 } from './panels/LibraryPanel';
 import { renderDetailPanel } from './panels/DetailPanel';
-import { segmented } from './ui';
+import { caughtText, segmented, toast } from './ui';
 
 import { fire } from '../utils/fire';
-import { errorMessage } from '../utils/errors';
 import { tr } from '../utils/i18n';
 export const VIDEO_SUMMARY_VIEW_TYPE = 'video-summary-view';
 
 export class VideoSummaryView extends ItemView {
-  private plugin: VideoSummaryPlugin;
   private state: ViewState;
   private actionHeaderEl: HTMLElement | null = null;
   private panelEl: HTMLElement | null = null;
@@ -29,12 +26,14 @@ export class VideoSummaryView extends ItemView {
   private tickTimer: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private lastActiveFilePath = '';
-  private backend: BackendState = 'is-unknown';
   private panelCleanup: Array<() => void> = [];
+  private headerCleanup: Array<() => void> = [];
 
-  constructor(leaf: WorkspaceLeaf, plugin: VideoSummaryPlugin) {
+  constructor(
+    leaf: WorkspaceLeaf,
+    private readonly plugin: VideoSummaryPlugin,
+  ) {
     super(leaf);
-    this.plugin = plugin;
     this.state = {
       inputDraft: '',
       transcriptDraft: '',
@@ -94,8 +93,11 @@ export class VideoSummaryView extends ItemView {
     this.actionHeaderEl = container.createDiv({ cls: 'vs-top' });
     this.panelEl = container.createDiv({ cls: 'vs-panels' });
 
-    this.unsubscribe.push(this.plugin.jobs.subscribe(() => this.schedulePanelRender()));
-    this.unsubscribe.push(this.plugin.noteIndex.subscribe(() => this.schedulePanelRender()));
+    const redrawSoon = () => this.schedulePanelRender();
+    this.unsubscribe.push(
+      this.plugin.jobs.subscribe(redrawSoon),
+      this.plugin.noteIndex.subscribe(redrawSoon),
+    );
     // 只在真的换了笔记时重画顶部，点侧栏内部不触发重建
     this.registerEvent(
       this.app.workspace.on('active-leaf-change', () => {
@@ -132,16 +134,13 @@ export class VideoSummaryView extends ItemView {
 
   async onClose(): Promise<void> {
     disconnectLibraryCoverObserver();
-    this.cleanupHeaderResources();
-    this.unsubscribe.forEach((off) => off());
-    this.unsubscribe = [];
-    if (this.tickTimer !== null) {
-      window.clearInterval(this.tickTimer);
-      this.tickTimer = null;
-    }
+    dropAll(this.headerCleanup);
+    this.unsubscribe.splice(0).forEach((off) => off());
+    if (this.tickTimer !== null) window.clearInterval(this.tickTimer);
+    this.tickTimer = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
-    this.cleanupPanelResources();
+    dropAll(this.panelCleanup);
   }
 
   /** 把一批链接放进添加框，由用户选模式后再点开始。 */
@@ -156,7 +155,7 @@ export class VideoSummaryView extends ItemView {
     this.state.tab = 'jobs';
     this.state.detail = null;
     this.renderPanels();
-    revealNoBackendCard(this.panelEl ?? null);
+    revealNoBackendCard(this.panelEl);
   }
 
   /** Open a persisted artifact and optionally seek its synchronized reader. */
@@ -176,10 +175,6 @@ export class VideoSummaryView extends ItemView {
     return {
       plugin: this.plugin,
       state: this.state,
-      backendState: () => this.backend,
-      setBackendState: (state: BackendState) => {
-        this.backend = state;
-      },
       renderPanels: () => this.renderPanels(),
       renderAll: () => this.renderAll(),
       openNote: (path: string) => this.openNote(path),
@@ -192,23 +187,22 @@ export class VideoSummaryView extends ItemView {
         this.state.detail = null;
         this.renderPanels();
       },
-      submitOptions: (): SubmitOptions => ({
-        mode: this.plugin.settings.defaultMode,
-        language: this.plugin.settings.defaultLanguage,
-        useCache: this.plugin.settings.enableCache && !this.state.ignoreCache,
-        previewBeforeWrite: this.plugin.settings.previewBeforeWrite === true,
-        processingDepth: this.plugin.settings.defaultProcessingDepth,
-        contentType: this.plugin.settings.defaultContentType,
-        autoRoute: this.plugin.settings.autoRouteContent,
-        attentionAssessment: this.plugin.settings.attentionAssessmentEnabled,
-        generateLearning: this.plugin.settings.generateLearningArtifacts,
-      }),
-      registerPanelCleanup: (cleanup) => {
-        this.panelCleanup.push(cleanup);
+      submitOptions: () => {
+        const { settings } = this.plugin;
+        return {
+          mode: settings.defaultMode,
+          language: settings.defaultLanguage,
+          useCache: settings.enableCache && !this.state.ignoreCache,
+          previewBeforeWrite: settings.previewBeforeWrite === true,
+          processingDepth: settings.defaultProcessingDepth,
+          contentType: settings.defaultContentType,
+          autoRoute: settings.autoRouteContent,
+          attentionAssessment: settings.attentionAssessmentEnabled,
+          generateLearning: settings.generateLearningArtifacts,
+        };
       },
-      registerHeaderCleanup: (cleanup) => {
-        this.headerCleanup.push(cleanup);
-      },
+      registerPanelCleanup: (cleanup) => void this.panelCleanup.push(cleanup),
+      registerHeaderCleanup: (cleanup) => void this.headerCleanup.push(cleanup),
     };
   }
 
@@ -230,7 +224,6 @@ export class VideoSummaryView extends ItemView {
     });
   }
 
-  private headerCleanup: Array<() => void> = [];
   /** The bar changed while hidden (library or detail page); draw it when it shows again. */
   private headerStale = false;
 
@@ -247,19 +240,9 @@ export class VideoSummaryView extends ItemView {
       return;
     }
     this.headerStale = false;
-    this.cleanupHeaderResources();
+    dropAll(this.headerCleanup);
     header.empty();
     renderActionBar(header, this.context());
-  }
-
-  private cleanupHeaderResources() {
-    this.headerCleanup.splice(0).forEach((cleanup) => {
-      try {
-        cleanup();
-      } catch (error) {
-        console.warn('[Video Summary] 顶部栏清理失败', error);
-      }
-    });
   }
 
   private syncHeaderVisibility() {
@@ -302,7 +285,7 @@ export class VideoSummaryView extends ItemView {
     const panel = this.panelEl;
     if (!panel) return;
     const scrollTop = panel.scrollTop;
-    this.cleanupPanelResources();
+    dropAll(this.panelCleanup);
     disconnectLibraryCoverObserver();
     panel.empty();
 
@@ -323,27 +306,30 @@ export class VideoSummaryView extends ItemView {
 
     this.renderTabs(panel);
     const body = panel.createDiv({ cls: 'vs-panel-body' });
-    if (this.state.tab === 'library') {
-      renderLibraryPanel(body, this.context());
-    } else {
-      renderJobsPanel(body, this.context());
-    }
+    if (this.state.tab === 'library') renderLibraryPanel(body, this.context());
+    else renderJobsPanel(body, this.context());
     panel.scrollTop = scrollTop;
   }
 
   private renderTabs(panel: HTMLElement) {
     const activeCount =
       this.plugin.jobs.getActive().length + this.plugin.jobs.countByState('review');
-    const libraryCount = this.plugin.noteIndex.getAll().length;
-    const tabs: Array<[PanelTab, string, string | undefined]> = [
-      ['jobs', tr('任务', 'Jobs', 'ジョブ'), activeCount > 0 ? String(activeCount) : undefined],
-      ['library', tr('笔记库', 'Library', 'ライブラリ'), String(libraryCount)],
+    const tabs: Array<{ value: PanelTab; label: string; count?: string }> = [
+      {
+        value: 'jobs',
+        label: tr('任务', 'Jobs', 'ジョブ'),
+        count: activeCount > 0 ? String(activeCount) : undefined,
+      },
+      {
+        value: 'library',
+        label: tr('笔记库', 'Library', 'ライブラリ'),
+        count: String(this.plugin.noteIndex.getAll().length),
+      },
     ];
 
-    const wrapper = panel.createDiv({ cls: 'vs-tab-row ap-bar-glass' });
     segmented(
-      wrapper,
-      tabs.map(([value, label, count]) => ({ value, label, count })),
+      panel.createDiv({ cls: 'vs-tab-row ap-bar-glass' }),
+      tabs,
       this.state.tab,
       fire(async (value) => {
         this.state.tab = value;
@@ -373,12 +359,10 @@ export class VideoSummaryView extends ItemView {
       }
     }
     if (!(file instanceof TFile)) {
-      new Notice(
-        tr(
-          '笔记已移动或重命名，请从笔记库打开。',
-          'The note was moved or renamed; open it from the library.',
-          'ノートが移動または名前変更されています。ライブラリから開いてください。',
-        ),
+      toast(
+        '笔记已移动或重命名，请从笔记库打开。',
+        'The note was moved or renamed; open it from the library.',
+        'ノートが移動または名前変更されています。ライブラリから開いてください。',
       );
       return;
     }
@@ -387,25 +371,24 @@ export class VideoSummaryView extends ItemView {
       await leaf.openFile(file, { active: true });
       await this.app.workspace.revealLeaf(leaf);
     } catch (error) {
-      new Notice(
-        tr(
-          `打开笔记失败：${error instanceof Error ? errorMessage(error) : String(error)}`,
-          `Could not open the note: ${error instanceof Error ? errorMessage(error) : String(error)}`,
-          `ノートを開けませんでした：${error instanceof Error ? errorMessage(error) : String(error)}`,
-        ),
+      toast(
+        `打开笔记失败：${caughtText(error)}`,
+        `Could not open the note: ${caughtText(error)}`,
+        `ノートを開けませんでした：${caughtText(error)}`,
       );
     }
   }
+}
 
-  private cleanupPanelResources() {
-    this.panelCleanup.splice(0).forEach((cleanup) => {
-      try {
-        cleanup();
-      } catch (error) {
-        console.error('[VideoSummaryView] panel cleanup failed', error);
-      }
-    });
-  }
+/** Runs and forgets the clean-ups; one that throws does not keep the others from running. */
+function dropAll(cleanups: Array<() => void>) {
+  cleanups.splice(0).forEach((cleanup) => {
+    try {
+      cleanup();
+    } catch (error) {
+      console.error('[Video Summary] panel cleanup failed', error);
+    }
+  });
 }
 
 /**

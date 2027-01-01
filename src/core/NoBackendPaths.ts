@@ -13,7 +13,7 @@ import { canonicalSourceIdentity } from './ArtifactStore';
 export const CAPTURE_STORE_URL =
   'https://chromewebstore.google.com/detail/video-summary-capture/jomhbnehfmgblkllekjeioancoocppjn';
 
-export interface BackendSetupFacts {
+interface BackendSetupFacts {
   /** settings.liteTierEnabled !== false */
   liteEnabled: boolean;
   /** plugin.hasBackend(): a connection code, or an address changed from the default. */
@@ -108,20 +108,14 @@ export function nothingInstalled(facts: BackendSetupFacts): boolean {
  * With the light tier switched off the backend is their choice.
  */
 export function backendNeverSetUp(facts: BackendSetupFacts): boolean {
-  return (
-    facts.liteEnabled &&
-    !facts.hasBackend &&
-    !facts.backendDir.trim() &&
-    !facts.sendsUnchecked &&
-    !facts.backendWorked
-  );
+  return facts.liteEnabled && !facts.sendsUnchecked && nothingInstalled(facts);
 }
 
 /**
  * Where a job goes: the light tier; the backend; with no backend ever set up, a transcript that
  * only lacks a summary model waits for one, and anything else is not queued ('away').
  */
-export type JobRoute = 'lite' | 'backend' | 'model' | 'away';
+type JobRoute = 'lite' | 'backend' | 'model' | 'away';
 
 export function routeJob(decision: LiteDecision, neverSetUp: boolean): JobRoute {
   if (decision.lite) return 'lite';
@@ -161,7 +155,7 @@ export interface TurnedAway {
 }
 
 /** The backend takes links from the platforms it knows; any other site it turns down. */
-export function backendTakesLink(url: string): boolean {
+function backendTakesLink(url: string): boolean {
   return detectPlatform(url) !== 'other';
 }
 
@@ -210,11 +204,9 @@ export function mergeTurnedAway(a: TurnedAway, b: TurnedAway): TurnedAway {
     urls: [...a.urls, ...b.urls],
     files: [...a.files, ...b.files],
   };
-  if (a.fromNote && b.fromNote) merged.fromNote = true;
-  if (a.infoOnly && b.infoOnly) merged.infoOnly = true;
-  if (a.modelFree && b.modelFree) merged.modelFree = true;
-  if (a.unsupported && b.unsupported) merged.unsupported = true;
-  if (a.page && b.page) merged.page = true;
+  for (const flag of ['fromNote', 'infoOnly', 'modelFree', 'unsupported', 'page'] as const) {
+    if (a[flag] && b[flag]) merged[flag] = true;
+  }
   return merged;
 }
 
@@ -244,17 +236,15 @@ export function pastePlan(away: TurnedAway): {
   rest: TurnedAway | null;
   clearFiles: boolean;
 } {
-  if (away.urls.length > 0 && !away.local) {
-    const rest = away.urls.slice(1);
-    return {
-      link: away.urls[0],
-      // The card for the links left describes those links (a Vimeo link left is unsupported,
-      // whatever the first one was), in the same mode.
-      rest: rest.length > 0 ? { ...restCard(away, rest), heldBack: true } : null,
-      clearFiles: false,
-    };
-  }
-  return { link: null, rest: null, clearFiles: true };
+  if (away.urls.length === 0 || away.local) return { link: null, rest: null, clearFiles: true };
+  const [link, ...rest] = away.urls;
+  return {
+    link,
+    // The card for the links left describes those links (a Vimeo link left is unsupported,
+    // whatever the first one was), in the same mode.
+    rest: rest.length > 0 ? { ...restCard(away, rest), heldBack: true } : null,
+    clearFiles: false,
+  };
 }
 
 /** The card after a Start: links held back for a transcript stay until they are sent themselves. */
@@ -300,21 +290,12 @@ export function noBackendActions(away: TurnedAway, modelReady: boolean): NoBacke
     if (away.fromNote || away.infoOnly) return [];
     return modelReady ? ['paste'] : ['model', 'paste'];
   }
-  if (away.infoOnly) return ['backend'];
-  const paths: NoBackendAction[] = away.fromNote
-    ? away.capture
-      ? ['extension']
-      : []
-    : away.capture
-      ? ['extension', 'paste']
-      : ['paste'];
-  if (paths.length === 0) return ['backend'];
+  if (away.infoOnly || (away.fromNote && !away.capture)) return ['backend'];
   if (!modelReady) {
-    return paths[0] === 'extension'
-      ? ['extension', 'model', 'backend']
-      : ['model', paths[0], 'backend'];
+    return away.capture ? ['extension', 'model', 'backend'] : ['model', 'paste', 'backend'];
   }
-  return [...paths, 'backend'];
+  if (!away.capture) return ['paste', 'backend'];
+  return away.fromNote ? ['extension', 'backend'] : ['extension', 'paste', 'backend'];
 }
 
 /** Whether the card for these offers Choose a model while no model is ready. */

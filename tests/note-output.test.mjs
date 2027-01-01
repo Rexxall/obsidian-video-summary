@@ -127,15 +127,11 @@ class ItemView {
     this.app = context.app;
   }
 }
+context.toast = (zh) => notices.push(zh);
 // esbuild numbers the obsidian import per module; read the one the view class uses
 context[bundle.match(/var VideoSummaryView = class extends (import_obsidian\d*)\.ItemView/)[1]] = {
   ItemView,
   TFile,
-  Notice: class {
-    constructor(message) {
-      notices.push(message);
-    }
-  },
 };
 const file = new TFile('new.md');
 const leaf = { openFile: async (f, options) => opened.push([f, options]) };
