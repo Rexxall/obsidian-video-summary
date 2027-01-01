@@ -703,6 +703,7 @@ function createYouTubePage(
   let ready = false;
   let waiting: number | undefined;
   let clock = 0;
+  let uncovering = 0;
   // Through the player, not its <video>: during an ad that one is the ad.
   const run = (code: string) =>
     page
@@ -715,26 +716,36 @@ function createYouTubePage(
     run(`player.seekTo(${Math.max(0, Math.floor(seconds))}, true); player.playVideo(); return 1;`);
   const close = () => {
     window.clearInterval(clock);
+    window.clearTimeout(uncovering);
     page?.remove();
   };
   const follow = async () => {
     const seconds = await run(
-      'return player.getVideoData().isPlayable === false ? false : player.getCurrentTime();',
+      `if (player.getVideoData().isPlayable === false) return false;
+       const loading = player.getPlayerState() === -1 && !player.matches('.ad-showing');
+       return loading ? null : player.getCurrentTime();`,
     );
     if (seconds === false && !instead && page?.isConnected) {
       close();
+      uncover();
       instead = elsewhere(waiting);
     }
     if (typeof seconds !== 'number') return;
     if (!ready) {
       ready = true;
+      uncover();
       if (waiting !== undefined) return void play(waiting);
     }
     times.tell(seconds);
   };
-  const load = (seconds: number) => {
+  const uncover = () => {
     card.remove();
     container.removeClass('has-cover');
+  };
+  // The cover stays until there is a picture, which takes a few seconds the first time.
+  const load = (seconds: number) => {
+    card.querySelector('button')?.remove();
+    uncovering = window.setTimeout(uncover, 10_000);
     const start = Math.max(0, Math.floor(seconds));
     page = container.createEl('webview' as 'div', {
       cls: 'vs-reader-iframe is-page',

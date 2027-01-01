@@ -2037,6 +2037,8 @@ body {
 /* Always laid out at one size and scaled to the panel, so the picture keeps up while the panel is dragged.
    A <webview> fills its box only as a flex box. */
 .video-summary-view .vs-reader-iframe.is-page {
+  position: absolute;
+  inset: 0 auto auto 0;
   display: flex;
   width: 960px;
   height: 540px;
@@ -2044,6 +2046,8 @@ body {
   transform-origin: 0 0;
 }
 .video-summary-view .vs-reader-player-fallback {
+  position: relative;
+  z-index: 1;
   display: flex;
   height: 100%;
   min-height: 44px;
