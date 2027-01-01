@@ -3,18 +3,29 @@ import type {
   MediaAssetReference,
   RelatedNoteSuggestion,
   VideoKnowledgeArtifact,
-  VideoSegment,
 } from '../types';
 import type { ArtifactStore } from './ArtifactStore';
-import { claimSimilarity, compareResolvedClaims, resolveArtifactClaim } from './ClaimLab';
-export const CROSS_MODAL_MEMORY_LIMITS = Object.freeze({
+import {
+  adjacentPairs,
+  cjkRuns,
+  claimSimilarity,
+  type ClaimLabRelation,
+  cleanText,
+  compareResolvedClaims,
+  normalizeComparable,
+  resolveArtifactClaim,
+  roundScore,
+  timestampUrl,
+} from './ClaimLab';
+
+const CROSS_MODAL_MEMORY_LIMITS = Object.freeze({
   artifacts: 2_000,
   recordsPerArtifact: 600,
   textCharactersPerRecord: 4_000,
   searchResults: 100,
 });
 
-export type MemoryEvidenceType =
+type MemoryEvidenceType =
   | 'title'
   | 'transcript'
   | 'visual-text'
@@ -22,22 +33,28 @@ export type MemoryEvidenceType =
   | 'ocr'
   | 'claim';
 
-export type MemoryDateField = 'generated' | 'updated' | 'either';
+/**
+ * How much a hit of each kind counts, and how many records of it an artifact always keeps.
+ * The quotas add up to recordsPerArtifact.
+ */
+const EVIDENCE_TYPES: Record<MemoryEvidenceType, { weight: number; quota: number }> = {
+  title: { weight: 1, quota: 1 },
+  transcript: { weight: 0.82, quota: 350 },
+  'visual-text': { weight: 0.88, quota: 80 },
+  'visual-evidence': { weight: 0.92, quota: 60 },
+  ocr: { weight: 0.9, quota: 60 },
+  claim: { weight: 0.96, quota: 49 },
+};
 
 export interface MemorySearchFilters {
   author?: string;
   platform?: string;
   date_from?: string;
   date_to?: string;
-  date_field?: MemoryDateField;
+  date_field?: 'generated' | 'updated' | 'either';
   content_type?: VideoKnowledgeArtifact['content_type'];
   course_id?: string;
   artifact_id?: string;
-}
-
-export interface MemorySearchOptions {
-  filters?: MemorySearchFilters;
-  limit?: number;
 }
 
 export interface TextHighlightRange {
@@ -45,7 +62,7 @@ export interface TextHighlightRange {
   end: number;
 }
 
-export interface MemoryScoreComponent {
+interface MemoryScoreComponent {
   name: 'phrase' | 'coverage' | 'field' | 'timestamp' | 'frequency';
   value: number;
   explanation: string;
@@ -92,7 +109,7 @@ interface MemoryRecord extends Omit<
   tokens: Set<string>;
 }
 
-export type SuggestedArtifactRelation = 'supplement' | 'repeat' | 'conflict' | 'update' | 'related';
+type SuggestedArtifactRelation = 'supplement' | 'repeat' | 'conflict' | 'update' | 'related';
 
 export interface ArtifactRelationSuggestion {
   source_artifact_id: string;
@@ -107,15 +124,9 @@ export interface ArtifactRelationSuggestion {
   evidence_pairs: Array<{
     source_claim_id: string;
     target_claim_id: string;
-    relation: 'agreement' | 'conflict' | 'update' | 'unique' | 'unknown';
+    relation: ClaimLabRelation;
     similarity: number;
   }>;
-}
-
-export interface ReviewedRelationResult {
-  persisted: boolean;
-  artifact: VideoKnowledgeArtifact;
-  suggestion: ArtifactRelationSuggestion;
 }
 
 /**
@@ -129,13 +140,8 @@ export class CrossModalMemoryIndex {
 
   rebuild(inputArtifacts: readonly VideoKnowledgeArtifact[]): void {
     const artifacts = dedupeArtifacts(inputArtifacts).slice(0, CROSS_MODAL_MEMORY_LIMITS.artifacts);
-    this.records = [];
-    this.artifacts.clear();
-
-    artifacts.forEach((artifact) => {
-      this.artifacts.set(artifact.artifact_id, artifact);
-      this.records.push(...recordsForArtifact(artifact));
-    });
+    this.artifacts = new Map(artifacts.map((artifact) => [artifact.artifact_id, artifact]));
+    this.records = artifacts.flatMap(recordsForArtifact);
   }
 
   /** Make a newly persisted artifact searchable immediately, without restart. */
@@ -146,24 +152,27 @@ export class CrossModalMemoryIndex {
     this.rebuild([artifact, ...existing]);
   }
 
-  search(query: string, options: MemorySearchOptions = {}): MemorySearchResult[] {
-    const normalizedQuery = normalizeSearchText(query);
-    const queryTokens = searchTokens(query);
-    if (!normalizedQuery || queryTokens.size === 0) return [];
+  search(
+    query: string,
+    options: { filters?: MemorySearchFilters; limit?: number } = {},
+  ): MemorySearchResult[] {
+    const normalizedQuery = normalizeComparable(query);
+    const queryTokens = searchTokens(normalizedQuery);
+    if (queryTokens.size === 0) return [];
     const filters = options.filters || {};
     const limit = clamp(options.limit ?? 30, 1, CROSS_MODAL_MEMORY_LIMITS.searchResults);
 
     return this.records
       .filter((record) => matchesFilters(record, filters))
       .map((record) => scoreRecord(record, normalizedQuery, queryTokens))
-      .filter((result): result is MemorySearchResult => !!result)
+      .filter((result) => result !== undefined)
       .sort(
         (left, right) =>
           right.score - left.score ||
           right.generated_at.localeCompare(left.generated_at) ||
           left.record_id.localeCompare(right.record_id),
       )
-      .filter(mergeSameVideo((artifactId) => this.artifacts.get(artifactId)))
+      .filter(mergeSameVideo(this.artifacts))
       .slice(0, limit);
   }
 
@@ -188,22 +197,23 @@ export function suggestArtifactRelation(
   if (source.artifact_id === target.artifact_id) {
     throw new Error('Cannot suggest a relation from an artifact to itself');
   }
-  const sourceClaims = source.claims.map((claim) => resolveArtifactClaim(source, claim));
-  const targetClaims = target.claims.map((claim) => resolveArtifactClaim(target, claim));
-  const pairs = sourceClaims
+  const supportedClaims = (artifact: VideoKnowledgeArtifact) =>
+    artifact.claims
+      .map((claim) => resolveArtifactClaim(artifact, claim))
+      .filter((claim) => claim.evidence_state === 'supported');
+  const targetClaims = supportedClaims(target);
+  const pairs = supportedClaims(source)
     .flatMap((left) =>
       targetClaims.map((right) => {
-        const comparison = compareResolvedClaims(left, right, source, target);
+        const { relation, similarity } = compareResolvedClaims(left, right, source, target);
         return {
           source_claim_id: left.claim.id,
           target_claim_id: right.claim.id,
-          relation: comparison.relation,
-          similarity: comparison.similarity,
-          supported: left.evidence_state === 'supported' && right.evidence_state === 'supported',
+          relation,
+          similarity,
         };
       }),
     )
-    .filter((pair) => pair.supported)
     .sort(
       (left, right) =>
         relationPriority(right.relation) - relationPriority(left.relation) ||
@@ -212,31 +222,33 @@ export function suggestArtifactRelation(
     )
     .slice(0, 12);
 
-  const conflicts = pairs.filter((pair) => pair.relation === 'conflict');
-  const updates = pairs.filter((pair) => pair.relation === 'update');
-  const agreements = pairs.filter(
-    (pair) => pair.relation === 'agreement' && pair.similarity >= 0.52,
-  );
+  const pairsOf = (relation: ClaimLabRelation) =>
+    pairs.filter((pair) => pair.relation === relation);
+  const conflicts = pairsOf('conflict');
+  const updates = pairsOf('update');
+  const agreements = pairsOf('agreement').filter((pair) => pair.similarity >= 0.52);
   const overlaps = pairs.filter((pair) => pair.similarity >= 0.22);
+  const averageSimilarity = (chosen: typeof pairs, floor: number) =>
+    chosen.reduce((sum, pair) => sum + Math.max(floor, pair.similarity), 0) / chosen.length;
   let relation: SuggestedArtifactRelation;
   let reason: string;
   let confidence: number;
 
   if (conflicts.length > 0) {
     relation = 'conflict';
-    confidence = average(conflicts.map((pair) => Math.max(0.55, pair.similarity)));
+    confidence = averageSimilarity(conflicts, 0.55);
     reason = `${conflicts.length} 组主张均有真实证据段，并包含明确反向表述；仅作为待确认冲突建议。`;
   } else if (updates.length > 0) {
     relation = 'update';
-    confidence = average(updates.map((pair) => Math.max(0.52, pair.similarity)));
+    confidence = averageSimilarity(updates, 0.52);
     reason = `${updates.length} 组有证据主张涉及同一主题，较新的表述包含明确更新线索。`;
   } else if (agreements.length >= 2) {
     relation = 'repeat';
-    confidence = average(agreements.map((pair) => pair.similarity));
+    confidence = averageSimilarity(agreements, 0);
     reason = `${agreements.length} 组有证据主张高度重合，可能是重复讲解。`;
   } else if (overlaps.length > 0) {
     relation = 'supplement';
-    confidence = average(overlaps.map((pair) => Math.max(0.35, pair.similarity)));
+    confidence = averageSimilarity(overlaps, 0.35);
     reason = `${overlaps.length} 组有证据主张主题相关但不足以判定重复，可能相互补充。`;
   } else {
     const metadataSimilarity = claimSimilarity(
@@ -257,12 +269,7 @@ export function suggestArtifactRelation(
     relation,
     reason,
     confidence: roundScore(confidence),
-    evidence_pairs: pairs.map((pair) => ({
-      source_claim_id: pair.source_claim_id,
-      target_claim_id: pair.target_claim_id,
-      relation: pair.relation,
-      similarity: pair.similarity,
-    })),
+    evidence_pairs: pairs,
   };
 }
 
@@ -274,21 +281,34 @@ export async function applyReviewedRelationSuggestion(
   store: Pick<ArtifactStore, 'load' | 'updateRelatedNotes'>,
   suggestion: ArtifactRelationSuggestion,
   confirmed: boolean,
-): Promise<ReviewedRelationResult> {
-  if (!confirmed) {
-    return {
-      persisted: false,
-      artifact: await store.load(suggestion.source_artifact_id),
-      suggestion,
-    };
-  }
-  const relatedNote = toStoredRelation(suggestion);
-  const artifact = await store.updateRelatedNotes(suggestion.source_artifact_id, (current) => {
-    const withoutTarget = current.filter((item) => item.note_path !== relatedNote.note_path);
-    return [...withoutTarget, relatedNote];
-  });
+): Promise<{
+  persisted: boolean;
+  artifact: VideoKnowledgeArtifact;
+  suggestion: ArtifactRelationSuggestion;
+}> {
+  const id = suggestion.source_artifact_id;
+  if (!confirmed) return { persisted: false, artifact: await store.load(id), suggestion };
+  const relatedNote: RelatedNoteSuggestion = {
+    note_path: suggestion.target_note_path,
+    note_created: suggestion.target_note_created,
+    relation: STORED_RELATIONS[suggestion.relation],
+    reason: suggestion.reason,
+    confidence: suggestion.confidence,
+  };
+  const artifact = await store.updateRelatedNotes(id, (current) => [
+    ...current.filter((item) => item.note_path !== relatedNote.note_path),
+    relatedNote,
+  ]);
   return { persisted: true, artifact, suggestion };
 }
+
+const STORED_RELATIONS: Record<SuggestedArtifactRelation, RelatedNoteSuggestion['relation']> = {
+  supplement: 'supplements',
+  repeat: 'repeats',
+  conflict: 'conflicts',
+  update: 'updates',
+  related: 'related',
+};
 
 function recordsForArtifact(artifact: VideoKnowledgeArtifact): MemoryRecord[] {
   const output: MemoryRecord[] = [];
@@ -296,34 +316,33 @@ function recordsForArtifact(artifact: VideoKnowledgeArtifact): MemoryRecord[] {
     type: MemoryEvidenceType,
     id: string | undefined,
     text: string | undefined,
-    segment?: VideoSegment,
-    keyframe?: MediaAssetReference,
+    place?: { start: number | null; timestamp_url?: string; keyframe?: MediaAssetReference },
     claimReviewState?: EvidenceClaim['review_state'],
   ) => {
     const boundedText = cleanText(text).slice(0, CROSS_MODAL_MEMORY_LIMITS.textCharactersPerRecord);
     if (!boundedText) return;
-    const timestamp = segment?.start ?? null;
-    const recordId = `${artifact.artifact_id}:${type}:${id || output.length}`;
+    const normalizedText = normalizeComparable(boundedText);
+    const timestamp = place?.start ?? null;
     output.push({
-      record_id: recordId,
+      record_id: `${artifact.artifact_id}:${type}:${id || output.length}`,
       artifact_id: artifact.artifact_id,
       title: cleanText(artifact.title) || artifact.artifact_id,
-      author: cleanOptional(artifact.author),
-      platform: cleanOptional(artifact.platform),
+      author: cleanText(artifact.author) || undefined,
+      platform: cleanText(artifact.platform) || undefined,
       content_type: artifact.content_type,
       course_ids: [...artifact.course_ids],
       source_url: artifact.source.url,
       note_path: artifact.source.note_path,
       timestamp,
-      timestamp_url: segment?.timestamp_url || buildTimestampUrl(artifact.source.url, timestamp),
+      timestamp_url: place?.timestamp_url || timestampUrl(artifact.source.url, timestamp),
       evidence_type: type,
       evidence_id: id,
       claim_review_state: claimReviewState,
       media_asset_root: artifact.provenance.media_asset_root,
-      keyframe: keyframe || segment?.keyframe,
+      keyframe: place?.keyframe,
       text: boundedText,
-      normalized_text: normalizeSearchText(boundedText),
-      tokens: searchTokens(boundedText),
+      normalized_text: normalizedText,
+      tokens: searchTokens(normalizedText),
       generated_at: artifact.provenance.generated_at || artifact.created_at,
       updated_at: artifact.updated_at,
     });
@@ -338,23 +357,15 @@ function recordsForArtifact(artifact: VideoKnowledgeArtifact): MemoryRecord[] {
     push('transcript', 'untimed-transcript', artifact.transcript);
   }
   artifact.visual_evidence.forEach((visual) => {
-    const syntheticSegment: VideoSegment = {
-      id: visual.id,
-      start: visual.start,
-      end: visual.end,
-      text: visual.description,
-      source: 'screen',
-      keyframe: visual.keyframe,
-    };
-    push('visual-evidence', visual.id, visual.description, syntheticSegment, visual.keyframe);
-    push('ocr', visual.id, visual.ocr_text, syntheticSegment, visual.keyframe);
+    push('visual-evidence', visual.id, visual.description, visual);
+    push('ocr', visual.id, visual.ocr_text, visual);
   });
   const segments = new Map(artifact.segments.map((segment) => [segment.id, segment]));
   artifact.claims.forEach((claim) => {
     const evidenceSegment = claim.evidence
       .map((reference) => segments.get(reference.segment_id))
-      .find((segment): segment is VideoSegment => !!segment);
-    push('claim', claim.id, claim.claim, evidenceSegment, undefined, claim.review_state);
+      .find((segment) => segment !== undefined);
+    push('claim', claim.id, claim.claim, evidenceSegment, claim.review_state);
   });
   return balancedRecordSample(output);
 }
@@ -367,21 +378,13 @@ function recordsForArtifact(artifact: VideoKnowledgeArtifact): MemoryRecord[] {
 function balancedRecordSample(records: MemoryRecord[]): MemoryRecord[] {
   const limit = CROSS_MODAL_MEMORY_LIMITS.recordsPerArtifact;
   if (records.length <= limit) return records;
-  const quotas: Record<MemoryEvidenceType, number> = {
-    title: 1,
-    transcript: 350,
-    'visual-text': 80,
-    'visual-evidence': 60,
-    ocr: 60,
-    claim: 49,
-  };
   const selected = new Set<string>();
-  (Object.keys(quotas) as MemoryEvidenceType[]).forEach((type) => {
+  for (const [type, { quota }] of Object.entries(EVIDENCE_TYPES)) {
     records
       .filter((record) => record.evidence_type === type)
-      .slice(0, quotas[type])
+      .slice(0, quota)
       .forEach((record) => selected.add(record.record_id));
-  });
+  }
   for (const record of records) {
     if (selected.size >= limit) break;
     selected.add(record.record_id);
@@ -394,19 +397,16 @@ function scoreRecord(
   normalizedQuery: string,
   queryTokens: Set<string>,
 ): MemorySearchResult | undefined {
-  let matchingTokens = 0;
-  let frequency = 0;
-  queryTokens.forEach((token) => {
-    if (record.tokens.has(token) || record.normalized_text.includes(token)) {
-      matchingTokens += 1;
-      frequency += occurrences(record.normalized_text, token);
-    }
-  });
-  const phraseMatch = record.normalized_text.includes(normalizedQuery);
-  if (!phraseMatch && matchingTokens === 0) return undefined;
+  const { normalized_text: searchable, tokens, ...shown } = record;
+  const found = [...queryTokens].filter((token) => tokens.has(token) || searchable.includes(token));
+  const phraseMatch = searchable.includes(normalizedQuery);
+  if (!phraseMatch && !found.length) return undefined;
+  const frequency = found.reduce(
+    (total, token) => total + positionsOf(searchable, token, 20).length,
+    0,
+  );
 
-  const coverage = matchingTokens / queryTokens.size;
-  const fieldWeight = FIELD_WEIGHTS[record.evidence_type];
+  const fieldWeight = EVIDENCE_TYPES[record.evidence_type].weight;
   const components: MemoryScoreComponent[] = [];
   if (phraseMatch) {
     components.push({
@@ -417,8 +417,8 @@ function scoreRecord(
   }
   components.push({
     name: 'coverage',
-    value: roundScore(coverage * 1.5),
-    explanation: `命中 ${matchingTokens}/${queryTokens.size} 个查询词`,
+    value: roundScore((found.length / queryTokens.size) * 1.5),
+    explanation: `命中 ${found.length}/${queryTokens.size} 个查询词`,
   });
   components.push({
     name: 'field',
@@ -432,101 +432,56 @@ function scoreRecord(
       explanation: '可定位到真实时间段 +0.15',
     });
   }
-  const frequencyScore = Math.min(0.4, frequency * 0.08);
-  if (frequencyScore > 0) {
+  if (frequency > 0) {
     components.push({
       name: 'frequency',
-      value: roundScore(frequencyScore),
+      value: roundScore(Math.min(0.4, frequency * 0.08)),
       explanation: `查询词共出现 ${frequency} 次`,
     });
   }
   const score = components.reduce((sum, component) => sum + component.value, 0);
   const snippet = makeSnippet(record.text, normalizedQuery, queryTokens);
   return {
-    record_id: record.record_id,
-    artifact_id: record.artifact_id,
-    title: record.title,
-    author: record.author,
-    platform: record.platform,
-    content_type: record.content_type,
+    ...shown,
     course_ids: [...record.course_ids],
-    source_url: record.source_url,
-    note_path: record.note_path,
-    timestamp: record.timestamp,
-    timestamp_url: record.timestamp_url,
-    evidence_type: record.evidence_type,
-    evidence_id: record.evidence_id,
-    claim_review_state: record.claim_review_state,
-    media_asset_root: record.media_asset_root,
-    keyframe: record.keyframe,
-    text: record.text,
     snippet,
     highlights: highlightRanges(snippet, normalizedQuery, queryTokens),
     score: Math.round(score * 1000) / 1000,
     score_explanation: components,
-    generated_at: record.generated_at,
-    updated_at: record.updated_at,
     notes: [{ artifact_id: record.artifact_id, note_path: record.note_path }],
   };
 }
 
-const FIELD_WEIGHTS: Record<MemoryEvidenceType, number> = {
-  title: 1,
-  claim: 0.96,
-  'visual-evidence': 0.92,
-  ocr: 0.9,
-  'visual-text': 0.88,
-  transcript: 0.82,
-};
-
 function matchesFilters(record: MemoryRecord, filters: MemorySearchFilters): boolean {
-  if (filters.artifact_id && record.artifact_id !== filters.artifact_id) return false;
   if (
-    filters.author &&
-    !normalizeSearchText(record.author || '').includes(normalizeSearchText(filters.author))
+    (filters.artifact_id && record.artifact_id !== filters.artifact_id) ||
+    (filters.author &&
+      !normalizeComparable(record.author || '').includes(normalizeComparable(filters.author))) ||
+    (filters.platform &&
+      normalizeComparable(record.platform || '') !== normalizeComparable(filters.platform)) ||
+    (filters.content_type && record.content_type !== filters.content_type) ||
+    (filters.course_id && !record.course_ids.includes(filters.course_id))
   ) {
     return false;
   }
-  if (
-    filters.platform &&
-    normalizeSearchText(record.platform || '') !== normalizeSearchText(filters.platform)
-  ) {
-    return false;
-  }
-  if (filters.content_type && record.content_type !== filters.content_type) return false;
-  if (filters.course_id && !record.course_ids.includes(filters.course_id)) return false;
 
-  const from = filters.date_from ? dateBoundary(filters.date_from, false) : undefined;
-  const to = filters.date_to ? dateBoundary(filters.date_to, true) : undefined;
-  if (from !== undefined || to !== undefined) {
-    const field = filters.date_field || 'either';
-    const dates =
-      field === 'generated'
-        ? [Date.parse(record.generated_at)]
-        : field === 'updated'
-          ? [Date.parse(record.updated_at)]
-          : [Date.parse(record.generated_at), Date.parse(record.updated_at)];
-    const inRange = dates.some(
-      (date) =>
-        Number.isFinite(date) &&
-        (from === undefined || date >= from) &&
-        (to === undefined || date <= to),
-    );
-    if (!inRange) return false;
-  }
-  return true;
+  const from = dateBoundary(filters.date_from, '00:00:00.000');
+  const to = dateBoundary(filters.date_to, '23:59:59.999');
+  if (from === undefined && to === undefined) return true;
+  const dates: string[] = [];
+  if (filters.date_field !== 'updated') dates.push(record.generated_at);
+  if (filters.date_field !== 'generated') dates.push(record.updated_at);
+  return dates
+    .map((date) => Date.parse(date))
+    .some((date) => date >= (from ?? -Infinity) && date <= (to ?? Infinity));
 }
 
 function makeSnippet(text: string, normalizedQuery: string, queryTokens: Set<string>): string {
-  const normalizedText = normalizeSearchText(text);
-  let matchIndex = normalizedText.indexOf(normalizedQuery);
-  if (matchIndex < 0) {
-    for (const token of queryTokens) {
-      matchIndex = normalizedText.indexOf(token);
-      if (matchIndex >= 0) break;
-    }
-  }
-  if (text.length <= 360 || matchIndex < 0) return text;
+  const normalizedText = normalizeComparable(text);
+  const matchIndex = [normalizedQuery, ...queryTokens]
+    .map((needle) => normalizedText.indexOf(needle))
+    .find((index) => index >= 0);
+  if (text.length <= 360 || matchIndex === undefined) return text;
   const start = Math.max(0, matchIndex - 120);
   const end = Math.min(text.length, start + 360);
   return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
@@ -548,19 +503,15 @@ function highlightRanges(
     ? [normalizedQuery]
     : Array.from(queryTokens).sort((left, right) => right.length - left.length);
   const ranges: TextHighlightRange[] = [];
-  needles.forEach((needle) => {
-    let cursor = 0;
-    while (needle && ranges.length < 24) {
-      const index = normalized.indexOf(needle, cursor);
-      if (index < 0) break;
+  for (const needle of needles) {
+    for (const index of positionsOf(normalized, needle, 24 - ranges.length)) {
       ranges.push(toText(index, index + needle.length));
-      cursor = index + Math.max(1, needle.length);
     }
-  });
+  }
   return mergeRanges(ranges.sort((left, right) => left.start - right.start));
 }
 
-/** normalizeSearchText, character by character, with each output character's place in the input. */
+/** normalizeComparable, character by character, with each output character's place in the input. */
 function normalizeWithOrigin(text: string): { normalized: string; origin: number[] } {
   let normalized = '';
   const origin: number[] = [];
@@ -592,27 +543,10 @@ function mergeRanges(ranges: readonly TextHighlightRange[]): TextHighlightRange[
     if (previous && range.start <= previous.end) {
       previous.end = Math.max(previous.end, range.end);
     } else {
-      output.push({ ...range });
+      output.push(range);
     }
   });
   return output;
-}
-
-function toStoredRelation(suggestion: ArtifactRelationSuggestion): RelatedNoteSuggestion {
-  const relationMap: Record<SuggestedArtifactRelation, RelatedNoteSuggestion['relation']> = {
-    supplement: 'supplements',
-    repeat: 'repeats',
-    conflict: 'conflicts',
-    update: 'updates',
-    related: 'related',
-  };
-  return {
-    note_path: suggestion.target_note_path,
-    note_created: suggestion.target_note_created,
-    relation: relationMap[suggestion.relation],
-    reason: suggestion.reason,
-    confidence: suggestion.confidence,
-  };
 }
 
 function relationPriority(relation: string): number {
@@ -623,113 +557,46 @@ function relationPriority(relation: string): number {
 }
 
 function dedupeArtifacts(artifacts: readonly VideoKnowledgeArtifact[]): VideoKnowledgeArtifact[] {
-  const result = new Map<string, VideoKnowledgeArtifact>();
-  artifacts
-    .slice()
+  const seen = new Set<string>();
+  return [...artifacts]
     .sort(
       (left, right) =>
         right.updated_at.localeCompare(left.updated_at) ||
         left.artifact_id.localeCompare(right.artifact_id),
     )
-    .forEach((artifact) => {
-      if (!result.has(artifact.artifact_id)) result.set(artifact.artifact_id, artifact);
-    });
-  return Array.from(result.values());
+    .filter(({ artifact_id: id }) => !seen.has(id) && seen.add(id));
 }
 
-function searchTokens(value: string): Set<string> {
-  const normalized = normalizeSearchText(value);
-  const tokens = new Set<string>();
-  (normalized.match(/[a-z0-9][a-z0-9_-]*/g) || []).forEach((token) => {
-    if (token.length >= 2) tokens.add(token);
-  });
-  const cjkRuns =
-    normalized.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu) || [];
-  cjkRuns.forEach((run) => {
-    const characters = Array.from(run);
-    if (characters.length <= 3) {
-      tokens.add(run);
-      return;
-    }
-    for (let index = 0; index < characters.length - 1; index += 1) {
-      tokens.add(characters.slice(index, index + 2).join(''));
-    }
-  });
-  return tokens;
-}
-
-function normalizeSearchText(value: string): string {
-  return cleanText(value)
-    .normalize('NFKC')
-    .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}_-]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function buildTimestampUrl(
-  sourceUrl: string | undefined,
-  seconds: number | null,
-): string | undefined {
-  if (!sourceUrl || seconds === null || !Number.isFinite(seconds) || seconds < 0) return undefined;
-  try {
-    const url = new URL(sourceUrl);
-    if (url.hostname === 'youtu.be' || url.hostname.endsWith('youtube.com')) {
-      url.searchParams.set('t', `${Math.floor(seconds)}s`);
-      return url.toString();
-    }
-    if (url.hostname === 'b23.tv' || url.hostname.endsWith('bilibili.com')) {
-      url.searchParams.set('t', String(Math.floor(seconds)));
-      return url.toString();
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
-function dateBoundary(value: string, endOfDay: boolean): number | undefined {
-  const bareDate = /^\d{4}-\d{2}-\d{2}$/.test(value);
-  const parsed = Date.parse(
-    bareDate ? `${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z` : value,
+/** Latin words, short Chinese or Japanese runs whole, longer ones as pairs of characters. */
+function searchTokens(normalized: string): Set<string> {
+  const latin = normalized.match(/[a-z0-9][a-z0-9_-]*/g) || [];
+  const cjk = cjkRuns(normalized).flatMap((run) =>
+    run.length <= 3 ? run.join('') : adjacentPairs(run),
   );
+  return new Set([...latin.filter((token) => token.length >= 2), ...cjk]);
+}
+
+/** A day alone means its start or its end; an unreadable date is no limit. */
+function dateBoundary(value: string | undefined, timeOfDay: string): number | undefined {
+  if (!value) return undefined;
+  const parsed = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T${timeOfDay}Z` : value);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function occurrences(haystack: string, needle: string): number {
-  if (!needle) return 0;
-  let count = 0;
-  let cursor = 0;
-  while (count < 20) {
-    const index = haystack.indexOf(needle, cursor);
-    if (index < 0) break;
-    count += 1;
-    cursor = index + Math.max(1, needle.length);
+/** Where the needle starts, without overlaps, at most `limit` places. */
+function positionsOf(haystack: string, needle: string, limit: number): number[] {
+  const positions: number[] = [];
+  let index = haystack.indexOf(needle);
+  while (index >= 0 && positions.length < limit) {
+    positions.push(index);
+    index = haystack.indexOf(needle, index + needle.length);
   }
-  return count;
-}
-
-function average(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function cleanText(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function cleanOptional(value: unknown): string | undefined {
-  const cleaned = cleanText(value);
-  return cleaned || undefined;
+  return positions;
 }
 
 function clamp(value: number, minimum: number, maximum: number): number {
   if (!Number.isFinite(value)) return minimum;
   return Math.max(minimum, Math.min(maximum, Math.floor(value)));
-}
-
-function roundScore(value: number): number {
-  return Math.round(Math.max(0, Math.min(1, value)) * 1000) / 1000;
 }
 
 /**
@@ -739,11 +606,11 @@ function roundScore(value: number): number {
  * < and >, and two lines that differ only there are different evidence.
  */
 function mergeSameVideo(
-  artifactOf: (artifactId: string) => VideoKnowledgeArtifact | undefined,
+  artifacts: Map<string, VideoKnowledgeArtifact>,
 ): (result: MemorySearchResult) => boolean {
   const kept = new Map<string, MemorySearchResult>();
   return (result) => {
-    const video = artifactOf(result.artifact_id)?.source?.source_hash;
+    const video = artifacts.get(result.artifact_id)?.source.source_hash;
     if (!video) return true;
     const key = [
       video,

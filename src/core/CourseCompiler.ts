@@ -10,24 +10,19 @@ import {
   stableCourseId,
   summarizeCourseProgress,
 } from './CourseStore';
+import { stableHash } from './KnowledgeModel';
 
 export const COURSE_INDEX_START = '<!-- VIDEO_SUMMARY_COURSE_INDEX:START -->';
 export const COURSE_INDEX_END = '<!-- VIDEO_SUMMARY_COURSE_INDEX:END -->';
 
-export interface CourseImportDiff {
-  new: CourseManifestItem[];
-  existing: CourseManifestItem[];
-  removed: CourseManifestItem[];
-  duplicates: CourseDuplicate[];
-}
-
 export interface CourseImportResult {
   manifest: CourseManifest;
-  diff: CourseImportDiff;
-}
-
-export interface CourseCompileOptions {
-  now?: Date;
+  diff: {
+    new: CourseManifestItem[];
+    existing: CourseManifestItem[];
+    removed: CourseManifestItem[];
+    duplicates: CourseDuplicate[];
+  };
 }
 
 /**
@@ -37,7 +32,7 @@ export interface CourseCompileOptions {
 export function compileCourseImport(
   playlist: PlaylistInfo,
   previous: CourseManifest | null,
-  options: CourseCompileOptions = {},
+  options: { now?: Date } = {},
 ): CourseImportResult {
   const now = (options.now ?? new Date()).toISOString();
   const courseId = stableCourseId(playlist);
@@ -49,45 +44,34 @@ export function compileCourseImport(
   const previousByKey = new Map(
     (previous?.items ?? []).map((item) => [item.canonical_key, item] as const),
   );
-  const activeItems: CourseManifestItem[] = [];
   const added: CourseManifestItem[] = [];
   const existing: CourseManifestItem[] = [];
-
-  unique.forEach((item, index) => {
+  const activeItems = unique.map((item, index) => {
     const prior = previousByKey.get(item.canonicalKey);
+    previousByKey.delete(item.canonicalKey);
+    const fetched = {
+      platform: item.platform,
+      video_id: item.videoId,
+      canonical_key: item.canonicalKey,
+      canonical_url: item.canonicalUrl,
+      title: item.title || prior?.title || item.title,
+      author: item.author || (prior ? prior.author : item.author),
+      duration: item.duration ?? prior?.duration,
+      original_position: index,
+    };
     const next: CourseManifestItem = prior
-      ? {
-          ...prior,
-          platform: item.platform,
-          video_id: item.videoId,
-          canonical_key: item.canonicalKey,
-          canonical_url: item.canonicalUrl,
-          title: item.title || prior.title,
-          author: item.author || prior.author,
-          duration: item.duration ?? prior.duration,
-          original_position: index,
-          removed_from_source: false,
-        }
+      ? { ...prior, ...fetched, removed_from_source: false }
       : {
-          item_id: stableCourseItemId(courseId, item.canonicalKey),
-          platform: item.platform,
-          video_id: item.videoId,
-          canonical_key: item.canonicalKey,
-          canonical_url: item.canonicalUrl,
-          title: item.title,
-          author: item.author,
-          duration: item.duration,
-          original_position: index,
+          item_id: `lesson-${stableHash(`${courseId}:${item.canonicalKey}`)}`,
+          ...fetched,
           recommended_position: index,
           prerequisites: [],
           progress: emptyCourseProgress(now),
           missing_concepts: [],
           removed_from_source: false,
         };
-    activeItems.push(next);
-    if (prior) existing.push(next);
-    else added.push(next);
-    previousByKey.delete(item.canonicalKey);
+    (prior ? existing : added).push(next);
+    return next;
   });
 
   const removed = [...previousByKey.values()].map((item) => ({
@@ -100,7 +84,6 @@ export function compileCourseImport(
   });
   applyDeterministicCourseStructure(recommended);
   const items = [...activeItems, ...removed];
-  const createdAt = previous?.created_at ?? now;
   const manifest: CourseManifest = {
     schema_version: COURSE_MANIFEST_SCHEMA_VERSION,
     course_id: courseId,
@@ -113,7 +96,7 @@ export function compileCourseImport(
     },
     title: playlist.title,
     description: playlist.description,
-    created_at: createdAt,
+    created_at: previous?.created_at ?? now,
     updated_at: now,
     import_count: (previous?.import_count ?? 0) + 1,
     ...(previous?.index_note_path ? { index_note_path: previous.index_note_path } : {}),
@@ -124,17 +107,14 @@ export function compileCourseImport(
     ),
     progress: summarizeCourseProgress(items),
     duplicates,
-    missing_concepts: uniqueStrings(items.flatMap((item) => item.missing_concepts)),
+    missing_concepts: [
+      ...new Set(items.flatMap((item) => item.missing_concepts.map((text) => text.trim()))),
+    ].filter(Boolean),
     items,
   };
   return {
     manifest,
-    diff: {
-      new: added,
-      existing,
-      removed,
-      duplicates,
-    },
+    diff: { new: added, existing, removed, duplicates },
   };
 }
 
@@ -142,33 +122,46 @@ export function updateCourseMarkdown(existing: string, manifest: CourseManifest)
   const managed = renderCourseManagedBlock(manifest);
   const [block] = findManagedBlocks(existing, COURSE_INDEX_START, COURSE_INDEX_END);
   if (block) return `${existing.slice(0, block.from)}${managed}${existing.slice(block.to)}`;
-  if (!existing.trim()) {
-    return createCourseMarkdown(manifest);
-  }
+  if (!existing.trim()) return createCourseMarkdown(manifest);
   return `${existing.trimEnd()}\n\n${managed}\n`;
 }
 
 export function createCourseMarkdown(manifest: CourseManifest): string {
-  const frontmatter = [
+  return [
     '---',
     'video_summary_course: true',
     `course_id: ${manifest.course_id}`,
-    `course_source: ${yamlQuote(manifest.source.canonical_url)}`,
+    `course_source: ${JSON.stringify(manifest.source.canonical_url)}`,
     `course_platform: ${manifest.source.platform}`,
     `course_updated: ${manifest.updated_at}`,
     '---',
+    '',
+    `# ${manifest.title.replace(/\n/g, ' ').trim()}`,
+    '',
+    renderCourseManagedBlock(manifest),
+    '',
+    '## 我的课程笔记',
+    '',
+    '<!-- 这里的自由内容不会被再次导入覆盖。 -->',
+    '',
   ].join('\n');
-  return `${frontmatter}\n\n# ${escapeHeading(manifest.title)}\n\n${renderCourseManagedBlock(
-    manifest,
-  )}\n\n## 我的课程笔记\n\n<!-- 这里的自由内容不会被再次导入覆盖。 -->\n`;
 }
 
-export function renderCourseManagedBlock(manifest: CourseManifest): string {
+const PROGRESS_LABELS = {
+  pending: '待处理',
+  queued: '已排队',
+  processing: '处理中',
+  complete: '已完成',
+  error: '失败',
+};
+
+function renderCourseManagedBlock(manifest: CourseManifest): string {
   const active = manifest.items.filter((item) => !item.removed_from_source);
   const byId = new Map(manifest.items.map((item) => [item.item_id, item] as const));
   const ordered = manifest.recommended_order
     .map((id) => byId.get(id))
-    .filter((item): item is CourseManifestItem => Boolean(item && !item.removed_from_source));
+    .filter((item) => item !== undefined)
+    .filter((item) => !item.removed_from_source);
   const lines = [
     COURSE_INDEX_START,
     '## 课程索引',
@@ -185,27 +178,18 @@ export function renderCourseManagedBlock(manifest: CourseManifest): string {
   );
   ordered.forEach((item, index) => {
     const checked = item.progress.status === 'complete' ? 'x' : ' ';
-    const target = item.progress.note_path
-      ? `[[${escapeWikiTarget(item.progress.note_path)}|${escapeTable(item.title)}]]`
-      : `[${escapeTable(item.title)}](${item.canonical_url})`;
-    const prerequisites = item.prerequisites
-      .map((id) => byId.get(id)?.title ?? id)
-      .map(escapeTable)
-      .join('、');
+    const title = escapeTable(item.title);
+    const notePath = item.progress.note_path?.replace(/\.md$/i, '').replace(/\|/g, '\\|');
+    const target = notePath ? `[[${notePath}|${title}]]` : `[${title}](${item.canonical_url})`;
+    const list = (texts: string[]) => texts.map(escapeTable).join('、') || '—';
+    const prerequisites = list(item.prerequisites.map((id) => byId.get(id)?.title ?? id));
     lines.push(
-      `| ${index + 1} | [${checked}] ${progressLabel(item.progress.status)} | ${target} | ${
-        prerequisites || '—'
-      } | ${item.missing_concepts.map(escapeTable).join('、') || '—'} |`,
+      `| ${index + 1} | [${checked}] ${PROGRESS_LABELS[item.progress.status]} | ${target} | ${prerequisites} | ${list(item.missing_concepts)} |`,
     );
   });
   if (manifest.duplicates.length > 0) {
-    lines.push(
-      '',
-      `> 已折叠 ${manifest.duplicates.reduce(
-        (sum, item) => sum + item.duplicate_positions.length,
-        0,
-      )} 个重复条目；不会重复创建笔记或任务。`,
-    );
+    const repeated = manifest.duplicates.flatMap((item) => item.duplicate_positions).length;
+    lines.push('', `> 已折叠 ${repeated} 个重复条目；不会重复创建笔记或任务。`);
   }
   if (manifest.progress.removed > 0) {
     lines.push('', `> 来源已移除 ${manifest.progress.removed} 节；历史进度仍保留在课程清单中。`);
@@ -215,47 +199,40 @@ export function renderCourseManagedBlock(manifest: CourseManifest): string {
 }
 
 export function courseIndexBaseName(manifest: CourseManifest): string {
-  return `${sanitizeFileName(manifest.title)} [${manifest.course_id.slice(-8)}]`;
+  return `${fileTitle(manifest.title) || '视频课程'} [${manifest.course_id.slice(-8)}]`;
 }
 
 function dedupeIncoming(items: PlaylistItem[]): {
   unique: PlaylistItem[];
   duplicates: CourseDuplicate[];
 } {
-  const unique: PlaylistItem[] = [];
-  const positions = new Map<string, number[]>();
+  const byKey = new Map<string, PlaylistItem[]>();
   for (const item of items) {
-    const list = positions.get(item.canonicalKey) ?? [];
-    list.push(item.position);
-    positions.set(item.canonicalKey, list);
-    if (list.length === 1) unique.push(item);
+    byKey.set(item.canonicalKey, [...(byKey.get(item.canonicalKey) ?? []), item]);
   }
-  const duplicates = [...positions.entries()]
-    .filter(([, value]) => value.length > 1)
-    .map(([canonicalKey, value]) => ({
-      canonical_key: canonicalKey,
-      kept_position: value[0],
-      duplicate_positions: value.slice(1),
-    }));
-  return { unique, duplicates };
+  const groups = [...byKey.values()];
+  return {
+    unique: groups.map(([first]) => first),
+    duplicates: groups
+      .filter((group) => group.length > 1)
+      .map(([first, ...rest]) => ({
+        canonical_key: first.canonicalKey,
+        kept_position: first.position,
+        duplicate_positions: rest.map((item) => item.position),
+      })),
+  };
 }
 
 function recommendOrder(items: CourseManifestItem[]): CourseManifestItem[] {
-  const numbered = items.map((item) => ({ item, lesson: lessonNumber(item.title) }));
-  const recognized = numbered.filter((entry) => entry.lesson !== undefined).length;
+  const numbered = items.map((item) => ({ item, lesson: lessonNumber(item.title) ?? Infinity }));
+  const recognized = numbered.filter((entry) => entry.lesson !== Infinity).length;
   if (recognized < Math.ceil(items.length * 0.6)) return [...items];
-  return numbered
-    .sort((left, right) => {
-      if (left.lesson === undefined && right.lesson === undefined) {
-        return left.item.original_position - right.item.original_position;
-      }
-      if (left.lesson === undefined) return 1;
-      if (right.lesson === undefined) return -1;
-      return (
-        left.lesson - right.lesson || left.item.original_position - right.item.original_position
-      );
-    })
-    .map((entry) => entry.item);
+  return (
+    numbered
+      // Two lessons without a number compare as NaN and keep the order of the source.
+      .sort((a, b) => a.lesson - b.lesson || a.item.original_position - b.item.original_position)
+      .map((entry) => entry.item)
+  );
 }
 
 /**
@@ -267,22 +244,13 @@ function applyDeterministicCourseStructure(items: CourseManifestItem[]): void {
   let previous: { item: CourseManifestItem; lesson: number } | undefined;
   for (const item of items) {
     const lesson = lessonNumber(item.title);
-    item.prerequisites = [];
-    item.missing_concepts = [];
-    if (lesson === undefined) {
-      previous = undefined;
-      continue;
-    }
-    if (previous && lesson === previous.lesson + 1) {
-      item.prerequisites = [previous.item.item_id];
-    } else if (previous && lesson > previous.lesson + 1) {
-      const missing = Array.from(
-        { length: lesson - previous.lesson - 1 },
-        (_, index) => previous!.lesson + index + 1,
-      );
-      item.missing_concepts = missing.map((number) => `来源缺少第 ${number} 课`);
-    }
-    previous = { item, lesson };
+    const gap = previous && lesson !== undefined ? lesson - previous.lesson : 0;
+    item.prerequisites = previous && gap === 1 ? [previous.item.item_id] : [];
+    item.missing_concepts = Array.from(
+      { length: Math.max(0, gap - 1) },
+      (_, index) => `来源缺少第 ${(previous?.lesson ?? 0) + index + 1} 课`,
+    );
+    previous = lesson === undefined ? undefined : { item, lesson };
   }
 }
 
@@ -290,45 +258,7 @@ function lessonNumber(title: string): number | undefined {
   const match = title.match(
     /(?:^|\s)(?:第\s*)?(\d{1,4})(?:\s*(?:课|讲|集|章|节|期)|[.、:：\-_]\s*)/i,
   );
-  if (!match) return undefined;
-  const value = Number(match[1]);
-  return Number.isFinite(value) ? value : undefined;
-}
-
-function uniqueStrings(values: string[]): string[] {
-  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)));
-}
-
-function stableCourseItemId(courseId: string, canonicalKey: string): string {
-  let hash = 0x811c9dc5;
-  const input = `${courseId}:${canonicalKey}`;
-  for (let index = 0; index < input.length; index += 1) {
-    hash ^= input.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `lesson-${(hash >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-function progressLabel(status: CourseManifestItem['progress']['status']): string {
-  return {
-    pending: '待处理',
-    queued: '已排队',
-    processing: '处理中',
-    complete: '已完成',
-    error: '失败',
-  }[status];
-}
-
-function sanitizeFileName(value: string): string {
-  return fileTitle(value) || '视频课程';
-}
-
-function yamlQuote(value: string): string {
-  return JSON.stringify(value);
-}
-
-function escapeHeading(value: string): string {
-  return value.replace(/\n/g, ' ').trim();
+  return match ? Number(match[1]) : undefined;
 }
 
 function escapeInline(value: string): string {
@@ -337,8 +267,4 @@ function escapeInline(value: string): string {
 
 function escapeTable(value: string): string {
   return escapeInline(value).replace(/\|/g, '\\|');
-}
-
-function escapeWikiTarget(value: string): string {
-  return value.replace(/\.md$/i, '').replace(/\|/g, '\\|');
 }

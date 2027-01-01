@@ -5,6 +5,7 @@ import type {
   VideoContentType,
   VideoSegment,
 } from '../types';
+import { asArray, asRecord, isRecord } from '../utils/json';
 
 /**
  * The policy is exported so thresholds and weights remain inspectable and can
@@ -38,10 +39,9 @@ export const ATTENTION_ENGINE_POLICY = {
   },
 } as const;
 
+/** A stretch of the video someone marked as promotion. */
 export interface PromotionalCue {
   segment_id?: string;
-  start?: number;
-  end?: number;
   confidence?: number;
   reason?: string;
 }
@@ -69,66 +69,23 @@ export interface AttentionEngineInput {
   backendAssessment?: unknown;
 }
 
-export interface AttentionDiagnostics {
-  source: 'backend' | 'local-fallback';
-  formula_version: string;
-  duration_seconds?: number;
-  repetition_ratio: number;
-  evidence_coverage?: number;
-  timing_coverage: number;
-  backend_rejection_reasons: string[];
-  limitations: string[];
-}
-
 export interface AttentionEvaluation {
   assessment: AttentionAssessment;
-  diagnostics: AttentionDiagnostics;
+  diagnostics: {
+    source: 'backend' | 'local-fallback';
+    formula_version: string;
+    duration_seconds?: number;
+    repetition_ratio: number;
+    evidence_coverage?: number;
+    timing_coverage: number;
+    backend_rejection_reasons: string[];
+    limitations: string[];
+  };
 }
 
-interface BoundedInput {
-  segments: VideoSegment[];
-  claims: EvidenceClaim[];
-  durationSeconds?: number;
-  repetitionRatio?: number;
-  evidenceCoverage?: number;
-  promotionalCues: PromotionalCue[];
-  userContext?: AttentionUserContext;
-  contentType?: VideoContentType;
-  limitations: string[];
-}
-
-interface LocalSignals {
-  informationDensity: number;
-  originality: number;
-  actionability: number;
-  vaultRelevance?: number;
-  promotionalRatio: number;
-  repetitionRatio: number;
-  evidenceCoverage?: number;
-  confidence: number;
-  timingCoverage: number;
-  positiveScore: number;
-  score: number;
-  contextSegmentIds: Set<string>;
-  promotionalSegmentIds: Set<string>;
-  duplicatedSegmentIds: Set<string>;
-}
-
-interface BackendCore {
-  informationDensity: number;
-  originality: number;
-  actionability: number;
-  promotionalRatio: number;
-  confidence: number;
-  rationale: string;
-  context?: string;
-  action?: AttentionAssessment['action'];
-  score?: number;
-  evidenceSegmentIds?: string[];
-  limitations?: string[];
-  mustWatch?: AttentionRange[];
-  skippable?: AttentionRange[];
-}
+type TimedSegment = VideoSegment & { start: number; end: number };
+type BoundedInput = ReturnType<typeof boundInput>;
+type LocalSignals = ReturnType<typeof localSignals>;
 
 const ACTION_PATTERNS = [
   /步骤|方法|首先|然后|接着|实践|设置|点击|安装|配置|使用|尝试|检查|需要|应该|操作|代码|示例/u,
@@ -143,91 +100,65 @@ const PROMOTIONAL_PATTERNS = [
   /チャンネル登録|高評価|スポンサー|広告|割引|購入|概要欄|申し込|キャンペーン/u,
 ];
 
-const LIMITATION_NO_VAULT =
-  '未提供可核对的知识库上下文，未计算 vault relevance，也未用中性默认值代替。';
-const LIMITATION_LOCAL_ORIGINALITY =
-  '本地回退只能估算视频内部的非重复性，不能验证相对互联网或知识库的外部原创性。';
+const ACTIONABILITY_PRIOR: Partial<Record<VideoContentType, number>> = {
+  tutorial: 0.9,
+  course: 0.7,
+  review: 0.35,
+};
 
 export function evaluateAttention(input: AttentionEngineInput): AttentionEvaluation {
   const bounded = boundInput(input);
-  const local = calculateLocalSignals(bounded);
-  const backendRejectionReasons: string[] = [];
-  const backend = validateBackendCore(input.backendAssessment, bounded, backendRejectionReasons);
-  const source: AttentionDiagnostics['source'] = backend ? 'backend' : 'local-fallback';
-  const limitations = [...bounded.limitations];
-
-  if (input.backendAssessment !== undefined && !backend) {
-    limitations.push('后端观看价值结果缺失或未通过校验，已使用本地保守回退。');
-  } else if (input.backendAssessment === undefined) {
-    limitations.push('后端未返回观看价值结果，已使用本地保守回退。');
-  }
-
-  let informationDensity = local.informationDensity;
-  let originality = local.originality;
-  let actionability = local.actionability;
-  let promotionalRatio = local.promotionalRatio;
+  const { limitations, durationSeconds } = bounded;
+  const local = localSignals(bounded);
+  const rejectionReasons: string[] = [];
+  const backend = readBackend(
+    input.backendAssessment,
+    bounded,
+    local.vaultRelevance,
+    rejectionReasons,
+  );
+  const { informationDensity, originality, actionability, promotionalRatio } = backend ?? local;
   let confidence = local.confidence;
-  let rationale = localRationale(local);
-  let context: string | undefined;
-  let backendEvidenceIds: string[] | undefined;
-  let backendMustWatch: AttentionRange[] | undefined;
-  let backendSkippable: AttentionRange[] | undefined;
-  let backendAction: AttentionAssessment['action'] | undefined;
-  let backendScore: number | undefined;
 
   if (backend) {
-    informationDensity = backend.informationDensity;
-    originality = backend.originality;
-    actionability = backend.actionability;
-    promotionalRatio = backend.promotionalRatio;
-    confidence = Math.min(backend.confidence, reliabilityCeiling(bounded, local, true));
-    rationale = backend.rationale;
-    context = backend.context;
-    backendEvidenceIds = backend.evidenceSegmentIds;
-    backendMustWatch = backend.mustWatch;
-    backendSkippable = backend.skippable;
-    backendAction = backend.action;
-    backendScore = backend.score;
-    limitations.push(...(backend.limitations || []));
+    limitations.push(...backend.limitations);
+    const evidenceKnown = local.evidenceCoverage !== undefined;
+    confidence = Math.min(backend.confidence, reliabilityCeiling(bounded, evidenceKnown, true));
     if (confidence < backend.confidence) {
       limitations.push('后端置信度高于可用证据上限，已按本地数据完整度下调。');
     }
   } else {
-    limitations.push(LIMITATION_LOCAL_ORIGINALITY);
+    limitations.push(
+      input.backendAssessment === undefined
+        ? '后端未返回观看价值结果，已使用本地保守回退。'
+        : '后端观看价值结果缺失或未通过校验，已使用本地保守回退。',
+      '本地回退只能估算视频内部的非重复性，不能验证相对互联网或知识库的外部原创性。',
+    );
   }
 
-  const { positiveScore, score } = calculateScore({
-    informationDensity,
-    originality,
-    actionability,
-    vaultRelevance: local.vaultRelevance,
-    promotionalRatio,
-  });
-  const action = chooseAction(score, confidence, promotionalRatio, bounded.durationSeconds);
-
-  if (backendAction && backendAction !== action) {
+  const weights = ATTENTION_ENGINE_POLICY.scoreWeights;
+  const positiveScore = weightedAvailable([
+    [weights.informationDensity, informationDensity],
+    [weights.originality, originality],
+    [weights.actionability, actionability],
+    [weights.vaultRelevance, local.vaultRelevance],
+  ]);
+  const score = clamp01(
+    positiveScore - ATTENTION_ENGINE_POLICY.promotionalPenalty * promotionalRatio,
+  );
+  const action = chooseAction(score, confidence, promotionalRatio, durationSeconds);
+  if (backend?.action && backend.action !== action) {
     limitations.push('后端动作与透明阈值不一致，已按本地阈值重新判定。');
   }
-  if (backendScore !== undefined && Math.abs(backendScore - score) > 0.15) {
+  if (backend?.score !== undefined && Math.abs(backend.score - score) > 0.15) {
     limitations.push('后端综合分与透明公式偏差过大，已重新计算综合分。');
   }
 
-  const derivedRanges = deriveRanges(bounded, local);
-  const mustWatch = backendMustWatch?.length ? backendMustWatch : derivedRanges.mustWatch;
-  const skippable = backendSkippable?.length ? backendSkippable : derivedRanges.skippable;
-  if (timedSegments(bounded.segments, bounded.durationSeconds).length === 0) {
+  const derived = deriveRanges(bounded, local);
+  if (!bounded.timed.length) {
     limitations.push('没有可靠的起止时间，未生成 must-watch 或 skippable 时间段。');
   }
-
-  const evidenceSegmentIds = backendEvidenceIds?.length
-    ? backendEvidenceIds
-    : supportedEvidenceSegmentIds(bounded);
-  const estimatedUsefulSeconds = estimateUsefulSeconds(
-    bounded,
-    positiveScore,
-    promotionalRatio,
-    limitations,
-  );
+  const usefulSeconds = estimateUsefulSeconds(bounded, positiveScore, promotionalRatio);
   const uniqueLimitations = uniqueNonEmpty(limitations);
 
   return {
@@ -235,502 +166,357 @@ export function evaluateAttention(input: AttentionEngineInput): AttentionEvaluat
       action,
       score,
       confidence,
-      rationale,
-      context,
+      rationale: backend?.rationale ?? localRationale(local),
+      context: backend?.context,
       information_density: informationDensity,
       originality,
       actionability,
       vault_relevance: local.vaultRelevance,
       promotional_ratio: promotionalRatio,
-      estimated_useful_seconds: estimatedUsefulSeconds,
-      evidence_segment_ids: evidenceSegmentIds.length ? evidenceSegmentIds : undefined,
-      limitations: uniqueLimitations.length ? uniqueLimitations : undefined,
-      must_watch: mustWatch?.length ? mustWatch : undefined,
-      skippable: skippable?.length ? skippable : undefined,
+      estimated_useful_seconds: usefulSeconds,
+      evidence_segment_ids: nonEmpty(backend?.evidenceSegmentIds) ?? nonEmpty(bounded.evidenceIds),
+      limitations: nonEmpty(uniqueLimitations),
+      must_watch: backend?.mustWatch ?? derived.mustWatch,
+      skippable: backend?.skippable ?? derived.skippable,
     },
     diagnostics: {
-      source,
+      source: backend ? 'backend' : 'local-fallback',
       formula_version: ATTENTION_ENGINE_POLICY.formulaVersion,
-      duration_seconds: bounded.durationSeconds,
+      duration_seconds: durationSeconds,
       repetition_ratio: local.repetitionRatio,
       evidence_coverage: local.evidenceCoverage,
       timing_coverage: local.timingCoverage,
-      backend_rejection_reasons: backendRejectionReasons,
+      backend_rejection_reasons: rejectionReasons,
       limitations: uniqueLimitations,
     },
   };
 }
 
 export function parseDurationSeconds(value: string | number | undefined): number | undefined {
-  if (typeof value === 'number') {
-    return Number.isFinite(value) && value > 0 ? value : undefined;
+  const positive = (seconds: number) => (seconds > 0 ? seconds : undefined);
+  if (typeof value === 'number') return Number.isFinite(value) ? positive(value) : undefined;
+  const text = normalizeText(value);
+  if (!text) return undefined;
+  if (/^\d+(?:\.\d+)?$/.test(text)) return positive(Number(text));
+  const iso = text.match(/^PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
+  const parts = iso ? iso.slice(1).map((part) => Number(part || 0)) : text.split(':').map(Number);
+  if (!iso) {
+    const [last, middle] = [...parts].reverse();
+    if (!parts.every(finiteNonNegative) || last >= 60) return undefined;
+    // "75:00" is a common way to write 1:15:00; "1:75:00" is a mistake.
+    if (parts.length === 2) parts.unshift(0);
+    else if (parts.length !== 3 || middle >= 60) return undefined;
   }
-  const normalized = normalizeText(value || '');
-  if (!normalized) return undefined;
-  if (/^\d+(?:\.\d+)?$/.test(normalized)) {
-    const seconds = Number(normalized);
-    return seconds > 0 ? seconds : undefined;
-  }
-  const iso = normalized.match(
-    /^PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i,
-  );
-  if (iso) {
-    const seconds = Number(iso[1] || 0) * 3600 + Number(iso[2] || 0) * 60 + Number(iso[3] || 0);
-    return seconds > 0 ? seconds : undefined;
-  }
-  const parts = normalized.split(':').map(Number);
-  if (
-    (parts.length === 2 || parts.length === 3) &&
-    parts.every((part) => Number.isFinite(part) && part >= 0) &&
-    parts[parts.length - 1] < 60 &&
-    (parts.length === 2 || parts[1] < 60)
-  ) {
-    const seconds =
-      parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
-    return seconds > 0 ? seconds : undefined;
-  }
-  return undefined;
+  const [hours, minutes, seconds] = parts;
+  return positive(hours * 3600 + minutes * 60 + seconds);
 }
 
-function boundInput(input: AttentionEngineInput): BoundedInput {
+function boundInput(input: AttentionEngineInput) {
   const limitations: string[] = [];
-  const limits = ATTENTION_ENGINE_POLICY.limits;
-  const segments = (input.segments || []).slice(0, limits.maxSegments);
-  const claims = (input.claims || []).slice(0, limits.maxClaims);
-  const promotionalCues = (input.promotionalCues || []).slice(0, limits.maxPromotionalCues);
+  const { limits } = ATTENTION_ENGINE_POLICY;
+  const take = <T>(items: readonly T[] | undefined, maximum: number, message: string): T[] => {
+    if ((items?.length || 0) > maximum) limitations.push(message);
+    return (items || []).slice(0, maximum);
+  };
+  const check = <T>(raw: T | null | undefined, valid: boolean, message: string) => {
+    if (raw === undefined || raw === null) return undefined;
+    if (valid) return raw;
+    limitations.push(message);
+    return undefined;
+  };
+  const { maxSegments, maxClaims, maxPromotionalCues } = limits;
+  const segments = take(
+    input.segments,
+    maxSegments,
+    `片段超过 ${maxSegments} 条，仅使用前 ${maxSegments} 条。`,
+  );
+  const claims = take(
+    input.claims,
+    maxClaims,
+    `主张超过 ${maxClaims} 条，仅使用前 ${maxClaims} 条。`,
+  );
+  const promotionalCues = take(
+    input.promotionalCues,
+    maxPromotionalCues,
+    `推广提示超过 ${maxPromotionalCues} 条，已截断。`,
+  );
+  const duration = input.durationSeconds;
+  const durationSeconds = check(
+    duration,
+    finiteNonNegative(duration) && duration > 0 && duration <= limits.maxDurationSeconds,
+    '总时长无效或超出 24 小时边界，未用于评分。',
+  );
+  const repetitionRatio = check(
+    input.repetitionRatio,
+    isRatio(input.repetitionRatio),
+    '外部 repetition ratio 不在 0–1 范围，已改用本地估算。',
+  );
+  const evidenceCoverage = check(
+    input.evidenceCoverage,
+    isRatio(input.evidenceCoverage),
+    '外部 evidence coverage 不在 0–1 范围，已改用可核对引用估算。',
+  );
 
-  if ((input.segments?.length || 0) > limits.maxSegments) {
-    limitations.push(`片段超过 ${limits.maxSegments} 条，仅使用前 ${limits.maxSegments} 条。`);
-  }
-  if ((input.claims?.length || 0) > limits.maxClaims) {
-    limitations.push(`主张超过 ${limits.maxClaims} 条，仅使用前 ${limits.maxClaims} 条。`);
-  }
-  if ((input.promotionalCues?.length || 0) > limits.maxPromotionalCues) {
-    limitations.push(`推广提示超过 ${limits.maxPromotionalCues} 条，已截断。`);
-  }
-
-  const rawDuration = input.durationSeconds;
-  let durationSeconds: number | undefined;
-  if (
-    typeof rawDuration === 'number' &&
-    Number.isFinite(rawDuration) &&
-    rawDuration > 0 &&
-    rawDuration <= limits.maxDurationSeconds
-  ) {
-    durationSeconds = rawDuration;
-  } else if (rawDuration !== undefined && rawDuration !== null) {
-    limitations.push('总时长无效或超出 24 小时边界，未用于评分。');
-  }
-
-  const repetitionRatio = validRatio(input.repetitionRatio);
-  if (
-    input.repetitionRatio !== undefined &&
-    input.repetitionRatio !== null &&
-    repetitionRatio === undefined
-  ) {
-    limitations.push('外部 repetition ratio 不在 0–1 范围，已改用本地估算。');
-  }
-  const evidenceCoverage = validRatio(input.evidenceCoverage);
-  if (
-    input.evidenceCoverage !== undefined &&
-    input.evidenceCoverage !== null &&
-    evidenceCoverage === undefined
-  ) {
-    limitations.push('外部 evidence coverage 不在 0–1 范围，已改用可核对引用估算。');
-  }
-
-  const rawTerms = input.userContext?.query_terms || [];
-  const queryTerms = rawTerms
+  const terms = (input.userContext?.query_terms || [])
     .slice(0, limits.maxContextTerms)
     .map((term) => normalizeText(term).slice(0, 80))
-    .filter((term) => term.length >= 2);
-  const relevantSegmentIds = uniqueNonEmpty(
-    (input.userContext?.relevant_segment_ids || []).slice(0, limits.maxSegments),
+    .filter((term) => term.length >= 2)
+    .map(normalizeSearchText);
+  const relevantIds = uniqueNonEmpty(
+    (input.userContext?.relevant_segment_ids || []).slice(0, maxSegments),
   );
-  const userContext =
-    queryTerms.length || relevantSegmentIds.length
-      ? {
-          query_terms: queryTerms,
-          relevant_segment_ids: relevantSegmentIds,
-          label: normalizeText(input.userContext?.label || '').slice(0, 160) || undefined,
-        }
-      : undefined;
-  if (input.userContext && !userContext) {
-    limitations.push('知识库上下文没有可核对的关键词或片段引用，未计算 vault relevance。');
+  const context = terms.length || relevantIds.length ? { terms, relevantIds } : undefined;
+  if (!context) {
+    if (input.userContext) {
+      limitations.push('知识库上下文没有可核对的关键词或片段引用，未计算 vault relevance。');
+    }
+    limitations.push('未提供可核对的知识库上下文，未计算 vault relevance，也未用中性默认值代替。');
   }
-  if (!userContext) limitations.push(LIMITATION_NO_VAULT);
 
+  const ids = new Set(segments.map((segment) => segment.id));
+  const supportedClaims = claims.filter(
+    (claim) =>
+      claim.review_state !== 'needs-review' &&
+      claim.evidence.some((reference) => ids.has(reference.segment_id)),
+  );
   return {
     segments,
+    ids,
+    timed: timedSegments(segments, durationSeconds),
     claims,
+    supportedClaims,
+    evidenceIds: uniqueNonEmpty(
+      supportedClaims.flatMap((claim) => claim.evidence.map((reference) => reference.segment_id)),
+    ).filter((id) => ids.has(id)),
     durationSeconds,
     repetitionRatio,
     evidenceCoverage,
     promotionalCues,
-    userContext,
+    context,
     contentType: input.contentType,
     limitations,
   };
 }
 
-function calculateLocalSignals(input: BoundedInput): LocalSignals {
-  const texts = input.segments.map((segment) =>
+function localSignals(input: BoundedInput) {
+  const { segments, claims, supportedClaims, context, durationSeconds } = input;
+  const texts = segments.map((segment) =>
     normalizeText(segment.text).slice(0, ATTENTION_ENGINE_POLICY.limits.maxSegmentCharacters),
   );
-  const totalUnits = texts.reduce((sum, text) => sum + contentUnits(text), 0);
+  const units = texts.map(contentUnits);
+  const totalUnits = sum(units);
   const repetitionRatio = input.repetitionRatio ?? estimateRepetition(texts);
-  const evidenceCoverage = input.evidenceCoverage ?? deriveEvidenceCoverage(input);
-  const timingCoverage = deriveTimingCoverage(input.segments, input.durationSeconds);
-  const durationMinutes = input.durationSeconds ? input.durationSeconds / 60 : undefined;
-  const supportedClaims = supportedClaimsForInput(input);
+  const evidenceCoverage =
+    input.evidenceCoverage ?? (claims.length ? supportedClaims.length / claims.length : undefined);
+  const timingCoverage = deriveTimingCoverage(input);
+  const minutes = durationSeconds ? durationSeconds / 60 : 0;
 
-  const informationComponents: Array<[number, number | undefined]> = [
-    [0.45, durationMinutes ? clamp01(totalUnits / durationMinutes / 300) : undefined],
-    [
-      0.25,
-      durationMinutes
-        ? clamp01(supportedClaims.length / Math.max(durationMinutes * 1.5, 0.5))
-        : input.claims.length
-          ? clamp01(supportedClaims.length / Math.max(input.claims.length, 1))
-          : undefined,
-    ],
-    [0.2, evidenceCoverage],
-    [0.1, 1 - repetitionRatio],
-  ];
+  let claimDensity: number | undefined;
+  if (minutes) claimDensity = supportedClaims.length / Math.max(minutes * 1.5, 0.5);
+  else if (claims.length) claimDensity = supportedClaims.length / claims.length;
   const informationDensity = clamp01(
-    weightedAvailable(informationComponents) * (1 - 0.35 * repetitionRatio),
+    weightedAvailable([
+      [0.45, minutes ? totalUnits / minutes / 300 : undefined],
+      [0.25, claimDensity],
+      [0.2, evidenceCoverage],
+      [0.1, 1 - repetitionRatio],
+    ]) *
+      (1 - 0.35 * repetitionRatio),
   );
 
-  const claimDiversity =
-    input.claims.length > 0
-      ? clamp01(uniqueClaimRatio(input.claims) * Math.min(1, supportedClaims.length / 4))
-      : undefined;
+  const distinctClaims = new Set(claims.map((claim) => normalizeSearchText(claim.claim))).size;
   const originality = Math.min(
     0.78,
     weightedAvailable([
       [0.68, 1 - repetitionRatio],
-      [0.32, claimDiversity],
+      [
+        0.32,
+        claims.length
+          ? (distinctClaims / claims.length) * Math.min(1, supportedClaims.length / 4)
+          : undefined,
+      ],
     ]),
   );
 
-  const actionability = calculateActionability(input, texts, supportedClaims);
-  const { score: vaultRelevance, segmentIds: contextSegmentIds } = calculateVaultRelevance(input);
-  const { ratio: promotionalRatio, segmentIds: promotionalSegmentIds } = calculatePromotionalRatio(
-    input,
-    texts,
-  );
-  const duplicatedSegmentIds = duplicateSegmentIds(input.segments);
-  const baseConfidence = calculateConfidence(input, totalUnits, evidenceCoverage, timingCoverage);
-  const confidence = Math.min(baseConfidence, reliabilityCeiling(input, undefined, false));
-  const { positiveScore, score } = calculateScore({
-    informationDensity,
-    originality,
-    actionability,
-    vaultRelevance,
-    promotionalRatio,
-  });
-
-  return {
-    informationDensity,
-    originality,
-    actionability,
-    vaultRelevance,
-    promotionalRatio,
-    repetitionRatio,
-    evidenceCoverage,
-    confidence,
-    timingCoverage,
-    positiveScore,
-    score,
-    contextSegmentIds,
-    promotionalSegmentIds,
-    duplicatedSegmentIds,
-  };
-}
-
-function calculateActionability(
-  input: BoundedInput,
-  texts: string[],
-  supportedClaims: EvidenceClaim[],
-): number {
-  const totalWeight = Math.max(
-    1,
-    texts.reduce((sum, text) => sum + Math.max(1, contentUnits(text)), 0),
-  );
-  const actionableWeight = texts.reduce(
-    (sum, text) =>
-      sum + (hasAnyPattern(text, ACTION_PATTERNS) ? Math.max(1, contentUnits(text)) : 0),
-    0,
-  );
-  const actionableClaimRatio =
-    supportedClaims.length > 0
-      ? supportedClaims.filter((claim) => hasAnyPattern(claim.claim, ACTION_PATTERNS)).length /
-        supportedClaims.length
-      : undefined;
-  const contentTypePrior =
-    input.contentType === 'tutorial'
-      ? 0.9
-      : input.contentType === 'course'
-        ? 0.7
-        : input.contentType === 'review'
-          ? 0.35
-          : undefined;
-  return weightedAvailable([
-    [0.65, actionableWeight / totalWeight],
-    [0.2, actionableClaimRatio],
-    [0.15, contentTypePrior],
+  const textWeights = units.map((count) => Math.max(1, count));
+  const actionableClaims = supportedClaims.filter((claim) => matches(claim.claim, ACTION_PATTERNS));
+  const actionability = weightedAvailable([
+    [
+      0.65,
+      sum(textWeights.filter((_, index) => matches(texts[index], ACTION_PATTERNS))) /
+        Math.max(1, sum(textWeights)),
+    ],
+    [0.2, supportedClaims.length ? actionableClaims.length / supportedClaims.length : undefined],
+    [0.15, input.contentType && ACTIONABILITY_PRIOR[input.contentType]],
   ]);
-}
 
-function calculateVaultRelevance(input: BoundedInput): {
-  score?: number;
-  segmentIds: Set<string>;
-} {
-  const context = input.userContext;
-  const matchedIds = new Set<string>();
-  if (!context) return { segmentIds: matchedIds };
-  const validIds = new Set(input.segments.map((segment) => segment.id));
-  for (const id of context.relevant_segment_ids || []) {
-    if (validIds.has(id)) matchedIds.add(id);
-  }
-  const terms = (context.query_terms || []).map(normalizeSearchText).filter(Boolean);
-  for (const segment of input.segments) {
-    const searchable = normalizeSearchText(segment.text);
-    if (terms.some((term) => searchable.includes(term))) matchedIds.add(segment.id);
-  }
-  const totalWeight = input.segments.reduce((sum, segment) => sum + segmentWeight(segment), 0);
-  if (totalWeight <= 0) return { score: 0, segmentIds: matchedIds };
-  const matchedWeight = input.segments
-    .filter((segment) => matchedIds.has(segment.id))
-    .reduce((sum, segment) => sum + segmentWeight(segment), 0);
-  return { score: clamp01(matchedWeight / totalWeight), segmentIds: matchedIds };
-}
-
-function calculatePromotionalRatio(
-  input: BoundedInput,
-  texts: string[],
-): { ratio: number; segmentIds: Set<string> } {
-  const ids = new Set<string>();
-  const segmentById = new Map(input.segments.map((segment) => [segment.id, segment]));
-  input.segments.forEach((segment, index) => {
-    if (hasAnyPattern(texts[index], PROMOTIONAL_PATTERNS)) ids.add(segment.id);
-  });
-
-  const cueRanges: Array<{ start: number; end: number }> = [];
-  for (const cue of input.promotionalCues) {
-    if (cue.confidence !== undefined) {
-      const cueConfidence = validRatio(cue.confidence);
-      if (cueConfidence === undefined || cueConfidence < 0.35) continue;
-    }
-    if (cue.segment_id && segmentById.has(cue.segment_id)) ids.add(cue.segment_id);
-    if (finiteNonNegative(cue.start) && finiteNonNegative(cue.end) && cue.end > cue.start) {
-      const start = cue.start;
-      const end = input.durationSeconds ? Math.min(cue.end, input.durationSeconds) : cue.end;
-      if (end > start) cueRanges.push({ start, end });
-      for (const segment of input.segments) {
-        if (segmentOverlaps(segment, start, end)) ids.add(segment.id);
-      }
-    }
-  }
-
-  const totalSegmentWeight = input.segments.reduce(
-    (sum, segment) => sum + segmentWeight(segment),
-    0,
-  );
-  const promotionalWeight = input.segments
-    .filter((segment) => ids.has(segment.id))
-    .reduce((sum, segment) => sum + segmentWeight(segment), 0);
-  const contentRatio = totalSegmentWeight > 0 ? clamp01(promotionalWeight / totalSegmentWeight) : 0;
-  const durationRatio =
-    input.durationSeconds && cueRanges.length
-      ? clamp01(mergedDuration(cueRanges) / input.durationSeconds)
+  const segmentWeights = segments.map(segmentWeight);
+  const shareOf = (chosen: Set<string>) =>
+    segments.length
+      ? clamp01(
+          sum(segmentWeights.filter((_, index) => chosen.has(segments[index].id))) /
+            sum(segmentWeights),
+        )
       : 0;
-  return { ratio: Math.max(contentRatio, durationRatio), segmentIds: ids };
-}
+  const contextIds = new Set(context?.relevantIds);
+  const promotionalIds = new Set<string>();
+  segments.forEach((segment, index) => {
+    const searchable = normalizeSearchText(segment.text);
+    if (context?.terms.some((term) => searchable.includes(term))) contextIds.add(segment.id);
+    if (matches(texts[index], PROMOTIONAL_PATTERNS)) promotionalIds.add(segment.id);
+  });
+  for (const { segment_id, confidence } of input.promotionalCues) {
+    const trusted = confidence === undefined || (isRatio(confidence) && confidence >= 0.35);
+    if (trusted && segment_id) promotionalIds.add(segment_id);
+  }
 
-function calculateConfidence(
-  input: BoundedInput,
-  totalUnits: number,
-  evidenceCoverage: number | undefined,
-  timingCoverage: number,
-): number {
-  const textSufficiency = clamp01(totalUnits / 500);
-  const segmentSufficiency = clamp01(input.segments.length / 8);
-  const durationSignal = input.durationSeconds ? 1 : timingCoverage > 0 ? 0.55 : 0.15;
-  const evidenceSignal = evidenceCoverage === undefined ? 0.2 : 0.35 + 0.65 * evidenceCoverage;
-  return clamp01(
-    0.25 * textSufficiency +
-      0.15 * segmentSufficiency +
-      0.2 * durationSignal +
-      0.2 * evidenceSignal +
+  const confidence = clamp01(
+    0.25 * clamp01(totalUnits / 500) +
+      0.15 * clamp01(segments.length / 8) +
+      0.2 * (durationSeconds ? 1 : timingCoverage > 0 ? 0.55 : 0.15) +
+      0.2 * (evidenceCoverage === undefined ? 0.2 : 0.35 + 0.65 * evidenceCoverage) +
       0.2 * timingCoverage,
   );
+  return {
+    informationDensity,
+    originality,
+    actionability,
+    vaultRelevance: context && shareOf(contextIds),
+    promotionalRatio: shareOf(promotionalIds),
+    repetitionRatio,
+    evidenceCoverage,
+    confidence: Math.min(
+      confidence,
+      reliabilityCeiling(input, input.evidenceCoverage !== undefined, false),
+    ),
+    timingCoverage,
+    contextIds,
+    promotionalIds,
+  };
 }
 
-function reliabilityCeiling(
-  input: BoundedInput,
-  local: LocalSignals | undefined,
-  backend: boolean,
-): number {
-  const hasTimed = timedSegments(input.segments, input.durationSeconds).length > 0;
-  const totalUnits = input.segments.reduce((sum, segment) => sum + contentUnits(segment.text), 0);
-  if (input.segments.length === 0 || totalUnits < 20) return 0.22;
-  if (!input.durationSeconds && !hasTimed) return 0.34;
+/** The most confidence the available text, timing and evidence can carry. */
+function reliabilityCeiling(input: BoundedInput, evidenceKnown: boolean, backend: boolean): number {
+  const totalUnits = sum(input.segments.map((segment) => contentUnits(segment.text)));
+  if (totalUnits < 20) return 0.22;
+  if (!input.durationSeconds && !input.timed.length) return 0.34;
   if (totalUnits < 80) return 0.4;
   if (!input.durationSeconds) return 0.55;
-  if (!hasTimed) return backend ? 0.66 : 0.58;
-  if (local?.evidenceCoverage === undefined && input.evidenceCoverage === undefined) {
-    return backend ? 0.78 : 0.66;
-  }
+  if (!input.timed.length) return backend ? 0.66 : 0.58;
+  if (!evidenceKnown) return backend ? 0.78 : 0.66;
   return backend ? 0.92 : 0.78;
-}
-
-function calculateScore(metrics: {
-  informationDensity: number;
-  originality: number;
-  actionability: number;
-  vaultRelevance?: number;
-  promotionalRatio: number;
-}): { positiveScore: number; score: number } {
-  const weights = ATTENTION_ENGINE_POLICY.scoreWeights;
-  const positiveScore = weightedAvailable([
-    [weights.informationDensity, clamp01(metrics.informationDensity)],
-    [weights.originality, clamp01(metrics.originality)],
-    [weights.actionability, clamp01(metrics.actionability)],
-    [weights.vaultRelevance, validRatio(metrics.vaultRelevance)],
-  ]);
-  return {
-    positiveScore,
-    score: clamp01(
-      positiveScore -
-        ATTENTION_ENGINE_POLICY.promotionalPenalty * clamp01(metrics.promotionalRatio),
-    ),
-  };
 }
 
 function chooseAction(
   score: number,
   confidence: number,
   promotionalRatio: number,
-  durationSeconds?: number,
+  durationSeconds = Infinity,
 ): AttentionAssessment['action'] {
-  const thresholds = ATTENTION_ENGINE_POLICY.actionThresholds;
-  if (confidence < thresholds.minimumDecisionConfidence) return 'skim';
-  if (
-    promotionalRatio >= thresholds.highPromotion &&
-    score < thresholds.highPromotionMaximumScore
-  ) {
+  const limits = ATTENTION_ENGINE_POLICY.actionThresholds;
+  if (confidence < limits.minimumDecisionConfidence) return 'skim';
+  if (promotionalRatio >= limits.highPromotion && score < limits.highPromotionMaximumScore) {
     return 'skip';
   }
-  if (
-    durationSeconds !== undefined &&
-    durationSeconds <= thresholds.shortVideoSeconds &&
-    score >= thresholds.shortVideoWatchScore &&
-    promotionalRatio < 0.45
-  ) {
-    return 'watch';
-  }
-  if (score >= thresholds.watch) return 'watch';
-  if (score <= thresholds.skip) return 'skip';
-  return 'skim';
+  const worthItsShortTime =
+    durationSeconds <= limits.shortVideoSeconds &&
+    score >= limits.shortVideoWatchScore &&
+    promotionalRatio < 0.45;
+  if (worthItsShortTime || score >= limits.watch) return 'watch';
+  return score <= limits.skip ? 'skip' : 'skim';
 }
 
 function deriveRanges(
   input: BoundedInput,
-  signals: LocalSignals,
+  { contextIds, promotionalIds }: LocalSignals,
 ): { mustWatch?: AttentionRange[]; skippable?: AttentionRange[] } {
-  const valid = timedSegments(input.segments, input.durationSeconds);
-  if (!valid.length) return {};
-  const supportedIds = new Set(supportedEvidenceSegmentIds(input));
-  const ranked = valid.map((segment) => {
-    const isPromo = signals.promotionalSegmentIds.has(segment.id);
+  const supportedIds = new Set(input.evidenceIds);
+  const duplicateIds = duplicateSegmentIds(input.segments);
+  const ranked = input.timed.map((segment) => {
+    const supported = supportedIds.has(segment.id);
+    const inContext = contextIds.has(segment.id);
+    const isPromo = promotionalIds.has(segment.id);
     const value = clamp01(
       0.05 +
-        0.3 * (supportedIds.has(segment.id) ? 1 : 0) +
-        0.2 * (hasAnyPattern(segment.text, ACTION_PATTERNS) ? 1 : 0) +
+        0.3 * Number(supported) +
+        0.2 * Number(matches(segment.text, ACTION_PATTERNS)) +
         0.18 * clamp01(contentUnits(segment.text) / 100) +
-        0.17 * (signals.contextSegmentIds.has(segment.id) ? 1 : 0) +
-        0.1 * (isPromo ? 0 : 1),
+        0.17 * Number(inContext) +
+        0.1 * Number(!isPromo),
     );
-    return { segment, value, isPromo };
+    return { segment, value, supported, inContext, isPromo };
   });
+  type Ranked = (typeof ranked)[number];
+  const ranges = (items: Ranked[], reasonOf: (item: Ranked) => string) =>
+    nonEmpty(
+      items.map((item) => ({
+        start: item.segment.start,
+        end: item.segment.end,
+        reason: reasonOf(item),
+      })),
+    );
 
-  const mustWatch = ranked
-    .filter((item) => !item.isPromo && item.value >= 0.52)
-    .sort((left, right) => right.value - left.value)
-    .slice(0, 5)
-    .sort((left, right) => (left.segment.start || 0) - (right.segment.start || 0))
-    .map(({ segment }) => ({
-      start: segment.start as number,
-      end: segment.end as number,
-      reason: supportedIds.has(segment.id)
-        ? '有可核对主张支持的高价值片段'
-        : signals.contextSegmentIds.has(segment.id)
-          ? '与提供的知识库上下文直接相关'
-          : '信息密度或可操作性较高',
-    }));
-  const skippable = ranked
-    .filter(
-      ({ segment, isPromo }) =>
-        isPromo || (signals.duplicatedSegmentIds.has(segment.id) && !supportedIds.has(segment.id)),
-    )
-    .slice(0, 5)
-    .map(({ segment, isPromo }) => ({
-      start: segment.start as number,
-      end: segment.end as number,
-      reason: isPromo ? '推广或行动号召占主导' : '与前文高度重复且没有独立证据主张',
-    }));
   return {
-    mustWatch: mustWatch.length ? mustWatch : undefined,
-    skippable: skippable.length ? skippable : undefined,
+    mustWatch: ranges(
+      ranked
+        .filter((item) => !item.isPromo && item.value >= 0.52)
+        .sort((left, right) => right.value - left.value)
+        .slice(0, 5)
+        .sort((left, right) => left.segment.start - right.segment.start),
+      (item) => {
+        if (item.supported) return '有可核对主张支持的高价值片段';
+        return item.inContext ? '与提供的知识库上下文直接相关' : '信息密度或可操作性较高';
+      },
+    ),
+    skippable: ranges(
+      ranked
+        .filter((item) => item.isPromo || (duplicateIds.has(item.segment.id) && !item.supported))
+        .slice(0, 5),
+      (item) => (item.isPromo ? '推广或行动号召占主导' : '与前文高度重复且没有独立证据主张'),
+    ),
   };
 }
 
 function estimateUsefulSeconds(
-  input: BoundedInput,
+  { durationSeconds, timed, limitations }: BoundedInput,
   positiveScore: number,
   promotionalRatio: number,
-  limitations: string[],
 ): number | undefined {
-  let span = input.durationSeconds;
-  if (!span) {
-    const timed = timedSegments(input.segments);
-    if (timed.length) {
-      span = timed.reduce(
-        (sum, segment) => sum + ((segment.end as number) - (segment.start as number)),
-        0,
-      );
-      limitations.push('未提供总时长，预计高价值秒数只覆盖已有可靠时间片段。');
-    }
+  if (!durationSeconds) {
+    if (!timed.length) return undefined;
+    limitations.push('未提供总时长，预计高价值秒数只覆盖已有可靠时间片段。');
   }
-  if (!span || span <= 0) return undefined;
+  const span = durationSeconds || sum(timed.map((segment) => segment.end - segment.start));
   const usefulFraction = clamp01(0.08 + 0.82 * positiveScore - 0.65 * promotionalRatio);
-  return Math.min(Math.round(span), Math.max(0, Math.round(span * usefulFraction)));
+  return Math.round(span * usefulFraction);
 }
 
-function validateBackendCore(
+/** The model's own judgement, or undefined (with the reason noted) when any core value is unusable. */
+function readBackend(
   raw: unknown,
   input: BoundedInput,
+  vaultRelevance: number | undefined,
   rejectionReasons: string[],
-): BackendCore | undefined {
+) {
   if (raw === undefined) return undefined;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     rejectionReasons.push('后端结果不是对象。');
     return undefined;
   }
-  const value = raw as Record<string, unknown>;
-  const informationDensity = strictRatio(value.information_density);
-  const originality = strictRatio(value.originality);
-  const actionability = strictRatio(value.actionability);
-  const promotionalRatio = strictRatio(value.promotional_ratio);
-  const confidence = strictRatio(value.confidence);
-  const rationale = typeof value.rationale === 'string' ? normalizeText(value.rationale) : '';
+  const {
+    information_density: informationDensity,
+    originality,
+    actionability,
+    promotional_ratio: promotionalRatio,
+    confidence,
+  } = raw;
+  const rationale = readText(raw.rationale);
   if (
-    informationDensity === undefined ||
-    originality === undefined ||
-    actionability === undefined ||
-    promotionalRatio === undefined ||
-    confidence === undefined ||
+    !isRatio(informationDensity) ||
+    !isRatio(originality) ||
+    !isRatio(actionability) ||
+    !isRatio(promotionalRatio) ||
+    !isRatio(confidence) ||
     !rationale
   ) {
     rejectionReasons.push(
@@ -738,37 +524,16 @@ function validateBackendCore(
     );
     return undefined;
   }
-  const contextRelevance = calculateVaultRelevance(input).score;
-  if (value.vault_relevance !== undefined && contextRelevance === undefined) {
+  if (raw.vault_relevance !== undefined && vaultRelevance === undefined) {
     rejectionReasons.push('后端在没有可核对知识库上下文时返回了 vault relevance。');
     return undefined;
   }
-  if (value.vault_relevance !== undefined && strictRatio(value.vault_relevance) === undefined) {
+  if (raw.vault_relevance !== undefined && !isRatio(raw.vault_relevance)) {
     rejectionReasons.push('后端 vault relevance 不在 0–1 范围。');
     return undefined;
   }
 
-  const validIds = new Set(input.segments.map((segment) => segment.id));
-  const evidenceSegmentIds = Array.isArray(value.evidence_segment_ids)
-    ? uniqueNonEmpty(value.evidence_segment_ids.map(String)).filter((id) => validIds.has(id))
-    : undefined;
-  const rangeLimitations: string[] = [];
-  const mustWatch = validateBackendRanges(value.must_watch, input, rangeLimitations);
-  const skippable = validateBackendRanges(value.skippable, input, rangeLimitations);
-  const limitations = [
-    ...(Array.isArray(value.limitations)
-      ? value.limitations
-          .filter((item): item is string => typeof item === 'string')
-          .map(normalizeText)
-          .filter(Boolean)
-          .slice(0, 20)
-      : []),
-    ...rangeLimitations,
-  ];
-  const action =
-    value.action === 'watch' || value.action === 'skim' || value.action === 'skip'
-      ? value.action
-      : undefined;
+  const limitations = asArray(raw.limitations).map(readText).filter(Boolean).slice(0, 20);
   return {
     informationDensity,
     originality,
@@ -776,142 +541,100 @@ function validateBackendCore(
     promotionalRatio,
     confidence,
     rationale,
-    context:
-      typeof value.context === 'string' ? normalizeText(value.context) || undefined : undefined,
-    action,
-    score: strictRatio(value.score),
-    evidenceSegmentIds,
+    context: readText(raw.context) || undefined,
+    action: ['watch', 'skim', 'skip'].find((action) => action === raw.action),
+    score: isRatio(raw.score) ? raw.score : undefined,
+    evidenceSegmentIds: uniqueNonEmpty(asArray(raw.evidence_segment_ids).map(String)).filter((id) =>
+      input.ids.has(id),
+    ),
+    mustWatch: readBackendRanges(raw.must_watch, input.timed, limitations),
+    skippable: readBackendRanges(raw.skippable, input.timed, limitations),
     limitations,
-    mustWatch,
-    skippable,
   };
 }
 
-function validateBackendRanges(
+/** Only ranges that lie inside a real timed segment are kept. */
+function readBackendRanges(
   raw: unknown,
-  input: BoundedInput,
+  anchors: TimedSegment[],
   limitations: string[],
 ): AttentionRange[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const anchors = timedSegments(input.segments, input.durationSeconds);
-  const valid: AttentionRange[] = [];
-  let rejected = 0;
-  for (const item of raw.slice(0, 20)) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      rejected += 1;
-      continue;
+  const items = asArray(raw).slice(0, 20);
+  const valid = items.flatMap((item): AttentionRange[] => {
+    const { start, end, reason: rawReason } = asRecord(item);
+    const reason = readText(rawReason);
+    return finiteNonNegative(start) &&
+      finiteNonNegative(end) &&
+      end > start &&
+      reason &&
+      anchors.some((segment) => start >= segment.start - 0.001 && end <= segment.end + 0.001)
+      ? [{ start, end, reason }]
+      : [];
+  });
+  const rejected = items.length - valid.length;
+  if (rejected) limitations.push(`后端有 ${rejected} 个时间段无法锚定到真实片段，已丢弃。`);
+  return nonEmpty(valid);
+}
+
+/** The share of the video (or, without a duration, of the segments) with reliable times. */
+function deriveTimingCoverage({ segments, timed, durationSeconds }: BoundedInput): number {
+  if (!timed.length) return 0;
+  if (!durationSeconds) return timed.length / segments.length;
+  const sorted = [...timed].sort((left, right) => left.start - right.start);
+  let { start, end } = sorted[0];
+  let total = 0;
+  for (const segment of sorted) {
+    if (segment.start <= end) {
+      end = Math.max(end, segment.end);
+    } else {
+      total += end - start;
+      ({ start, end } = segment);
     }
-    const range = item as Record<string, unknown>;
-    const start = typeof range.start === 'number' ? range.start : undefined;
-    const end = typeof range.end === 'number' ? range.end : undefined;
-    const reason = typeof range.reason === 'string' ? normalizeText(range.reason) : '';
-    if (
-      !finiteNonNegative(start) ||
-      !finiteNonNegative(end) ||
-      end <= start ||
-      !reason ||
-      !anchors.some(
-        (segment) =>
-          start >= (segment.start as number) - 0.001 && end <= (segment.end as number) + 0.001,
-      )
-    ) {
-      rejected += 1;
-      continue;
-    }
-    valid.push({ start: start, end: end, reason });
   }
-  if (rejected) {
-    limitations.push(`后端有 ${rejected} 个时间段无法锚定到真实片段，已丢弃。`);
-  }
-  return valid.length ? valid : undefined;
+  return clamp01((total + end - start) / durationSeconds);
 }
 
-function deriveEvidenceCoverage(input: BoundedInput): number | undefined {
-  if (!input.claims.length) return undefined;
-  return supportedClaimsForInput(input).length / input.claims.length;
-}
-
-function supportedClaimsForInput(input: BoundedInput): EvidenceClaim[] {
-  const ids = new Set(input.segments.map((segment) => segment.id));
-  return input.claims.filter(
-    (claim) =>
-      claim.review_state !== 'needs-review' &&
-      claim.evidence.some((reference) => ids.has(reference.segment_id)),
-  );
-}
-
-function supportedEvidenceSegmentIds(input: BoundedInput): string[] {
-  const validIds = new Set(input.segments.map((segment) => segment.id));
-  return uniqueNonEmpty(
-    supportedClaimsForInput(input).flatMap((claim) =>
-      claim.evidence.map((reference) => reference.segment_id),
-    ),
-  ).filter((id) => validIds.has(id));
-}
-
-function deriveTimingCoverage(segments: VideoSegment[], durationSeconds?: number): number {
-  if (!segments.length) return 0;
-  const timed = timedSegments(segments, durationSeconds);
-  if (durationSeconds) {
-    return clamp01(
-      mergedDuration(
-        timed.map((segment) => ({
-          start: segment.start as number,
-          end: segment.end as number,
-        })),
-      ) / durationSeconds,
-    );
-  }
-  return timed.length / segments.length;
-}
-
-function timedSegments(segments: VideoSegment[], durationSeconds?: number): VideoSegment[] {
+function timedSegments(segments: VideoSegment[], durationSeconds = Infinity): TimedSegment[] {
   return segments
     .filter(
-      (segment) =>
-        finiteNonNegative(segment.start) &&
-        finiteNonNegative(segment.end) &&
-        segment.end > segment.start &&
+      (segment): segment is TimedSegment =>
+        hasSpan(segment) &&
         segment.timing_quality !== 'none' &&
         segment.timing_quality !== 'estimated',
     )
-    .map((segment) => {
-      if (!durationSeconds || (segment.end as number) <= durationSeconds) return segment;
-      return { ...segment, end: durationSeconds };
-    })
-    .filter((segment) => (segment.end as number) > (segment.start as number));
+    .map((segment) => ({ ...segment, end: Math.min(segment.end, durationSeconds) }))
+    .filter((segment) => segment.end > segment.start);
+}
+
+function hasSpan(segment: VideoSegment): segment is TimedSegment {
+  const { start, end } = segment;
+  return finiteNonNegative(start) && finiteNonNegative(end) && end > start;
 }
 
 function estimateRepetition(texts: string[]): number {
   const canonical = texts.map(normalizeSearchText).filter(Boolean);
   if (!canonical.length) return 0;
   const exactRatio = 1 - new Set(canonical).size / canonical.length;
-  const tokens = canonical.flatMap(lexicalTokens);
+  const tokens = canonical.flatMap(
+    (text) =>
+      text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}]+/gu) || [],
+  );
   if (tokens.length < 6) return clamp01(exactRatio);
-  const ngrams: string[] = [];
-  for (let index = 0; index <= tokens.length - 3; index += 1) {
-    ngrams.push(tokens.slice(index, index + 3).join('\u0001'));
-  }
-  const rawNgramRepetition = 1 - new Set(ngrams).size / Math.max(ngrams.length, 1);
-  const adjustedNgramRepetition = clamp01((rawNgramRepetition - 0.08) / 0.72);
-  return Math.max(exactRatio, adjustedNgramRepetition);
+  const ngrams = tokens.slice(2).map((_, index) => tokens.slice(index, index + 3).join('\u0001'));
+  const ngramRepetition = 1 - new Set(ngrams).size / ngrams.length;
+  return Math.max(exactRatio, clamp01((ngramRepetition - 0.08) / 0.72));
 }
 
+/** Ids of segments that repeat the text of an earlier one. */
 function duplicateSegmentIds(segments: VideoSegment[]): Set<string> {
   const seen = new Set<string>();
   const duplicates = new Set<string>();
   for (const segment of segments) {
     const canonical = normalizeSearchText(segment.text);
-    if (!canonical) continue;
     if (seen.has(canonical)) duplicates.add(segment.id);
-    else seen.add(canonical);
+    else if (canonical) seen.add(canonical);
   }
   return duplicates;
-}
-
-function uniqueClaimRatio(claims: EvidenceClaim[]): number {
-  if (!claims.length) return 0;
-  return new Set(claims.map((claim) => normalizeSearchText(claim.claim))).size / claims.length;
 }
 
 function localRationale(signals: LocalSignals): string {
@@ -921,87 +644,37 @@ function localRationale(signals: LocalSignals): string {
   if (signals.actionability >= 0.58) parts.push('可直接执行的内容较多');
   if (signals.promotionalRatio >= 0.5) parts.push('推广内容占比较高');
   if (signals.repetitionRatio >= 0.45) parts.push('重复度较高');
-  if (signals.vaultRelevance !== undefined && signals.vaultRelevance >= 0.5) {
-    parts.push('与提供的知识库上下文相关');
-  }
-  return `${parts.length ? parts.join('，') : '现有证据呈现中等观看价值'}；这是透明规则的保守估算。`;
+  if ((signals.vaultRelevance ?? 0) >= 0.5) parts.push('与提供的知识库上下文相关');
+  return `${parts.join('，') || '现有证据呈现中等观看价值'}；这是透明规则的保守估算。`;
 }
 
+/** The weighted mean of the values that are known. */
 function weightedAvailable(values: Array<[number, number | undefined]>): number {
-  let totalWeight = 0;
-  let total = 0;
-  for (const [weight, value] of values) {
-    if (value === undefined || !Number.isFinite(value)) continue;
-    totalWeight += weight;
-    total += weight * clamp01(value);
-  }
-  return totalWeight > 0 ? clamp01(total / totalWeight) : 0;
+  const known = values.filter((item): item is [number, number] => item[1] !== undefined);
+  const totalWeight = sum(known.map(([weight]) => weight));
+  return totalWeight
+    ? clamp01(sum(known.map(([weight, value]) => weight * clamp01(value))) / totalWeight)
+    : 0;
 }
 
 function segmentWeight(segment: VideoSegment): number {
   const units = contentUnits(segment.text);
-  if (
-    finiteNonNegative(segment.start) &&
-    finiteNonNegative(segment.end) &&
-    segment.end > segment.start
-  ) {
-    return Math.max(units, (segment.end - segment.start) * 4);
-  }
-  return Math.max(1, units);
+  return hasSpan(segment) ? Math.max(units, (segment.end - segment.start) * 4) : Math.max(1, units);
 }
 
-function segmentOverlaps(segment: VideoSegment, start: number, end: number): boolean {
-  return (
-    finiteNonNegative(segment.start) &&
-    finiteNonNegative(segment.end) &&
-    segment.start < end &&
-    segment.end > start
-  );
-}
-
-function mergedDuration(ranges: Array<{ start: number; end: number }>): number {
-  const sorted = ranges
-    .filter((range) => range.end > range.start)
-    .sort((left, right) => left.start - right.start);
-  if (!sorted.length) return 0;
-  let total = 0;
-  let start = sorted[0].start;
-  let end = sorted[0].end;
-  for (const range of sorted.slice(1)) {
-    if (range.start <= end) {
-      end = Math.max(end, range.end);
-    } else {
-      total += end - start;
-      start = range.start;
-      end = range.end;
-    }
-  }
-  return total + end - start;
-}
-
+/** Reading effort: one per Chinese or Japanese character, two per other word. */
 function contentUnits(text: string): number {
-  const latinWords = text.match(/[\p{L}\p{N}]+/gu) || [];
-  const cjkCharacters =
-    text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || [];
-  const nonCjkWords = latinWords.filter(
-    (word) => !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word),
-  );
-  return nonCjkWords.length * 2 + cjkCharacters.length;
+  const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+  const words = text.match(/[\p{L}\p{N}]+/gu) || [];
+  const cjkCharacters = text.match(cjk) || [];
+  return words.filter((word) => word.search(cjk) < 0).length * 2 + cjkCharacters.length;
 }
 
-function lexicalTokens(text: string): string[] {
-  return (
-    normalizeSearchText(text).match(
-      /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}]+/gu,
-    ) || []
-  );
-}
-
-function hasAnyPattern(text: string, patterns: RegExp[]): boolean {
+function matches(text: string, patterns: RegExp[]): boolean {
   return patterns.some((pattern) => pattern.test(text));
 }
 
-function normalizeText(value: string): string {
+function normalizeText(value: string | undefined): string {
   return String(value || '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1011,22 +684,29 @@ function normalizeSearchText(value: string): string {
   return normalizeText(value).toLocaleLowerCase();
 }
 
+/** Text from the model on one line; anything that is not a string is empty. */
+function readText(value: unknown): string {
+  return typeof value === 'string' ? normalizeText(value) : '';
+}
+
 function finiteNonNegative(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
-function strictRatio(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
-    ? value
-    : undefined;
-}
-
-function validRatio(value: unknown): number | undefined {
-  return value === undefined ? undefined : strictRatio(value);
+function isRatio(value: unknown): value is number {
+  return finiteNonNegative(value) && value <= 1;
 }
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+}
+
+function sum(values: number[]): number {
+  return values.reduce((total, value) => total + value, 0);
+}
+
+function nonEmpty<T>(values: T[] | undefined): T[] | undefined {
+  return values?.length ? values : undefined;
 }
 
 function uniqueNonEmpty(values: readonly string[]): string[] {

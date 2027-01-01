@@ -82,12 +82,22 @@ export class LearningReviewModal extends Modal {
     this.modalEl.addClass('ap', 'ap-modal', 'vs-learning-review-dialog');
     this.setTitle(tr('视频学习复习', 'Video learning review'));
     this.contentEl.addClass('vs-modal', 'vs-learning-review-modal');
-    this.renderLoading();
-    void this.refreshQueue();
+    this.reload();
   }
 
   onClose(): void {
     this.contentEl.empty();
+  }
+
+  private button(
+    parent: HTMLElement,
+    text: string,
+    onClick: () => void,
+    cls?: 'mod-cta',
+  ): HTMLButtonElement {
+    const button = parent.createEl('button', { text, cls, attr: { type: 'button' } });
+    button.addEventListener('click', onClick);
+    return button;
   }
 
   private renderLoading(): void {
@@ -96,6 +106,11 @@ export class LearningReviewModal extends Modal {
       text: tr('正在读取本地复习进度…', 'Reading local review progress…'),
       cls: 'vs-hint',
     });
+  }
+
+  private reload(): void {
+    this.renderLoading();
+    void this.refreshQueue();
   }
 
   private async refreshQueue(): Promise<void> {
@@ -123,7 +138,7 @@ export class LearningReviewModal extends Modal {
         text: tr('无法读取复习进度', 'Cannot read the review progress'),
       });
       this.contentEl.createDiv({
-        text: error instanceof Error ? errorMessage(error) : String(error),
+        text: errorMessage(error),
         cls: 'vs-hint is-error',
       });
     }
@@ -163,15 +178,15 @@ export class LearningReviewModal extends Modal {
         });
       }
       if (this.options.onContinue) {
-        const next = this.contentEl.createEl('button', {
-          text: this.options.continueLabel || tr('继续下一个视频', 'Next video'),
-          cls: 'mod-cta',
-          attr: { type: 'button' },
-        });
-        next.addEventListener('click', () => {
-          this.close();
-          void this.options.onContinue?.();
-        });
+        this.button(
+          this.contentEl,
+          this.options.continueLabel || tr('继续下一个视频', 'Next video'),
+          () => {
+            this.close();
+            void this.options.onContinue?.();
+          },
+          'mod-cta',
+        );
       }
       return;
     }
@@ -187,15 +202,10 @@ export class LearningReviewModal extends Modal {
     });
     card.createEl('h3', { text: item.prompt });
 
-    if (this.result) {
-      this.renderResult(card, this.result);
-      return;
-    }
-    if (item.item_kind === 'flashcard') {
-      this.renderFlashcard(card, item);
-    } else {
-      this.renderQuestion(card, item);
-    }
+    if (this.result) this.renderResult(card, this.result);
+    else if (item.item_kind === 'question' && questionGrading(item) === 'choice')
+      this.renderChoices(card, item);
+    else this.renderSelfGraded(card, item);
   }
 
   private renderToolbar(): void {
@@ -208,56 +218,19 @@ export class LearningReviewModal extends Modal {
       ['all', tr('全部', 'All')],
     ];
     modes.forEach(([mode, label]) => {
-      const button = toolbar.createEl('button', {
-        text: label,
-        cls: this.mode === mode ? 'is-active' : '',
-        attr: { type: 'button', 'aria-pressed': String(this.mode === mode) },
-      });
-      button.addEventListener('click', () => {
+      const active = this.mode === mode;
+      const button = this.button(toolbar, label, () => {
         if (this.mode === mode) return;
         this.mode = mode;
         this.completedKeys.clear();
-        this.renderLoading();
-        void this.refreshQueue();
+        this.reload();
       });
+      button.toggleClass('is-active', active);
+      button.setAttr('aria-pressed', String(active));
     });
   }
 
-  private renderFlashcard(container: HTMLElement, item: LearningArtifactItem): void {
-    if (!this.revealed) {
-      const reveal = container.createEl('button', {
-        text: tr('显示答案', 'Show answer'),
-        cls: 'mod-cta',
-        attr: { type: 'button' },
-      });
-      reveal.addEventListener('click', () => {
-        this.revealed = true;
-        this.render();
-      });
-      return;
-    }
-
-    container.createDiv({ text: item.answer, cls: 'vs-learning-review-answer' });
-    this.renderConfidence(container);
-    const actions = container.createDiv({ cls: 'vs-learning-review-actions' });
-    const wrong = actions.createEl('button', {
-      text: tr('记错了', 'Got it wrong'),
-      attr: { type: 'button' },
-    });
-    const correct = actions.createEl('button', {
-      text: tr('记对了', 'Got it right'),
-      cls: 'mod-cta',
-      attr: { type: 'button' },
-    });
-    wrong.addEventListener('click', () => void this.record(item, item.answer, false));
-    correct.addEventListener('click', () => void this.record(item, item.answer, true));
-  }
-
-  private renderQuestion(container: HTMLElement, item: LearningArtifactItem): void {
-    if (questionGrading(item) === 'self') {
-      this.renderShortAnswer(container, item);
-      return;
-    }
+  private renderChoices(container: HTMLElement, item: LearningArtifactItem): void {
     const choices = container.createDiv({ cls: 'vs-learning-review-choices' });
     (item.choices || []).forEach((choice) => {
       const label = choices.createEl('label', { cls: 'vs-learning-review-choice' });
@@ -275,65 +248,62 @@ export class LearningReviewModal extends Modal {
       label.createSpan({ text: choice });
     });
     this.renderConfidence(container);
-    const submit = container.createEl('button', {
-      text: tr('提交答案', 'Submit answer'),
-      cls: 'mod-cta',
-      attr: { type: 'button' },
-    });
-    submit.addEventListener('click', () => {
-      const answer = this.selectedAnswer.trim();
-      if (!answer) {
-        notify('请先选择或填写答案', 'Pick or write an answer first');
-        return;
-      }
-      void this.record(item, answer, answersMatch(answer, item.answer));
-    });
+    this.button(
+      container,
+      tr('提交答案', 'Submit answer'),
+      () => {
+        const answer = this.selectedAnswer.trim();
+        if (!answer) {
+          notify('请先选择或填写答案', 'Pick or write an answer first');
+          return;
+        }
+        void this.record(item, answer, answersMatch(answer, item.answer));
+      },
+      'mod-cta',
+    );
   }
 
   /**
-   * A short answer is not compared as text: the reader writes (or just thinks of) an answer,
-   * sees the model answer, and says whether they had it.
+   * A flashcard or a short answer, which is not compared as text: the reader writes (or just
+   * thinks of) an answer, sees the model answer, and says whether they had it.
    */
-  private renderShortAnswer(container: HTMLElement, item: LearningArtifactItem): void {
+  private renderSelfGraded(container: HTMLElement, item: LearningArtifactItem): void {
+    const isCard = item.item_kind === 'flashcard';
     if (!this.revealed) {
-      const input = container.createEl('textarea', {
-        cls: 'vs-learning-review-textarea',
-        attr: { placeholder: tr('写下你的答案…', 'Write your answer…'), rows: '4' },
-      });
-      input.value = this.selectedAnswer;
-      input.addEventListener('input', () => {
-        this.selectedAnswer = input.value;
-      });
-      const reveal = container.createEl('button', {
-        text: tr('显示答案', 'Show answer'),
-        cls: 'mod-cta',
-        attr: { type: 'button' },
-      });
-      reveal.addEventListener('click', () => {
+      if (!isCard) {
+        const input = container.createEl('textarea', {
+          cls: 'vs-learning-review-textarea',
+          attr: { placeholder: tr('写下你的答案…', 'Write your answer…'), rows: '4' },
+        });
+        input.value = this.selectedAnswer;
+        input.addEventListener('input', () => {
+          this.selectedAnswer = input.value;
+        });
+      }
+      const reveal = () => {
         this.revealed = true;
         this.render();
-      });
+      };
+      this.button(container, tr('显示答案', 'Show answer'), reveal, 'mod-cta');
       return;
     }
 
-    const written = this.selectedAnswer.trim();
-    if (written) {
-      container.createDiv({ text: written, cls: 'vs-learning-review-mine' });
-    }
+    const answer = isCard ? item.answer : this.selectedAnswer.trim();
+    if (!isCard && answer) container.createDiv({ text: answer, cls: 'vs-learning-review-mine' });
     container.createDiv({ text: item.answer, cls: 'vs-learning-review-answer' });
     this.renderConfidence(container);
     const actions = container.createDiv({ cls: 'vs-learning-review-actions' });
-    const missed = actions.createEl('button', {
-      text: tr('没答出来', 'I missed it'),
-      attr: { type: 'button' },
-    });
-    const got = actions.createEl('button', {
-      text: tr('答出来了', 'I got it'),
-      cls: 'mod-cta',
-      attr: { type: 'button' },
-    });
-    missed.addEventListener('click', () => void this.record(item, written, false));
-    got.addEventListener('click', () => void this.record(item, written, true));
+    this.button(
+      actions,
+      isCard ? tr('记错了', 'Got it wrong') : tr('没答出来', 'I missed it'),
+      () => void this.record(item, answer, false),
+    );
+    this.button(
+      actions,
+      isCard ? tr('记对了', 'Got it right') : tr('答出来了', 'I got it'),
+      () => void this.record(item, answer, true),
+      'mod-cta',
+    );
   }
 
   private renderConfidence(container: HTMLElement): void {
@@ -349,10 +319,7 @@ export class LearningReviewModal extends Modal {
     ];
     labels.forEach((label, index) => {
       const confidence = (index + 1) as LearningConfidence;
-      const option = select.createEl('option', {
-        text: label,
-        value: String(confidence),
-      });
+      const option = select.createEl('option', { text: label, value: String(confidence) });
       option.selected = confidence === this.confidence;
     });
     select.addEventListener('change', () => {
@@ -380,7 +347,7 @@ export class LearningReviewModal extends Modal {
       this.completedKeys.add(learningItemKey(item.item_kind, item.item_id));
       this.render();
     } catch (error) {
-      new Notice(error instanceof Error ? errorMessage(error) : String(error));
+      new Notice(errorMessage(error));
     }
   }
 
@@ -407,32 +374,17 @@ export class LearningReviewModal extends Modal {
     this.renderEvidence(container, result.item);
 
     const actions = container.createDiv({ cls: 'vs-learning-review-actions' });
-    const suspend = actions.createEl('button', {
-      text: tr('暂停这道题', 'Pause this question'),
-      attr: { type: 'button' },
-    });
-    suspend.addEventListener(
-      'click',
+    this.button(
+      actions,
+      tr('暂停这道题', 'Pause this question'),
       fire(async () => {
-        await this.options.store.setSuspended(
-          result.item.artifact_id,
-          result.item.item_kind,
-          result.item.item_id,
-          true,
-        );
+        const { artifact_id, item_kind, item_id } = result.item;
+        await this.options.store.setSuspended(artifact_id, item_kind, item_id, true);
         await this.syncNoteReviewDue();
         await this.refreshQueue();
       }),
     );
-    const next = actions.createEl('button', {
-      text: tr('下一题', 'Next question'),
-      cls: 'mod-cta',
-      attr: { type: 'button' },
-    });
-    next.addEventListener('click', () => {
-      this.renderLoading();
-      void this.refreshQueue();
-    });
+    this.button(actions, tr('下一题', 'Next question'), () => this.reload(), 'mod-cta');
   }
 
   private async syncNoteReviewDue(): Promise<void> {
@@ -441,23 +393,18 @@ export class LearningReviewModal extends Modal {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
     const sidecar = await this.options.store.getArtifactProgress(this.options.artifact.artifact_id);
-    const currentItems = learningItemsFromArtifact(this.options.artifact);
-    const progressByKey = sidecar?.items || {};
-    const hasUnreviewed = currentItems.some(
-      (item) => !progressByKey[learningItemKey(item.item_kind, item.item_id)],
+    const progress = learningItemsFromArtifact(this.options.artifact).map(
+      (item) => sidecar?.items[learningItemKey(item.item_kind, item.item_id)],
     );
-    const nextDue = hasUnreviewed
+    // An item nobody has reviewed yet is due now.
+    const nextDue = progress.some((item) => !item)
       ? this.now().toISOString()
-      : currentItems
-          .map((item) => progressByKey[learningItemKey(item.item_kind, item.item_id)])
-          .filter((item): item is LearningProgressItem => Boolean(item && !item.suspended))
-          .map((item) => item.due_at)
-          .filter(Boolean)
+      : progress
+          .flatMap((item) => (item && !item.suspended && item.due_at ? [item.due_at] : []))
           .sort()[0];
-    const learningItems = currentItems.length;
     await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
       frontmatter.video_review_due = nextDue || null;
-      frontmatter.video_learning_items = learningItems;
+      frontmatter.video_learning_items = progress.length;
     });
   }
 
@@ -482,11 +429,7 @@ export class LearningReviewModal extends Modal {
         cls: 'vs-learning-review-evidence-copy',
       });
       if (target.status === 'available') {
-        const open = row.createEl('button', {
-          text: tr('定位', 'Locate'),
-          attr: { type: 'button' },
-        });
-        open.addEventListener('click', () => void this.openEvidence(target));
+        this.button(row, tr('定位', 'Locate'), () => void this.openEvidence(target));
       } else {
         row.createDiv({ text: target.message, cls: 'vs-hint is-warning' });
       }
@@ -529,24 +472,19 @@ export function selectReviewItems(
       const progress = getProgress(item);
       if (progress?.suspended) return false;
       if (mode === 'all') return true;
-      if (mode === 'mistakes') {
-        const last = progress?.attempts[progress.attempts.length - 1];
-        return last?.correct === false;
-      }
+      if (mode === 'mistakes') return progress?.attempts.slice(-1)[0]?.correct === false;
       return !progress || learningReviewState(progress, at) === 'due';
     })
-    .sort((left, right) => {
-      const leftProgress = getProgress(left);
-      const rightProgress = getProgress(right);
-      const leftDue = leftProgress?.due_at || '';
-      const rightDue = rightProgress?.due_at || '';
-      return leftDue.localeCompare(rightDue) || left.item_id.localeCompare(right.item_id);
-    });
+    .sort(
+      (left, right) =>
+        (getProgress(left)?.due_at || '').localeCompare(getProgress(right)?.due_at || '') ||
+        left.item_id.localeCompare(right.item_id),
+    );
 }
 
 function progressMessage(progress: LearningProgressItem, state: LearningReviewState): string {
-  const due = new Date(progress.due_at).toLocaleString();
   if (state === 'suspended') return tr('这道题已暂停。', 'This question is paused.');
+  const due = new Date(progress.due_at).toLocaleString();
   const mastery =
     progress.mastery === 'mastered' ? tr('已掌握', 'Mastered') : tr('学习中', 'Learning');
   return tr(

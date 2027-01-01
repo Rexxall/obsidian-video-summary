@@ -1,7 +1,8 @@
 import { App, Modal, TFile, TFolder, normalizePath, setIcon } from 'obsidian';
 import type VideoSummaryPlugin from '../main';
 import type { VideoKnowledgeArtifact } from '../types';
-import { buildClaimLabReport, stableTextHash, upsertClaimLabMarkdown } from '../core/ClaimLab';
+import { buildClaimLabReport, upsertClaimLabMarkdown } from '../core/ClaimLab';
+import { formatTimestamp, stableHash } from '../core/KnowledgeModel';
 import {
   CrossModalMemoryIndex,
   applyReviewedRelationSuggestion,
@@ -29,15 +30,15 @@ export type KnowledgeLabMode = 'memory' | 'claim-lab';
  * underlying evidence set.
  */
 export class KnowledgeLabModal extends Modal {
-  private readonly plugin: VideoSummaryPlugin;
-  private readonly mode: KnowledgeLabMode;
   private artifacts: VideoKnowledgeArtifact[] = [];
   private disposed = false;
 
-  constructor(app: App, plugin: VideoSummaryPlugin, mode: KnowledgeLabMode) {
+  constructor(
+    app: App,
+    private readonly plugin: VideoSummaryPlugin,
+    private readonly mode: KnowledgeLabMode,
+  ) {
     super(app);
-    this.plugin = plugin;
-    this.mode = mode;
   }
 
   onOpen(): void {
@@ -59,8 +60,10 @@ export class KnowledgeLabModal extends Modal {
         ),
       });
     }
-    const loading = this.contentEl.createDiv({ cls: 'vs-knowledge-lab-loading' });
-    loading.setText(tr('正在读取本地知识工件…', 'Reading local knowledge artifacts…'));
+    const loading = this.contentEl.createDiv({
+      cls: 'vs-knowledge-lab-loading',
+      text: tr('正在读取本地知识工件…', 'Reading local knowledge artifacts…'),
+    });
     void this.loadAndRender(loading);
   }
 
@@ -75,23 +78,20 @@ export class KnowledgeLabModal extends Modal {
       if (this.disposed) return;
       loading.remove();
       if (this.artifacts.length === 0) {
-        this.contentEl.createEl('p', {
-          cls: 'vs-knowledge-lab-empty',
-          text: tr(
-            '还没有持久化的视频知识工件。请先处理至少一个视频。',
-            'No saved video knowledge artifacts yet. Process at least one video first.',
-          ),
-        });
+        emptyText(
+          this.contentEl,
+          '还没有持久化的视频知识工件。请先处理至少一个视频。',
+          'No saved video knowledge artifacts yet. Process at least one video first.',
+        );
         return;
       }
-      if (this.mode === 'memory') {
-        this.renderMemorySearch();
-      } else {
-        this.renderClaimLab();
-      }
+      if (this.mode === 'memory') this.renderMemorySearch();
+      else this.renderClaimLab();
     } catch (error) {
       if (this.disposed) return;
-      loading.setText(tr(`读取失败：${messageOf(error)}`, `Could not read: ${messageOf(error)}`));
+      loading.setText(
+        tr(`读取失败：${errorMessage(error)}`, `Could not read: ${errorMessage(error)}`),
+      );
     }
   }
 
@@ -118,9 +118,10 @@ export class KnowledgeLabModal extends Modal {
 
     const filtersEl = this.contentEl.createDiv({ cls: 'vs-memory-filters' });
     const author = labeledInput(filtersEl, tr('作者', 'Author'), tr('任意作者', 'Any author'));
+    const platforms = this.artifacts.flatMap((artifact) => artifact.platform?.trim() || []);
     const platform = labeledSelect(filtersEl, tr('平台', 'Platform'), [
       '',
-      ...uniqueStrings(this.artifacts.map((artifact) => artifact.platform)),
+      ...[...new Set(platforms)].sort((left, right) => left.localeCompare(right)),
     ]);
     const contentType = labeledSelect(
       filtersEl,
@@ -160,13 +161,13 @@ export class KnowledgeLabModal extends Modal {
       });
     });
 
-    const status = this.contentEl.createDiv({ cls: 'vs-memory-status' });
-    status.setText(
-      tr(
+    const status = this.contentEl.createDiv({
+      cls: 'vs-memory-status',
+      text: tr(
         `已索引 ${index.getRecordCount()} 条本地证据记录`,
         `Indexed ${index.getRecordCount()} local evidence records`,
       ),
-    );
+    });
     const resultsEl = this.contentEl.createDiv({ cls: 'vs-memory-results' });
 
     const execute = () => {
@@ -203,13 +204,11 @@ export class KnowledgeLabModal extends Modal {
   ): void {
     container.empty();
     if (results.length === 0) {
-      container.createEl('p', {
-        cls: 'vs-knowledge-lab-empty',
-        text: tr(
-          '没有匹配的持久化证据。可以减少过滤条件或换一个搜索词。',
-          'No saved evidence matches. Remove filters or try another term.',
-        ),
-      });
+      emptyText(
+        container,
+        '没有匹配的持久化证据。可以减少过滤条件或换一个搜索词。',
+        'No saved evidence matches. Remove filters or try another term.',
+      );
       return;
     }
 
@@ -220,22 +219,21 @@ export class KnowledgeLabModal extends Modal {
       const targetUrl =
         safeExternalHttpUrl(result.timestamp_url) || safeExternalHttpUrl(result.source_url);
       if (targetUrl) {
-        const link = heading.createEl('a', {
-          text: `${result.title}${result.timestamp !== null ? ` · ${formatTime(result.timestamp)}` : ''}`,
+        heading.createEl('a', {
+          text: `${result.title}${result.timestamp !== null ? ` · ${formatTimestamp(result.timestamp)}` : ''}`,
           href: targetUrl,
+          attr: { target: '_blank', rel: 'noopener' },
         });
-        link.setAttr('target', '_blank');
-        link.setAttr('rel', 'noopener');
       } else {
         heading.createEl('strong', { text: result.title });
       }
-      const evidence = evidenceTypeView(result.evidence_type);
+      const [icon, label] = evidenceTypeView(result.evidence_type);
       setIcon(
         heading.createSpan({
           cls: 'vs-memory-evidence-type',
-          attr: { 'aria-label': evidence.label, title: evidence.label },
+          attr: { 'aria-label': label, title: label },
         }),
-        evidence.icon,
+        icon,
       );
       heading.createSpan({
         cls: 'vs-memory-score',
@@ -244,27 +242,23 @@ export class KnowledgeLabModal extends Modal {
       });
       // The same video in several notes shows as one result; the count opens any of them.
       // It comes last so its list can open right-aligned under it.
-      if (result.notes.length > 1) void this.renderNotesChip(heading.createSpan(), result);
+      if (result.notes.length > 1) this.renderNotesChip(card, heading, result);
 
       const snippet = card.createEl('p', { cls: 'vs-memory-snippet' });
       renderHighlightedText(snippet, result.snippet, result.highlights);
-      const meta = card.createDiv({ cls: 'vs-memory-meta' });
-      meta.setText(
-        [
+      const claimState = result.evidence_type === 'claim' && result.claim_review_state;
+      card.createDiv({
+        cls: 'vs-memory-meta',
+        text: [
           result.author,
           result.platform,
-          result.content_type ? contentTypeLabel(result.content_type) : undefined,
-          result.evidence_type === 'claim' && result.claim_review_state
-            ? tr(
-                `主张状态 ${result.claim_review_state}`,
-                `Claim state ${result.claim_review_state}`,
-              )
-            : undefined,
+          result.content_type && contentTypeLabel(result.content_type),
+          claimState && tr(`主张状态 ${claimState}`, `Claim state ${claimState}`),
           ...result.course_ids,
         ]
           .filter(Boolean)
           .join(' · '),
-      );
+      });
       const details = card.createEl('details', { cls: 'vs-memory-score-details' });
       details.createEl('summary', { text: tr('为什么排在这里', 'Why it ranks here') });
       const list = details.createEl('ul');
@@ -291,38 +285,38 @@ export class KnowledgeLabModal extends Modal {
   }
 
   /** "N notes" for a result several notes hold: only notes that are really there are counted. */
-  private async renderNotesChip(slot: HTMLElement, result: MemorySearchResult): Promise<void> {
+  private renderNotesChip(
+    card: HTMLElement,
+    heading: HTMLElement,
+    result: MemorySearchResult,
+  ): void {
     // Each note that owns one of these records (NoteRecords); records without a note are left out.
     const recordOf = new Map<string, string>();
-    const isCopy = (id?: string) => !!id && isCopyArtifactId(id, id.replace(/-n[0-9a-f]{8}$/, ''));
-    const files = result.notes.map((note) => {
+    const files = result.notes.flatMap((note) => {
       const path = this.plugin.noteRecords.noteFor(note.artifact_id);
       const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
-      if (!(file instanceof TFile)) return null;
+      if (!(file instanceof TFile)) return [];
       recordOf.set(file.path, note.artifact_id);
-      return file;
+      return [file];
     });
+    const isCopy = (file: TFile) => {
+      const id = recordOf.get(file.path) || '';
+      return isCopyArtifactId(id, id.replace(/-n[0-9a-f]{8}$/, ''));
+    };
     // The list sits in the card, so it has room for longer names than a menu.
-    const notes = noteMenuEntries(
-      files.filter((file): file is TFile => file instanceof TFile),
-      64,
-    );
-    if (notes.length < 2) {
-      slot.remove();
-      return;
-    }
-    const chip = slot.createEl('button', {
+    const notes = noteMenuEntries(files, 64);
+    if (notes.length < 2) return;
+    const chip = heading.createEl('button', {
       cls: 'vs-memory-notes',
       attr: {
         type: 'button',
         title: notes.map((note) => note.file.path).join('\n'),
         'aria-haspopup': 'menu',
+        'aria-expanded': 'false',
       },
     });
     chip.createSpan({ text: tr(`${notes.length} 篇笔记`, `${notes.length} notes`) });
     setIcon(chip.createSpan({ cls: 'vs-memory-notes-caret' }), 'chevron-down');
-    slot.replaceWith(chip);
-    chip.setAttr('aria-expanded', 'false');
     // The list opens inside the card, right under the chip: it covers no result and stays in the dialog.
     let list: HTMLElement | null = null;
     const close = () => {
@@ -335,10 +329,7 @@ export class KnowledgeLabModal extends Modal {
         close();
         return;
       }
-      const card = chip.closest('.vs-memory-result');
-      const heading = chip.parentElement;
-      if (!card || !heading) return;
-      list = createDiv({ cls: 'vs-memory-notes-list', attr: { role: 'menu' } });
+      list = card.createDiv({ cls: 'vs-memory-notes-list', attr: { role: 'menu' } });
       heading.after(list);
       chip.setAttr('aria-expanded', 'true');
       for (const note of notes) {
@@ -347,7 +338,7 @@ export class KnowledgeLabModal extends Modal {
           attr: { type: 'button', role: 'menuitem', title: note.file.path },
         });
         // A re-run copy shows as a copy; the note it came from as a plain note.
-        setIcon(item.createSpan(), isCopy(recordOf.get(note.file.path)) ? 'copy' : 'file-text');
+        setIcon(item.createSpan(), isCopy(note.file) ? 'copy' : 'file-text');
         item.createSpan({ text: note.label });
         item.addEventListener('click', () => {
           this.close();
@@ -366,19 +357,15 @@ export class KnowledgeLabModal extends Modal {
   }
 
   private renderKeyframe(card: HTMLElement, result: MemorySearchResult): void {
-    const reference = result.keyframe;
-    if (!reference) return;
-    let source: string | undefined;
-    const localPath = safeManagedVaultImagePath(reference.path, result.media_asset_root);
-    if (localPath) {
-      const file = this.app.vault.getAbstractFileByPath(normalizePath(localPath));
-      if (file instanceof TFile) source = this.app.vault.getResourcePath(file);
-    }
-    if (!source) return;
+    const path = safeManagedVaultImagePath(result.keyframe?.path, result.media_asset_root);
+    const file = path && this.app.vault.getAbstractFileByPath(normalizePath(path));
+    if (!(file instanceof TFile)) return;
+    const src = this.app.vault.getResourcePath(file);
+    if (!src) return;
     card.createEl('img', {
       cls: 'vs-memory-keyframe',
       attr: {
-        src: source,
+        src,
         alt: tr(`关键帧：${result.title}`, `Key frame: ${result.title}`),
         loading: 'lazy',
       },
@@ -386,19 +373,17 @@ export class KnowledgeLabModal extends Modal {
   }
 
   private renderRelationReview(card: HTMLElement, suggestion: ArtifactRelationSuggestion): void {
+    const relation = RELATION_LABELS[suggestion.relation];
+    const confidence = Math.round(suggestion.confidence * 100);
     const review = card.createDiv({ cls: 'vs-relation-review' });
     review.createEl('strong', {
       text: tr(
-        `关系建议：${relationLabel(suggestion.relation)} · ${Math.round(
-          suggestion.confidence * 100,
-        )}%`,
-        `Relation suggestion: ${relationLabel(suggestion.relation)} · ${Math.round(
-          suggestion.confidence * 100,
-        )}%`,
+        `关系建议：${relation} · ${confidence}%`,
+        `Relation suggestion: ${relation} · ${confidence}%`,
       ),
     });
     review.createEl('p', { text: suggestion.reason });
-    review.createEl('p', {
+    const pending = review.createEl('p', {
       cls: 'vs-relation-pending',
       text: tr(
         '状态：仅建议，尚未写入工件',
@@ -413,12 +398,8 @@ export class KnowledgeLabModal extends Modal {
       const gate = review.createDiv({ cls: 'vs-relation-confirm-gate' });
       gate.createEl('p', {
         text: tr(
-          `确认后才会把“${relationLabel(
-            suggestion.relation,
-          )}”写入来源工件的 related_notes。是否确认？`,
-          `"${relationLabel(
-            suggestion.relation,
-          )}" will be written to the source artifact's related_notes only after you confirm. Confirm?`,
+          `确认后才会把“${relation}”写入来源工件的 related_notes。是否确认？`,
+          `"${relation}" will be written to the source artifact's related_notes only after you confirm. Confirm?`,
         ),
       });
       const confirm = gate.createEl('button', {
@@ -438,14 +419,11 @@ export class KnowledgeLabModal extends Modal {
           gate.setText(
             tr('已确认并原子写入 related_notes。', 'Confirmed and written to related_notes.'),
           );
-          const pending = review.querySelector('.vs-relation-pending');
-          if (pending)
-            pending.textContent = tr(
-              '状态：已由用户确认并写入',
-              'Status: confirmed by you and written',
-            );
+          pending.setText(tr('状态：已由用户确认并写入', 'Status: confirmed by you and written'));
         } catch (error) {
-          gate.setText(tr(`写入失败：${messageOf(error)}`, `Could not write: ${messageOf(error)}`));
+          gate.setText(
+            tr(`写入失败：${errorMessage(error)}`, `Could not write: ${errorMessage(error)}`),
+          );
           reviewButton.disabled = false;
         }
       };
@@ -454,13 +432,11 @@ export class KnowledgeLabModal extends Modal {
 
   private renderClaimLab(): void {
     if (this.artifacts.length < 2) {
-      this.contentEl.createEl('p', {
-        cls: 'vs-knowledge-lab-empty',
-        text: tr(
-          '至少需要两个持久化工件。请先处理更多视频。',
-          'At least two saved artifacts are needed. Process more videos first.',
-        ),
-      });
+      emptyText(
+        this.contentEl,
+        '至少需要两个持久化工件。请先处理更多视频。',
+        'At least two saved artifacts are needed. Process more videos first.',
+      );
       return;
     }
 
@@ -479,6 +455,8 @@ export class KnowledgeLabModal extends Modal {
     const list = this.contentEl.createDiv({ cls: 'vs-claim-lab-artifacts' });
     const selected = new Set<string>();
 
+    const showCount = () =>
+      count.setText(tr(`已选择 ${selected.size} 个工件`, `${selected.size} artifacts selected`));
     const renderList = () => {
       list.empty();
       const keyword = artifactSearch.value.trim().toLocaleLowerCase();
@@ -511,14 +489,12 @@ export class KnowledgeLabModal extends Modal {
           checkbox.onchange = () => {
             if (checkbox.checked) selected.add(artifact.artifact_id);
             else selected.delete(artifact.artifact_id);
-            count.setText(
-              tr(`已选择 ${selected.size} 个工件`, `${selected.size} artifacts selected`),
-            );
+            showCount();
           };
         });
     };
     renderList();
-    count.setText(tr('已选择 0 个工件', '0 artifacts selected'));
+    showCount();
     artifactSearch.addEventListener('input', renderList);
 
     const actions = this.contentEl.createDiv({ cls: 'vs-claim-lab-actions' });
@@ -539,48 +515,40 @@ export class KnowledgeLabModal extends Modal {
         const report = buildClaimLabReport(artifacts, {
           title: title.value.trim() || undefined,
         });
-        const file = await this.saveClaimLab(report.lab_id, report);
+        const file = await this.saveClaimLab(report);
         status.setText(tr(`已保存：${file.path}`, `Saved: ${file.path}`));
         await this.app.workspace.getLeaf('tab').openFile(file);
         this.close();
       } catch (error) {
         status.setText(
-          tr(`生成失败：${messageOf(error)}`, `Could not build it: ${messageOf(error)}`),
+          tr(`生成失败：${errorMessage(error)}`, `Could not build it: ${errorMessage(error)}`),
         );
         generate.disabled = false;
       }
     };
   }
 
-  private async saveClaimLab(
-    labId: string,
-    report: ReturnType<typeof buildClaimLabReport>,
-  ): Promise<TFile> {
+  private async saveClaimLab(report: ReturnType<typeof buildClaimLabReport>): Promise<TFile> {
     const baseFolder = normalizePath(
       `${this.plugin.settings.outputFolder || '视频总结'}/知识实验室`,
     );
     await ensureFolder(this.app, baseFolder);
-    const selectionHash = stableTextHash(report.artifact_ids.join('|'));
     const path = normalizePath(
-      `${baseFolder}/论点实验室-${selectionHash || labId.replace(/^claim-lab-/, '')}.md`,
+      `${baseFolder}/论点实验室-${stableHash(report.artifact_ids.join('|'))}.md`,
     );
     const existing = this.app.vault.getAbstractFileByPath(path);
-    if (existing && !(existing instanceof TFile)) {
-      throw new Error(`目标路径不是 Markdown 文件：${path}`);
-    }
-    const before = existing instanceof TFile ? await this.app.vault.read(existing) : '';
+    if (!existing) return this.app.vault.create(path, upsertClaimLabMarkdown('', report));
+    if (!(existing instanceof TFile)) throw new Error(`目标路径不是 Markdown 文件：${path}`);
+    const before = await this.app.vault.read(existing);
     const after = upsertClaimLabMarkdown(before, report);
-    if (existing instanceof TFile) {
-      if (after !== before) await this.app.vault.modify(existing, after);
-      return existing;
-    }
-    return this.app.vault.create(path, after);
+    if (after !== before) await this.app.vault.modify(existing, after);
+    return existing;
   }
 }
 
 async function ensureFolder(app: App, folderPath: string): Promise<void> {
   let current = '';
-  for (const part of normalizePath(folderPath).split('/').filter(Boolean)) {
+  for (const part of folderPath.split('/').filter(Boolean)) {
     current = current ? `${current}/${part}` : part;
     const existing = app.vault.getAbstractFileByPath(current);
     if (!existing) {
@@ -591,15 +559,23 @@ async function ensureFolder(app: App, folderPath: string): Promise<void> {
   }
 }
 
+function emptyText(container: HTMLElement, zh: string, en: string): void {
+  container.createEl('p', { cls: 'vs-knowledge-lab-empty', text: tr(zh, en) });
+}
+
+function labeledField(container: HTMLElement, label: string): HTMLElement {
+  const field = container.createEl('label', { cls: 'vs-knowledge-field' });
+  field.createSpan({ text: label });
+  return field;
+}
+
 function labeledInput(
   container: HTMLElement,
   label: string,
   placeholder: string,
   type = 'text',
 ): HTMLInputElement {
-  const wrapper = container.createEl('label', { cls: 'vs-knowledge-field' });
-  wrapper.createSpan({ text: label });
-  return wrapper.createEl('input', {
+  return labeledField(container, label).createEl('input', {
     attr: { type, placeholder, 'aria-label': label },
   });
 }
@@ -614,18 +590,17 @@ function dateFieldLabel(value: string): string {
   );
 }
 
-function evidenceTypeView(type: MemorySearchResult['evidence_type']): {
-  icon: string;
-  label: string;
-} {
-  return {
-    title: { icon: 'heading', label: tr('标题', 'Title') },
-    transcript: { icon: 'quote', label: tr('文稿', 'Transcript') },
-    'visual-text': { icon: 'type', label: tr('画面文字', 'On-screen text') },
-    'visual-evidence': { icon: 'image', label: tr('画面证据', 'Visual evidence') },
-    ocr: { icon: 'scan-text', label: tr('OCR 文字', 'OCR text') },
-    claim: { icon: 'flag', label: tr('主张', 'Claim') },
-  }[type];
+/** The icon and the name of a kind of evidence. */
+function evidenceTypeView(type: MemorySearchResult['evidence_type']): [string, string] {
+  const views: Record<typeof type, [string, string]> = {
+    title: ['heading', tr('标题', 'Title')],
+    transcript: ['quote', tr('文稿', 'Transcript')],
+    'visual-text': ['type', tr('画面文字', 'On-screen text')],
+    'visual-evidence': ['image', tr('画面证据', 'Visual evidence')],
+    ocr: ['scan-text', tr('OCR 文字', 'OCR text')],
+    claim: ['flag', tr('主张', 'Claim')],
+  };
+  return views[type];
 }
 
 function labeledSelect(
@@ -634,9 +609,9 @@ function labeledSelect(
   values: readonly string[],
   labelOf: (value: string) => string = (value) => value,
 ): HTMLSelectElement {
-  const wrapper = container.createEl('label', { cls: 'vs-knowledge-field' });
-  wrapper.createSpan({ text: label });
-  const select = wrapper.createEl('select', { attr: { 'aria-label': label } });
+  const select = labeledField(container, label).createEl('select', {
+    attr: { 'aria-label': label },
+  });
   values.forEach((value) => {
     select.createEl('option', {
       value,
@@ -651,50 +626,24 @@ function renderHighlightedText(
   text: string,
   rawRanges: readonly TextHighlightRange[],
 ): void {
+  const inText = (position: number) => Math.max(0, Math.min(text.length, position));
   const ranges = rawRanges
-    .map((range) => ({
-      start: Math.max(0, Math.min(text.length, range.start)),
-      end: Math.max(0, Math.min(text.length, range.end)),
-    }))
+    .map((range) => ({ start: inText(range.start), end: inText(range.end) }))
     .filter((range) => range.end > range.start)
     .sort((left, right) => left.start - right.start);
   let cursor = 0;
-  ranges.forEach((range) => {
-    if (range.start > cursor) element.appendText(text.slice(cursor, range.start));
-    const mark = element.createEl('mark');
-    mark.setText(text.slice(range.start, range.end));
-    cursor = Math.max(cursor, range.end);
+  ranges.forEach(({ start, end }) => {
+    if (start > cursor) element.appendText(text.slice(cursor, start));
+    element.createEl('mark', { text: text.slice(start, end) });
+    cursor = Math.max(cursor, end);
   });
   if (cursor < text.length) element.appendText(text.slice(cursor));
 }
 
-function relationLabel(relation: ArtifactRelationSuggestion['relation']): string {
-  const labels: Record<ArtifactRelationSuggestion['relation'], string> = {
-    supplement: '补充 supplement',
-    repeat: '重复 repeat',
-    conflict: '冲突 conflict',
-    update: '更新 update',
-    related: '相关 related',
-  };
-  return labels[relation];
-}
-
-function uniqueStrings(values: Array<string | undefined>): string[] {
-  return Array.from(new Set(values.map((value) => value?.trim()).filter(Boolean) as string[])).sort(
-    (left, right) => left.localeCompare(right),
-  );
-}
-
-function formatTime(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const remainder = total % 60;
-  return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
-    : `${minutes}:${String(remainder).padStart(2, '0')}`;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? errorMessage(error) : String(error);
-}
+const RELATION_LABELS: Record<ArtifactRelationSuggestion['relation'], string> = {
+  supplement: '补充 supplement',
+  repeat: '重复 repeat',
+  conflict: '冲突 conflict',
+  update: '更新 update',
+  related: '相关 related',
+};

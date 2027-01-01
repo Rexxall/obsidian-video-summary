@@ -48,11 +48,19 @@ const isShipped = (key: EditableKey, text: string): boolean => {
   return hash === promptHash(EDITABLE_DEFAULTS[key]) || SHIPPED_PROMPT_DEFAULTS[key].includes(hash);
 };
 
+function dropEmptyBases(settings: EditablePromptSettings): void {
+  if (settings.promptBases && Object.keys(settings.promptBases).length === 0)
+    delete settings.promptBases;
+}
+
 function dropEdit(settings: EditablePromptSettings, key: EditableKey): void {
   settings[key] = '';
-  if (!settings.promptBases) return;
-  delete settings.promptBases[key];
-  if (Object.keys(settings.promptBases).length === 0) delete settings.promptBases;
+  delete settings.promptBases?.[key];
+  dropEmptyBases(settings);
+}
+
+function recordBase(settings: EditablePromptSettings, key: EditableKey, current: string): void {
+  (settings.promptBases ||= {})[key] = baseOf(current, LANG);
 }
 
 /**
@@ -61,12 +69,14 @@ function dropEdit(settings: EditablePromptSettings, key: EditableKey): void {
  * Returns true when anything changed.
  */
 export function migrateEditablePrompts(settings: EditablePromptSettings): boolean {
-  const before = JSON.stringify([
-    settings.noteStyle,
-    settings.noteStylePreset,
-    settings.readerQuoteTemplate,
-    settings.promptBases,
-  ]);
+  const snapshot = () =>
+    JSON.stringify([
+      settings.noteStyle,
+      settings.noteStylePreset,
+      settings.readerQuoteTemplate,
+      settings.promptBases,
+    ]);
+  const before = snapshot();
   const style = settings.noteStyle?.trim() ? settings.noteStyle : '';
   if (settings.noteStylePreset !== 'ithaca') {
     delete settings.noteStylePreset;
@@ -74,17 +84,8 @@ export function migrateEditablePrompts(settings: EditablePromptSettings): boolea
       settings.noteStylePreset = 'ithaca';
   }
   for (const key of EDITABLE_KEYS) editableState(settings, key);
-  if (settings.promptBases && Object.keys(settings.promptBases).length === 0)
-    delete settings.promptBases;
-  return (
-    before !==
-    JSON.stringify([
-      settings.noteStyle,
-      settings.noteStylePreset,
-      settings.readerQuoteTemplate,
-      settings.promptBases,
-    ])
-  );
+  dropEmptyBases(settings);
+  return before !== snapshot();
 }
 
 /** Where a text stands. Drops a saved copy of a shipped default on the way, as it is not an edit. */
@@ -136,8 +137,7 @@ export function saveEditable(
     return;
   }
   settings[key] = text;
-  const bases = settings.promptBases || (settings.promptBases = {});
-  if (rebase || state.status === 'default') bases[key] = baseOf(state.current, LANG);
+  if (rebase || state.status === 'default') recordBase(settings, key, state.current);
 }
 
 /** Starts the style from the current Ithaca preset, replacing what was there. */
@@ -150,8 +150,7 @@ export function useIthacaPreset(settings: EditablePromptSettings): void {
 export function keepMine(settings: EditablePromptSettings, key: EditableKey): void {
   const state = editableState(settings, key);
   if (state.status === 'default' || state.status === 'own') return;
-  const bases = settings.promptBases || (settings.promptBases = {});
-  bases[key] = baseOf(state.current, LANG);
+  recordBase(settings, key, state.current);
 }
 
 /** Drops the reader's edit: the current default is used from now on. */

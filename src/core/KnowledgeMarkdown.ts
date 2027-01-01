@@ -1,6 +1,6 @@
 import { writeCleanVideoBody } from '../utils/NoteOutput';
 import { replaceManagedBlocks } from '../utils/managedBlock';
-import {
+import type {
   AttentionRange,
   EvidenceClaim,
   EvidenceSourceType,
@@ -19,10 +19,11 @@ import {
 
 import { scalarText } from '../utils/json';
 import { tr } from '../utils/i18n';
-export type ManagedBlockKind = 'generated' | 'evidence' | 'attention' | 'learning';
+
+type ManagedBlockKind = 'generated' | 'evidence' | 'attention' | 'learning';
 export type SafeFrontmatterScalar = string | number | boolean | null;
 
-export interface ManagedKnowledgeWriteOptions {
+interface ManagedKnowledgeWriteOptions {
   includeDiagnostics?: boolean;
   updateGenerated?: boolean;
   updateEvidence?: boolean;
@@ -39,7 +40,7 @@ const sourceLabel = (source: EvidenceSourceType): string =>
     'ai-inference': tr('AI 推断', 'AI inference'),
   })[source];
 
-export function upsertManagedBlock(body: string, kind: ManagedBlockKind, markdown: string): string {
+function upsertManagedBlock(body: string, kind: ManagedBlockKind, markdown: string): string {
   const start = `<!-- video-summary-${kind}:start -->`;
   const end = `<!-- video-summary-${kind}:end -->`;
   const cleanMarkdown = markdown.trim();
@@ -49,14 +50,13 @@ export function upsertManagedBlock(body: string, kind: ManagedBlockKind, markdow
   if (replaced !== null) return replaced;
   if (!replacement) return body;
 
-  const withoutPlaceholder = removeLegacyPlaceholder(body, kind);
-  if (!withoutPlaceholder) return `${replacement}\n`;
-  const separator = withoutPlaceholder.endsWith('\n\n')
-    ? ''
-    : withoutPlaceholder.endsWith('\n')
-      ? '\n'
-      : '\n\n';
-  return `${withoutPlaceholder}${separator}${replacement}\n`;
+  const kept =
+    kind === 'generated'
+      ? body.replace(/## 视频内容\s*\n<!-- 视频总结将在这里生成 -->\s*/g, '')
+      : body;
+  if (!kept) return `${replacement}\n`;
+  const newlines = kept.endsWith('\n\n') ? '' : kept.endsWith('\n') ? '\n' : '\n\n';
+  return `${kept}${newlines}${replacement}\n`;
 }
 
 /**
@@ -70,67 +70,50 @@ export function writeManagedKnowledgeMarkdown(
   sourceUrl = '',
   options: ManagedKnowledgeWriteOptions = {},
 ): string {
-  // Diagnostics (evidence, attention) are opt-in; default notes carry the summary and transcript only.
-  if (options.includeDiagnostics !== true) {
-    if (options.updateGenerated === false && options.updateEvidence === false) return body;
-    let next = writeCleanVideoBody(body, result, options.updateGenerated !== false, sourceUrl);
-    // Keep explicitly requested learning packages available; do not invent one by default.
-    if (options.updateLearning !== false && result.learning) {
-      next = upsertManagedBlock(next, 'learning', renderLearningMarkdown(result, sourceUrl));
-    }
-    return next;
-  }
   const {
+    includeDiagnostics = false,
     updateGenerated = true,
     updateEvidence = true,
     updateAttention = true,
     updateLearning = true,
   } = options;
+  // Diagnostics (evidence, attention) are opt-in; default notes carry the summary and transcript only.
+  if (!includeDiagnostics) {
+    if (!updateGenerated && !updateEvidence) return body;
+    const next = writeCleanVideoBody(body, result, updateGenerated, sourceUrl);
+    // Keep explicitly requested learning packages available; do not invent one by default.
+    return updateLearning && result.learning
+      ? upsertManagedBlock(next, 'learning', renderLearningMarkdown(result, sourceUrl))
+      : next;
+  }
   let next = body;
   if (updateGenerated) {
-    next = upsertManagedBlock(next, 'generated', renderGeneratedMarkdown(result));
+    const generated = sanitizeGeneratedMarkdownActiveResources(result.note || result.summary || '');
+    next = upsertManagedBlock(next, 'generated', generated);
   }
   if (updateEvidence) {
-    const hasEvidence =
-      !!result.video_segments?.length ||
-      !!result.evidence_claims?.length ||
-      !!result.visual_evidence?.length;
-    next = upsertManagedBlock(
-      next,
-      'evidence',
-      hasEvidence ? renderEvidenceMarkdown(result, sourceUrl) : '',
-    );
+    const hasEvidence = [
+      result.video_segments,
+      result.evidence_claims,
+      result.visual_evidence,
+    ].some((items) => items?.length);
+    const evidence = hasEvidence ? renderEvidenceMarkdown(result, sourceUrl) : '';
+    next = upsertManagedBlock(next, 'evidence', evidence);
   }
   if (updateAttention) {
-    next = upsertManagedBlock(
-      next,
-      'attention',
-      result.attention ? renderAttentionMarkdown(result, sourceUrl) : '',
-    );
+    next = upsertManagedBlock(next, 'attention', renderAttentionMarkdown(result, sourceUrl));
   }
   if (updateLearning) {
-    next = upsertManagedBlock(
-      next,
-      'learning',
-      result.learning ? renderLearningMarkdown(result, sourceUrl) : '',
-    );
+    next = upsertManagedBlock(next, 'learning', renderLearningMarkdown(result, sourceUrl));
   }
   return next;
 }
 
 export function managedWriteOptionsForMode(mode: ProcessingMode): ManagedKnowledgeWriteOptions {
   if (mode === 'summary') return {};
-  if (mode === 'transcript-only') {
-    return {
-      updateGenerated: false,
-      updateEvidence: true,
-      updateAttention: false,
-      updateLearning: false,
-    };
-  }
   return {
     updateGenerated: false,
-    updateEvidence: false,
+    updateEvidence: mode === 'transcript-only',
     updateAttention: false,
     updateLearning: false,
   };
@@ -154,18 +137,20 @@ export function videoInfoOf(result: ProcessingResult): ProcessingResult {
 export function buildRichFrontmatterFields(
   result: ProcessingResult,
 ): Record<string, SafeFrontmatterScalar> {
+  const texts: Record<string, unknown> = {
+    video_title: result.video_title,
+    video_author: result.video_author,
+    video_duration: result.video_duration,
+    video_cover:
+      safeRemoteImageUrl(result.video_cover) || safeInlineRasterDataUrl(result.video_cover),
+    summary: result.summary,
+    // The question the person brought: a property so notes can be found by what was asked.
+    video_question: result.question,
+  };
   const fields: Record<string, SafeFrontmatterScalar> = {};
-  assignNonEmptyString(fields, 'video_title', result.video_title);
-  assignNonEmptyString(fields, 'video_author', result.video_author);
-  assignNonEmptyString(fields, 'video_duration', result.video_duration);
-  assignNonEmptyString(
-    fields,
-    'video_cover',
-    safeRemoteImageUrl(result.video_cover) || safeInlineRasterDataUrl(result.video_cover),
-  );
-  assignNonEmptyString(fields, 'summary', result.summary);
-  // The question the person brought: a property so notes can be found by what was asked.
-  assignNonEmptyString(fields, 'video_question', result.question);
+  for (const [key, value] of Object.entries(texts)) {
+    if (typeof value === 'string' && value.trim()) fields[key] = value;
+  }
   // The transcript goes in a folded callout at the end of the note, and the artifact id,
   // content type, attention and depth stay in the plugin's own records (NoteArtifactLinks):
   // properties hold only what a person reads or filters by.
@@ -176,13 +161,14 @@ export function buildRichFrontmatterFields(
 }
 
 export function serializeScalarFrontmatter(fields: Record<string, SafeFrontmatterScalar>): string {
-  for (const [key, value] of Object.entries(fields)) {
-    if (!isSafeFrontmatterScalar(value)) {
-      throw new TypeError(`Frontmatter field "${key}" must be a scalar value.`);
-    }
-  }
   return Object.entries(fields)
-    .map(([key, value]) => `${yamlKey(key)}: ${yamlScalar(value)}`)
+    .map(([key, value]) => {
+      if (value !== null && !['string', 'number', 'boolean'].includes(typeof value)) {
+        throw new TypeError(`Frontmatter field "${key}" must be a scalar value.`);
+      }
+      const name = /^[A-Za-z_][\w-]*$/.test(key) ? key : JSON.stringify(key);
+      return `${name}: ${yamlScalar(value)}`;
+    })
     .join('\n');
 }
 
@@ -190,13 +176,8 @@ export function serializeScalarFrontmatter(fields: Record<string, SafeFrontmatte
 const YAML_AMBIGUOUS =
   /^(?:true|false|yes|no|on|off|null|~|[-+]?(?:\.?\d|\.(?:inf|nan))[\d.eE_:+-]*|\d{4}-\d\d-\d\d.*)$/i;
 
-function yamlKey(key: string): string {
-  return /^[A-Za-z_][\w-]*$/.test(key) ? key : JSON.stringify(key);
-}
-
 /** One flow scalar: plain when that reads back as the same value, otherwise double-quoted (JSON escapes are valid YAML). */
 function yamlScalar(value: SafeFrontmatterScalar): string {
-  if (value === null) return 'null';
   if (typeof value !== 'string') return String(value);
   const plain =
     value.length > 0 &&
@@ -205,10 +186,6 @@ function yamlScalar(value: SafeFrontmatterScalar): string {
     !/^[-?:,[\]{}#&*!|>'"%@`]/.test(value) &&
     !/[\n\r\t]|: | #|:$/.test(value);
   return plain ? value : JSON.stringify(value);
-}
-
-export function renderGeneratedMarkdown(result: ProcessingResult): string {
-  return sanitizeGeneratedMarkdownActiveResources(result.note || result.summary || '').trim();
 }
 
 /**
@@ -229,17 +206,12 @@ export function escapeUntrustedMarkdownInline(value: unknown): string {
   return sanitizeGeneratedMarkdownActiveResources(escaped).trim();
 }
 
-export function renderEvidenceMarkdown(
-  result: ProcessingResult,
-  sourceUrl = '',
-  limits: { claims?: number; segments?: number; visual?: number } = {},
-): string {
-  const claims = (result.evidence_claims || []).slice(0, limits.claims ?? 20);
+export function renderEvidenceMarkdown(result: ProcessingResult, sourceUrl = ''): string {
+  const claims = (result.evidence_claims || []).slice(0, 20);
   const segments = result.video_segments || [];
-  const segmentById = new Map(segments.map((segment) => [segment.id, segment]));
-  const visual = (result.visual_evidence || []).slice(0, limits.visual ?? 12);
+  const visual = (result.visual_evidence || []).slice(0, 12);
+  const times = timeWriter(result, sourceUrl);
   const lines: string[] = [tr('## 证据地图', '## Evidence map')];
-  const allowTimestamps = result.timing_quality !== 'none';
 
   if (result.timing_quality === 'none') {
     lines.push(
@@ -269,14 +241,15 @@ export function renderEvidenceMarkdown(
 
   if (claims.length > 0) {
     lines.push('', tr('### 关键主张', '### Key claims'));
-    claims.forEach((claim) => renderClaim(lines, claim, segmentById, sourceUrl, allowTimestamps));
+    const segmentById = new Map(segments.map((segment) => [segment.id, segment]));
+    claims.forEach((claim) => lines.push(...renderClaim(claim, segmentById, times)));
   } else if (segments.length > 0) {
     lines.push('', tr('### 可核对片段', '### Checkable passages'));
-    segments.slice(0, limits.segments ?? 40).forEach((segment) => {
-      const prefix = segmentLink(segment, sourceUrl, allowTimestamps);
-      lines.push(`- ${prefix} ${escapeInline(segment.text)} ^${segment.id}`);
-      const meta = segmentMeta(segment);
-      if (meta) lines.push(`  - ${meta}`);
+    segments.slice(0, 40).forEach((segment) => {
+      lines.push(
+        `- ${times.ofSegment(segment)} ${escapeInline(segment.text)} ^${segment.id}`,
+        `  - ${segmentMeta(segment)}`,
+      );
     });
   } else {
     lines.push(
@@ -291,7 +264,7 @@ export function renderEvidenceMarkdown(
   if (visual.length > 0) {
     lines.push('', tr('### 画面证据', '### On screen'));
     visual.forEach((item) =>
-      renderVisual(lines, item, sourceUrl, allowTimestamps, result.artifact?.media_asset_root),
+      lines.push(...renderVisual(item, times, result.artifact?.media_asset_root)),
     );
   }
 
@@ -326,17 +299,14 @@ export function renderAttentionMarkdown(result: ProcessingResult, sourceUrl = ''
     metrics.forEach(([label, value]) => lines.push(`| ${label} | ${Math.round(value * 100)}% |`));
   }
   if (assessment.estimated_useful_seconds !== undefined) {
-    lines.push(
-      '',
-      tr(
-        `预计高价值内容：约 ${formatDuration(assessment.estimated_useful_seconds)}`,
-        `Useful content: about ${formatDuration(assessment.estimated_useful_seconds)}`,
-      ),
-    );
+    const duration = formatDuration(assessment.estimated_useful_seconds);
+    lines.push('', tr(`预计高价值内容：约 ${duration}`, `Useful content: about ${duration}`));
   }
-  const allowTimestamps = result.timing_quality !== 'none';
-  appendRanges(lines, tr('建议观看', 'Watch'), assessment.must_watch, sourceUrl, allowTimestamps);
-  appendRanges(lines, tr('可以略过', 'Skip'), assessment.skippable, sourceUrl, allowTimestamps);
+  const times = timeWriter(result, sourceUrl);
+  lines.push(
+    ...renderRanges(tr('建议观看', 'Watch'), assessment.must_watch, times),
+    ...renderRanges(tr('可以略过', 'Skip'), assessment.skippable, times),
+  );
   if (assessment.limitations?.length) {
     lines.push('', tr('### 判断限制', '### Limits of this judgement'));
     assessment.limitations.forEach((item) => lines.push(`- ${escapeInline(item)}`));
@@ -349,7 +319,7 @@ export function renderLearningMarkdown(result: ProcessingResult, sourceUrl = '')
   if (!learning) return '';
   const lines: string[] = [tr('## 学习练习', '## Practice')];
   const segments = new Map((result.video_segments || []).map((segment) => [segment.id, segment]));
-  const allowTimestamps = result.timing_quality !== 'none';
+  const times = timeWriter(result, sourceUrl);
   // Obsidian has no spoiler mark, so the answer goes in a callout that starts folded. The callout
   // stands on its own: inside a list the editor shows its text.
   const foldedAnswer = (answer: string, reason?: string, evidenceIds?: string[]) => {
@@ -357,8 +327,8 @@ export function renderLearningMarkdown(result: ProcessingResult, sourceUrl = '')
     if (reason) lines.push('>', `> ${tr('解释：', 'Why: ', '理由：')}${escapeInline(reason)}`);
     const evidence = (evidenceIds || [])
       .map((id) => segments.get(id))
-      .filter((segment): segment is VideoSegment => Boolean(segment))
-      .map((segment) => learningEvidence(segment, sourceUrl, allowTimestamps));
+      .filter((segment) => segment !== undefined)
+      .map((segment) => learningEvidence(segment, times));
     if (evidence.length) {
       const list = evidence.join(tr('、', ', ', '、'));
       lines.push('>', `> ${tr('证据：', 'Evidence: ', '根拠：')}${list}`);
@@ -394,118 +364,96 @@ export function renderLearningMarkdown(result: ProcessingResult, sourceUrl = '')
   return lines.join('\n');
 }
 
+type TimeWriter = ReturnType<typeof timeWriter>;
+
+/** Times as links to the moment. A result without reliable timing gets none. */
+function timeWriter(result: ProcessingResult, sourceUrl: string) {
+  const allowed = result.timing_quality !== 'none';
+  const isTimed = (segment: VideoSegment) =>
+    allowed && segment.start !== null && segment.timing_quality !== 'none';
+  return {
+    allowed,
+    isTimed,
+    at(start: number, label = formatTimestamp(start)): string {
+      const url = buildTimestampUrl(sourceUrl, start);
+      return url ? `[${label}](${url})` : label;
+    },
+    ofSegment(segment: VideoSegment): string {
+      if (!isTimed(segment)) return tr('文本证据', 'Text evidence');
+      const url =
+        safeExternalHttpUrl(segment.timestamp_url) || buildTimestampUrl(sourceUrl, segment.start);
+      const label = formatTimestamp(segment.start);
+      return url ? `[${label}](<${escapeMarkdownDestination(url)}>)` : label;
+    },
+  };
+}
+
 /** A link to the moment; the words themselves when there is no moment to open. */
-function learningEvidence(
-  segment: VideoSegment,
-  sourceUrl: string,
-  allowTimestamps: boolean,
-): string {
-  const moment = segmentLink(segment, sourceUrl, allowTimestamps);
+function learningEvidence(segment: VideoSegment, times: TimeWriter): string {
+  const moment = times.ofSegment(segment);
   if (moment.startsWith('[')) return moment;
   const words = [...String(segment.text || '')];
   const quote = escapeInline(words.slice(0, 160).join('') + (words.length > 160 ? '…' : ''));
   if (!quote) return moment;
-  const timed = allowTimestamps && segment.start !== null && segment.timing_quality !== 'none';
-  return timed ? `${moment} ${quote}` : quote;
+  return times.isTimed(segment) ? `${moment} ${quote}` : quote;
 }
 
 function renderClaim(
-  lines: string[],
   claim: EvidenceClaim,
   segments: Map<string, VideoSegment>,
-  sourceUrl: string,
-  allowTimestamps: boolean,
-) {
+  times: TimeWriter,
+): string[] {
   const firstSegment = claim.evidence
     .map((reference) => segments.get(reference.segment_id))
     .find(Boolean);
-  const start = allowTimestamps ? (claim.start ?? firstSegment?.start ?? null) : null;
-  const timestampUrl = buildTimestampUrl(sourceUrl, start);
-  const timestamp =
-    start === null
-      ? tr('文本证据', 'Text evidence')
-      : timestampUrl
-        ? `[${formatTimestamp(start)}](${timestampUrl})`
-        : formatTimestamp(start);
+  const start = times.allowed ? (claim.start ?? firstSegment?.start ?? null) : null;
+  const time = start === null ? tr('文本证据', 'Text evidence') : times.at(start);
   const review =
     claim.review_state === 'needs-review'
       ? tr(' · **需复核**', ' · **check this**')
       : claim.review_state === 'inference'
         ? tr(' · AI 推断', ' · AI inference')
         : '';
-  lines.push(`- ${timestamp} ${escapeInline(claim.claim)}${review} ^${sanitizeBlockId(claim.id)}`);
-  if (claim.evidence.length === 0) {
-    lines.push(tr('  - 没有可验证的来源引用', '  - No source that can be checked'));
-    return;
-  }
-  claim.evidence.forEach((reference) => {
+  const evidence = claim.evidence.map((reference) => {
     const segment = segments.get(reference.segment_id);
-    const label = sourceLabel(reference.source);
     const quote = reference.quote || segment?.text;
-    const segmentTimestamp = segment
-      ? segmentLink(segment, sourceUrl, allowTimestamps)
-      : tr('来源缺失', 'Source missing');
-    lines.push(
-      `  - ${label} · ${segmentTimestamp}${quote ? `${tr('：', ': ')}${escapeInline(quote)}` : ''}`,
-    );
+    const moment = segment ? times.ofSegment(segment) : tr('来源缺失', 'Source missing');
+    return `  - ${sourceLabel(reference.source)} · ${moment}${quote ? `${tr('：', ': ')}${escapeInline(quote)}` : ''}`;
   });
+  return [
+    `- ${time} ${escapeInline(claim.claim)}${review} ^${sanitizeBlockId(claim.id)}`,
+    ...(evidence.length
+      ? evidence
+      : [tr('  - 没有可验证的来源引用', '  - No source that can be checked')]),
+  ];
 }
 
 function renderVisual(
-  lines: string[],
   item: VisualEvidence,
-  sourceUrl: string,
-  allowTimestamps: boolean,
+  times: TimeWriter,
   managedMediaRoot: string | undefined,
-) {
-  if (!allowTimestamps) {
-    lines.push(
-      `- ${tr('画面证据（时间未对齐）', 'On screen (time not aligned)')} ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`,
-    );
-    if (item.ocr_text)
-      lines.push(`  - ${tr('屏幕文字：', 'Text on screen: ')}${escapeInline(item.ocr_text)}`);
-    appendKeyframe(lines, item, managedMediaRoot);
-    return;
-  }
-  const timestampUrl = buildTimestampUrl(sourceUrl, item.start);
-  const timestamp = timestampUrl
-    ? `[${formatTimestamp(item.start)}](${timestampUrl})`
-    : formatTimestamp(item.start);
-  lines.push(`- ${timestamp} ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`);
-  if (item.ocr_text)
+): string[] {
+  const time = times.allowed
+    ? times.at(item.start)
+    : tr('画面证据（时间未对齐）', 'On screen (time not aligned)');
+  const lines = [`- ${time} ${escapeInline(item.description)} ^${sanitizeBlockId(item.id)}`];
+  if (item.ocr_text) {
     lines.push(`  - ${tr('屏幕文字：', 'Text on screen: ')}${escapeInline(item.ocr_text)}`);
-  appendKeyframe(lines, item, managedMediaRoot);
-}
-
-function appendKeyframe(
-  lines: string[],
-  item: VisualEvidence,
-  managedMediaRoot: string | undefined,
-): void {
-  const path = safeManagedVaultImagePath(item.keyframe?.path, managedMediaRoot);
-  if (path) {
-    lines.push(`  - ![[${path.replace(/\|/g, '\\|')}]]`);
-    return;
   }
+  const path = safeManagedVaultImagePath(item.keyframe?.path, managedMediaRoot);
   const url = safeRemoteImageUrl(item.keyframe?.url);
-  if (url)
+  if (path) {
+    lines.push(`  - ![[${path}]]`);
+  } else if (url) {
     lines.push(
       `  - [${tr('远程关键帧（点击打开）', 'Remote keyframe (click to open)')}](<${escapeMarkdownDestination(url)}>)`,
     );
+  }
+  return lines;
 }
 
 function escapeMarkdownDestination(value: string): string {
   return value.replace(/</g, '%3C').replace(/>/g, '%3E').replace(/\r?\n/g, '');
-}
-
-function segmentLink(segment: VideoSegment, sourceUrl: string, allowTimestamps: boolean): string {
-  if (!allowTimestamps || segment.start === null || segment.timing_quality === 'none') {
-    return tr('文本证据', 'Text evidence');
-  }
-  const url =
-    safeExternalHttpUrl(segment.timestamp_url) || buildTimestampUrl(sourceUrl, segment.start);
-  const label = formatTimestamp(segment.start);
-  return url ? `[${label}](<${escapeMarkdownDestination(url)}>)` : label;
 }
 
 function segmentMeta(segment: VideoSegment): string {
@@ -517,29 +465,22 @@ function segmentMeta(segment: VideoSegment): string {
   return parts.join(' · ');
 }
 
-function appendRanges(
-  lines: string[],
+function renderRanges(
   title: string,
   ranges: AttentionRange[] | undefined,
-  sourceUrl: string,
-  allowTimestamps: boolean,
-) {
-  if (!Array.isArray(ranges) || ranges.length === 0) return;
-  lines.push('', `### ${title}`);
-  ranges.forEach((range) => {
-    if (!allowTimestamps) {
-      lines.push(`- ${tr('时间未对齐', 'Time not aligned')} · ${escapeInline(range.reason)}`);
-      return;
-    }
-    const url = buildTimestampUrl(sourceUrl, range.start);
-    const time = `${formatTimestamp(range.start)}–${formatTimestamp(range.end)}`;
-    lines.push(`- ${url ? `[${time}](${url})` : time} ${escapeInline(range.reason)}`);
-  });
-}
-
-function removeLegacyPlaceholder(body: string, kind: ManagedBlockKind): string {
-  if (kind !== 'generated') return body;
-  return body.replace(/## 视频内容\s*\n<!-- 视频总结将在这里生成 -->\s*/g, '');
+  times: TimeWriter,
+): string[] {
+  if (!Array.isArray(ranges) || !ranges.length) return [];
+  return [
+    '',
+    `### ${title}`,
+    ...ranges.map(({ start, end, reason }) => {
+      const time = times.allowed
+        ? times.at(start, `${formatTimestamp(start)}–${formatTimestamp(end)}`)
+        : `${tr('时间未对齐', 'Time not aligned')} ·`;
+      return `- ${time} ${escapeInline(reason)}`;
+    }),
+  ];
 }
 
 function formatDuration(seconds: number): string {
@@ -562,21 +503,4 @@ function sanitizeBlockId(value: string): string {
   const normalized = raw.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   if (!normalized) return `video-evidence-${stableHash(raw || 'missing')}`;
   return normalized === raw ? normalized : `${normalized}-${stableHash(raw)}`;
-}
-
-function assignNonEmptyString(
-  fields: Record<string, SafeFrontmatterScalar>,
-  key: string,
-  value: unknown,
-): void {
-  if (typeof value === 'string' && value.trim()) fields[key] = value;
-}
-
-function isSafeFrontmatterScalar(value: unknown): value is SafeFrontmatterScalar {
-  return (
-    value === null ||
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
-  );
 }
