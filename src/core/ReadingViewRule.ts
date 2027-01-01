@@ -10,12 +10,9 @@ export function wantsReadingView(
   frontmatter: unknown,
   alreadyOpenedHere: boolean,
 ): boolean {
-  return (
-    enabled &&
-    !alreadyOpenedHere &&
-    VideoUtils.isVideoNoteFromFrontmatter(frontmatter) &&
-    VideoUtils.getProcessingStatusFromFrontmatter(frontmatter) === 'success'
-  );
+  if (!enabled || alreadyOpenedHere) return false;
+  if (!VideoUtils.isVideoNoteFromFrontmatter(frontmatter)) return false;
+  return VideoUtils.getProcessingStatusFromFrontmatter(frontmatter) === 'success';
 }
 
 /**
@@ -23,9 +20,10 @@ export function wantsReadingView(
  * finished note so a vault whose view plugin forces every other note back to editing still opens
  * it in reading view. A value the person chose is kept.
  */
-const VIEW_MODE_KEY = 'obsidianUIMode';
+export const VIEW_MODE_KEY = 'obsidianUIMode';
 
 export function markReadingView(frontmatter: Record<string, unknown>): void {
-  const chosen = frontmatter[VIEW_MODE_KEY];
-  if (chosen === undefined || chosen === '') frontmatter[VIEW_MODE_KEY] = 'preview';
+  if (frontmatter[VIEW_MODE_KEY] === undefined || frontmatter[VIEW_MODE_KEY] === '') {
+    frontmatter[VIEW_MODE_KEY] = 'preview';
+  }
 }

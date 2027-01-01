@@ -1,7 +1,7 @@
 /** Where a feedback link goes: the repository's issue form, with the versions filled in. */
 export type FeedbackKind = 'bug' | 'feature';
 
-export interface FeedbackEnvironment {
+interface FeedbackEnvironment {
   pluginVersion: string;
   obsidianVersion: string;
   os: string;

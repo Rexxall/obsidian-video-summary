@@ -7,7 +7,7 @@ export function unlinkMissingNotes(
   markdown: string,
   exists: (linkpath: string) => boolean,
 ): string {
-  if (!markdown || !markdown.includes('[[')) return markdown;
+  if (!markdown.includes('[[')) return markdown;
   return markdown
     .split(/(```[\s\S]*?```|`[^`\n]*`)/)
     .map((part, index) => (index % 2 === 1 ? part : unlinkPart(part, exists)))
@@ -18,11 +18,9 @@ function unlinkPart(text: string, exists: (linkpath: string) => boolean): string
   return text.replace(
     /(!?)\[\[([^\]|\n]+?)(?:\|([^\]\n]*))?\]\]/g,
     (match: string, bang: string, target: string, shown: string | undefined) => {
-      if (bang) return match;
       const linkpath = target.split('#')[0].trim();
-      if (!linkpath || exists(linkpath)) return match;
-      const label = shown !== undefined && shown.trim() ? shown.trim() : target.trim();
-      return label.replace(/#/g, ' › ');
+      if (bang || !linkpath || exists(linkpath)) return match;
+      return (shown?.trim() || target.trim()).replace(/#/g, ' › ');
     },
   );
 }

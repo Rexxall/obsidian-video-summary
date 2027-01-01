@@ -22,8 +22,7 @@ function wrapWrittenFrames(el: HTMLElement): void {
     const plain = rest.every(
       (node) =>
         (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) ||
-        (node instanceof HTMLElement && node.tagName === 'A') ||
-        (node instanceof HTMLElement && node.tagName === 'BR'),
+        (node instanceof HTMLElement && ['A', 'BR'].includes(node.tagName)),
     );
     if (!plain) continue;
     const callout = createDiv({ cls: ['callout', 'is-bare'], attr: { 'data-callout': 'screen' } });
@@ -31,10 +30,8 @@ function wrapWrittenFrames(el: HTMLElement): void {
       .createDiv({ cls: 'callout-title' })
       .createDiv({ cls: 'callout-title-inner' });
     inner.appendText(tr('屏幕', 'Screen'));
-    for (const link of rest.filter((node): node is HTMLElement => node instanceof HTMLElement)) {
-      if (link.tagName !== 'A') continue;
-      inner.appendText(' ');
-      inner.append(link);
+    for (const node of rest) {
+      if (node instanceof HTMLElement && node.tagName === 'A') inner.append(' ', node);
     }
     const caption = embed.getAttribute('alt')?.trim();
     // Some notes caption a frame with nothing but its time, which the link already shows.
@@ -73,8 +70,7 @@ export function decorateScreenBlocks(
       title.prepend(thumb);
       callout.addClass('has-thumb');
     }
-    const chevron = title.createSpan({ cls: 'vs-screen-chevron' });
-    setIcon(chevron, 'chevron-right');
+    setIcon(title.createSpan({ cls: 'vs-screen-chevron' }), 'chevron-right');
 
     for (const pre of Array.from(content.querySelectorAll<HTMLElement>(':scope > pre'))) {
       const lines = screenTextLines(pre.querySelector('code')?.textContent ?? '');

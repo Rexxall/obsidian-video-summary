@@ -1,5 +1,5 @@
 /** One complete block in a note: `from` is where its start marker begins, `to` is after its end. */
-export interface BlockRange {
+interface BlockRange {
   from: number;
   to: number;
 }
@@ -31,11 +31,9 @@ export function replaceManagedBlocks(
 ): string | null {
   const blocks = findManagedBlocks(text, start, end);
   if (!blocks.length) return null;
-  let next = '';
-  let copied = 0;
-  for (const { from, to } of blocks) {
-    next += text.slice(copied, from) + replacement;
-    copied = to;
-  }
-  return next + text.slice(copied);
+  // From the last one back, so the places of the earlier blocks stay right.
+  return blocks.reduceRight(
+    (next, { from, to }) => next.slice(0, from) + replacement + next.slice(to),
+    text,
+  );
 }
