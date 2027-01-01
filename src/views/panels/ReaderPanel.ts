@@ -682,10 +682,15 @@ interface WebPage extends HTMLElement {
   insertCSS(css: string): Promise<string>;
 }
 
-/** YouTube's own page, showing only its player. */
+/**
+ * YouTube's own page, showing only its player. The rest is hidden, not covered: in a wide panel the
+ * page puts its bar and lists above the player. Its dialogs ("Continue watching?") still show.
+ */
 const ONLY_THE_PLAYER = `
   html, body { overflow: hidden !important; background: #000 !important; }
-  #movie_player { position: fixed !important; inset: 0 !important; z-index: 2147483647 !important;
+  body { visibility: hidden !important; }
+  #movie_player, ytd-popup-container { visibility: visible !important; }
+  #movie_player { position: fixed !important; inset: 0 !important;
     width: 100vw !important; height: 100vh !important; }
   #movie_player video { inset: 0 !important; width: 100vw !important; height: 100vh !important;
     object-fit: contain !important; }
