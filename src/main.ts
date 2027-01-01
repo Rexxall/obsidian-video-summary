@@ -2852,7 +2852,7 @@ export default class VideoSummaryPlugin extends Plugin {
           }
           const view = await this.activateView();
           const notePath = this.noteRecords.noteFor(artifact.artifact_id) ?? file.path;
-          view?.openArtifact(notePath, artifact.artifact_id, target.start);
+          view?.openArtifact(notePath, artifact, target.start);
         },
       }).open();
     } catch (error) {
@@ -2928,7 +2928,7 @@ export default class VideoSummaryPlugin extends Plugin {
             const noteFile = notePath ? this.app.vault.getAbstractFileByPath(notePath) : null;
             if (notePath && noteFile instanceof TFile) {
               const view = await this.activateView();
-              view?.openArtifact(notePath, artifact.artifact_id, target.start);
+              view?.openArtifact(notePath, artifact, target.start);
               return;
             }
             const externalUrl = safeExternalHttpUrl(target.timestamp_url);
@@ -3063,17 +3063,14 @@ export default class VideoSummaryPlugin extends Plugin {
     const artifactId = await this.artifactIdForFile(file);
     // No stored record, or one whose file is gone: the browser plays it, as before.
     const stored = artifactId
-      ? await this.artifactStore.load(artifactId).then(
-          () => true,
-          () => false,
-        )
-      : false;
-    if (!artifactId || !stored) {
+      ? await this.artifactStore.load(artifactId).catch(() => undefined)
+      : undefined;
+    if (!stored) {
       window.open(href);
       return;
     }
     const panel = await this.activateView();
-    panel?.openArtifact(file.path, artifactId, seconds);
+    panel?.openArtifact(file.path, stored, seconds);
   }
 
   private async artifactIdForFile(file: TFile): Promise<string | undefined> {

@@ -32,6 +32,8 @@ export interface ViewState {
   detailTab: DetailTab;
   /** One-shot seek target used when another UI (for example review) opens evidence. */
   readerSeekSeconds?: number;
+  /** The video page that is open now: the same video is moved in place, never drawn again. */
+  openVideo?: { artifactId: string; transcriptHash?: string; jump(seconds: number): void };
   /** The read-along's transcript search, kept while jumping within the same record. */
   readerQuery?: { artifactId: string; text: string };
   librarySearch: string;
