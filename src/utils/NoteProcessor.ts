@@ -85,9 +85,6 @@ export class NoteProcessor {
     }),
   ) {}
 
-  /**
-   * 解析 frontmatter 与正文
-   */
   private parseFrontmatter(content: string): {
     fm: JsonRecord;
     body: string;
@@ -132,9 +129,6 @@ export class NoteProcessor {
     return parsed;
   }
 
-  /**
-   * 构建包含 frontmatter 的内容
-   */
   private buildContent(fm: JsonRecord, body: string): string {
     return `---\n${(stringifyYaml(fm) || '').trim()}\n---\n${body}`;
   }
@@ -218,9 +212,6 @@ export class NoteProcessor {
     this.checkOrigin(await this.vault.read(file), mode, origin, keepEditedTranscript);
   }
 
-  /**
-   * 从笔记内容中提取本地文件名
-   */
   extractLocalFileName(content: string): string | null {
     const { fm } = this.parseFrontmatter(content);
     return propertyText(fm.local_file) || null;
@@ -258,9 +249,6 @@ export class NoteProcessor {
     return this.prefs().themeMarks ? markNoteBody(note, result.tldr, readExistingMarks('')) : note;
   }
 
-  /**
-   * 更新笔记内容
-   */
   async updateNote(
     file: TFile,
     result: ProcessingResult,
@@ -464,9 +452,6 @@ export class NoteProcessor {
     await this.writeUnlessChanged(file, content, this.buildContent(fm, newBody));
   }
 
-  /**
-   * 构建视频输入对象
-   */
   buildVideoInput(content: string): VideoInput {
     const input: VideoInput = {};
     const url = this.extractVideoUrl(content);
@@ -487,9 +472,6 @@ export class NoteProcessor {
     return input;
   }
 
-  /**
-   * 检查笔记是否包含视频内容
-   */
   hasVideoContent(content: string): boolean {
     return (
       !!this.extractVideoUrl(content) ||
@@ -498,9 +480,6 @@ export class NoteProcessor {
     );
   }
 
-  /**
-   * 获取笔记的处理状态
-   */
   getProcessingStatus(content: string): string | null {
     const { fm } = this.parseFrontmatter(content);
     const status = [fm.video_summary_status, fm.status].find(

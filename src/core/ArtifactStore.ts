@@ -1,7 +1,7 @@
 import type { DataAdapter } from 'obsidian';
 import { onHost } from './Platform';
 import { isCopyArtifactId } from './RecordOwnership';
-import { ensureFolders, SAFE_ARTIFACT_ID, SidecarWriter } from './SafeFiles';
+import { cleanVaultPath, ensureFolders, SAFE_ARTIFACT_ID, SidecarWriter } from './SafeFiles';
 import type {
   RelatedNoteSuggestion,
   UserHighlight,
@@ -108,7 +108,7 @@ export class ArtifactStore {
     rootPath: string,
     options: ArtifactStoreOptions = {},
   ) {
-    this.rootPath = normalizeAdapterPath(rootPath);
+    this.rootPath = cleanVaultPath(rootPath);
     if (!this.rootPath) {
       throw new Error('ArtifactStore rootPath must not be empty');
     }
@@ -835,14 +835,6 @@ function normalizeLocalPath(value: unknown): string {
     .replace(/\/\.\//g, '/')
     .replace(/\/$/, '')
     .replace(/^[A-Z]:/, (drive) => drive.toLowerCase());
-}
-
-function normalizeAdapterPath(value: string): string {
-  return value
-    .trim()
-    .replace(/\\/g, '/')
-    .replace(/^\/+|\/+$/g, '')
-    .replace(/\/{2,}/g, '/');
 }
 
 export function normalizeTranscriptForHash(value: string): string {
