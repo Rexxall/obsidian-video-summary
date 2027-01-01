@@ -8,6 +8,8 @@ import { fixedTemperature } from '../vendor/rex-ai-kit/index';
  * on recorded replies.
  */
 import { NOTE_SYSTEM_MESSAGE, buildNotePrompt } from '../../tools/note-prompt.mjs';
+import { errorMessage } from '../utils/errors';
+import { isRecord, type JsonRecord } from '../utils/json';
 
 /** One passage of the transcript with a stable id the model can cite. */
 export interface LiteSegment {
@@ -52,7 +54,7 @@ export function clock(seconds: number): string {
 
 type Passage = Pick<LiteSegment, 'start' | 'text'>;
 
-function stamp(segment: Passage): string {
+export function stamp(segment: Passage): string {
   return segment.start === null ? '' : `[${clock(segment.start)}] `;
 }
 
@@ -75,7 +77,13 @@ export function readableTranscript(given: string, segments: Passage[]): string {
   return words(given) === words(tidy) ? tidy : given.trim();
 }
 
-function promptLength(segments: LiteSegment[]): number {
+/** One line of a prompt: time, segment id in parentheses, words. */
+export function promptLine(segment: LiteSegment): string {
+  return `${stamp(segment)}(${segment.id}) ${segment.text}`;
+}
+
+/** Roughly what passages take in a prompt, times and ids included. */
+export function promptLength(segments: LiteSegment[]): number {
   return segments.reduce((sum, segment) => sum + segment.text.length + 20, 0);
 }
 
@@ -85,7 +93,7 @@ export function chunkSegments(segments: LiteSegment[], size = CHUNK_CHARS): Lite
   let current: LiteSegment[] = [];
   let length = 0;
   for (const segment of segments) {
-    const add = segment.text.length + 20;
+    const add = promptLength([segment]);
     if (current.length && length + add > size) {
       parts.push(current);
       current = [];
@@ -114,14 +122,8 @@ export function noteMessages(request: NoteRequest): ChatMessage[] {
     {
       role: 'user',
       content: buildNotePrompt({
-        segments: request.segments,
+        ...request,
         transcript: transcriptText(request.segments),
-        title: request.title,
-        author: request.author,
-        language: request.language,
-        metadata: request.metadata,
-        retryCount: request.retryCount,
-        parseError: request.parseError,
       }),
     },
   ];
@@ -132,7 +134,6 @@ export function noteMessages(request: NoteRequest): ChatMessage[] {
  * carrying its time and id, so the final note can cite the real transcript.
  */
 export function condenseMessages(part: LiteSegment[], index: number, total: number): ChatMessage[] {
-  const lines = part.map((s) => `${stamp(s)}(${s.id}) ${s.text}`).join('\n');
   return [
     {
       role: 'system',
@@ -144,7 +145,7 @@ export function condenseMessages(part: LiteSegment[], index: number, total: numb
       content: [
         `Part ${index + 1} of ${total}. Each line: time, segment id in parentheses, words.`,
         '---',
-        lines,
+        ...part.map(promptLine),
         '---',
         'Reply with plain lines, about a fifth of the length above, in the language of the transcript.',
         'Each line: the time and the id of the passage it comes from, exactly as given, then the point. Example: [12:34] (seg-0042) The speaker compares A and B and prefers B because it is cheaper.',
@@ -247,8 +248,11 @@ function parseLenient(json: string): unknown {
   }
 }
 
-/** Parses the model's reply: plain JSON, JSON in a code fence, or JSON with text around it. */
-export function parseNoteJson(text: string): Record<string, unknown> {
+/** The object in a model's reply: plain JSON, JSON in a code fence, or JSON with text around it. */
+export function parseJsonReply(
+  text: string,
+  parse: (json: string) => unknown = JSON.parse,
+): JsonRecord {
   const trimmed = text
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
@@ -256,22 +260,20 @@ export function parseNoteJson(text: string): Record<string, unknown> {
   const first = trimmed.indexOf('{');
   const last = trimmed.lastIndexOf('}');
   if (first < 0 || last <= first) throw new Error('回复里没有 JSON');
-  const value = parseLenient(trimmed.slice(first, last + 1));
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('回复不是 JSON 对象');
-  }
-  const note = (value as Record<string, unknown>).note;
-  if (typeof note !== 'string' || !note.trim()) throw new Error('回复里没有 note');
-  return value as Record<string, unknown>;
+  const value = parse(trimmed.slice(first, last + 1));
+  if (!isRecord(value)) throw new Error('回复不是 JSON 对象');
+  return value;
 }
 
-export interface GenerateOptions {
+export function parseNoteJson(text: string): JsonRecord {
+  const value = parseJsonReply(text, parseLenient);
+  const { note } = value;
+  if (typeof note !== 'string' || !note.trim()) throw new Error('回复里没有 note');
+  return value;
+}
+
+export interface GenerateOptions extends Omit<NoteRequest, 'retryCount' | 'parseError'> {
   chat: Chat;
-  segments: LiteSegment[];
-  title?: string;
-  author?: string;
-  language: string;
-  metadata: Record<string, unknown>;
   /** Called with a short stage text and, while the note is written, the text so far. */
   onProgress: (progress: { stage: string; live?: string }) => void;
   signal?: AbortSignal;
@@ -282,62 +284,42 @@ export interface GenerateOptions {
  * 40 minutes of speech is 10–40k characters). A longer one is condensed part by part
  * first, keeping the passage ids, then written as one note.
  */
-export async function generateNote(options: GenerateOptions): Promise<Record<string, unknown>> {
-  const chat = (
-    messages: ChatMessage[],
-    jsonMode: boolean,
-    onText: (full: string, reasoning: number) => void,
-  ) => options.chat(messages, jsonMode, onText, options.signal);
-
-  let segments = options.segments;
+export async function generateNote(options: GenerateOptions): Promise<JsonRecord> {
+  const { chat, onProgress, signal, ...given } = options;
+  const request: NoteRequest = given;
+  const { segments } = given;
   if (promptLength(segments) > SINGLE_PASS_CHARS) {
     const known = new Map(segments.map((segment) => [segment.id, segment]));
     const parts = chunkSegments(segments);
     const condensed: LiteSegment[] = [];
     for (let i = 0; i < parts.length; i += 1) {
-      options.onProgress({ stage: `长视频，先压缩第 ${i + 1}/${parts.length} 段` });
-      const text = await chat(condenseMessages(parts[i], i, parts.length), false, () => undefined);
+      onProgress({ stage: `长视频，先压缩第 ${i + 1}/${parts.length} 段` });
+      const messages = condenseMessages(parts[i], i, parts.length);
+      const text = await chat(messages, false, () => undefined, signal);
       const lines = parseCondensed(text, known);
       // A part the model answered in another shape keeps its first passages instead of vanishing.
       condensed.push(...(lines.length ? lines : parts[i].slice(0, 20)));
     }
-    segments = condensed;
+    request.segments = condensed;
   }
 
-  const request: NoteRequest = {
-    segments,
-    title: options.title,
-    author: options.author,
-    language: options.language,
-    metadata: options.metadata,
-  };
-  options.onProgress({ stage: '正在读文稿', live: '' });
+  onProgress({ stage: '正在读文稿', live: '' });
   const show = (full: string, reasoning: number) => {
     const tldr = partialJsonString(full, 'tldr');
     const note = partialJsonString(full, 'note');
     const live = [tldr, note].filter(Boolean).join('\n\n');
     // A reasoning model thinks first, often for half a minute; say so instead of looking stuck.
-    if (!live && reasoning > 0) {
-      options.onProgress({ stage: '正在读文稿' });
-      return;
-    }
-    options.onProgress({ stage: '正在写笔记', live });
+    if (!live && reasoning > 0) onProgress({ stage: '正在读文稿' });
+    else onProgress({ stage: '正在写笔记', live });
   };
-  const reply = await chat(noteMessages(request), true, show);
+  const reply = await chat(noteMessages(request), true, show, signal);
   try {
     return parseNoteJson(reply);
   } catch (error) {
     // Same retry as the backend: tell the model what failed and ask once more.
-    options.onProgress({ stage: '回复格式不对，重写一次', live: '' });
-    const again = await chat(
-      noteMessages({
-        ...request,
-        retryCount: 1,
-        parseError: error instanceof Error ? error.message : String(error),
-      }),
-      true,
-      show,
-    );
-    return parseNoteJson(again);
+    onProgress({ stage: '回复格式不对，重写一次', live: '' });
+    const parseError = errorMessage(error);
+    const messages = noteMessages({ ...request, retryCount: 1, parseError });
+    return parseNoteJson(await chat(messages, true, show, signal));
   }
 }

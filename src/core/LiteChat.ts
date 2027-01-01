@@ -4,8 +4,7 @@
  * errors explained in the interface language. No obsidian import, so tests drive it with a
  * fake client.
  */
-import type { Chat, ChatMessage } from './LiteTier';
-import { isReasoningModel } from './LiteTier';
+import { type Chat, isReasoningModel } from './LiteTier';
 import {
   AiError,
   explainError,
@@ -37,12 +36,9 @@ export function kitChat(client: ChatClient, slot: AiSlot, lang: 'zh' | 'en'): Ch
       .filter((message) => message.role === 'system')
       .map((message) => message.content)
       .join('\n\n');
-    const turns = messages
-      .filter(
-        (message): message is ChatMessage & { role: 'user' | 'assistant' } =>
-          message.role !== 'system',
-      )
-      .map((message) => ({ role: message.role, content: message.content }));
+    const turns = messages.flatMap(({ role, content }) =>
+      role === 'system' ? [] : [{ role, content }],
+    );
     const ask = (json: boolean) => {
       let full = '';
       return client.complete(slot, {
