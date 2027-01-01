@@ -2962,6 +2962,14 @@ body {
   border: 0;
   background: #000;
 }
+/* YouTube shows its controls over the picture for some seconds after every jump and has no switch for it.
+   Laid out at twice the size and scaled back, they are half as big and keep to the edges. */
+.video-summary-view .vs-reader-iframe[src*='youtube.com/embed/'] {
+  width: 200%;
+  height: 200%;
+  transform: scale(0.5);
+  transform-origin: 0 0;
+}
 .video-summary-view .vs-reader-player-fallback {
   display: flex;
   height: 100%;
