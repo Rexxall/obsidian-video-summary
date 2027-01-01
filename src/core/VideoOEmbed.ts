@@ -42,3 +42,8 @@ export async function youTubeOEmbed(
     return {};
   }
 }
+
+/** YouTube will not play this video outside its own site: it is gone, or its owner does not allow it. */
+export function refusedByYouTube(message: Record<string, unknown>): boolean {
+  return message.event === 'onError' && [100, 101, 150].includes(Number(message.info));
+}

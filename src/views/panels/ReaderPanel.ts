@@ -2,6 +2,7 @@ import { MarkdownView, TFile, setIcon } from 'obsidian';
 import { editableText } from '../../core/EditablePrompts';
 import type { Job } from '../../core/JobStore';
 import { buildTimestampUrl, formatTimestamp } from '../../core/KnowledgeModel';
+import { refusedByYouTube } from '../../core/VideoOEmbed';
 import { formatTranscriptQuote } from '../../core/TranscriptQuote';
 import type { UserHighlight, VideoSegment } from '../../types';
 import { tr } from '../../utils/i18n';
@@ -433,19 +434,43 @@ function createPlayer(
   const safeUrl = safeExternalHttpUrl(sourceUrl) || '';
   const link = safeUrl ? new URL(safeUrl) : null;
   const youtubeId = link && youTubeIdOf(link);
-  if (youtubeId) return createYouTubePlayer(container, youtubeId, startAt);
+  if (youtubeId) {
+    const picture =
+      cover || `https://i.ytimg.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg`;
+    const elsewhere = (seconds?: number) => {
+      const url = buildTimestampUrl(safeUrl, seconds ?? null) || safeUrl;
+      const label = tr(
+        '这个视频只能在 YouTube 上看',
+        'Only plays on YouTube',
+        'YouTube でのみ再生できます',
+      );
+      return createExternalPlayer(container, job, url, picture, label);
+    };
+    return createYouTubePlayer(container, youtubeId, startAt, elsewhere);
+  }
   const bilibiliId = link && bilibiliIdOf(link);
   if (bilibiliId) return createBilibiliPlayer(container, bilibiliId, startAt, partOf(link));
 
+  return createExternalPlayer(container, job, safeUrl, cover);
+}
+
+/** The video plays in the browser: its cover opens it, and so does a time when its site takes one. */
+function createExternalPlayer(
+  container: HTMLElement,
+  job: Job,
+  safeUrl: string,
+  cover?: string,
+  label?: string,
+): PlayerController {
   const fallback = container.createDiv({ cls: 'vs-reader-player-fallback' });
-  renderExternalPlayer(container, fallback, job, safeUrl, cover);
+  renderExternalPlayer(container, fallback, job, safeUrl, cover, label);
   const times = timeListeners();
   // Most of these sites have no link to a moment: opening the page again would start from zero.
-  const canSeek = Boolean(buildTimestampUrl(sourceUrl, 1));
+  const canSeek = Boolean(buildTimestampUrl(safeUrl, 1));
   return {
     canSeek,
     seek(seconds) {
-      const url = canSeek ? safeExternalHttpUrl(buildTimestampUrl(sourceUrl, seconds)) : '';
+      const url = canSeek ? safeExternalHttpUrl(buildTimestampUrl(safeUrl, seconds)) : '';
       if (url) window.open(url, '_blank', 'noopener,noreferrer');
       times.tell(seconds);
     },
@@ -497,6 +522,7 @@ function renderExternalPlayer(
   job: Job,
   url: string,
   cover?: string,
+  label = tr('在浏览器里播放', 'Play in the browser', 'ブラウザで再生'),
 ) {
   container.addClass('is-external');
   if (!url) {
@@ -516,7 +542,6 @@ function renderExternalPlayer(
     });
     return;
   }
-  const label = tr('在浏览器里播放', 'Play in the browser', 'ブラウザで再生');
   const open = card.createEl('button', { cls: 'vs-reader-player-open', attr: { type: 'button' } });
   setIcon(open.createSpan({ cls: 'vs-reader-player-icon' }), 'external-link');
   open.createSpan({ text: label });
@@ -561,10 +586,12 @@ function createHtmlPlayer(container: HTMLElement, source: string): PlayerControl
   };
 }
 
+/** `elsewhere` makes what takes the player's place when YouTube will not play the video here. */
 function createYouTubePlayer(
   container: HTMLElement,
   videoId: string,
-  startAt?: number,
+  startAt: number | undefined,
+  elsewhere: (seconds?: number) => PlayerController,
 ): PlayerController {
   const frameId = `vs-reader-${Date.now().toString(36)}`;
   const start =
@@ -585,6 +612,7 @@ function createYouTubePlayer(
   // A time pressed while the player is still loading would be lost; it is kept until it answers.
   let ready = false;
   let waiting: number | undefined;
+  let instead: PlayerController | undefined;
   const onMessage = (event: MessageEvent) => {
     if (event.source !== iframe.contentWindow) return;
     let payload: unknown = event.data;
@@ -596,6 +624,12 @@ function createYouTubePlayer(
       }
     }
     const message = asRecord(payload);
+    if (refusedByYouTube(message)) {
+      window.removeEventListener('message', onMessage);
+      iframe.remove();
+      instead = elsewhere(waiting ?? startAt);
+      return;
+    }
     if (!ready) {
       ready = true;
       if (waiting !== undefined) play(waiting);
@@ -617,8 +651,14 @@ function createYouTubePlayer(
   });
   return {
     ...player,
+    seek(seconds) {
+      if (!instead) return player.seek(seconds);
+      instead.seek(seconds);
+      times.tell(seconds);
+    },
     destroy() {
       window.removeEventListener('message', onMessage);
+      instead?.destroy();
       player.destroy();
     },
   };

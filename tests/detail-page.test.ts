@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { platformLabel } from '../src/core/Platform';
+import { refusedByYouTube } from '../src/core/VideoOEmbed';
 import { doubtOf, hasPoints, pointsInOrder } from '../src/core/PointList';
 import type { ProcessingResult } from '../src/types';
 
@@ -94,4 +95,12 @@ test('the Bilibili player waits for the person before it plays', () => {
     source('src/views/panels/ReaderPanel.ts'),
     /loadAt\(startAt \?\? 0, startAt !== undefined\)/,
   );
+});
+
+test('a video YouTube will not play here is told from one that only has a hiccup', () => {
+  const error = (info: unknown) => refusedByYouTube({ event: 'onError', info });
+  assert.ok([100, 101, 150].every(error));
+  // 5 is the player's own trouble; a later try can work.
+  assert.ok(![2, 5, null].some(error));
+  assert.equal(refusedByYouTube({ event: 'infoDelivery', info: 150 }), false);
 });
