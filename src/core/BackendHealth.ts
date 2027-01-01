@@ -2,8 +2,9 @@
  * Whether the processing backend can take a job, and if not, which part is missing.
  * No Obsidian or Node imports here: the probe, the clock and the timers are passed in.
  */
+import { errorMessage } from '../utils/errors';
 
-export type BackendFault =
+type BackendFault =
   | 'not-configured'
   /** Nothing answers at the address: the container or the Docker engine is not running. */
   | 'unreachable'
@@ -68,38 +69,26 @@ export function isLocalEndpoint(url: string): boolean {
   );
 }
 
+function readUrl(url: string): URL | null {
+  try {
+    return new URL(url.trim());
+  } catch {
+    return null;
+  }
+}
+
 /** Host port of the webhook address; 0 when the address cannot be read. */
 export function endpointPort(url: string): number {
-  try {
-    const parsed = new URL(url.trim());
-    if (parsed.port) return Number(parsed.port);
-    return parsed.protocol === 'https:' ? 443 : 80;
-  } catch {
-    return 0;
-  }
+  const parsed = readUrl(url);
+  return parsed ? Number(parsed.port) || (parsed.protocol === 'https:' ? 443 : 80) : 0;
 }
 
 /** Scheme, host and port of the webhook address; '' when it cannot be read. */
 export function endpointOrigin(url: string): string {
-  try {
-    return new URL(url.trim()).origin;
-  } catch {
-    return '';
-  }
+  return readUrl(url)?.origin ?? '';
 }
 
-/** A starting snapshot; the settings step only when there is one. */
-function startingSnapshot(
-  diagnosis: BackendDiagnosis | undefined,
-  step: string | undefined,
-  settingsStep: string | undefined,
-): BackendSnapshot {
-  const snapshot: BackendSnapshot = { status: 'starting', diagnosis, step };
-  if (settingsStep !== undefined && settingsStep !== step) snapshot.settingsStep = settingsStep;
-  return snapshot;
-}
-
-export type BackendStatus = 'unknown' | 'checking' | 'online' | 'offline' | 'starting';
+type BackendStatus = 'unknown' | 'checking' | 'online' | 'offline' | 'starting';
 
 export interface BackendSnapshot {
   status: BackendStatus;
@@ -151,7 +140,7 @@ export class BackendMonitor {
         (error): BackendDiagnosis => ({
           ok: false,
           fault: 'unreachable',
-          detail: error instanceof Error ? error.message : String(error),
+          detail: errorMessage(error),
           checkedAt: this.now(),
         }),
       )
@@ -166,10 +155,10 @@ export class BackendMonitor {
   /** A result learned elsewhere, for example a running job that lost its backend. */
   record(diagnosis: BackendDiagnosis) {
     if (this.starting && !diagnosis.ok) {
-      this.set(startingSnapshot(diagnosis, this.current.step, this.current.settingsStep));
-      return;
+      this.set({ ...this.current, status: 'starting', diagnosis });
+    } else {
+      this.set({ status: diagnosis.ok ? 'online' : 'offline', diagnosis });
     }
-    this.set({ status: diagnosis.ok ? 'online' : 'offline', diagnosis });
   }
 
   /** Forget the last result, for example after the address changed. */
@@ -179,21 +168,20 @@ export class BackendMonitor {
 
   beginStart(step?: string, settingsStep?: string) {
     this.starting = true;
-    this.set(startingSnapshot(this.current.diagnosis, step, settingsStep));
+    this.setStep(step, settingsStep);
   }
 
-  setStep(step: string, settingsStep?: string) {
-    if (this.starting) this.set(startingSnapshot(this.current.diagnosis, step, settingsStep));
+  setStep(step?: string, settingsStep?: string) {
+    if (!this.starting) return;
+    const { diagnosis } = this.current;
+    const differs = settingsStep !== undefined && settingsStep !== step;
+    this.set({ status: 'starting', diagnosis, step, ...(differs ? { settingsStep } : {}) });
   }
 
   endStart() {
     this.starting = false;
-    const diagnosis = this.current.diagnosis;
-    this.set(
-      diagnosis
-        ? { status: diagnosis.ok ? 'online' : 'offline', diagnosis }
-        : { status: 'unknown' },
-    );
+    if (this.current.diagnosis) this.record(this.current.diagnosis);
+    else this.reset();
   }
 
   private set(next: BackendSnapshot) {
@@ -227,7 +215,7 @@ export class BackendLostError extends Error {
   }
 }
 
-export interface BackendWatchOptions {
+interface BackendWatchOptions {
   /** true while the service answers at all, whatever the HTTP status. */
   ping: () => Promise<boolean>;
   /** Called once, right before the work is failed. */
@@ -268,10 +256,8 @@ export function withBackendWatch<T>(work: Promise<T>, options: BackendWatchOptio
           .catch(() => false)
           .then((alive) => {
             if (done) return;
-            if (alive) {
-              schedule(intervalMs, false);
-            } else if (!confirming) {
-              schedule(confirmMs, true);
+            if (alive || !confirming) {
+              schedule(alive ? intervalMs : confirmMs, !alive);
             } else {
               finish(() => {
                 options.onLost();

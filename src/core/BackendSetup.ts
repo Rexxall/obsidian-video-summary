@@ -3,7 +3,7 @@
  * and turning the backend's health report into steps that each say what to do next.
  */
 import { DEFAULT_WEBHOOK_AUTH_HEADER, RECOMMENDED_WORKFLOW } from '../constants';
-import { isRecord, type JsonRecord } from '../utils/json';
+import { asRecord, isRecord } from '../utils/json';
 import { tr } from '../utils/i18n';
 import { isLocalEndpoint } from './BackendHealth';
 
@@ -13,13 +13,15 @@ export interface ConnectionCode {
   secret: string;
 }
 
+const TOKEN = /^[A-Za-z0-9_-]{24,128}$/;
+
 /**
  * Accepts the start script's code (`http://127.0.0.1:5678/webhook/obsidian-video-summary#token=…`),
  * the same with `header=` before the token, or a bare token (then the default local URL is used).
  */
 export function parseConnectionCode(raw: string, fallbackUrl: string): ConnectionCode | null {
   const text = raw.trim().replace(/^["'<]+|[">']+$/g, '');
-  if (/^[A-Za-z0-9_-]{24,128}$/.test(text)) {
+  if (TOKEN.test(text)) {
     return { url: fallbackUrl, headerName: DEFAULT_WEBHOOK_AUTH_HEADER, secret: text };
   }
   let parsed: URL;
@@ -32,7 +34,7 @@ export function parseConnectionCode(raw: string, fallbackUrl: string): Connectio
   const params = new URLSearchParams(parsed.hash.replace(/^#/, ''));
   const secret = params.get('token') || '';
   const headerName = params.get('header') || DEFAULT_WEBHOOK_AUTH_HEADER;
-  if (!/^[A-Za-z0-9_-]{24,128}$/.test(secret) || !/^[A-Za-z0-9-]{1,64}$/.test(headerName)) {
+  if (!TOKEN.test(secret) || !/^[A-Za-z0-9-]{1,64}$/.test(headerName)) {
     return null;
   }
   parsed.hash = '';
@@ -71,7 +73,7 @@ export function sameServer(from: string, to: string): boolean {
   return !!after && after.host === before.host && (after.secure || !before.secure);
 }
 
-export type SetupStepState = 'ready' | 'warning' | 'missing' | 'pending';
+type SetupStepState = 'ready' | 'warning' | 'missing' | 'pending';
 
 export interface SetupStep {
   id: 'connect' | 'token' | 'version' | 'tools' | 'chat' | 'speech' | 'vision' | 'bilibili';
@@ -82,7 +84,7 @@ export interface SetupStep {
   fix?: string;
 }
 
-export interface SetupCheckInput {
+interface SetupCheckInput {
   /** HTTP status of the health request; undefined when the request never got an answer. */
   status?: number;
   error?: string;
@@ -103,6 +105,18 @@ const CODE_COMMAND = () =>
   );
 const RESTART = () => tr('改完 .env 后再运行一次启动脚本', 'then run the start script again');
 
+/** The steps in the order they are shown; each needs the ones before it. */
+const STEP_IDS: SetupStep['id'][] = [
+  'connect',
+  'token',
+  'version',
+  'tools',
+  'chat',
+  'speech',
+  'vision',
+  'bilibili',
+];
+
 const LABELS = (): Record<SetupStep['id'], string> => ({
   connect: tr('后端在运行', 'Backend running'),
   token: tr('连接码正确', 'Connection code'),
@@ -118,10 +132,10 @@ function step(id: SetupStep['id'], state: SetupStepState, detail: string, fix?: 
   return { id, label: LABELS()[id], state, detail, fix };
 }
 
-function pendingAfter(ids: SetupStep['id'][]): SetupStep[] {
-  return ids.map((id) =>
-    step(id, 'pending', tr('等上一步通过后再检查。', 'Checked once the step above passes.')),
-  );
+/** The steps known so far, and the ones after them as waiting. */
+function stopAt(...steps: SetupStep[]): SetupStep[] {
+  const waiting = tr('等上一步通过后再检查。', 'Checked once the step above passes.');
+  return [...steps, ...STEP_IDS.slice(steps.length).map((id) => step(id, 'pending', waiting))];
 }
 
 function text(value: unknown): string {
@@ -165,25 +179,36 @@ function serviceFailure(error: string, host: string, keyName: string, modelName:
   );
 }
 
-function serviceStep(
-  id: 'chat' | 'speech',
-  part: JsonRecord,
-  deep: boolean,
-  keyName: string,
-  modelName: string,
-  missingState: SetupStepState,
-  missingWhy: string,
-): SetupStep {
+/** What the chat and speech services differ in. */
+const SERVICES = {
+  chat: {
+    keyName: 'VS_CHAT_API_KEY',
+    modelName: 'VS_CHAT_MODEL',
+    withoutKey: 'missing',
+    why: () => tr('没有它就不能生成总结。', 'Summaries need it.'),
+  },
+  speech: {
+    keyName: 'VS_SPEECH_API_KEY',
+    modelName: 'VS_SPEECH_MODEL',
+    withoutKey: 'warning',
+    why: () =>
+      tr(
+        '没有字幕的视频和本地音视频要用它；有字幕的视频和粘贴文稿不受影响。',
+        'Videos without subtitles and local audio/video need it; subtitled videos and pasted transcripts do not.',
+      ),
+  },
+} as const;
+
+function serviceStep(id: 'chat' | 'speech', report: unknown, deep: boolean): SetupStep {
+  const part = asRecord(report);
+  const { keyName, modelName, withoutKey, why } = SERVICES[id];
   const model = text(part.model) || tr('未知模型', 'unknown model');
   const host = text(part.host) || tr('服务商', 'the provider');
   if (part.configured !== true) {
     return step(
       id,
-      missingState,
-      tr(
-        `${model} @ ${host}：还没有填密钥。${missingWhy}`,
-        `${model} @ ${host}: no key yet. ${missingWhy}`,
-      ),
+      withoutKey,
+      tr(`${model} @ ${host}：还没有填密钥。${why()}`, `${model} @ ${host}: no key yet. ${why()}`),
       tr(
         `在后端 .env 里填 ${keyName}（或运行 vs-backend keys），${RESTART()}。`,
         `Set ${keyName} in the backend's .env (or run vs-backend keys), ${RESTART()}.`,
@@ -258,9 +283,9 @@ export function withSettingsFixes(steps: SetupStep[]): SetupStep[] {
 }
 
 export function interpretSetupCheck(input: SetupCheckInput): SetupStep[] {
-  const later: SetupStep['id'][] = ['version', 'tools', 'chat', 'speech', 'vision', 'bilibili'];
+  const running = step('connect', 'ready', tr('后端在运行。', 'The backend is running.'));
   if (input.status === undefined) {
-    return [
+    return stopAt(
       step(
         'connect',
         'missing',
@@ -273,11 +298,10 @@ export function interpretSetupCheck(input: SetupCheckInput): SetupStep[] {
           `Open Docker Desktop or OrbStack, then ${START_SCRIPT()}. Check again once it prints the connection code.`,
         ),
       ),
-      ...pendingAfter(['token', ...later]),
-    ];
+    );
   }
   if (input.status === 404) {
-    return [
+    return stopAt(
       step(
         'connect',
         'warning',
@@ -290,24 +314,22 @@ export function interpretSetupCheck(input: SetupCheckInput): SetupStep[] {
           'The first start takes about a minute. If it stays like this, check that the port in the connection code matches the start script.',
         ),
       ),
-      ...pendingAfter(['token', ...later]),
-    ];
+    );
   }
   if (input.status === 401 || input.status === 403) {
-    return [
-      step('connect', 'ready', tr('后端在运行。', 'The backend is running.')),
+    return stopAt(
+      running,
       step(
         'token',
         'missing',
         tr('后端拒绝了这个连接码。', 'The backend rejected this connection code.'),
         `${CODE_COMMAND()}${tr('。', '.')}`,
       ),
-      ...pendingAfter(later),
-    ];
+    );
   }
   if (input.status < 200 || input.status >= 300 || !isRecord(input.report)) {
-    return [
-      step('connect', 'ready', tr('后端在运行。', 'The backend is running.')),
+    return stopAt(
+      running,
       step(
         'token',
         'warning',
@@ -317,20 +339,16 @@ export function interpretSetupCheck(input: SetupCheckInput): SetupStep[] {
         ),
         tr('运行 vs-backend logs 查看后端日志。', 'Run vs-backend logs to read the backend log.'),
       ),
-      ...pendingAfter(later),
-    ];
+    );
   }
 
-  const report = input.report;
-  const workflow = isRecord(report.workflow) ? report.workflow : {};
-  const backend = isRecord(report.backend) ? report.backend : null;
-  const steps: SetupStep[] = [
-    step('connect', 'ready', tr('后端在运行。', 'The backend is running.')),
-    step('token', 'ready', tr('连接码正确。', 'The connection code is right.')),
-  ];
-  const version = text(workflow.version);
-  if (!backend) {
-    steps.push(
+  const { workflow, backend } = input.report;
+  const accepted = step('token', 'ready', tr('连接码正确。', 'The connection code is right.'));
+  const version = text(asRecord(workflow).version);
+  if (!isRecord(backend)) {
+    return stopAt(
+      running,
+      accepted,
       step(
         'version',
         'missing',
@@ -343,11 +361,17 @@ export function interpretSetupCheck(input: SetupCheckInput): SetupStep[] {
           'Switch to the backend package: download video-summary-backend, run its start script and paste the new connection code.',
         ),
       ),
-      ...pendingAfter(['tools', 'chat', 'speech', 'vision', 'bilibili']),
     );
-    return steps;
   }
-  steps.push(
+
+  const tools = asRecord(backend.tools);
+  const ytDlp = text(tools.ytDlp);
+  const ffmpeg = text(tools.ffmpeg);
+  const vision = asRecord(backend.vision);
+  const bilibili = asRecord(asRecord(backend.cookies).bilibili);
+  return [
+    running,
+    accepted,
     version === RECOMMENDED_WORKFLOW.version
       ? step('version', 'ready', tr(`工作流 ${version}`, `Workflow ${version}`))
       : step(
@@ -362,12 +386,6 @@ export function interpretSetupCheck(input: SetupCheckInput): SetupStep[] {
             'Download the matching backend package over the old folder (.env is kept), then run vs-backend update.',
           ),
         ),
-  );
-
-  const tools = isRecord(backend.tools) ? backend.tools : {};
-  const ytDlp = text(tools.ytDlp);
-  const ffmpeg = text(tools.ffmpeg);
-  steps.push(
     ytDlp && ffmpeg
       ? step('tools', 'ready', `yt-dlp ${ytDlp}，ffmpeg ${ffmpeg}`)
       : step(
@@ -382,34 +400,8 @@ export function interpretSetupCheck(input: SetupCheckInput): SetupStep[] {
             'This backend was not started from the package. Start it again with the package start script.',
           ),
         ),
-  );
-
-  steps.push(
-    serviceStep(
-      'chat',
-      isRecord(backend.chat) ? backend.chat : {},
-      input.deep,
-      'VS_CHAT_API_KEY',
-      'VS_CHAT_MODEL',
-      'missing',
-      tr('没有它就不能生成总结。', 'Summaries need it.'),
-    ),
-    serviceStep(
-      'speech',
-      isRecord(backend.speech) ? backend.speech : {},
-      input.deep,
-      'VS_SPEECH_API_KEY',
-      'VS_SPEECH_MODEL',
-      'warning',
-      tr(
-        '没有字幕的视频和本地音视频要用它；有字幕的视频和粘贴文稿不受影响。',
-        'Videos without subtitles and local audio/video need it; subtitled videos and pasted transcripts do not.',
-      ),
-    ),
-  );
-
-  const vision = isRecord(backend.vision) ? backend.vision : {};
-  steps.push(
+    serviceStep('chat', backend.chat, input.deep),
+    serviceStep('speech', backend.speech, input.deep),
     vision.configured === true
       ? step('vision', 'ready', `${text(vision.model)} @ ${text(vision.host)}`)
       : step(
@@ -424,11 +416,6 @@ export function interpretSetupCheck(input: SetupCheckInput): SetupStep[] {
             'It reuses the SiliconFlow speech key by default; set VS_SPEECH_API_KEY.',
           ),
         ),
-  );
-
-  const cookies = isRecord(backend.cookies) ? backend.cookies : {};
-  const bilibili = isRecord(cookies.bilibili) ? cookies.bilibili : {};
-  steps.push(
     bilibili.loggedIn === true
       ? step(
           'bilibili',
@@ -455,12 +442,10 @@ export function interpretSetupCheck(input: SetupCheckInput): SetupStep[] {
             'Press "④ Scan to log in" below and scan with the Bilibili phone app, or use the browser extension\'s "Sync Bilibili login", or paste a cookies.txt.',
           ),
         ),
-  );
-  return steps;
+  ];
 }
 
 /** The model name the backend reported, recorded with every result. */
 export function reportedChatModel(report: unknown): string {
-  if (!isRecord(report) || !isRecord(report.backend) || !isRecord(report.backend.chat)) return '';
-  return text(report.backend.chat.model);
+  return text(asRecord(asRecord(asRecord(report).backend).chat).model);
 }
