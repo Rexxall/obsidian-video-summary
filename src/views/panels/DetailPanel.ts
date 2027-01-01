@@ -289,6 +289,21 @@ function renderResultDetail(
     }
   };
   show(active);
+
+  const { artifact } = result;
+  if (!artifact?.artifact_id) return;
+  const open = {
+    artifactId: artifact.artifact_id,
+    transcriptHash: artifact.transcript_hash,
+    jump: (seconds: number) => {
+      player.seek(seconds);
+      if (active === 'transcript') transcript.shown();
+    },
+  };
+  ctx.state.openVideo = open;
+  ctx.registerPanelCleanup(() => {
+    if (ctx.state.openVideo === open) ctx.state.openVideo = undefined;
+  });
 }
 
 function renderDetailBar(head: HTMLElement, ctx: ViewContext, job: Job, persisted: boolean) {
@@ -451,23 +466,30 @@ function renderStoredArtifactDetail(
   notePath: string,
   artifactId: string,
 ) {
-  emptyState(
-    container,
-    'loader',
-    tr('正在打开…', 'Opening…', '開いています…'),
-    tr(
-      '正在读取时间轴和重点',
-      'Reading the timeline and highlights',
-      'ローカルの記録からタイムラインとハイライトを復元しています',
-    ),
+  // Most records open at once; the waiting page would only flash by.
+  const waiting = window.setTimeout(
+    () =>
+      emptyState(
+        container,
+        'loader',
+        tr('正在打开…', 'Opening…', '開いています…'),
+        tr(
+          '正在读取时间轴和重点',
+          'Reading the timeline and highlights',
+          'タイムラインとハイライトを読み込んでいます',
+        ),
+      ),
+    300,
   );
   let active = true;
   ctx.registerPanelCleanup(() => {
     active = false;
+    window.clearTimeout(waiting);
   });
 
   void ctx.plugin.artifactStore
     .load(artifactId)
+    .finally(() => window.clearTimeout(waiting))
     .then((artifact) => {
       const ref = ctx.state.detail;
       if (

@@ -2,6 +2,7 @@ import { ItemView, TFile, WorkspaceLeaf } from 'obsidian';
 import { relinkVideoJobs } from '../utils/NoteOutput';
 import VideoSummaryPlugin from '../main';
 import { DetailRef, PanelTab, ViewContext, ViewState } from './context';
+import type { VideoKnowledgeArtifact } from '../types';
 import { refreshContextStrip, renderActionBar } from './panels/ActionBar';
 import { renderJobsPanel } from './panels/JobsPanel';
 import { revealNoBackendCard } from './panels/NoBackendCard';
@@ -159,7 +160,19 @@ export class VideoSummaryView extends ItemView {
   }
 
   /** Open a persisted artifact and optionally seek its synchronized reader. */
-  openArtifact(notePath: string, artifactId: string, seekSeconds?: number): void {
+  openArtifact(notePath: string, artifact: VideoKnowledgeArtifact, seekSeconds?: number): void {
+    const artifactId = artifact.artifact_id;
+    const open = this.state.openVideo;
+    if (
+      open &&
+      open.artifactId === artifactId &&
+      open.transcriptHash === artifact.provenance.transcript_hash &&
+      typeof seekSeconds === 'number' &&
+      Number.isFinite(seekSeconds)
+    ) {
+      open.jump(Math.max(0, seekSeconds));
+      return;
+    }
     this.state.tab = 'library';
     this.state.detail = { kind: 'note', path: notePath, artifactId };
     this.state.readerSeekSeconds =

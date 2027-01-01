@@ -565,6 +565,9 @@ function createYouTubePlayer(
     },
   });
   const times = timeListeners();
+  // A time pressed while the player is still loading would be lost; it is kept until it answers.
+  let ready = false;
+  let waiting: number | undefined;
   const onMessage = (event: MessageEvent) => {
     if (event.source !== iframe.contentWindow) return;
     let payload: unknown = event.data;
@@ -576,6 +579,10 @@ function createYouTubePlayer(
       }
     }
     const message = asRecord(payload);
+    if (!ready) {
+      ready = true;
+      if (waiting !== undefined) play(waiting);
+    }
     const currentTime = Number(asRecord(message.info).currentTime);
     if (message.event === 'infoDelivery' && Number.isFinite(currentTime)) times.tell(currentTime);
   };
@@ -583,9 +590,13 @@ function createYouTubePlayer(
   const send = (message: object) =>
     iframe.contentWindow?.postMessage(JSON.stringify({ ...message, id: frameId }), '*');
   iframe.addEventListener('load', () => send({ event: 'listening' }));
-  const player = framePlayer(iframe, times, startAt, (seconds) => {
+  const play = (seconds: number) => {
     send({ event: 'command', func: 'seekTo', args: [seconds, true] });
     send({ event: 'command', func: 'playVideo', args: [] });
+  };
+  const player = framePlayer(iframe, times, startAt, (seconds) => {
+    if (ready) play(seconds);
+    else waiting = seconds;
   });
   return {
     ...player,

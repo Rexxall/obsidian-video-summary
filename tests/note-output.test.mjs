@@ -35,6 +35,7 @@ const names = [
   'buildTimestampUrl',
   'safeExternalHttpUrl',
   'isExactHostOrSubdomain',
+  'hasControlCharacter',
   'asText',
   'scalarText',
 ];

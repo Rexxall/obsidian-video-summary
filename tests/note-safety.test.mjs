@@ -799,3 +799,22 @@ test("only the plugin's own transcript becomes the baseline of other jobs for th
   await service.transcriptWritten(file, { provided: 'CAPTURED' });
   assert.deepEqual(job.origin, { url: VIDEO_A, provided: 'CAPTURED', written: '' });
 });
+
+test('a time in the note moves the open video in place instead of drawing the page again', () => {
+  const calls = [];
+  const artifact = (id, hash) => ({ artifact_id: id, provenance: { transcript_hash: hash } });
+  const view = instance(kit.VideoSummaryView, {
+    state: {
+      detailTab: 'points',
+      openVideo: { artifactId: 'a', transcriptHash: 'h', jump: (at) => calls.push(at) },
+    },
+    renderPanels: () => calls.push('drawn'),
+  });
+  view.openArtifact('n.md', artifact('a', 'h'), 12);
+  assert.deepEqual([calls.splice(0), view.state.detailTab], [[12], 'points']);
+  // Another video, a changed transcript or no time at all opens the page as before.
+  view.openArtifact('n.md', artifact('b', 'h'), 12);
+  view.openArtifact('n.md', artifact('a', 'new'), 12);
+  view.openArtifact('n.md', artifact('a', 'h'));
+  assert.deepEqual(calls, ['drawn', 'drawn', 'drawn']);
+});

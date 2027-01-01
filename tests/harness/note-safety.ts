@@ -116,3 +116,4 @@ export function memoryVault() {
     onRename: (listener: typeof onRename) => (onRename = listener),
   };
 }
+export { VideoSummaryView } from '../../src/views/VideoSummaryView';
