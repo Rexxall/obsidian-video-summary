@@ -672,13 +672,13 @@ const DIRECT = {
       ...plugin,
       app,
       noteProcessor: new kit.NoteProcessor(vault),
-    }).quickProcessCurrentNote({}, { file }, 'summary'),
+    }).quickProcess(file, 'summary'),
   'the whole note as a transcript': ({ app, vault, text }, { plugin }, file) =>
     instance(kit.VideoSummaryPlugin, {
       ...plugin,
       app,
       noteProcessor: new kit.NoteProcessor(vault),
-    }).processFullTextAsTranscript({ getValue: () => text['n.md'] }, { file }),
+    }).processFullText(file, text['n.md']),
   'the video dialog': ({ app, vault }, { plugin }, file) =>
     instance(kit.VideoSummaryModal, {
       app,

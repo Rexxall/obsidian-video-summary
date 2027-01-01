@@ -56,7 +56,7 @@ function plugin(files, { failHistory = false } = {}) {
     queueHistorySave: () => undefined,
     checkSettingsSaved: () => undefined,
     // Stands in for the client that talks to the backend: records where the secret would go.
-    initializeApiInstance() {
+    reinitializeApi() {
       const profile = this.getActiveWebhookProfile();
       state.addresses.push([profile.url, profile.secret]);
     },

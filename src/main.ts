@@ -209,7 +209,7 @@ export default class VideoSummaryPlugin extends Plugin {
   captureInbox: CaptureInbox;
   private readonly captureLocks = new Map<string, Promise<CaptureInboxRepositoryResult>>();
   private capturedNotes: CapturedNotes;
-  private readonly captureProcessingLocks = new Map<string, Promise<void>>();
+  private readonly captureProcessing = new Set<string>();
 
   // history.json 延迟写入
   private historySaveTimer: number | null = null;
@@ -2606,14 +2606,16 @@ export default class VideoSummaryPlugin extends Plugin {
     new Notice(fragment, 12_000);
   }
 
-  private async handleProtocolRequest(
+  private handleProtocolRequest(
     params: Record<string, string>,
     options: { background?: boolean } = {},
   ) {
-    try {
-      const rawUrl = (params.url || params.link || '').trim();
-      const localFile = (params.local_file || params.localFile || '').trim();
-      if (!rawUrl && !localFile) {
+    return this.attempt('video-summary 协议处理失败: ', 'video-summary link failed: ', async () => {
+      const given = (...names: string[]) =>
+        (names.map((name) => params[name]).find(Boolean) ?? '').trim();
+      const url = given('url', 'link');
+      const localFile = given('local_file', 'localFile');
+      if (!url && !localFile) {
         notify(
           '协议调用 video-summary 缺少 URL 或 local_file 参数',
           'The video-summary link is missing a URL or local_file',
@@ -2621,90 +2623,35 @@ export default class VideoSummaryPlugin extends Plugin {
         );
         return;
       }
-      const action = protocolCaptureAction(params);
       const result = await this.captureInbox.capture({
-        url: rawUrl || undefined,
+        url: url || undefined,
         local_file: localFile || undefined,
-        title: (params.title || '').trim() || undefined,
-        action,
+        title: given('title') || undefined,
+        action: protocolCaptureAction(params),
         // The extension's own folder first, else the output folder set here: "Video Inbox" only
         // when neither is set.
         output_folder:
-          (params.folder || '').trim() ||
+          given('folder') ||
           normalizeVideoSummaryBaseFolder(this.settings.outputFolder) ||
           undefined,
       });
-      const file = this.app.vault.getAbstractFileByPath(result.entry.path);
-      if (!(file instanceof TFile)) {
-        throw new Error(`捕获仓储返回的笔记不存在：${result.entry.path}`);
-      }
-      // The browser extension sends the captions it read from the YouTube page the person
-      // is watching. Kept on the note, so the light tier can write it without a backend.
-      const transcript = (params.transcript || '').trim();
-      // The video a no-backend card was waiting on has come in from its page.
-      if (transcript && rawUrl) this.jobService.sentFromPage(rawUrl);
-      // Only into a note whose own link is this video: a note found by a copied capture property
-      // but linking elsewhere, or not yet readable, keeps its transcript.
-      const captured = canonicalSourceIdentity({ url: rawUrl });
-      if (
-        transcript &&
-        rawUrl &&
-        captured &&
-        (await this.readNoteSourceIdentity(file)) === captured
-      ) {
-        const details = pageVideoDetails(params);
-        // Full-size Bilibili frames come only over the background channel (too large for a link).
-        const hasFrames = !!frontmatterScalarValue(
-          await this.app.vault.read(file),
-          'video_frame_files',
-        );
-        if (options.background && params.frame_images && !hasFrames) {
-          try {
-            const saved = await saveFrameImages(
-              this.app,
-              rawUrl,
-              file.path,
-              parseFrameImages(params.frame_images),
-            );
-            if (saved) details.video_frame_files = saved;
-          } catch (error) {
-            console.warn('[Video Summary] B 站高清截帧保存失败', error);
-          }
-        }
-        // The note's own transcript may have been corrected by hand: it stays, wherever it is kept.
-        const hasTranscript = !!this.noteProcessor.extractProvidedTranscript(
-          await this.app.vault.read(file),
-        );
-        let added = false;
-        await this.app.fileManager.processFrontMatter(
-          file,
-          (frontmatter: Record<string, unknown>) => {
-            if (!hasTranscript && !frontmatter.provided_transcript) {
-              frontmatter.provided_transcript = transcript;
-              added = true;
-            }
-            // The uploader, duration and cover the backend would read with yt-dlp, from the page.
-            for (const [key, value] of Object.entries(details)) {
-              if (!frontmatter[key]) frontmatter[key] = value;
-            }
-          },
-        );
-        if (added) this.jobService.transcriptWritten(file, { provided: transcript });
-        if (!result.should_process) {
-          await this.jobService.showTranscript(file, this.settings.previewBeforeWrite === true);
-        }
+      const file = this.fileAt(result.entry.path);
+      if (!file) throw new Error(`捕获仓储返回的笔记不存在：${result.entry.path}`);
+      const transcript = given('transcript');
+      if (transcript && url) {
+        // The video a no-backend card was waiting on has come in from its page.
+        this.jobService.sentFromPage(url);
+        await this.keepPageTranscript(file, url, transcript, params, !!options.background);
       }
       // Sent in the background: the note waits in the vault instead of opening a tab.
       if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);
+      const created = result.status === 'created';
       if (!result.should_process) {
-        new Notice(
-          result.status === 'created'
-            ? tr('已离线加入视频收件箱', 'Added to the video inbox offline')
-            : tr('该来源已存在，已打开原笔记', 'Already captured; opened the existing note'),
-        );
+        if (created) notify('已离线加入视频收件箱', 'Added to the video inbox offline');
+        else notify('该来源已存在，已打开原笔记', 'Already captured; opened the existing note');
         return;
       }
-      if (rawUrl && !isSupportedProtocolVideoUrl(rawUrl)) {
+      if (url && !isSupportedProtocolVideoUrl(url)) {
         notify(
           '已捕获到收件箱；当前自动处理只支持 YouTube、哔哩哔哩、抖音、抖音国际版和小红书链接，通用 URL 未发送到后端。',
           'Captured to the inbox. Automatic processing supports YouTube, Bilibili, Douyin, TikTok and Xiaohongshu links only, so this URL was not sent.',
@@ -2713,58 +2660,89 @@ export default class VideoSummaryPlugin extends Plugin {
         return;
       }
       if (localFile) {
-        if (!isSupportedLocalMediaPath(localFile)) {
+        if (isSupportedLocalMediaPath(localFile))
+          notify(
+            '已捕获到收件箱；后端读不到电脑上的绝对路径。请先把文件复制到后端文件夹的 uploads 里，再用文件名提交。',
+            "Captured to the inbox. The backend cannot read absolute paths on your computer: copy the file into the backend's uploads folder and submit its name.",
+            9000,
+          );
+        else
           notify(
             '已捕获到收件箱；该本地路径不是受支持的音视频文件，未读取或发送。',
             'Captured to the inbox. This local path is not a supported media file and was not read or sent.',
             8000,
           );
-          return;
-        }
-        notify(
-          '已捕获到收件箱；后端读不到电脑上的绝对路径。请先把文件复制到后端文件夹的 uploads 里，再用文件名提交。',
-          "Captured to the inbox. The backend cannot read absolute paths on your computer: copy the file into the backend's uploads folder and submit its name.",
-          9000,
-        );
         return;
       }
-      const requestedMode = (params.mode || '').trim() as ProcessingMode;
-      const mode: ProcessingMode = ['summary', 'transcript-only', 'info-only'].includes(
-        requestedMode,
-      )
-        ? requestedMode
-        : this.settings.defaultMode;
+      const mode =
+        (['summary', 'transcript-only', 'info-only'] as const).find(
+          (known) => known === given('mode'),
+        ) ?? this.settings.defaultMode;
       // Not "processing" when it cannot start: the run below says what is missing instead.
-      if (await this.jobService.needsModel(file, mode)) {
-        this.noticeModelNeeded();
-      } else if (!(await this.jobService.needsMissingBackend(file, mode))) {
-        new Notice(
-          result.status === 'created'
-            ? tr('已捕获，开始处理', 'Captured; processing')
-            : tr('该来源已存在，开始重新处理', 'Already captured; processing again'),
-        );
+      if (await this.jobService.needsModel(file, mode)) this.noticeModelNeeded();
+      else if (!(await this.jobService.needsMissingBackend(file, mode))) {
+        if (created) notify('已捕获，开始处理', 'Captured; processing');
+        else notify('该来源已存在，开始重新处理', 'Already captured; processing again');
       }
-      const activeProcessing = this.captureProcessingLocks.get(result.entry.source_hash);
-      if (activeProcessing) {
+      const source = result.entry.source_hash;
+      if (this.captureProcessing.has(source)) {
         notify('该来源已经在处理，本次没有重复提交。', 'Already processing; not sent twice.', 5000);
         return;
       }
-      const processing = this.processFileWithMode(file, mode, true).then(() => undefined);
-      this.captureProcessingLocks.set(result.entry.source_hash, processing);
+      this.captureProcessing.add(source);
       try {
-        await processing;
+        await this.processFileWithMode(file, mode, true);
       } finally {
-        if (this.captureProcessingLocks.get(result.entry.source_hash) === processing) {
-          this.captureProcessingLocks.delete(result.entry.source_hash);
-        }
+        this.captureProcessing.delete(source);
       }
-    } catch (error) {
-      notify(
-        `video-summary 协议处理失败: ${this.formatErrorForNotice(error)}`,
-        `video-summary link failed: ${this.formatErrorForNotice(error)}`,
-        8000,
-      );
+    });
+  }
+
+  /**
+   * The browser extension sends the captions it read from the YouTube page the person is watching.
+   * Kept on the note, so the light tier can write it without a backend. Only into a note whose own
+   * link is this video: one found by a copied capture property but linking elsewhere, or not yet
+   * readable, keeps its transcript.
+   */
+  private async keepPageTranscript(
+    file: TFile,
+    url: string,
+    transcript: string,
+    params: Record<string, string>,
+    background: boolean,
+  ) {
+    const source = canonicalSourceIdentity({ url });
+    if (!source || (await this.readNoteSourceIdentity(file)) !== source) return;
+    const details = pageVideoDetails(params);
+    const content = await this.app.vault.read(file);
+    // Full-size Bilibili frames come only over the background channel (too large for a link).
+    if (
+      background &&
+      params.frame_images &&
+      !frontmatterScalarValue(content, 'video_frame_files')
+    ) {
+      try {
+        const frames = parseFrameImages(params.frame_images);
+        const saved = await saveFrameImages(this.app, url, file.path, frames);
+        if (saved) details.video_frame_files = saved;
+      } catch (error) {
+        console.warn('[Video Summary] B 站高清截帧保存失败', error);
+      }
     }
+    // The note's own transcript may have been corrected by hand: it stays, wherever it is kept.
+    const has = !!this.noteProcessor.extractProvidedTranscript(await this.app.vault.read(file));
+    let added = false;
+    await this.app.fileManager.processFrontMatter(file, (frontmatter: JsonRecord) => {
+      if (!has && !frontmatter.provided_transcript) {
+        frontmatter.provided_transcript = transcript;
+        added = true;
+      }
+      // The uploader, duration and cover the backend would read with yt-dlp, from the page.
+      for (const [key, value] of Object.entries(details)) frontmatter[key] ||= value;
+    });
+    if (added) this.jobService.transcriptWritten(file, { provided: transcript });
+    if (protocolCaptureAction(params) === 'capture-only')
+      await this.jobService.showTranscript(file, this.settings.previewBeforeWrite === true);
   }
 }
 

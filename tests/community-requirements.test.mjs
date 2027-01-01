@@ -35,11 +35,11 @@ test('command IDs do not repeat the plugin ID', async () => {
     source.indexOf('private addCommands()'),
     source.indexOf('private registerContextMenu()'),
   );
-  const commandIds = [...commandSection.matchAll(/\bid:\s*['"]([^'"]+)['"]/g)].map(
+  const commandIds = [...commandSection.matchAll(/\b(?:plain|offered|onNote)\(\s*'([^']+)'/g)].map(
     (match) => match[1],
   );
 
-  assert.ok(commandIds.length > 0, 'expected registered commands');
+  assert.ok(commandIds.length >= 20, 'expected registered commands');
   assert.equal(new Set(commandIds).size, commandIds.length, 'command IDs must be unique');
   for (const id of commandIds) {
     assert.notEqual(id, manifest.id);

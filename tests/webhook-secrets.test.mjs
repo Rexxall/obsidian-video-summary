@@ -146,7 +146,7 @@ async function start(file, chain) {
     settingTab: null,
     queueHistorySave: () => undefined,
     checkSettingsSaved: () => undefined,
-    initializeApiInstance: () => undefined,
+    reinitializeApi: () => undefined,
     saveData: async (value) => {
       file.text = JSON.stringify(value);
       file.writes += 1;

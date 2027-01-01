@@ -27,8 +27,6 @@ void test('every setting name on the settings page is searchable', async () => {
   ])
     assert.ok(terms.includes(name), name);
   assert.ok(terms.length > 150, 'the pattern still finds the setting names');
-  assert.ok(
-    !readFileSync(new URL('main.js', root), 'utf8').includes('SETTINGS_TERMS'),
-    'the build carries the names',
-  );
+  const bundle = readFileSync(new URL('main.js', root), 'utf8');
+  assert.ok(bundle.includes('SETTINGS_TERMS_default = ['), 'the build carries the names');
 });

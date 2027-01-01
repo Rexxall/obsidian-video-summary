@@ -22,9 +22,6 @@
   --ap-label: var(--text-normal);
   --ap-label-2: var(--text-muted);
   --ap-label-3: var(--text-faint);
-  --ap-good: var(--color-green);
-  --ap-warn: var(--color-orange);
-  --ap-bad: var(--color-red);
 
   /* Content layer: always solid */
   --ap-page: var(--background-primary);
@@ -56,15 +53,12 @@
     system-ui,
     sans-serif
   );
-  --ap-font-round: ui-rounded, 'SF Pro Rounded', var(--ap-font);
-  --ap-large-title: 600 26px/32px var(--ap-font);
   --ap-title-2: 600 17px/22px var(--ap-font);
   --ap-title-3: 600 15px/20px var(--ap-font);
   --ap-headline: 600 13px/16px var(--ap-font);
   --ap-body: 400 13px/18px var(--ap-font);
   --ap-callout: 400 12px/15px var(--ap-font);
   --ap-subhead: 400 11px/14px var(--ap-font);
-  --ap-caption: 500 10px/13px var(--ap-font);
 
   /* Space: 4-point grid on Obsidian's --size-4-* */
   --ap-s1: var(--size-4-1, 4px);
@@ -140,21 +134,10 @@
 }
 
 /* ---------- Grouped list (content layer: solid) ---------- */
-.ap-section {
-  display: grid;
-  gap: var(--ap-s2);
-  margin-block: var(--ap-s5);
-}
 .ap-section-title {
   font: var(--ap-headline);
   color: var(--ap-label);
   padding-inline: var(--ap-s1);
-}
-.ap-section-note {
-  font: var(--ap-callout);
-  color: var(--ap-label-2);
-  padding-inline: var(--ap-s1);
-  margin: 0;
 }
 .ap-group {
   background: var(--ap-group);
@@ -188,10 +171,6 @@
   font: var(--ap-body);
   color: var(--ap-label);
 }
-.ap-row-desc {
-  font: var(--ap-subhead);
-  color: var(--ap-label-2);
-}
 .ap-row-value {
   font: var(--ap-body);
   color: var(--ap-label-2);
@@ -201,11 +180,6 @@
 }
 .ap-row.is-link:hover {
   background: var(--ap-fill);
-}
-.ap-chevron {
-  width: 7px;
-  height: 12px;
-  color: var(--ap-label-3);
 }
 
 /* Obsidian's native settings as grouped lists: add "ap ap-settings" to the tab's containerEl.
@@ -285,50 +259,6 @@
 }
 
 /* ---------- Switch: the knob stretches while pressed ---------- */
-.ap-switch {
-  appearance: none;
-  flex: none;
-  cursor: pointer;
-  margin: 0;
-  width: 40px;
-  height: 24px;
-  border-radius: var(--ap-r-pill);
-  background: var(--ap-fill-strong);
-  position: relative;
-  transition: background var(--ap-base) var(--ap-ease);
-}
-.ap-switch::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--ap-r-pill);
-  background: #fff;
-  box-shadow:
-    0 1px 3px rgb(0 0 0 / 0.22),
-    0 0 0 0.5px rgb(0 0 0 / 0.05);
-  transition:
-    transform var(--ap-base) var(--ap-ease-spring),
-    width var(--ap-fast) var(--ap-ease);
-}
-.ap-switch:active::after {
-  width: 26px;
-}
-.ap-switch:checked {
-  background: var(--ap-accent);
-}
-.ap-switch:checked::after {
-  transform: translateX(16px);
-}
-.ap-switch:checked:active::after {
-  transform: translateX(10px);
-}
-.ap-switch:focus-visible {
-  outline: 2px solid var(--ap-accent);
-  outline-offset: 2px;
-}
 /* Obsidian's own toggle, same look; toggles appear only in this plugin's settings. The knob's place is set
    here in full: Obsidian has moved it with transform, then with translate, and other plugins that share
    the .ap class add offsets of their own, which push the knob off the track. */
@@ -389,222 +319,7 @@
   }
 }
 
-/* ---------- Segmented control: capsule track, glass thumb ---------- */
-.ap-seg {
-  display: inline-grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  padding: 2px;
-  border-radius: var(--ap-r-pill);
-  background: var(--ap-fill);
-}
-.ap-seg button {
-  appearance: none;
-  -webkit-app-region: initial;
-  margin: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  outline: none;
-  width: auto;
-  height: auto;
-  min-width: auto;
-  min-height: auto;
-  max-width: none;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  text-rendering: inherit;
-  user-select: inherit;
-  display: inline;
-  align-items: normal;
-  justify-content: normal;
-  gap: normal;
-  box-sizing: content-box;
-  flex: initial;
-  corner-shape: round;
-  cursor: pointer;
-  text-align: center;
-  white-space: nowrap;
-  font: 500 12px/16px var(--ap-font);
-  color: var(--ap-label);
-  padding: 5px 14px;
-  border-radius: var(--ap-r-pill);
-  transition:
-    background var(--ap-base) var(--ap-ease),
-    box-shadow var(--ap-base) var(--ap-ease);
-}
-.ap-seg button[aria-pressed='true'],
-.ap-seg button.is-active {
-  background: var(--ap-page);
-  box-shadow:
-    inset 0 1px 0 var(--ap-glint),
-    0 0 0 0.5px color-mix(in srgb, var(--text-normal) 10%, transparent),
-    0 2px 6px rgb(0 0 0 / 0.1);
-}
-.ap-seg button:focus-visible {
-  outline: 2px solid var(--ap-accent);
-  outline-offset: 1px;
-}
-
-/* ---------- Buttons: capsules ---------- */
-.ap-btn {
-  appearance: none;
-  -webkit-app-region: initial;
-  margin: 0;
-  border: 0;
-  box-shadow: none;
-  outline: none;
-  width: auto;
-  height: auto;
-  min-width: auto;
-  min-height: auto;
-  max-width: none;
-  letter-spacing: inherit;
-  text-align: inherit;
-  text-transform: inherit;
-  text-rendering: inherit;
-  user-select: inherit;
-  flex: initial;
-  corner-shape: round;
-  cursor: pointer;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font: 500 13px/18px var(--ap-font);
-  padding: 6px 14px;
-  border-radius: var(--ap-r-pill);
-  background: var(--ap-fill);
-  color: var(--ap-label);
-  white-space: nowrap;
-  transition:
-    background var(--ap-fast) var(--ap-ease),
-    transform var(--ap-fast) var(--ap-ease);
-}
-.ap-btn:hover {
-  background: var(--ap-fill-strong);
-}
-.ap-btn:active {
-  transform: scale(0.96);
-}
-.ap-btn:focus-visible {
-  outline: 2px solid var(--ap-accent);
-  outline-offset: 2px;
-}
-.ap-btn.is-primary {
-  background: var(--ap-accent);
-  color: var(--ap-on-accent);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25);
-}
-.ap-btn.is-primary:hover {
-  background: color-mix(in srgb, var(--ap-accent) 88%, black);
-}
-.ap-btn.is-tinted {
-  background: var(--ap-accent-tint);
-  color: var(--ap-accent);
-}
-.ap-btn.is-plain {
-  background: none;
-  color: var(--ap-accent);
-  padding-inline: 6px;
-}
-.ap-btn.is-plain:hover {
-  background: var(--ap-fill);
-}
-.ap-btn.is-danger {
-  color: var(--ap-bad);
-}
-.ap-btn.is-outline {
-  background: var(--ap-page);
-  box-shadow: var(--ap-hair);
-}
-.ap-btn.is-outline:hover {
-  background: var(--ap-group);
-}
-.ap-btn.is-large {
-  font: 600 14px/20px var(--ap-font);
-  padding: 10px 20px;
-}
-.ap-btn:disabled,
-.ap-btn[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: default;
-  transform: none;
-}
-
-/* ---------- Field ---------- */
-.ap-field {
-  box-sizing: border-box;
-  font: var(--ap-body);
-  color: var(--ap-label);
-  background: var(--ap-page);
-  border: 0;
-  border-radius: var(--ap-r-field);
-  padding: 6px 10px;
-  box-shadow: var(--ap-hair);
-  min-width: 0;
-}
-.ap-field:focus {
-  outline: none;
-  box-shadow:
-    0 0 0 1px var(--ap-accent),
-    0 0 0 4px var(--ap-accent-tint);
-}
-.ap-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border-radius: var(--ap-r-pill);
-  background: var(--ap-fill);
-  color: var(--ap-label-3);
-}
-.ap-search input {
-  appearance: none;
-  -webkit-app-region: initial;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  outline: none;
-  width: auto;
-  height: auto;
-  min-height: auto;
-  max-width: none;
-  letter-spacing: inherit;
-  text-align: inherit;
-  text-transform: inherit;
-  text-rendering: inherit;
-  white-space: inherit;
-  user-select: inherit;
-  display: inline;
-  align-items: normal;
-  justify-content: normal;
-  gap: normal;
-  cursor: inherit;
-  box-sizing: content-box;
-  transition: initial;
-  corner-shape: round;
-  flex: 1;
-  min-width: 0;
-  font: var(--ap-body);
-  color: var(--ap-label);
-}
-
 /* ---------- Sidebar list ---------- */
-.ap-list {
-  display: grid;
-  gap: 2px;
-  padding: var(--ap-s1);
-}
-.ap-list-head {
-  font: var(--ap-caption);
-  color: var(--ap-label-3);
-  padding: var(--ap-s3) var(--ap-s3) var(--ap-s1);
-}
 .ap-item {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -622,22 +337,6 @@
 .ap-item.is-selected {
   background: var(--ap-accent);
   color: var(--ap-on-accent);
-}
-.ap-item[aria-selected='true'] .ap-item-sub,
-.ap-item.is-selected .ap-item-sub {
-  color: color-mix(in srgb, var(--ap-on-accent) 78%, transparent);
-}
-.ap-item-title {
-  font: var(--ap-body);
-  font-weight: 500;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ap-item-sub {
-  font: var(--ap-subhead);
-  color: var(--ap-label-2);
 }
 
 /* ---------- Card ---------- */
@@ -660,105 +359,8 @@
 .ap-card.is-nest > .ap-card {
   border-radius: var(--ap-r-card);
 }
-.ap-big {
-  font: 600 34px/40px var(--ap-font-round);
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-.ap-unit {
-  font: 500 12px/16px var(--ap-font);
-  color: var(--ap-label-2);
-  margin-left: 2px;
-}
-/* Card head: icon tile, title and one line under it, a status pill on the right */
-.ap-card-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--ap-s3);
-  padding: var(--ap-s3) var(--ap-s4);
-}
-.ap-icon-tile {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--ap-accent-tint);
-  color: var(--ap-accent);
-}
-.ap-icon-tile svg {
-  width: 18px;
-  height: 18px;
-}
-.ap-card-title {
-  font: var(--ap-headline);
-}
-.ap-card-sub {
-  font: var(--ap-subhead);
-  color: var(--ap-label-2);
-}
-/* A row of figures split by hairlines */
-.ap-stats {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-}
-.ap-stat {
-  display: grid;
-  gap: 4px;
-  padding: var(--ap-s1) var(--ap-s4);
-  min-width: 0;
-}
-.ap-stat + .ap-stat {
-  box-shadow: inset 0.5px 0 0 var(--ap-sep);
-}
-.ap-stat-label {
-  font: var(--ap-subhead);
-  color: var(--ap-label-2);
-}
-.ap-stat-value {
-  font: 600 22px/26px var(--ap-font-round);
-  font-variant-numeric: tabular-nums;
-}
-.ap-eyebrow {
-  font: var(--ap-caption);
-  letter-spacing: 0.04em;
-  color: var(--ap-label-2);
-}
 
 /* ---------- Sheet (modal): glass, centred title, actions bottom right ---------- */
-.ap-sheet {
-  border-radius: var(--ap-r-sheet);
-  width: min(560px, 100%);
-  overflow: hidden;
-  background: var(--ap-glass);
-  -webkit-backdrop-filter: var(--ap-blur);
-  backdrop-filter: var(--ap-blur);
-  box-shadow: var(--ap-glass-edge), var(--ap-shadow-3);
-  animation: ap-sheet-in var(--ap-slow) var(--ap-ease-sheet);
-}
-.ap-sheet-head {
-  display: grid;
-  gap: 2px;
-  padding: var(--ap-s5) var(--ap-s5) var(--ap-s3);
-  text-align: center;
-}
-.ap-sheet-title {
-  font: var(--ap-title-3);
-}
-.ap-sheet-body {
-  padding: 0 var(--ap-s5) var(--ap-s4);
-}
-.ap-sheet-body .ap-group {
-  background: color-mix(in srgb, var(--text-normal) 5%, transparent);
-}
-.ap-sheet-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--ap-s2);
-  padding: var(--ap-s3) var(--ap-s5) var(--ap-s5);
-}
 @keyframes ap-sheet-in {
   from {
     opacity: 0;
@@ -779,521 +381,6 @@
 .modal.ap-modal .modal-title {
   font: var(--ap-title-3);
   text-align: center;
-}
-
-/* ---------- Empty state ---------- */
-.ap-empty {
-  display: grid;
-  justify-items: center;
-  gap: var(--ap-s2);
-  text-align: center;
-  padding: var(--ap-s6) var(--ap-s4);
-}
-.ap-empty svg {
-  width: 40px;
-  height: 40px;
-  color: var(--ap-label-3);
-}
-.ap-empty-title {
-  font: var(--ap-title-3);
-}
-.ap-empty-text {
-  font: var(--ap-callout);
-  color: var(--ap-label-2);
-  max-width: 32ch;
-}
-
-/* ---------- Progress, pill, notice, toast ---------- */
-.ap-meter {
-  height: 6px;
-  border-radius: var(--ap-r-pill);
-  background: var(--ap-fill);
-  overflow: hidden;
-}
-.ap-meter > i {
-  display: block;
-  height: 100%;
-  width: var(--ap-value, 0%);
-  border-radius: inherit;
-  background: var(--ap-accent);
-  transition: width var(--ap-slow) var(--ap-ease);
-}
-.ap-pill {
-  white-space: nowrap;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font: 500 11px/14px var(--ap-font);
-  padding: 3px 9px;
-  border-radius: var(--ap-r-pill);
-  background: var(--ap-fill);
-  color: var(--ap-label-2);
-}
-.ap-pill.is-good {
-  background: color-mix(in srgb, var(--ap-good) 15%, transparent);
-  color: var(--ap-good);
-}
-.ap-pill.is-warn {
-  background: color-mix(in srgb, var(--ap-warn) 15%, transparent);
-  color: var(--ap-warn);
-}
-.ap-pill.is-bad {
-  background: color-mix(in srgb, var(--ap-bad) 14%, transparent);
-  color: var(--ap-bad);
-}
-.ap-pill.is-accent {
-  background: var(--ap-accent-tint);
-  color: var(--ap-accent);
-}
-.ap-notice {
-  display: flex;
-  gap: var(--ap-s2);
-  align-items: flex-start;
-  font: var(--ap-callout);
-  padding: var(--ap-s3) var(--ap-s4);
-  border-radius: var(--ap-r-group);
-  background: color-mix(in srgb, var(--ap-warn) 11%, var(--ap-page));
-  color: var(--ap-label);
-}
-.ap-toast {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ap-s2);
-  font: 500 12px/16px var(--ap-font);
-  padding: 9px 16px;
-  border-radius: var(--ap-r-pill);
-  background: var(--ap-glass);
-  -webkit-backdrop-filter: var(--ap-blur);
-  backdrop-filter: var(--ap-blur);
-  box-shadow: var(--ap-glass-edge), var(--ap-shadow-2);
-}
-
-/* ---------- Action bar: glass, one or two capsules, in place of a row of text links ----------
-   <div class="ap-actionbar"><span class="ap-actionbar-note">3 selected</span>
-     <button class="ap-btn">Cancel</button><button class="ap-btn is-primary">Import</button></div>
-   Sticks to the bottom of whatever scrolls; content fades out under its top edge. */
-.ap-actionbar {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--ap-s2);
-  padding: var(--ap-s2) var(--ap-s2) var(--ap-s2) var(--ap-s4);
-  border-radius: var(--ap-r-pill);
-  background: var(--ap-glass);
-  -webkit-backdrop-filter: var(--ap-blur);
-  backdrop-filter: var(--ap-blur);
-  box-shadow: var(--ap-glass-edge), var(--ap-shadow-2);
-}
-.ap-actionbar::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 100%;
-  height: 16px;
-  pointer-events: none;
-  background: linear-gradient(transparent, color-mix(in srgb, var(--ap-page) 70%, transparent));
-}
-.ap-actionbar-note {
-  margin-right: auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--ap-callout);
-  color: var(--ap-label-2);
-}
-.ap-actionbar.is-flush {
-  border-radius: 0;
-  margin-inline: calc(-1 * var(--ap-s4));
-  padding-inline: var(--ap-s4);
-  box-shadow: inset 0 0.5px 0 var(--ap-sep);
-}
-.ap-actionbar.is-flush::before {
-  display: none;
-}
-
-/* ---------- Row actions: icons that appear on hover, focus and touch ----------
-   <div class="ap-row"> … <div class="ap-row-actions"><button class="ap-icon-btn" aria-label="Edit">…svg…</button></div></div>
-   Hidden until the row is hovered or something in it has focus; always shown where there is no hover. */
-.ap-icon-btn {
-  appearance: none;
-  -webkit-app-region: initial;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  outline: none;
-  min-width: auto;
-  min-height: auto;
-  max-width: none;
-  font: inherit;
-  letter-spacing: inherit;
-  text-align: inherit;
-  text-transform: inherit;
-  text-rendering: inherit;
-  white-space: inherit;
-  user-select: inherit;
-  align-items: normal;
-  justify-content: normal;
-  gap: normal;
-  corner-shape: round;
-  cursor: pointer;
-  box-sizing: border-box;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--ap-r-pill);
-  color: var(--ap-label-2);
-  transition:
-    background var(--ap-fast) var(--ap-ease),
-    color var(--ap-fast) var(--ap-ease);
-}
-.ap-icon-btn svg {
-  width: 16px;
-  height: 16px;
-}
-.ap-icon-btn:hover {
-  background: var(--ap-fill);
-  color: var(--ap-label);
-}
-.ap-icon-btn:focus-visible {
-  outline: 2px solid var(--ap-accent);
-  outline-offset: 1px;
-}
-.ap-icon-btn.is-danger:hover {
-  color: var(--ap-bad);
-  background: color-mix(in srgb, var(--ap-bad) 12%, transparent);
-}
-.ap-row-actions {
-  display: flex;
-  gap: 2px;
-  flex: none;
-  opacity: 0;
-  transition: opacity var(--ap-fast) var(--ap-ease);
-}
-:is(.ap-row, .ap-item, .setting-item):hover > .ap-row-actions,
-:is(.ap-row, .ap-item, .setting-item):focus-within > .ap-row-actions,
-.ap-row-actions:focus-within {
-  opacity: 1;
-}
-@media (hover: none) {
-  .ap-row-actions {
-    opacity: 1;
-  }
-}
-.is-mobile .ap-row-actions {
-  opacity: 1;
-}
-
-/* ---------- Picker: a capsule in place of a native <select> or date field ----------
-   <button class="ap-picker" aria-haspopup="listbox" aria-expanded="false"><span class="ap-picker-value">Auto</span></button>
-   Opens .ap-menu, a glass popover list (see the helper in 74 appendix B for the behaviour). */
-.ap-picker {
-  appearance: none;
-  -webkit-app-region: initial;
-  margin: 0;
-  border: 0;
-  box-shadow: none;
-  outline: none;
-  width: auto;
-  height: auto;
-  min-width: auto;
-  min-height: auto;
-  letter-spacing: inherit;
-  text-align: inherit;
-  text-transform: inherit;
-  text-rendering: inherit;
-  white-space: inherit;
-  user-select: inherit;
-  justify-content: normal;
-  corner-shape: round;
-  cursor: pointer;
-  box-sizing: border-box;
-  flex: none;
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font: 500 12px/16px var(--ap-font);
-  color: var(--ap-label);
-  padding: 5px 10px 5px 12px;
-  border-radius: var(--ap-r-pill);
-  background: var(--ap-fill);
-  transition: background var(--ap-fast) var(--ap-ease);
-}
-.ap-picker:hover,
-.ap-picker[aria-expanded='true'] {
-  background: var(--ap-fill-strong);
-}
-/* Obsidian styles every <button> (button:not(.clickable-icon)); win over it inside .ap */
-.ap button.ap-picker,
-.ap button.ap-icon-btn {
-  height: auto;
-  border: 0;
-  box-shadow: none;
-  background: var(--ap-fill);
-  color: var(--ap-label);
-}
-.ap button.ap-icon-btn {
-  background: none;
-  color: var(--ap-label-2);
-}
-.ap button.ap-picker:hover,
-.ap button.ap-picker[aria-expanded='true'] {
-  background: var(--ap-fill-strong);
-}
-.ap button.ap-icon-btn:hover {
-  background: var(--ap-fill);
-  color: var(--ap-label);
-}
-.ap button.ap-picker.is-plain {
-  background: none;
-  color: var(--ap-accent);
-}
-.ap-picker:focus-visible {
-  outline: 2px solid var(--ap-accent);
-  outline-offset: 2px;
-}
-.ap-picker-value {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Up-down chevron, drawn with two borders so no icon font is needed */
-.ap-picker::after {
-  content: '';
-  flex: none;
-  width: 5px;
-  height: 5px;
-  margin: -2px 2px 0 2px;
-  border: solid var(--ap-label-2);
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
-}
-.ap-picker.is-plain {
-  background: none;
-  color: var(--ap-accent);
-  padding-inline: 6px;
-}
-.ap-picker.is-plain::after {
-  border-color: currentColor;
-}
-.ap-menu {
-  position: fixed;
-  z-index: var(--layer-menu, 65);
-  box-sizing: border-box;
-  min-width: 180px;
-  max-width: min(320px, calc(100vw - 16px));
-  max-height: min(360px, 60vh);
-  overflow: auto;
-  display: grid;
-  gap: 1px;
-  padding: 5px;
-  border-radius: 14px;
-  background: var(--ap-glass);
-  -webkit-backdrop-filter: var(--ap-blur);
-  backdrop-filter: var(--ap-blur);
-  box-shadow: var(--ap-glass-edge), var(--ap-shadow-2);
-  font: var(--ap-body);
-  color: var(--ap-label);
-  animation: ap-menu-in var(--ap-base) var(--ap-ease);
-  transform-origin: top center;
-}
-@keyframes ap-menu-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-}
-.ap-menu-item {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px 6px 6px;
-  border-radius: 9px;
-  cursor: pointer;
-  outline: none;
-}
-.ap-menu-item::before {
-  content: '';
-  width: 10px;
-  height: 5px;
-  margin: -3px 0 0 3px;
-  transform: rotate(-45deg);
-  border: solid transparent;
-  border-width: 0 0 1.8px 1.8px;
-}
-.ap-menu-item[aria-selected='true']::before {
-  border-color: currentColor;
-}
-.ap-menu-item:hover,
-.ap-menu-item.is-focused {
-  background: var(--ap-accent);
-  color: var(--ap-on-accent);
-}
-.ap-menu-item:hover .ap-menu-desc,
-.ap-menu-item.is-focused .ap-menu-desc {
-  color: color-mix(in srgb, var(--ap-on-accent) 78%, transparent);
-}
-.ap-menu-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ap-menu-desc {
-  grid-column: 2 / -1;
-  font: var(--ap-subhead);
-  color: var(--ap-label-2);
-}
-.ap-menu-sep {
-  height: 0.5px;
-  margin: 4px 8px;
-  background: var(--ap-sep);
-}
-/* A month grid inside .ap-menu, for dates */
-.ap-cal {
-  display: grid;
-  gap: 6px;
-  padding: 4px;
-}
-.ap-cal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font: var(--ap-headline);
-  padding-inline: 4px;
-}
-.ap-cal-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 30px);
-  gap: 2px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.ap-cal-dow {
-  font: var(--ap-caption);
-  color: var(--ap-label-3);
-  line-height: 22px;
-}
-.ap-cal-day {
-  appearance: none;
-  -webkit-app-region: initial;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  outline: none;
-  width: auto;
-  min-width: auto;
-  min-height: auto;
-  max-width: none;
-  color: inherit;
-  letter-spacing: inherit;
-  text-align: inherit;
-  text-transform: inherit;
-  text-rendering: inherit;
-  white-space: inherit;
-  user-select: inherit;
-  align-items: normal;
-  justify-content: normal;
-  gap: normal;
-  box-sizing: content-box;
-  flex: initial;
-  transition: initial;
-  corner-shape: round;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  height: 30px;
-  border-radius: var(--ap-r-pill);
-  font: var(--ap-body);
-}
-.ap-cal-day:hover {
-  background: var(--ap-fill);
-}
-.ap-cal-day.is-other {
-  color: var(--ap-label-3);
-}
-.ap-cal-day.is-today {
-  color: var(--ap-accent);
-  font-weight: 600;
-}
-.ap-cal-day[aria-selected='true'] {
-  background: var(--ap-accent);
-  color: var(--ap-on-accent);
-  font-weight: 600;
-}
-.ap-cal-day:focus-visible {
-  outline: 2px solid var(--ap-accent);
-  outline-offset: 1px;
-}
-
-/* ---------- Disclosure row: a grouped row with a chevron that turns, in place of a bare ▸ ----------
-   <details class="ap-disclosure"><summary class="ap-row">…</summary><div class="ap-disclosure-body">…</div></details>
-   Works inside .ap-group; nest them for a tree. */
-.ap-disclosure > summary {
-  list-style: none;
-  cursor: pointer;
-}
-.ap-disclosure > summary::-webkit-details-marker {
-  display: none;
-}
-.ap-disclosure > summary::after {
-  content: '';
-  flex: none;
-  order: 99;
-  width: 6px;
-  height: 6px;
-  margin-right: 4px;
-  border: solid var(--ap-label-3);
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(-45deg);
-  transition: transform var(--ap-base) var(--ap-ease);
-}
-.ap-disclosure[open] > summary::after {
-  transform: rotate(45deg);
-}
-.ap-disclosure > summary:hover {
-  background: var(--ap-fill);
-}
-.ap-disclosure > summary:focus-visible {
-  outline: 2px solid var(--ap-accent);
-  outline-offset: -2px;
-  border-radius: var(--ap-r-field);
-}
-.ap-disclosure-body {
-  padding: 0 var(--ap-s4) var(--ap-s3);
-  font: var(--ap-callout);
-  color: var(--ap-label-2);
-}
-.ap-disclosure-body > .ap-group {
-  margin-top: var(--ap-s1);
-}
-.ap-disclosure.is-leading > summary::after {
-  order: -1;
-  margin: 0 2px 0 0;
-}
-.ap-group > .ap-disclosure + .ap-disclosure > summary::before,
-.ap-group > .ap-row + .ap-disclosure > summary::before,
-.ap-group > .ap-disclosure + .ap-row::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: var(--ap-s4);
-  border-top: 0.5px solid var(--ap-sep);
 }
 
 /* ---------- Obsidian's translucent window ----------
@@ -1361,7 +448,6 @@
   --ap-blur: blur(16px) saturate(160%);
   --ap-blur-thin: blur(10px) saturate(150%);
 }
-.ap-list .ap-glass,
 .ap-group .ap-glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -1395,7 +481,6 @@ body {
   --vs-pill: var(--radius-s);
   --vs-head: var(--font-interface);
   --vs-shadow: none;
-  --vs-pop-shadow: var(--shadow-l);
   --vs-sep: solid;
   --vs-frame: var(--background-modifier-border);
 }
@@ -1902,20 +987,6 @@ body {
   position: absolute;
   top: 6px;
   right: 6px;
-}
-
-.video-summary-view .vs-add-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-top: 9px;
-}
-.video-summary-view .vs-add-controls .vs-mode-seg {
-  flex: 1 1 auto;
-}
-.video-summary-view .vs-add-controls button.vs-primary-btn {
-  margin-left: auto;
 }
 
 /* 更多选项（折叠） */
@@ -2460,14 +1531,6 @@ body {
 }
 
 /* 底部一行安静的入口 */
-.video-summary-view .vs-foot-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  margin-top: auto;
-  padding-top: 14px;
-  border-top: 1px var(--vs-sep) var(--vs-line);
-}
 
 /* 空态 */
 :is(.video-summary-view, .vs-modal) .vs-empty {
@@ -4371,7 +3434,6 @@ body {
   --vs-pill: var(--ap-r-pill);
   --vs-head: var(--ap-font);
   --vs-shadow: var(--ap-hair);
-  --vs-pop-shadow: var(--ap-glass-edge), var(--ap-shadow-2);
   --vs-frame: var(--ap-sep);
 }
 
@@ -4411,21 +3473,6 @@ body {
 }
 
 /* 分段控件：胶囊槽，选中段是带高光的胶囊 */
-.ap :is(.vs-seg, .vs-segmented) {
-  display: inline-flex;
-  flex-wrap: nowrap;
-  gap: 0;
-  padding: 2px;
-  border-radius: var(--ap-r-pill);
-  background: var(--ap-fill);
-  /* 窄侧栏或英文标签放不下时横向滑动，不裁掉后面的段 */
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.ap :is(.vs-seg, .vs-segmented)::-webkit-scrollbar {
-  display: none;
-}
 .ap button.vs-seg-item {
   flex-shrink: 0;
 }
@@ -4574,9 +3621,6 @@ body {
 .vs-settings.ap-settings .vs-settings-group .setting-item-description {
   font: var(--ap-callout);
   color: var(--ap-label-2);
-}
-.video-summary-view.ap .vs-add-controls .vs-mode-seg {
-  flex: none;
 }
 /* Dark: a lighter fill alone barely parts from the track, so the selected segment also gets an
    accent ring. */
@@ -4746,9 +3790,6 @@ body {
 }
 .video-summary-view .vs-fold-body {
   padding: 0 var(--ap-s4) var(--ap-s3);
-}
-.video-summary-view .vs-fold-body .vs-add-controls {
-  margin-top: var(--ap-s1);
 }
 
 /* 最近完成：一组实底列表 */
@@ -5025,17 +4066,6 @@ body {
 }
 .vs-settings .vs-backend-update {
   text-align: right;
-}
-.vs-settings .setting-item.vs-row-locked .setting-item-control {
-  opacity: 0.45;
-  pointer-events: none;
-}
-.vs-settings .setting-item.vs-row-locked .setting-item-name {
-  color: var(--text-muted);
-}
-.vs-settings .vs-model-name {
-  width: 14em;
-  max-width: 100%;
 }
 .vs-settings .vs-install {
   margin: 0 0 12px;
