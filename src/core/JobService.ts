@@ -39,6 +39,7 @@ import { JobDraft } from './InputParser';
 import { isPlaceholderTitle, youTubeOEmbed } from './VideoOEmbed';
 import { NoteFactory, buildInsertionContent, extractVideoInputFromPayload } from './NoteFactory';
 import { VideoUtils } from '../utils/VideoUtils';
+import { resultProperties } from '../utils/noteProperties';
 import { detectPlatform } from './NoteIndex';
 import {
   ArtifactNotFoundError,
@@ -309,6 +310,12 @@ export class JobService {
   /** Re-run copies made this session that have no record yet, and the record each came from. */
   private copyOrigins = new Map<string, string>();
 
+  /** The properties a new summary writes anew in a re-run copy. Other modes keep the note's text. */
+  perRun(mode: ProcessingMode): string[] {
+    if (mode !== 'summary') return [];
+    return resultProperties(this.plugin.settings.defaultNoteProperties ?? '');
+  }
+
   /**
    * Run a note again. A finished note keeps what it says: the new run writes to a copy beside
    * it, so the two results can be compared. Notes that never finished run in place.
@@ -322,12 +329,12 @@ export class JobService {
     // No copy for a run that has nowhere to go.
     const original = this.noteProcessor.buildVideoInput(content);
     if (hasSource(original) && this.routeOf(original, options.mode) === 'away') {
-      this.showTurnedAway(original, options.mode);
+      this.showTurnedAway(original, options.mode, options.fromCapture);
       return null;
     }
     // The copy is a new note: it gets its own record, starting from the original's highlights.
     const copiedFrom = this.recordIdOf(file);
-    const copy = await this.noteFactory.copyForRerun(file);
+    const copy = await this.noteFactory.copyForRerun(file, this.perRun(options.mode));
     this.rememberCopy(copy.path, copiedFrom);
     const input = this.noteProcessor.buildVideoInput(await vault.read(copy));
     input.copiedFromArtifactId = copiedFrom;

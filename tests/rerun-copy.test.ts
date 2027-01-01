@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { rerunCopyFrontmatter } from '../src/core/RerunCopy';
+import { resultProperties } from '../src/utils/noteProperties';
 
 void test('a re-run copy preserves list-valued status', () => {
   for (const status of [['reading', 'review'], ['success'], []]) {
@@ -43,4 +44,14 @@ void test('a re-run copy does not keep a question it will have no answer for', (
   const callout: Record<string, unknown> = { question: 'mine' };
   rerunCopyFrontmatter(callout, '> [!question] My questions before class\n> - why?');
   assert.equal(callout.question, 'mine');
+});
+
+void test('what the last result filled in is left for the new one; the rest of the person stays', () => {
+  const fm = { title: '旧标题', tldr: '旧', learning_status: 'done', rating: 5 };
+  const perRun = resultProperties(
+    'title: {{title}}\ntldr: {{tldr}}\nlearning_status: raw\ntags: a',
+  );
+  assert.deepEqual(perRun, ['title', 'tldr']);
+  rerunCopyFrontmatter(fm, '', perRun);
+  assert.deepEqual(fm, { learning_status: 'done', rating: 5, video_summary_status: 'pending' });
 });

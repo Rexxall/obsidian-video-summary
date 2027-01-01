@@ -210,6 +210,8 @@ export default class VideoSummaryPlugin extends Plugin {
   private readonly captureLocks = new Map<string, Promise<CaptureInboxRepositoryResult>>();
   private capturedNotes: CapturedNotes;
   private readonly captureProcessing = new Set<string>();
+  /** The copy a second summary of a captured video last went to, by the video's source. */
+  private readonly captureCopies = new Map<string, string>();
 
   // history.json 延迟写入
   private historySaveTimer: number | null = null;
@@ -1974,13 +1976,18 @@ export default class VideoSummaryPlugin extends Plugin {
    * 自 2.3.0 起统一走任务队列，这样命令触发的处理也能在侧栏看到进度、取消和失败原因，
    * 状态写回、历史记录、错误处理都由 JobService 统一负责（不再各写一份）。
    */
-  private async processFileWithMode(file: TFile, mode: ProcessingMode, fromCapture = false) {
-    const job = await this.jobService.submitFile(file, {
-      ...this.jobOptions(),
-      fromCapture,
-      mode,
-    });
+  private async processFileWithMode(
+    file: TFile,
+    mode: ProcessingMode,
+    onStart?: (notePath: string | undefined) => void,
+  ) {
+    const options = { ...this.jobOptions(), fromCapture: !!onStart, mode };
+    // A new summary never replaces a finished one: it goes to a copy. The other modes only add.
+    const job = await (mode === 'summary'
+      ? this.jobService.submitRerun(file, options)
+      : this.jobService.submitFile(file, options));
     if (!job) return;
+    onStart?.(job.notePath);
 
     const finished = await this.jobs.waitFor(job.id);
     const what = this.getModeDisplayText(mode);
@@ -2007,6 +2014,11 @@ export default class VideoSummaryPlugin extends Plugin {
       default:
         notify(`${what}完成`, `${what} done`);
     }
+  }
+
+  private async isFinished(file: TFile): Promise<boolean> {
+    const done = this.settings.successStatusValue ?? 'success';
+    return VideoUtils.isFinishedNote(await this.app.vault.read(file), done);
   }
 
   private getModeDisplayText(mode: ProcessingMode): string {
@@ -2654,7 +2666,8 @@ export default class VideoSummaryPlugin extends Plugin {
         await this.keepPageTranscript(file, url, transcript, params, !!options.background);
       }
       // Sent in the background: the note waits in the vault instead of opening a tab.
-      if (!options.background) await this.app.workspace.getLeaf(true).openFile(file);
+      const leaf = options.background ? null : this.app.workspace.getLeaf(true);
+      await leaf?.openFile(file);
       const created = result.status === 'created';
       if (!result.should_process) {
         if (created) notify('已离线加入视频收件箱', 'Added to the video inbox offline');
@@ -2692,7 +2705,9 @@ export default class VideoSummaryPlugin extends Plugin {
       if (await this.jobService.needsModel(file, mode)) this.noticeModelNeeded();
       else if (!(await this.jobService.needsMissingBackend(file, mode))) {
         if (created) notify('已捕获，开始处理', 'Captured; processing');
-        else notify('该来源已存在，开始重新处理', 'Already captured; processing again');
+        // A finished note gets its own message: the new result goes to a copy.
+        else if (mode !== 'summary' || !(await this.isFinished(file)))
+          notify('该来源已存在，开始重新处理', 'Already captured; processing again');
       }
       const source = result.entry.source_hash;
       if (this.captureProcessing.has(source)) {
@@ -2701,7 +2716,17 @@ export default class VideoSummaryPlugin extends Plugin {
       }
       this.captureProcessing.add(source);
       try {
-        await this.processFileWithMode(file, mode, true);
+        // After a run that failed, the copy it was for is the note still to be written.
+        const last = this.fileAt(this.captureCopies.get(source) ?? '');
+        const unfinished =
+          last && (await this.noteIsAbout(last, result.entry.source_identity)) ? last : file;
+        const target = (await this.isFinished(unfinished)) ? file : unfinished;
+        await this.processFileWithMode(target, mode, (notePath) => {
+          if (!notePath || notePath === file.path) return;
+          this.captureCopies.set(source, notePath);
+          const copy = this.fileAt(notePath);
+          if (leaf && copy) void leaf.openFile(copy);
+        });
       } finally {
         this.captureProcessing.delete(source);
       }

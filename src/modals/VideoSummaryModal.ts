@@ -196,7 +196,8 @@ export class VideoSummaryModal extends Modal {
       if (this.isFinished(content)) {
         // The copy gets its own record, starting from the original's highlights.
         videoInput.copiedFromArtifactId = this.plugin.jobService.recordIdOf(current);
-        file = await new NoteFactory(this.app).copyForRerun(current);
+        const perRun = this.plugin.jobService.perRun(this.mode);
+        file = await new NoteFactory(this.app).copyForRerun(current, perRun);
         this.plugin.jobService.rememberCopy(file.path, videoInput.copiedFromArtifactId);
         notify(
           `新结果写进「${file.basename}」，原笔记保留`,

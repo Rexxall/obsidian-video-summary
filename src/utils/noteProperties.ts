@@ -121,6 +121,13 @@ export function applyDefaultProperties(
   return changed;
 }
 
+/** The defaults whose value comes from a result, such as a title or a takeaway: one per run. */
+export function resultProperties(text: string): string[] {
+  return parseDefaultProperties(text)
+    .filter(({ list, values }) => !list && values.some((value) => value.includes('{{')))
+    .map(({ key }) => key);
+}
+
 function splitList(key: string, value: string): string[] {
   return value
     .split(/[,，]/)

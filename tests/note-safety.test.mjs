@@ -415,6 +415,94 @@ test('time links in the transcript neither stand in for the link nor hide an edi
   }
 });
 
+/** The plugin's real capture entry and queue; `answer` is asked with the language of the run. */
+function capturing(memory, answer) {
+  const settings = {
+    outputFolder: 'Videos',
+    defaultMode: 'summary',
+    defaultNoteProperties: 'title: {{title}}\ntldr: {{tldr}}\nlearning_status: raw',
+  };
+  const jobs = jobService(memory, { settings });
+  const { service, store, plugin } = jobs;
+  plugin.createNoteProcessor = () => undefined;
+  const notes = new kit.NoteProcessor(memory.vault, undefined, () => ({
+    defaultProperties: settings.defaultNoteProperties,
+  }));
+  service.noteProcessor = notes;
+  plugin.api.processVideo = async (_name, _input, _mode, language) => answer(language);
+  const links = new kit.NoteArtifactLinks();
+  links.settle();
+  const main = instance(kit.VideoSummaryPlugin, {
+    app: memory.app,
+    settings: plugin.settings,
+    jobs: store,
+    jobService: service,
+    captureLocks: new Map(),
+    captureProcessing: new Set(),
+    captureCopies: new Map(),
+    noteLinks: links,
+    noteRecords: { noteFor: () => undefined, followsFile: () => false },
+    artifactStore: { list: async () => [] },
+    courseStore: { list: async () => [] },
+    noteProcessor: notes,
+    capturedNotes: new kit.CapturedNotes(memory.adapter, 'plugin/data/captured-notes.json'),
+  });
+  main.captureInbox = new kit.CaptureInbox({
+    putIfAbsent: (hash, draft) => main.putCaptureIfAbsent(hash, draft),
+  });
+  return (language, mode = 'summary') => {
+    plugin.settings.defaultLanguage = language;
+    const params = { url: VIDEO_A, title: 'Talk', action: 'process', mode };
+    return main.handleProtocolRequest(params, { background: true });
+  };
+}
+const inLanguage = (language) => ({
+  note: `Body in ${language}`,
+  note_title: `Title in ${language}`,
+  tldr: `Takeaway in ${language}`,
+  summary: `Summary in ${language}`,
+  video_transcript: 'the words',
+});
+
+test('sending a video again in another language keeps the first note and writes a second', async () => {
+  const memory = kit.memoryVault();
+  const send = capturing(memory, async (language) => inLanguage(language));
+  await send('zh');
+  const [first] = Object.keys(memory.text);
+  const before = memory.text[first];
+  assert.match(before, /Body in zh/);
+  await send('en');
+  const second = Object.keys(memory.text).find((path) => path !== first);
+  assert.equal(memory.text[first], before);
+  for (const what of ['Body', 'Title', 'Takeaway', 'Summary'])
+    assert.match(memory.text[second], new RegExp(`${what} in en`));
+  assert.doesNotMatch(memory.text[second], /in zh/);
+  // Details of the video are added in place: nothing written is replaced.
+  await send('en', 'info-only');
+  assert.equal(Object.keys(memory.text).length, 2);
+  assert.match(memory.text[first], /Body in zh/);
+});
+
+test('sending it again after the second summary failed goes on with the same copy', async () => {
+  const memory = kit.memoryVault();
+  let down = false;
+  const send = capturing(memory, async (language) => {
+    if (down) throw new Error('model is away');
+    return inLanguage(language);
+  });
+  await send('zh');
+  down = true;
+  await send('en');
+  await send('en');
+  assert.equal(Object.keys(memory.text).length, 2);
+  down = false;
+  await send('en');
+  const texts = Object.values(memory.text);
+  assert.equal(texts.length, 2);
+  assert.match(texts[0], /Body in zh/);
+  assert.match(texts[1], /Body in en/);
+});
+
 test('a note that only shows its transcript is not finished: its first summary goes into it', async () => {
   const memory = kit.memoryVault();
   const file = memory.add('n.md', waitingNote('the words', 'video_summary_status: inbox\n'));

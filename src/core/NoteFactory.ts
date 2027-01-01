@@ -123,9 +123,10 @@ export class NoteFactory {
 
   /**
    * A copy of a finished note for running it again, beside the original: the old note keeps
-   * what it says. The copy starts out pending; the new run replaces its body.
+   * what it says. The copy starts out pending; the new run replaces its body. `perRun`: see
+   * rerunCopyFrontmatter.
    */
-  async copyForRerun(file: TFile): Promise<TFile> {
+  async copyForRerun(file: TFile, perRun: string[] = []): Promise<TFile> {
     const path = await this.uniquePath(folderOf(file), file.basename);
     const content = await this.app.vault.read(file);
     const copy = await this.app.vault.create(path, content);
@@ -133,7 +134,7 @@ export class NoteFactory {
     // id would point it back at the original's record. Its study progress starts empty, so the
     // original's review date does not apply; the first write sets the copy's own.
     await this.app.fileManager.processFrontMatter(copy, (fm: Record<string, unknown>) =>
-      rerunCopyFrontmatter(fm, content),
+      rerunCopyFrontmatter(fm, content, perRun),
     );
     return copy;
   }

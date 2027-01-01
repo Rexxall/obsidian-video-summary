@@ -24,11 +24,16 @@ export function hasPluginQuestionBlock(body: string): boolean {
 /**
  * The copy's properties: pending again, without what belongs to the original alone. A question the
  * plugin answered goes too: the run rebuilds its input from the link, transcript and file only, so
- * the copy gets no answer. A `question` property of the person's own stays.
+ * the copy gets no answer. A `question` property of the person's own stays. `perRun`: what the last
+ * result filled in (a title, a takeaway), which the new one, maybe in another language, writes anew.
  */
-export function rerunCopyFrontmatter(fm: Record<string, unknown>, body = ''): void {
+export function rerunCopyFrontmatter(
+  fm: Record<string, unknown>,
+  body = '',
+  perRun: string[] = [],
+): void {
   fm.video_summary_status = 'pending';
   if ('status' in fm && !Array.isArray(fm.status)) fm.status = 'pending';
-  for (const key of COPY_DROPS) delete fm[key];
+  for (const key of [...COPY_DROPS, ...perRun]) delete fm[key];
   if (hasPluginQuestionBlock(body)) delete fm.video_question;
 }
