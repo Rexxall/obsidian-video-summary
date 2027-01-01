@@ -9,8 +9,9 @@ import {
   safeExternalHttpUrl,
   safeRemoteImageUrl,
 } from '../utils/SafeExternalUrl';
+import { formatTimestamp, stableHash } from './KnowledgeModel';
 
-export const CLAIM_LAB_CONTRACT_VERSION = 'claim-lab-v1';
+const CLAIM_LAB_CONTRACT_VERSION = 'claim-lab-v1';
 export const CLAIM_LAB_MANAGED_START = '<!-- video-summary-claim-lab:start -->';
 export const CLAIM_LAB_MANAGED_END = '<!-- video-summary-claim-lab:end -->';
 
@@ -24,7 +25,15 @@ const UPDATE_SIMILARITY = 0.38;
 
 export type ClaimLabRelation = 'agreement' | 'conflict' | 'update' | 'unique' | 'unknown';
 
-export interface ResolvedClaimEvidence {
+const RELATIONS: Record<ClaimLabRelation, { label: string; meaning: string }> = {
+  agreement: { label: '一致 agreement', meaning: '双方有真实证据且表述高度重合' },
+  conflict: { label: '冲突 conflict', meaning: '双方有真实证据、主题重合且存在明确反向表述' },
+  update: { label: '更新 update', meaning: '较新的有证据表述明确更新了同一主题' },
+  unique: { label: '独有 unique', meaning: '有证据，但其他视频没有足够接近的主张' },
+  unknown: { label: '未知 unknown', meaning: '证据缺失或相似度不足，需要人工判断' },
+};
+
+interface ResolvedClaimEvidence {
   reference: EvidenceReference;
   segment: VideoSegment;
   quote: string;
@@ -39,7 +48,7 @@ export interface ResolvedArtifactClaim {
   evidence_state: 'supported' | 'needs-review' | 'missing';
 }
 
-export interface ClaimLabFinding {
+interface ClaimLabFinding {
   id: string;
   relation: ClaimLabRelation;
   left: ResolvedArtifactClaim;
@@ -49,8 +58,8 @@ export interface ClaimLabFinding {
   review_state: 'supported' | 'needs-review';
 }
 
-export interface ClaimLabReport {
-  contract_version: typeof CLAIM_LAB_CONTRACT_VERSION;
+interface ClaimLabReport {
+  contract_version: string;
   lab_id: string;
   title: string;
   artifact_ids: string[];
@@ -60,7 +69,7 @@ export interface ClaimLabReport {
   managed_markdown: string;
 }
 
-export interface ClaimLabOptions {
+interface ClaimLabOptions {
   title?: string;
   now?: Date;
 }
@@ -82,36 +91,19 @@ export function buildClaimLabReport(
     throw new Error('Claim Lab requires at least two persisted video artifacts');
   }
 
-  const generatedAt = (options.now || new Date()).toISOString();
   const artifactIds = artifacts.map((artifact) => artifact.artifact_id).sort();
-  const labId = `claim-lab-${stableTextHash(artifactIds.join('|'))}`;
-  const title = cleanText(options.title) || `多视频论点实验室 · ${artifacts.length} 个视频`;
-  const resolved = new Map(
-    artifacts.map((artifact) => [
-      artifact.artifact_id,
-      artifact.claims
-        .slice(0, MAX_CLAIMS_PER_ARTIFACT)
-        .map((claim) => resolveArtifactClaim(artifact, claim)),
-    ]),
-  );
-
+  const sides = artifacts.map((artifact) => ({
+    artifact,
+    claims: artifact.claims
+      .slice(0, MAX_CLAIMS_PER_ARTIFACT)
+      .map((claim) => resolveArtifactClaim(artifact, claim)),
+  }));
   const findings: ClaimLabFinding[] = [];
-  for (let leftIndex = 0; leftIndex < artifacts.length; leftIndex += 1) {
-    for (let rightIndex = leftIndex + 1; rightIndex < artifacts.length; rightIndex += 1) {
-      if (findings.length >= MAX_FINDINGS) break;
-      const leftArtifact = artifacts[leftIndex];
-      const rightArtifact = artifacts[rightIndex];
-      findings.push(
-        ...compareArtifactClaims(
-          leftArtifact,
-          resolved.get(leftArtifact.artifact_id) || [],
-          rightArtifact,
-          resolved.get(rightArtifact.artifact_id) || [],
-          MAX_FINDINGS - findings.length,
-        ),
-      );
+  sides.forEach((left, index) => {
+    for (const right of sides.slice(index + 1)) {
+      findings.push(...compareArtifactClaims(left, right, MAX_FINDINGS - findings.length));
     }
-  }
+  });
 
   const limitations: string[] = [];
   if (inputArtifacts.length > MAX_ARTIFACTS) {
@@ -127,19 +119,16 @@ export function buildClaimLabReport(
     '关系由可解释的本地文本规则建议；agreement/update/unique 仍应人工复核，conflict 只有在双方都有真实证据段且存在明确反向表述时才会标注。',
   );
 
-  const reportBase: Omit<ClaimLabReport, 'managed_markdown'> = {
+  const report = {
     contract_version: CLAIM_LAB_CONTRACT_VERSION,
-    lab_id: labId,
-    title,
+    lab_id: `claim-lab-${stableHash(artifactIds.join('|'))}`,
+    title: cleanText(options.title) || `多视频论点实验室 · ${artifacts.length} 个视频`,
     artifact_ids: artifactIds,
-    generated_at: generatedAt,
+    generated_at: (options.now || new Date()).toISOString(),
     findings,
     limitations,
   };
-  return {
-    ...reportBase,
-    managed_markdown: renderClaimLabManagedMarkdown(reportBase, artifacts),
-  };
+  return { ...report, managed_markdown: renderClaimLabManagedMarkdown(report, artifacts) };
 }
 
 /**
@@ -184,20 +173,21 @@ export function compareResolvedClaims(
   leftArtifact: VideoKnowledgeArtifact,
   rightArtifact: VideoKnowledgeArtifact,
 ): Omit<ClaimLabFinding, 'id' | 'left' | 'right'> {
-  const similarity = claimSimilarity(left.claim.claim, right.claim.claim);
+  const leftText = left.claim.claim;
+  const rightText = right.claim.claim;
+  const similarity = claimSimilarity(leftText, rightText);
+  const unknown = { relation: 'unknown', similarity, review_state: 'needs-review' } as const;
   if (left.evidence_state !== 'supported' || right.evidence_state !== 'supported') {
     return {
-      relation: 'unknown',
-      similarity,
+      ...unknown,
       explanation: '至少一侧主张没有经过支持态复核的真实时间段证据，不能判断一致、冲突或更新。',
-      review_state: 'needs-review',
     };
   }
 
-  const opposition = explicitOpposition(left.claim.claim, right.claim.claim);
+  const opposition = explicitOpposition(leftText, rightText);
   const topicSimilarity = claimSimilarity(
-    stripDirectionCues(left.claim.claim),
-    stripDirectionCues(right.claim.claim),
+    stripDirectionCues(leftText),
+    stripDirectionCues(rightText),
   );
   if (opposition && topicSimilarity >= CONFLICT_TOPIC_SIMILARITY) {
     return {
@@ -212,7 +202,7 @@ export function compareResolvedClaims(
   if (
     similarity >= UPDATE_SIMILARITY &&
     newer &&
-    containsUpdateCue(newer === 'left' ? left.claim.claim : right.claim.claim)
+    containsUpdateCue(newer === 'left' ? leftText : rightText)
   ) {
     return {
       relation: 'update',
@@ -221,7 +211,6 @@ export function compareResolvedClaims(
       review_state: 'supported',
     };
   }
-
   if (similarity >= AGREEMENT_SIMILARITY) {
     return {
       relation: 'agreement',
@@ -230,12 +219,9 @@ export function compareResolvedClaims(
       review_state: 'supported',
     };
   }
-
   return {
-    relation: 'unknown',
-    similarity,
+    ...unknown,
     explanation: `双方虽有证据，但文本重合度仅 ${percent(similarity)}，不足以可靠判断关系。`,
-    review_state: 'needs-review',
   };
 }
 
@@ -246,33 +232,26 @@ export function resolveArtifactClaim(
   const segments = new Map(artifact.segments.map((segment) => [segment.id, segment]));
   const evidence = claim.evidence.flatMap((reference): ResolvedClaimEvidence[] => {
     const segment = segments.get(reference.segment_id);
-    if (!segment || !cleanText(segment.text)) return [];
-    const requestedQuote = cleanText(reference.quote);
-    const quote =
-      requestedQuote &&
-      normalizeComparable(segment.text).includes(normalizeComparable(requestedQuote))
-        ? requestedQuote
-        : cleanText(segment.text);
+    const text = cleanText(segment?.text);
+    if (!segment || !text) return [];
+    const quote = cleanText(reference.quote);
+    const quoted = quote && normalizeComparable(text).includes(normalizeComparable(quote));
     return [
       {
         reference,
         segment,
-        quote,
+        quote: quoted ? quote : text,
         timestamp_url: segment.timestamp_url || timestampUrl(artifact.source.url, segment.start),
       },
     ];
   });
+  const supported = !claim.review_state || claim.review_state === 'supported';
   return {
     artifact_id: artifact.artifact_id,
     artifact_title: cleanText(artifact.title) || artifact.artifact_id,
     claim,
     evidence,
-    evidence_state:
-      evidence.length === 0
-        ? 'missing'
-        : claim.review_state && claim.review_state !== 'supported'
-          ? 'needs-review'
-          : 'supported',
+    evidence_state: !evidence.length ? 'missing' : supported ? 'supported' : 'needs-review',
   };
 }
 
@@ -280,59 +259,43 @@ export function claimSimilarity(left: string, right: string): number {
   const leftTokens = semanticTokens(left);
   const rightTokens = semanticTokens(right);
   if (leftTokens.size === 0 || rightTokens.size === 0) return 0;
-  let intersection = 0;
-  for (const token of leftTokens) {
-    if (rightTokens.has(token)) intersection += 1;
-  }
+  const intersection = [...leftTokens].filter((token) => rightTokens.has(token)).length;
   const union = leftTokens.size + rightTokens.size - intersection;
-  const jaccard = union > 0 ? intersection / union : 0;
+  const jaccard = intersection / union;
   const containment = intersection / Math.min(leftTokens.size, rightTokens.size);
   return roundScore(jaccard * 0.55 + containment * 0.45);
 }
 
+interface ClaimLabSide {
+  artifact: VideoKnowledgeArtifact;
+  claims: ResolvedArtifactClaim[];
+}
+
+/** Each left claim with its closest right one, then the right claims nothing was paired with. */
 function compareArtifactClaims(
-  leftArtifact: VideoKnowledgeArtifact,
-  leftClaims: readonly ResolvedArtifactClaim[],
-  rightArtifact: VideoKnowledgeArtifact,
-  rightClaims: readonly ResolvedArtifactClaim[],
+  leftSide: ClaimLabSide,
+  rightSide: ClaimLabSide,
   limit: number,
 ): ClaimLabFinding[] {
-  if (limit <= 0) return [];
-  if (leftClaims.length === 0 && rightClaims.length === 0) {
-    return [];
-  }
-
-  const output: ClaimLabFinding[] = [];
   const pairedRight = new Set<string>();
-  for (const left of leftClaims) {
-    if (output.length >= limit) break;
-    const ranked = rightClaims
+  const output = leftSide.claims.slice(0, limit).map((left): ClaimLabFinding => {
+    const [best] = rightSide.claims
       .map((right) => ({ right, similarity: claimSimilarity(left.claim.claim, right.claim.claim) }))
       .sort(
         (a, b) => b.similarity - a.similarity || a.right.claim.id.localeCompare(b.right.claim.id),
       );
-    const best = ranked[0];
-
-    if (!best || best.similarity < MIN_PAIR_SIMILARITY) {
-      output.push(uniqueFinding(left));
-      continue;
-    }
-
-    pairedRight.add(best.right.claim.id);
-    const comparison = compareResolvedClaims(left, best.right, leftArtifact, rightArtifact);
-    output.push({
-      id: findingId(left, best.right),
+    if (!best || best.similarity < MIN_PAIR_SIMILARITY) return uniqueFinding(left);
+    const { right } = best;
+    pairedRight.add(right.claim.id);
+    return {
+      id: findingId(left, right),
       left,
-      right: best.right,
-      ...comparison,
-    });
-  }
-
-  for (const right of rightClaims) {
-    if (output.length >= limit) break;
-    if (!pairedRight.has(right.claim.id)) output.push(uniqueFinding(right));
-  }
-  return output;
+      right,
+      ...compareResolvedClaims(left, right, leftSide.artifact, rightSide.artifact),
+    };
+  });
+  const unpaired = rightSide.claims.filter((right) => !pairedRight.has(right.claim.id));
+  return [...output, ...unpaired.map(uniqueFinding)].slice(0, limit);
 }
 
 function uniqueFinding(claim: ResolvedArtifactClaim): ClaimLabFinding {
@@ -353,7 +316,8 @@ function renderClaimLabManagedMarkdown(
   report: Omit<ClaimLabReport, 'managed_markdown'>,
   artifacts: readonly VideoKnowledgeArtifact[],
 ): string {
-  const counts = relationCounts(report.findings);
+  const { findings } = report;
+  const row = (cells: Array<string | number>) => `| ${cells.join(' | ')} |`;
   const lines = [
     CLAIM_LAB_MANAGED_START,
     `> [!info] 自动生成的证据矩阵`,
@@ -370,60 +334,50 @@ function renderClaimLabManagedMarkdown(
     '',
     '| 关系 | 数量 | 含义 |',
     '| --- | ---: | --- |',
-    `| agreement | ${counts.agreement} | 双方有真实证据且表述高度重合 |`,
-    `| conflict | ${counts.conflict} | 双方有真实证据、主题重合且存在明确反向表述 |`,
-    `| update | ${counts.update} | 较新的有证据表述明确更新了同一主题 |`,
-    `| unique | ${counts.unique} | 有证据，但其他视频没有足够接近的主张 |`,
-    `| unknown | ${counts.unknown} | 证据缺失或相似度不足，需要人工判断 |`,
+    ...Object.entries(RELATIONS).map(([relation, { meaning }]) =>
+      row([relation, findings.filter((item) => item.relation === relation).length, meaning]),
+    ),
     '',
     '## 主张 × 工件证据矩阵',
     '',
-    `| 发现 | 关系 | ${artifacts
-      .map(
+    row([
+      '发现',
+      '关系',
+      ...artifacts.map(
         (artifact) =>
           `${escapeTableCell(cleanText(artifact.title) || artifact.artifact_id)}<br><code>${escapeTableCell(artifact.artifact_id)}</code>`,
-      )
-      .join(' | ')} |`,
-    `| --- | --- | ${artifacts.map(() => '---').join(' | ')} |`,
-    ...(report.findings.length > 0
-      ? report.findings.map((finding, index) => {
-          const claimsByArtifact = new Map<string, ResolvedArtifactClaim>();
-          claimsByArtifact.set(finding.left.artifact_id, finding.left);
-          if (finding.right) claimsByArtifact.set(finding.right.artifact_id, finding.right);
-          const cells = artifacts.map((artifact) => {
-            const claim = claimsByArtifact.get(artifact.artifact_id);
-            return claim ? renderMatrixCell(claim) : '**missing**';
-          });
-          return `| ${index + 1} | ${finding.relation} | ${cells.join(' | ')} |`;
-        })
-      : [`| - | unknown | ${artifacts.map(() => '**missing / needs-review**').join(' | ')} |`]),
+      ),
+    ]),
+    row(['---', '---', ...artifacts.map(() => '---')]),
+    ...findings.map(({ relation, left, right }, index) =>
+      row([
+        index + 1,
+        relation,
+        ...artifacts.map(({ artifact_id: id }) => {
+          const claim = [right, left].find((side) => side?.artifact_id === id);
+          return claim ? renderMatrixCell(claim) : '**missing**';
+        }),
+      ]),
+    ),
+    ...(findings.length
+      ? []
+      : [row(['-', 'unknown', ...artifacts.map(() => '**missing / needs-review**')])]),
     '',
     '## 逐项证据',
     '',
+    ...(findings.length ? [] : ['> [!warning] 没有可比较的持久化主张。', '']),
   ];
 
-  if (report.findings.length === 0) {
-    lines.push('> [!warning] 没有可比较的持久化主张。', '');
-  } else {
-    report.findings.forEach((finding, index) => {
-      lines.push(
-        `### ${index + 1}. ${relationLabel(finding.relation)} · ${finding.review_state}`,
-        '',
-        `- 判断：${escapeMarkdownText(finding.explanation)}`,
-        `- 左侧主张（${artifactClaimSource(finding.left)}）：${escapeMarkdownText(finding.left.claim.claim)}`,
-        ...renderResolvedEvidence(finding.left),
-      );
-      if (finding.right) {
-        lines.push(
-          `- 右侧主张（${artifactClaimSource(finding.right)}）：${escapeMarkdownText(finding.right.claim.claim)}`,
-          ...renderResolvedEvidence(finding.right),
-        );
-      } else {
-        lines.push('- 右侧主张：缺少对应主张（missing counterpart）');
-      }
-      lines.push('');
-    });
-  }
+  findings.forEach(({ relation, review_state: review, explanation, left, right }, index) => {
+    lines.push(
+      `### ${index + 1}. ${RELATIONS[relation].label} · ${review}`,
+      '',
+      `- 判断：${escapeMarkdownText(explanation)}`,
+      ...renderSide('左侧', left),
+      ...(right ? renderSide('右侧', right) : ['- 右侧主张：缺少对应主张（missing counterpart）']),
+      '',
+    );
+  });
 
   lines.push(
     '## 限制与复核',
@@ -441,31 +395,29 @@ function renderMatrixCell(resolved: ResolvedArtifactClaim): string {
   if (!evidence) {
     return `**主张：** ${claim}<br>**证据：missing / needs-review**`;
   }
-  const time = formatTimestamp(evidence.segment.start);
-  const evidenceUrl = safeExternalHttpUrl(evidence.timestamp_url);
-  const timeLabel = evidenceUrl ? `[${time}](<${escapeLinkDestination(evidenceUrl)}>)` : time;
   const quote = escapeTableCell(truncateText(evidence.quote, 110));
-  return `**主张：** ${claim}<br>**证据：** ${timeLabel} “${quote}”`;
+  return `**主张：** ${claim}<br>**证据：** ${evidenceTime(evidence)} “${quote}”`;
 }
 
-function renderResolvedEvidence(resolved: ResolvedArtifactClaim): string[] {
-  if (resolved.evidence.length === 0) {
-    return ['  - 证据：**missing / needs-review**（没有真实 segment 引用）'];
+function renderSide(name: string, side: ResolvedArtifactClaim): string[] {
+  const claim = `- ${name}主张（${escapeMarkdownText(side.artifact_title)} · \`${side.artifact_id}\`）：${escapeMarkdownText(side.claim.claim)}`;
+  if (!side.evidence.length) {
+    return [claim, '  - 证据：**missing / needs-review**（没有真实 segment 引用）'];
   }
-  return resolved.evidence.slice(0, 4).map((evidence) => {
-    const time = formatTimestamp(evidence.segment.start);
-    const evidenceUrl = safeExternalHttpUrl(evidence.timestamp_url);
-    const timeLabel = evidenceUrl ? `[${time}](<${escapeLinkDestination(evidenceUrl)}>)` : time;
-    const remoteKeyframe = safeRemoteImageUrl(evidence.segment.keyframe?.url);
-    const keyframeLink = remoteKeyframe
-      ? ` · [关键帧](<${escapeLinkDestination(remoteKeyframe)}>)`
-      : '';
-    return `  - 证据 ${timeLabel} · ${evidence.reference.source}${keyframeLink}：“${escapeMarkdownText(evidence.quote)}”`;
+  const evidence = side.evidence.slice(0, 4).map((item) => {
+    const keyframe = safeRemoteImageUrl(item.segment.keyframe?.url);
+    const keyframeLink = keyframe ? ` · [关键帧](<${escapeLinkDestination(keyframe)}>)` : '';
+    return `  - 证据 ${evidenceTime(item)} · ${item.reference.source}${keyframeLink}：“${escapeMarkdownText(item.quote)}”`;
   });
+  return [claim, ...evidence];
 }
 
-function artifactClaimSource(claim: ResolvedArtifactClaim): string {
-  return `${escapeMarkdownText(claim.artifact_title)} · \`${claim.artifact_id}\``;
+/** The time of a piece of evidence, linked to that moment when the address is safe. */
+function evidenceTime({ segment, timestamp_url: address }: ResolvedClaimEvidence): string {
+  const clock = formatTimestamp(segment.start);
+  const time = clock === '--:--' ? '时间未对齐' : clock;
+  const url = safeExternalHttpUrl(address);
+  return url ? `[${time}](<${escapeLinkDestination(url)}>)` : time;
 }
 
 function artifactSourceLink(artifact: VideoKnowledgeArtifact): string {
@@ -478,31 +430,6 @@ function artifactSourceLink(artifact: VideoKnowledgeArtifact): string {
     return `[[${artifact.source.note_path.replace(/\|/g, '\\|')}|${title}]]`;
   }
   return title;
-}
-
-function relationCounts(findings: readonly ClaimLabFinding[]): Record<ClaimLabRelation, number> {
-  const counts: Record<ClaimLabRelation, number> = {
-    agreement: 0,
-    conflict: 0,
-    update: 0,
-    unique: 0,
-    unknown: 0,
-  };
-  findings.forEach((finding) => {
-    counts[finding.relation] += 1;
-  });
-  return counts;
-}
-
-function relationLabel(relation: ClaimLabRelation): string {
-  const labels: Record<ClaimLabRelation, string> = {
-    agreement: '一致 agreement',
-    conflict: '冲突 conflict',
-    update: '更新 update',
-    unique: '独有 unique',
-    unknown: '未知 unknown',
-  };
-  return labels[relation];
 }
 
 function explicitOpposition(left: string, right: string): string | undefined {
@@ -536,10 +463,7 @@ function explicitOpposition(left: string, right: string): string | undefined {
       return label;
     }
   }
-  const leftNegated = hasNegation(left);
-  const rightNegated = hasNegation(right);
-  if (leftNegated !== rightNegated) return '肯定 vs 明确否定';
-  return undefined;
+  return hasNegation(left) !== hasNegation(right) ? '肯定 vs 明确否定' : undefined;
 }
 
 function stripDirectionCues(value: string): string {
@@ -563,11 +487,8 @@ function newerArtifact(
   left: VideoKnowledgeArtifact,
   right: VideoKnowledgeArtifact,
 ): 'left' | 'right' | undefined {
-  const leftTime = artifactTime(left);
-  const rightTime = artifactTime(right);
-  if (!Number.isFinite(leftTime) || !Number.isFinite(rightTime)) return undefined;
-  const difference = leftTime - rightTime;
-  if (Math.abs(difference) < 60_000) return undefined;
+  const difference = artifactTime(left) - artifactTime(right);
+  if (Number.isNaN(difference) || Math.abs(difference) < 60_000) return undefined;
   return difference > 0 ? 'left' : 'right';
 }
 
@@ -577,21 +498,19 @@ function artifactTime(artifact: VideoKnowledgeArtifact): number {
 
 function semanticTokens(value: string): Set<string> {
   const normalized = normalizeComparable(value);
-  const tokens = new Set<string>();
   const latin = normalized.match(/[a-z0-9][a-z0-9_-]+/g) || [];
-  latin.forEach((token) => {
-    if (!STOP_WORDS.has(token)) tokens.add(token);
-  });
-  const cjkRuns =
-    normalized.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu) || [];
-  cjkRuns.forEach((run) => {
-    const characters = Array.from(run);
-    if (characters.length === 1) tokens.add(characters[0]);
-    for (let index = 0; index < characters.length - 1; index += 1) {
-      tokens.add(characters.slice(index, index + 2).join(''));
-    }
-  });
-  return tokens;
+  const cjk = cjkRuns(normalized).flatMap((run) => (run.length === 1 ? run : adjacentPairs(run)));
+  return new Set([...latin.filter((token) => !STOP_WORDS.has(token)), ...cjk]);
+}
+
+/** The runs of Chinese or Japanese characters, each split into its characters. */
+export function cjkRuns(text: string): string[][] {
+  const runs = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu) || [];
+  return runs.map((run) => Array.from(run));
+}
+
+export function adjacentPairs(characters: string[]): string[] {
+  return characters.slice(1).map((character, index) => characters[index] + character);
 }
 
 const STOP_WORDS = new Set([
@@ -610,63 +529,41 @@ const STOP_WORDS = new Set([
   'video',
 ]);
 
-function timestampUrl(sourceUrl: string | undefined, seconds: number | null): string | undefined {
-  if (!sourceUrl || seconds === null || !Number.isFinite(seconds) || seconds < 0) return undefined;
-  try {
-    const safeSource = safeExternalHttpUrl(sourceUrl);
-    if (!safeSource) return undefined;
-    const url = new URL(safeSource);
-    if (url.hostname === 'youtu.be' || isExactHostOrSubdomain(url.hostname, 'youtube.com')) {
-      url.searchParams.set('t', `${Math.floor(seconds)}s`);
-      return url.toString();
-    }
-    if (isExactHostOrSubdomain(url.hostname, 'bilibili.com') || url.hostname === 'b23.tv') {
-      url.searchParams.set('t', String(Math.floor(seconds)));
-      return url.toString();
-    }
-  } catch {
+export function timestampUrl(
+  sourceUrl: string | undefined,
+  seconds: number | null,
+): string | undefined {
+  const safeSource = safeExternalHttpUrl(sourceUrl);
+  if (!safeSource || seconds === null || !Number.isFinite(seconds) || seconds < 0) return undefined;
+  const url = new URL(safeSource);
+  const whole = Math.floor(seconds);
+  if (url.hostname === 'youtu.be' || isExactHostOrSubdomain(url.hostname, 'youtube.com')) {
+    url.searchParams.set('t', `${whole}s`);
+  } else if (url.hostname === 'b23.tv' || isExactHostOrSubdomain(url.hostname, 'bilibili.com')) {
+    url.searchParams.set('t', String(whole));
+  } else {
     return undefined;
   }
-  return undefined;
-}
-
-function formatTimestamp(seconds: number | null): string {
-  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return '时间未对齐';
-  const rounded = Math.floor(seconds);
-  const hours = Math.floor(rounded / 3600);
-  const minutes = Math.floor((rounded % 3600) / 60);
-  const remainder = rounded % 60;
-  return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
-    : `${minutes}:${String(remainder).padStart(2, '0')}`;
+  return url.toString();
 }
 
 function uniqueArtifacts(artifacts: readonly VideoKnowledgeArtifact[]): VideoKnowledgeArtifact[] {
-  const byId = new Map<string, VideoKnowledgeArtifact>();
-  artifacts.forEach((artifact) => {
-    if (artifact?.artifact_id && !byId.has(artifact.artifact_id)) {
-      byId.set(artifact.artifact_id, artifact);
-    }
+  const seen = new Set<string>();
+  return artifacts.filter((artifact) => {
+    if (!artifact?.artifact_id || seen.has(artifact.artifact_id)) return false;
+    seen.add(artifact.artifact_id);
+    return true;
   });
-  return Array.from(byId.values());
 }
 
 function findingId(left: ResolvedArtifactClaim, right?: ResolvedArtifactClaim): string {
-  return `finding-${stableTextHash(
+  return `finding-${stableHash(
     `${left.artifact_id}:${left.claim.id}|${right?.artifact_id || ''}:${right?.claim.id || ''}`,
   )}`;
 }
 
-export function stableTextHash(value: string): string {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-}
-
-function normalizeComparable(value: string): string {
+/** Text as it is compared and searched: case, width, spacing and punctuation folded away. */
+export function normalizeComparable(value: string): string {
   return cleanText(value)
     .normalize('NFKC')
     .toLocaleLowerCase()
@@ -675,7 +572,7 @@ function normalizeComparable(value: string): string {
     .trim();
 }
 
-function cleanText(value: unknown): string {
+export function cleanText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
@@ -695,7 +592,7 @@ function truncateText(value: string, maximum: number): string {
   const characters = Array.from(cleanText(value));
   return characters.length <= maximum
     ? characters.join('')
-    : `${characters.slice(0, Math.max(1, maximum - 1)).join('')}…`;
+    : `${characters.slice(0, maximum - 1).join('')}…`;
 }
 
 function escapeLinkDestination(value: string): string {
@@ -706,6 +603,6 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
-function roundScore(value: number): number {
+export function roundScore(value: number): number {
   return Math.round(Math.max(0, Math.min(1, value)) * 1000) / 1000;
 }

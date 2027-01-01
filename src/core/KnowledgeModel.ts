@@ -6,10 +6,12 @@ import type {
   EvidenceClaim,
   EvidenceReference,
   EvidenceSourceType,
+  LearningCard,
   LearningPackage,
   MediaAssetReference,
   ProcessingDepth,
   ProcessingResult,
+  QuizQuestion,
   RelatedNoteSuggestion,
   RequestedContentType,
   TimingQuality,
@@ -19,11 +21,11 @@ import type {
 import { isExactHostOrSubdomain, safeExternalHttpUrl } from '../utils/SafeExternalUrl';
 import { resolveContentRoute } from './ContentRouter';
 import { tr } from '../utils/i18n';
-import { asArray, asRecord, asText, isRecord } from '../utils/json';
+import { asArray, asRecord, asText, isRecord, type JsonRecord } from '../utils/json';
 
 export const VIDEO_ARTIFACT_SCHEMA_VERSION = 3;
 
-export interface RichResultContext {
+interface RichResultContext {
   sourceUrl?: string;
   backend?: string;
   model?: string;
@@ -35,15 +37,24 @@ export interface RichResultContext {
   chapters?: unknown;
 }
 
-const EVIDENCE_SOURCES = new Set<EvidenceSourceType>([
-  'speech',
-  'screen',
-  'comment',
-  'user',
-  'ai-inference',
-]);
+/** Worst first: a whole transcript is only as good as its worst segment. */
+const TIMING_QUALITY = ['none', 'estimated', 'aligned', 'exact'] as const;
 
-const TIMING_QUALITY = new Set<TimingQuality>(['exact', 'aligned', 'estimated', 'none']);
+const EVIDENCE_SOURCES = ['speech', 'screen', 'comment', 'user', 'ai-inference'] as const;
+
+const EVIDENCE_SOURCE_ALIASES: Record<string, EvidenceSourceType> = {
+  audio: 'speech',
+  transcript: 'speech',
+  voice: 'speech',
+  visual: 'screen',
+  ocr: 'screen',
+  image: 'screen',
+  comments: 'comment',
+  inference: 'ai-inference',
+  ai: 'ai-inference',
+};
+
+const VISUAL_KINDS = ['slide', 'chart', 'code', 'interface', 'object', 'scene', 'other'] as const;
 
 /**
  * Keep rich backend fields while accepting older flat responses. The function
@@ -55,62 +66,48 @@ export function normalizeRichProcessingResult(
   context: RichResultContext = {},
 ): ProcessingResult {
   const p = asRecord(payload);
-  const sourceUrl = context.sourceUrl || readString(payload, ['source_url', 'video_url', 'link']);
-  const transcript =
-    base.video_transcript ||
-    readString(payload, ['video_transcript', 'transcript', 'provided_transcript']);
-  const rawSegments =
-    readArray(payload, ['video_segments', 'segments', 'transcript_segments', 'cues']) ||
-    readArray(p.artifact, ['video_segments', 'segments', 'transcript_segments', 'cues']);
-  const fallbackQuality = normalizeTimingQuality(
-    p.timing_quality || asRecord(p.artifact).timing_quality,
-    'none',
-  );
-  const segments = normalizeSegments(rawSegments, transcript, sourceUrl, fallbackQuality);
-  const timingQuality = aggregateTimingQuality(
-    segments,
-    normalizeTimingQuality(p.timing_quality || asRecord(p.artifact).timing_quality, 'none'),
-  );
-  const claims = normalizeClaims(
-    readArray(payload, ['evidence_claims', 'claims']) ||
-      readArray(p.artifact, ['evidence_claims', 'claims']),
-    segments,
-  );
-  const visualEvidence = normalizeVisualEvidence(
-    readArray(payload, ['visual_evidence', 'visual_observations', 'keyframes']) ||
-      readArray(p.artifact, ['visual_evidence', 'visual_observations', 'keyframes']),
-  );
-  const backendRouting =
-    objectOrUndefined(p.content_routing) ||
-    objectOrUndefined(p.routing) ||
-    objectOrUndefined(asRecord(p.artifact).content_routing);
+  const artifact = asRecord(p.artifact);
+  const readList = (...keys: string[]) => readArray(p, keys) || readArray(artifact, keys);
+  const known = (
+    key:
+      | 'video_id'
+      | 'video_title'
+      | 'video_author'
+      | 'video_platform'
+      | 'video_published_at'
+      | 'video_transcript'
+      | 'transcript_source',
+    ...aliases: string[]
+  ) => base[key] || readString(p, key, ...aliases);
+
+  const sourceUrl = context.sourceUrl || readString(p, 'source_url', 'video_url', 'link');
+  const transcript = known('video_transcript', 'transcript', 'provided_transcript');
+  const rawSegments = readList('video_segments', 'segments', 'transcript_segments', 'cues');
+  const statedQuality = normalizeTimingQuality(p.timing_quality || artifact.timing_quality, 'none');
+  const segments = normalizeSegments(rawSegments, transcript, sourceUrl, statedQuality);
+  const timingQuality =
+    TIMING_QUALITY.find((quality) =>
+      segments.some((segment) => segment.timing_quality === quality),
+    ) ?? statedQuality;
+  const routing = [p.content_routing, p.routing, artifact.content_routing].find(isRecord);
   const contentRouting = resolveContentRoute({
     requestedType: context.requestedContentType,
     autoRoute: context.autoRoute,
     backendType:
       p.content_type ||
       p.resolved_content_type ||
-      asRecord(p.artifact).content_type ||
-      backendRouting?.type ||
-      backendRouting?.content_type,
-    backendConfidence:
-      backendRouting?.confidence ?? p.content_type_confidence ?? p.routing_confidence,
-    backendReasons: backendRouting?.reasons ?? p.content_type_reasons ?? p.routing_reasons,
-    title: base.video_title || readString(payload, ['video_title', 'title', 'name']),
-    author:
-      base.video_author ||
-      readString(payload, ['video_author', 'author', 'channel', 'creator', 'uploader']),
+      artifact.content_type ||
+      routing?.type ||
+      routing?.content_type,
+    backendConfidence: routing?.confidence ?? p.content_type_confidence ?? p.routing_confidence,
+    backendReasons: routing?.reasons ?? p.content_type_reasons ?? p.routing_reasons,
+    title: known('video_title', 'title', 'name'),
+    author: known('video_author', 'author', 'channel', 'creator', 'uploader'),
     transcript,
-    chapters: context.chapters || p.video_chapters || p.chapters || asRecord(p.artifact).chapters,
+    chapters: context.chapters || p.video_chapters || p.chapters || artifact.chapters,
   });
-  const attention = normalizeAttention(
-    p.attention || p.attention_assessment || asRecord(p.artifact).attention,
-  );
-  const learning = normalizeLearning(
-    p.learning || p.learning_package || asRecord(p.artifact).learning,
-  );
   const provenance = normalizeProvenance(
-    payload,
+    asRecord(artifact.provenance || p.provenance || artifact),
     context,
     sourceUrl,
     timingQuality,
@@ -119,63 +116,49 @@ export function normalizeRichProcessingResult(
 
   return {
     ...base,
-    video_id: base.video_id || readString(payload, ['video_id', 'id']),
-    video_platform: base.video_platform || readString(payload, ['video_platform', 'platform']),
-    video_published_at:
-      base.video_published_at || readString(payload, ['video_published_at', 'published_at']),
-    transcript_source:
-      base.transcript_source ||
-      readString(payload, ['transcript_source']) ||
-      provenance.transcript_source,
+    video_id: known('video_id', 'id'),
+    video_platform: known('video_platform', 'platform'),
+    video_published_at: known('video_published_at', 'published_at'),
+    transcript_source: known('transcript_source') || provenance.transcript_source,
     timing_quality: timingQuality,
     transcript_untimed:
       !!rawSegments?.length && segments.length > 0 && segments.every((s) => s.start === null),
     video_segments: segments,
-    evidence_claims: claims,
-    visual_evidence: visualEvidence,
+    evidence_claims: normalizeClaims(readList('evidence_claims', 'claims'), segments),
+    visual_evidence: normalizeVisualEvidence(
+      readList('visual_evidence', 'visual_observations', 'keyframes'),
+    ),
     content_type: contentRouting.type,
     content_routing: contentRouting,
-    attention,
-    learning,
+    attention: normalizeAttention(p.attention || p.attention_assessment || artifact.attention),
+    learning: normalizeLearning(p.learning || p.learning_package || artifact.learning),
     artifact: provenance,
-    related_notes: normalizeRelatedNotes(p.related_notes || asRecord(p.artifact).related_notes),
+    related_notes: normalizeRelatedNotes(p.related_notes || artifact.related_notes),
   };
 }
 
-export function normalizeSegments(
+function normalizeSegments(
   rawSegments: unknown[] | undefined,
-  transcript = '',
-  sourceUrl = '',
-  fallbackQuality: TimingQuality = 'none',
+  transcript: string,
+  sourceUrl: string,
+  fallbackQuality: TimingQuality,
 ): VideoSegment[] {
   const normalized = (rawSegments || [])
     .map((raw, index) => normalizeSegment(raw, index, sourceUrl, fallbackQuality))
-    .filter((segment): segment is VideoSegment => segment !== null);
-
-  if (normalized.length > 0) {
-    return normalized.sort(compareSegments);
-  }
-
-  return parseTranscriptSegments(transcript, sourceUrl);
+    .filter((segment) => segment !== undefined);
+  return normalized.length
+    ? normalized.sort(compareSegments)
+    : parseTranscriptSegments(transcript, sourceUrl);
 }
 
 export function parseTranscriptSegments(transcript: string, sourceUrl = ''): VideoSegment[] {
   const text = normalizeText(transcript);
   if (!text) return [];
-
-  const cueSegments = parseCueTranscript(text, sourceUrl);
-  if (cueSegments.length > 0) return cueSegments;
-
+  const cues = parseCueTranscript(text, sourceUrl);
+  if (cues.length) return cues;
   const prefixed = parseTimestampPrefixedTranscript(text, sourceUrl);
-  if (prefixed.length > 0) return prefixed;
-
-  return splitUntimedTranscript(text).map((part, index) => ({
-    id: stableSegmentId(sourceUrl, null, part, index),
-    start: null,
-    text: part,
-    source: 'speech',
-    timing_quality: 'none',
-  }));
+  if (prefixed.length) return prefixed;
+  return splitUntimedTranscript(text).map((part, index) => untimedSegment(sourceUrl, part, index));
 }
 
 export function stableSegmentId(
@@ -198,36 +181,54 @@ export function stableHash(value: string): string {
 }
 
 export function buildTimestampUrl(sourceUrl: string, seconds: number | null): string | undefined {
-  if (!sourceUrl || seconds === null || !Number.isFinite(seconds) || seconds < 0) return undefined;
-  try {
-    const safeSource = safeExternalHttpUrl(sourceUrl);
-    if (!safeSource) return undefined;
-    const url = new URL(safeSource);
-    if (
-      isExactHostOrSubdomain(url.hostname, 'youtube.com') ||
-      url.hostname === 'youtu.be' ||
-      isExactHostOrSubdomain(url.hostname, 'bilibili.com')
-    ) {
-      url.searchParams.set('t', `${Math.floor(seconds)}s`);
-      return url.toString();
-    }
-  } catch {
+  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return undefined;
+  const safeSource = safeExternalHttpUrl(sourceUrl);
+  if (!safeSource) return undefined;
+  const url = new URL(safeSource);
+  if (
+    !isExactHostOrSubdomain(url.hostname, 'youtube.com') &&
+    url.hostname !== 'youtu.be' &&
+    !isExactHostOrSubdomain(url.hostname, 'bilibili.com')
+  ) {
     return undefined;
   }
-  return undefined;
+  url.searchParams.set('t', `${Math.floor(seconds)}s`);
+  return url.toString();
 }
 
 export function formatTimestamp(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
-    return '--:--';
-  }
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return '--:--';
   const whole = Math.floor(seconds);
   const hours = Math.floor(whole / 3600);
   const minutes = Math.floor((whole % 3600) / 60);
-  const secs = whole % 60;
-  return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-    : `${minutes}:${String(secs).padStart(2, '0')}`;
+  const secs = String(whole % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${secs}` : `${minutes}:${secs}`;
+}
+
+function untimedSegment(sourceUrl: string, text: string, index: number): VideoSegment {
+  return {
+    id: stableSegmentId(sourceUrl, null, text, index),
+    start: null,
+    text,
+    source: 'speech',
+    timing_quality: 'none',
+  };
+}
+
+function timedSegment(
+  sourceUrl: string,
+  time: { start: number; end?: number },
+  text: string,
+  index: number,
+): VideoSegment {
+  return {
+    id: stableSegmentId(sourceUrl, time.start, text, index),
+    ...time,
+    text,
+    source: 'speech',
+    timing_quality: 'exact',
+    timestamp_url: buildTimestampUrl(sourceUrl, time.start),
+  };
 }
 
 function normalizeSegment(
@@ -235,44 +236,34 @@ function normalizeSegment(
   index: number,
   sourceUrl: string,
   fallbackQuality: TimingQuality,
-): VideoSegment | null {
+): VideoSegment | undefined {
   if (typeof raw === 'string') {
     const text = normalizeText(raw);
-    if (!text) return null;
-    return {
-      id: stableSegmentId(sourceUrl, null, text, index),
-      start: null,
-      text,
-      source: 'speech',
-      timing_quality: 'none',
-    };
+    return text ? untimedSegment(sourceUrl, text, index) : undefined;
   }
-  if (!isRecord(raw)) return null;
-  const text = readString(raw, ['text', 'transcript', 'content', 'quote']);
-  if (!text) return null;
-  const start = readNumber(raw, ['start', 'start_seconds', 'startTime', 'offset']);
-  const end = readNumber(raw, ['end', 'end_seconds', 'endTime']);
-  const source = normalizeEvidenceSource(raw.source || raw.source_type || raw.kind, 'speech');
-  const quality = normalizeTimingQuality(
-    raw.timing_quality,
-    start === null ? 'none' : fallbackQuality === 'none' ? 'estimated' : fallbackQuality,
-  );
-  const id =
-    readString(raw, ['id', 'segment_id']) || stableSegmentId(sourceUrl, start, text, index);
+  const item = asRecord(raw);
+  const text = readString(item, 'text', 'transcript', 'content', 'quote');
+  if (!text) return undefined;
+  const start = readNumber(item, 'start', 'start_seconds', 'startTime', 'offset');
+  const id = readString(item, 'id', 'segment_id') || stableSegmentId(sourceUrl, start, text, index);
+  const assumedQuality = fallbackQuality === 'none' ? 'estimated' : fallbackQuality;
   return {
     id: sanitizeId(id),
     start,
-    end,
+    end: readNumber(item, 'end', 'end_seconds', 'endTime'),
     text: normalizeText(text),
-    speaker: readString(raw, ['speaker', 'speaker_name', 'speaker_label']),
-    source,
-    timing_quality: quality,
+    speaker: readString(item, 'speaker', 'speaker_name', 'speaker_label'),
+    source: normalizeEvidenceSource(item.source || item.source_type || item.kind, 'speech'),
+    timing_quality: normalizeTimingQuality(
+      item.timing_quality,
+      start === null ? 'none' : assumedQuality,
+    ),
     timestamp_url:
-      safeExternalHttpUrl(readString(raw, ['timestamp_url', 'timestamp_link'])) ||
+      safeExternalHttpUrl(readString(item, 'timestamp_url', 'timestamp_link')) ||
       buildTimestampUrl(sourceUrl, start),
-    keyframe: normalizeAsset(raw.keyframe || raw.asset || raw.image, `${id}-frame`),
-    visual_text: readString(raw, ['visual_text', 'ocr_text', 'screen_text']),
-    confidence: normalizeRatio(raw.confidence),
+    keyframe: normalizeAsset(item.keyframe || item.asset || item.image, `${id}-frame`),
+    visual_text: readString(item, 'visual_text', 'ocr_text', 'screen_text'),
+    confidence: normalizeRatio(item.confidence),
   };
 }
 
@@ -295,16 +286,7 @@ function parseCueTranscript(text: string, sourceUrl: string): VideoSegment[] {
     // skipping it here used to swallow the cue after every empty one.
     index -= 1;
     if (!content) continue;
-    const id = stableSegmentId(sourceUrl, timing.start, content, result.length);
-    result.push({
-      id,
-      start: timing.start,
-      end: timing.end,
-      text: content,
-      source: 'speech',
-      timing_quality: 'exact',
-      timestamp_url: buildTimestampUrl(sourceUrl, timing.start),
-    });
+    result.push(timedSegment(sourceUrl, timing, content, result.length));
   }
   return dedupeRollingCues(result);
 }
@@ -317,169 +299,119 @@ function parseTimestampPrefixedTranscript(text: string, sourceUrl: string): Vide
     const match = line.match(
       /^\s*(?:\[|\()?((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)(?:\]|\))?\s+(.+)$/,
     );
-    if (!match) continue;
+    const content = normalizeText(match?.[2]);
+    if (!match || !content) continue;
     const start = parseClock(match[1]);
-    const content = normalizeText(match[2]);
-    if (start === null || !content) continue;
     const previous = result[result.length - 1];
-    if (previous && previous.end === undefined) previous.end = start;
-    const id = stableSegmentId(sourceUrl, start, content, result.length);
-    result.push({
-      id,
-      start,
-      text: content,
-      source: 'speech',
-      timing_quality: 'exact',
-      timestamp_url: buildTimestampUrl(sourceUrl, start),
-    });
+    if (previous) previous.end = start;
+    result.push(timedSegment(sourceUrl, { start }, content, result.length));
   }
   return result;
 }
 
-function normalizeClaims(
-  rawClaims: unknown[] | undefined,
-  segments: VideoSegment[],
-): EvidenceClaim[] {
+function normalizeClaims(raw: unknown[] | undefined, segments: VideoSegment[]): EvidenceClaim[] {
   const segmentsById = new Map(segments.map((segment) => [segment.id, segment]));
-  return (rawClaims || [])
-    .map((raw: unknown, index): EvidenceClaim | null => {
-      if (!isRecord(raw)) return null;
-      const claim = readString(raw, ['claim', 'text', 'summary', 'title']);
-      if (!claim) return null;
-      const explicitEvidence = Array.isArray(raw.evidence) ? raw.evidence : [];
-      const legacyIds = Array.isArray(raw.segment_ids)
-        ? raw.segment_ids
-        : Array.isArray(raw.evidence_segment_ids)
-          ? raw.evidence_segment_ids
-          : [];
-      const fallbackSource = normalizeEvidenceSource(raw.source || raw.source_type, 'ai-inference');
-      let rejectedEvidence = false;
-      const evidenceCandidates: Array<EvidenceReference | null> = explicitEvidence.map(
-        (item: unknown) => normalizeEvidenceReference(item, fallbackSource),
-      );
-      const evidence: EvidenceReference[] = evidenceCandidates
-        .filter((item: EvidenceReference | null): item is EvidenceReference => {
-          if (!item) {
-            rejectedEvidence = true;
-            return false;
-          }
-          if (!segmentsById.has(item.segment_id)) {
-            rejectedEvidence = true;
-            return false;
-          }
-          return true;
-        })
-        .filter(
-          (item: EvidenceReference, itemIndex: number, items: EvidenceReference[]) =>
-            items.findIndex(
-              (candidate: EvidenceReference) =>
-                candidate.segment_id === item.segment_id && candidate.source === item.source,
-            ) === itemIndex,
-        );
-      for (const segmentId of legacyIds) {
-        const rawId = String(segmentId || '').trim();
-        if (!rawId) {
-          rejectedEvidence = true;
-          continue;
-        }
-        const id = sanitizeId(rawId);
-        const segment = segmentsById.get(id);
-        if (!segment) {
-          rejectedEvidence = true;
-          continue;
-        }
-        if (evidence.some((item) => item.segment_id === id)) continue;
-        evidence.push({
-          segment_id: id,
-          source: segment.source || fallbackSource,
-          quote: segment.text,
-          asset_id: segment.keyframe?.id,
-        });
+  return readItems(raw, (item, index): EvidenceClaim | undefined => {
+    const claim = readString(item, 'claim', 'text', 'summary', 'title');
+    if (!claim) return undefined;
+    const fallbackSource = normalizeEvidenceSource(item.source || item.source_type, 'ai-inference');
+    const evidence: EvidenceReference[] = [];
+    const cites = (id: string) => evidence.some((reference) => reference.segment_id === id);
+    const cite = (segment: VideoSegment) =>
+      evidence.push({
+        segment_id: segment.id,
+        source: segment.source,
+        quote: segment.text,
+        asset_id: segment.keyframe?.id,
+      });
+    let rejectedEvidence = false;
+
+    for (const entry of asArray(item.evidence)) {
+      const reference = normalizeEvidenceReference(entry, fallbackSource);
+      if (!reference || !segmentsById.has(reference.segment_id)) {
+        rejectedEvidence = true;
+      } else if (
+        !evidence.some(
+          (other) => other.segment_id === reference.segment_id && other.source === reference.source,
+        )
+      ) {
+        evidence.push(reference);
       }
-      const start = readNumber(raw, ['start', 'start_seconds', 'timestamp']);
-      if (start !== null) {
-        const nearest = nearestSegment(segments, start);
-        if (evidence.length === 0 && nearest) {
-          evidence.push({
-            segment_id: nearest.id,
-            source: nearest.source,
-            quote: nearest.text,
-            asset_id: nearest.keyframe?.id,
-          });
-        } else if (
-          !nearest ||
-          (evidence.length > 0 && !evidence.some((item) => item.segment_id === nearest.id))
-        ) {
-          // A timestamp is not evidence by itself. Never bind a wildly
-          // out-of-range model timestamp to whichever segment happens to be
-          // closest in the transcript.
-          rejectedEvidence = true;
-        }
-      }
-      const id =
-        readString(raw, ['id', 'claim_id']) ||
-        `claim-${stableHash(`${claim}|${evidence.map((item) => item.segment_id).join('|')}|${index}`)}`;
-      const reviewState: EvidenceClaim['review_state'] =
-        rejectedEvidence || (explicitEvidence.length > 0 && evidence.length === 0)
-          ? 'needs-review'
-          : normalizeReviewState(raw.review_state, fallbackSource);
-      return {
-        id: sanitizeId(id),
-        claim: normalizeText(claim),
-        evidence,
-        start,
-        end: readNumber(raw, ['end', 'end_seconds']),
-        confidence: normalizeRatio(raw.confidence),
-        review_state: reviewState,
-      } satisfies EvidenceClaim;
-    })
-    .filter((claim): claim is EvidenceClaim => claim !== null);
+    }
+    for (const entry of readArray(item, ['segment_ids', 'evidence_segment_ids']) || []) {
+      const id = String(entry || '').trim();
+      const segment = id ? segmentsById.get(sanitizeId(id)) : undefined;
+      if (!segment) rejectedEvidence = true;
+      else if (!cites(segment.id)) cite(segment);
+    }
+    const start = readNumber(item, 'start', 'start_seconds', 'timestamp');
+    if (start !== null) {
+      const nearest = nearestSegment(segments, start);
+      // A timestamp is not evidence by itself. Never bind a wildly
+      // out-of-range model timestamp to whichever segment happens to be
+      // closest in the transcript.
+      if (nearest && !evidence.length) cite(nearest);
+      else if (!nearest || !cites(nearest.id)) rejectedEvidence = true;
+    }
+
+    const id =
+      readString(item, 'id', 'claim_id') ||
+      `claim-${stableHash(`${claim}|${evidence.map((entry) => entry.segment_id).join('|')}|${index}`)}`;
+    const statedReview =
+      oneOf(item.review_state, ['supported', 'needs-review', 'inference']) ??
+      (fallbackSource === 'ai-inference' ? 'inference' : 'supported');
+    return {
+      id: sanitizeId(id),
+      claim: normalizeText(claim),
+      evidence,
+      start,
+      end: readNumber(item, 'end', 'end_seconds'),
+      confidence: normalizeRatio(item.confidence),
+      review_state: rejectedEvidence ? 'needs-review' : statedReview,
+    };
+  });
 }
 
-function normalizeVisualEvidence(rawItems: unknown[] | undefined): VisualEvidence[] {
-  return (rawItems || [])
-    .map((raw: unknown, index): VisualEvidence | null => {
-      if (!isRecord(raw)) return null;
-      const description = readString(raw, ['description', 'text', 'caption', 'summary']);
-      const ocrText = readString(raw, ['ocr_text', 'visual_text', 'screen_text']);
-      if (!description && !ocrText) return null;
-      const start = readNumber(raw, ['start', 'start_seconds', 'timestamp']);
-      if (start === null) return null;
-      const id =
-        readString(raw, ['id', 'evidence_id']) ||
-        `visual-${stableHash(`${start}|${description}|${ocrText}|${index}`)}`;
-      return {
-        id: sanitizeId(id),
-        start,
-        end: readNumber(raw, ['end', 'end_seconds']) ?? undefined,
-        description: normalizeText(description || ocrText),
-        ocr_text: ocrText || undefined,
-        keyframe: normalizeAsset(raw.keyframe || raw.asset || raw.image, `${id}-frame`),
-        kind: normalizeVisualKind(raw.kind || raw.type),
-        confidence: normalizeRatio(raw.confidence),
-      } satisfies VisualEvidence;
-    })
-    .filter((item): item is VisualEvidence => item !== null);
+function normalizeVisualEvidence(raw: unknown[] | undefined): VisualEvidence[] {
+  return readItems(raw, (item, index): VisualEvidence | undefined => {
+    const description = readString(item, 'description', 'text', 'caption', 'summary');
+    const ocrText = readString(item, 'ocr_text', 'visual_text', 'screen_text');
+    const start = readNumber(item, 'start', 'start_seconds', 'timestamp');
+    if ((!description && !ocrText) || start === null) return undefined;
+    const id =
+      readString(item, 'id', 'evidence_id') ||
+      `visual-${stableHash(`${start}|${description}|${ocrText}|${index}`)}`;
+    return {
+      id: sanitizeId(id),
+      start,
+      end: readNumber(item, 'end', 'end_seconds') ?? undefined,
+      description: normalizeText(description || ocrText),
+      ocr_text: ocrText || undefined,
+      keyframe: normalizeAsset(item.keyframe || item.asset || item.image, `${id}-frame`),
+      kind: oneOf(lowerText(item.kind || item.type), VISUAL_KINDS) ?? 'other',
+      confidence: normalizeRatio(item.confidence),
+    };
+  });
 }
 
-function normalizeAttention(raw: unknown): AttentionAssessment | undefined {
-  if (!isRecord(raw)) return undefined;
-  const action = oneOf(raw.action, ['watch', 'skim', 'skip'] as const);
-  const rationale = readString(raw, ['rationale', 'reason', 'summary']);
+function normalizeAttention(value: unknown): AttentionAssessment | undefined {
+  const raw = asRecord(value);
+  const action = oneOf(raw.action, ['watch', 'skim', 'skip']);
+  const rationale = readString(raw, 'rationale', 'reason', 'summary');
   if (!action || !rationale) return undefined;
   return {
     action,
     score: normalizeRatio(raw.score),
     confidence: normalizeRatio(raw.confidence),
     rationale,
-    context: readString(raw, ['context', 'relevance_context']),
+    context: readString(raw, 'context', 'relevance_context'),
     information_density: normalizeRatio(raw.information_density),
     originality: normalizeRatio(raw.originality),
     actionability: normalizeRatio(raw.actionability),
     vault_relevance: normalizeRatio(raw.vault_relevance),
     promotional_ratio: normalizeRatio(raw.promotional_ratio),
     estimated_useful_seconds:
-      readNumber(raw, ['estimated_useful_seconds', 'useful_seconds']) ?? undefined,
+      readNumber(raw, 'estimated_useful_seconds', 'useful_seconds') ?? undefined,
     evidence_segment_ids: normalizeStringArray(raw.evidence_segment_ids),
     limitations: normalizeStringArray(raw.limitations),
     must_watch: normalizeAttentionRanges(raw.must_watch),
@@ -487,87 +419,70 @@ function normalizeAttention(raw: unknown): AttentionAssessment | undefined {
   };
 }
 
-function normalizeLearning(raw: unknown): LearningPackage | undefined {
-  if (!isRecord(raw)) return undefined;
-  const flashcards = Array.isArray(raw.flashcards)
-    ? asArray(raw.flashcards)
-        .map(asRecord)
-        .map((item) => {
-          const front = readString(item, ['front', 'question', 'prompt']);
-          const back = readString(item, ['back', 'answer']);
-          if (!front || !back) return null;
-          const providerId = readString(item, ['id']);
-          return {
-            id: `card-${stableHash(`${normalizeText(front)}|${normalizeText(back)}`)}`,
-            provider_id: providerId || undefined,
-            front,
-            back,
-            evidence_segment_ids: normalizeStringArray(item.evidence_segment_ids),
-            tags: normalizeStringArray(item.tags),
-          };
-        })
-        .filter(Boolean)
-    : undefined;
-  const questions = Array.isArray(raw.questions)
-    ? asArray(raw.questions)
-        .map(asRecord)
-        .map((item) => {
-          const prompt = readString(item, ['prompt', 'question']);
-          const rawAnswer = readString(item, ['answer', 'correct_answer']);
-          const choices = normalizeStringArray(item.choices);
-          const answer = resolveChoiceAnswer(rawAnswer, choices);
-          if (!prompt || !answer) return null;
-          const difficulty = oneOf(item.difficulty, ['easy', 'medium', 'hard'] as const);
-          const providerId = readString(item, ['id']);
-          return {
-            id: `question-${stableHash(`${normalizeText(prompt)}|${normalizeText(answer)}`)}`,
-            provider_id: providerId || undefined,
-            prompt,
-            choices,
-            answer,
-            explanation: readString(item, ['explanation', 'rationale']),
-            evidence_segment_ids: normalizeStringArray(item.evidence_segment_ids),
-            difficulty,
-          };
-        })
-        .filter(Boolean)
-    : undefined;
+function normalizeLearning(value: unknown): LearningPackage | undefined {
+  const raw = asRecord(value);
+  const flashcards =
+    Array.isArray(raw.flashcards) &&
+    readItems(raw.flashcards, (item): LearningCard | undefined => {
+      const front = readString(item, 'front', 'question', 'prompt');
+      const back = readString(item, 'back', 'answer');
+      if (!front || !back) return undefined;
+      return {
+        id: `card-${stableHash(`${normalizeText(front)}|${normalizeText(back)}`)}`,
+        provider_id: readString(item, 'id') || undefined,
+        front,
+        back,
+        evidence_segment_ids: normalizeStringArray(item.evidence_segment_ids),
+        tags: normalizeStringArray(item.tags),
+      };
+    });
+  const questions =
+    Array.isArray(raw.questions) &&
+    readItems(raw.questions, (item): QuizQuestion | undefined => {
+      const prompt = readString(item, 'prompt', 'question');
+      const choices = normalizeStringArray(item.choices);
+      const answer = resolveChoiceAnswer(readString(item, 'answer', 'correct_answer'), choices);
+      if (!prompt || !answer) return undefined;
+      return {
+        id: `question-${stableHash(`${normalizeText(prompt)}|${normalizeText(answer)}`)}`,
+        provider_id: readString(item, 'id') || undefined,
+        prompt,
+        choices,
+        answer,
+        explanation: readString(item, 'explanation', 'rationale'),
+        evidence_segment_ids: normalizeStringArray(item.evidence_segment_ids),
+        difficulty: oneOf(item.difficulty, ['easy', 'medium', 'hard']),
+      };
+    });
   const feynmanPrompts = normalizeStringArray(raw.feynman_prompts);
-  if (!flashcards?.length && !questions?.length && !feynmanPrompts?.length) return undefined;
+  if (!(flashcards && flashcards.length) && !(questions && questions.length) && !feynmanPrompts) {
+    return undefined;
+  }
   return {
-    flashcards: flashcards as LearningPackage['flashcards'],
-    questions: questions as LearningPackage['questions'],
+    flashcards: flashcards || undefined,
+    questions: questions || undefined,
     feynman_prompts: feynmanPrompts,
   };
 }
 
+/** An answer given as "B" or "2." becomes the text of that choice. */
 function resolveChoiceAnswer(answer: string, choices: string[] | undefined): string {
-  const raw = String(answer || '').trim();
-  if (!raw || !choices?.length) return raw;
-  const normalized = raw.normalize('NFKC');
-  const label = normalized.match(/^([A-Ha-h]|[1-9])(?:[.、:：)\]\s]|$)/)?.[1];
-  if (!label) return raw;
-  const index = /^\d$/.test(label)
-    ? Number(label) - 1
-    : label.toUpperCase().charCodeAt(0) - 'A'.charCodeAt(0);
-  return choices[index] || raw;
+  const label = answer.normalize('NFKC').match(/^([A-Ha-h]|[1-9])(?:[.、:：)\]\s]|$)/)?.[1];
+  if (!label) return answer;
+  const index = /\d/.test(label) ? Number(label) - 1 : 'ABCDEFGH'.indexOf(label.toUpperCase());
+  return choices?.[index] || answer;
 }
 
 function normalizeProvenance(
-  payload: unknown,
+  raw: JsonRecord,
   context: RichResultContext,
   sourceUrl: string,
   timingQuality: TimingQuality,
-  contentRouting: ContentRoutingDecision,
+  { source, confidence, reasons, prompt_profile: profile }: ContentRoutingDecision,
 ): ArtifactProvenance {
-  const source = asRecord(payload);
-  const raw = asRecord(
-    asRecord(source.artifact).provenance || source.provenance || source.artifact,
-  );
-  const sourceHash = readString(raw, ['source_hash']) || stableHash(normalizeSource(sourceUrl));
   const warnings = normalizeStringArray(raw.warnings) ?? [];
   if (timingQuality === 'estimated') {
-    warnings?.push(
+    warnings.push(
       tr(
         '部分时间点为估算值，引用前应回看原视频。',
         'Some times are estimates; check the video before quoting them.',
@@ -575,7 +490,7 @@ function normalizeProvenance(
     );
   }
   if (timingQuality === 'none') {
-    warnings?.push(
+    warnings.push(
       tr(
         '当前文稿没有可靠时间轴，未生成可点击证据时间点。',
         'This transcript has no reliable timing, so no clickable evidence times were made.',
@@ -584,134 +499,107 @@ function normalizeProvenance(
   }
   return {
     schema_version: VIDEO_ARTIFACT_SCHEMA_VERSION,
-    artifact_id: readString(raw, ['artifact_id', 'id']),
+    artifact_id: readString(raw, 'artifact_id', 'id'),
     source_url: sourceUrl || undefined,
-    source_hash: sourceHash,
-    transcript_hash: readString(raw, ['transcript_hash']),
-    backend: normalizeBackend(raw.backend || context.backend),
+    source_hash: readString(raw, 'source_hash') || stableHash(normalizeSource(sourceUrl)),
+    transcript_hash: readString(raw, 'transcript_hash'),
+    backend: oneOf(raw.backend || context.backend, ['n8n', 'codex-worker', 'lite']),
     // A backend set up by hand can still carry the unfilled placeholder: not a model name.
-    model: readString(raw, ['model']).replace(/^__VS_[A-Z_]+__$/, '') || context.model,
-    prompt_profile:
-      readString(raw, ['prompt_profile']) ||
-      contentRouting.prompt_profile.id ||
-      context.promptProfile,
-    prompt_version: readString(raw, ['prompt_version']) || context.promptVersion,
+    model: readString(raw, 'model').replace(/^__VS_[A-Z_]+__$/, '') || context.model,
+    prompt_profile: readString(raw, 'prompt_profile') || profile.id || context.promptProfile,
+    prompt_version: readString(raw, 'prompt_version') || context.promptVersion,
     processing_depth:
-      normalizeProcessingDepth(raw.processing_depth || context.processingDepth) ||
-      context.processingDepth,
+      oneOf(raw.processing_depth, ['quick', 'evidence', 'deep-visual']) || context.processingDepth,
     content_routing: {
-      source: contentRouting.source,
-      confidence: contentRouting.confidence,
-      reasons: contentRouting.reasons.map((reason) => reason.message),
-      prompt_profile: contentRouting.prompt_profile.id,
+      source,
+      confidence,
+      reasons: reasons.map((reason) => reason.message),
+      prompt_profile: profile.id,
     },
-    generated_at: readString(raw, ['generated_at']) || new Date().toISOString(),
-    transcript_source: readString(raw, ['transcript_source', 'source']),
-    warnings: warnings.length > 0 ? Array.from(new Set(warnings)) : undefined,
+    generated_at: readString(raw, 'generated_at') || new Date().toISOString(),
+    transcript_source: readString(raw, 'transcript_source', 'source'),
+    warnings: nonEmpty(Array.from(new Set(warnings))),
   };
 }
 
 function normalizeEvidenceReference(
   raw: unknown,
   fallbackSource: EvidenceSourceType,
-): EvidenceReference | null {
+): EvidenceReference | undefined {
   if (typeof raw === 'string') {
     const segmentId = raw.trim();
-    return segmentId ? { segment_id: sanitizeId(segmentId), source: fallbackSource } : null;
+    return segmentId ? { segment_id: sanitizeId(segmentId), source: fallbackSource } : undefined;
   }
-  if (!isRecord(raw)) return null;
-  const segmentId = readString(raw, ['segment_id', 'id']);
-  if (!segmentId) return null;
+  const item = asRecord(raw);
+  const segmentId = readString(item, 'segment_id', 'id');
+  if (!segmentId) return undefined;
   return {
     segment_id: sanitizeId(segmentId),
-    source: normalizeEvidenceSource(raw.source || raw.source_type, fallbackSource),
-    quote: readString(raw, ['quote', 'text']),
-    asset_id: readString(raw, ['asset_id', 'keyframe_id']),
+    source: normalizeEvidenceSource(item.source || item.source_type, fallbackSource),
+    quote: readString(item, 'quote', 'text'),
+    asset_id: readString(item, 'asset_id', 'keyframe_id'),
   };
 }
 
-function normalizeAsset(raw: unknown, fallbackId: string): MediaAssetReference | undefined {
-  if (!raw) return undefined;
-  if (typeof raw === 'string') {
-    const url = safeExternalHttpUrl(raw);
-    return url ? { id: sanitizeId(fallbackId), url } : undefined;
-  }
-  if (typeof raw !== 'object') return undefined;
-  const url = safeExternalHttpUrl(readString(raw, ['url', 'source_url']));
+function normalizeAsset(value: unknown, fallbackId: string): MediaAssetReference | undefined {
+  const raw = asRecord(value);
+  const isAddress = typeof value === 'string';
+  const url = safeExternalHttpUrl(isAddress ? value : readString(raw, 'url', 'source_url'));
   if (!url) return undefined;
+  if (isAddress) return { id: sanitizeId(fallbackId), url };
   return {
-    id: sanitizeId(readString(raw, ['id', 'asset_id']) || fallbackId),
+    id: sanitizeId(readString(raw, 'id', 'asset_id') || fallbackId),
     url,
-    mime_type: readString(raw, ['mime_type', 'mimeType']),
-    sha256: readString(raw, ['sha256', 'hash']),
-    width: readNumber(raw, ['width']) ?? undefined,
-    height: readNumber(raw, ['height']) ?? undefined,
-    bytes: readNumber(raw, ['bytes', 'size']) ?? undefined,
+    mime_type: readString(raw, 'mime_type', 'mimeType'),
+    sha256: readString(raw, 'sha256', 'hash'),
+    width: readNumber(raw, 'width') ?? undefined,
+    height: readNumber(raw, 'height') ?? undefined,
+    bytes: readNumber(raw, 'bytes', 'size') ?? undefined,
   };
 }
 
 function normalizeRelatedNotes(raw: unknown): RelatedNoteSuggestion[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const allowed = new Set<RelatedNoteSuggestion['relation']>([
-    'supplements',
-    'repeats',
-    'conflicts',
-    'updates',
-    'related',
-  ]);
-  const values = raw
-    .map((item: unknown): RelatedNoteSuggestion | null => {
-      if (!isRecord(item)) return null;
-      const notePath = readString(item, ['note_path', 'path']);
-      const reason = readString(item, ['reason', 'rationale']);
-      const relation = allowed.has(item.relation as RelatedNoteSuggestion['relation'])
-        ? (item.relation as RelatedNoteSuggestion['relation'])
-        : 'related';
-      if (!notePath || !reason) return null;
+  return nonEmpty(
+    readItems(asArray(raw), (item): RelatedNoteSuggestion | undefined => {
+      const notePath = readString(item, 'note_path', 'path');
+      const reason = readString(item, 'reason', 'rationale');
+      if (!notePath || !reason) return undefined;
+      const relation = oneOf(item.relation, ['supplements', 'repeats', 'conflicts', 'updates']);
       return {
         note_path: notePath,
-        relation,
+        relation: relation ?? 'related',
         reason,
         confidence: normalizeRatio(item.confidence),
       };
-    })
-    .filter((item): item is RelatedNoteSuggestion => item !== null);
-  return values.length > 0 ? values : undefined;
+    }),
+  );
 }
 
 function normalizeAttentionRanges(raw: unknown): AttentionRange[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const values = raw
-    .map((item: unknown) => {
-      if (!isRecord(item)) return null;
-      const start = readNumber(item, ['start', 'start_seconds']);
-      const end = readNumber(item, ['end', 'end_seconds']);
-      const reason = readString(item, ['reason', 'rationale']);
-      if (start === null || end === null || end <= start || !reason) return null;
+  return nonEmpty(
+    readItems(asArray(raw), (item): AttentionRange | undefined => {
+      const start = readNumber(item, 'start', 'start_seconds');
+      const end = readNumber(item, 'end', 'end_seconds');
+      const reason = readString(item, 'reason', 'rationale');
+      if (start === null || end === null || end <= start || !reason) return undefined;
       return { start, end, reason };
-    })
-    .filter((item): item is AttentionRange => item !== null);
-  return values.length > 0 ? values : undefined;
+    }),
+  );
 }
 
 function parseTimingLine(line: string): { start: number; end: number } | null {
   const match = line.match(
     /((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)\s*-->\s*((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[,.]\d{1,3})?)/,
   );
-  if (!match) return null;
-  const start = parseClock(match[1]);
-  const end = parseClock(match[2]);
-  return start === null || end === null ? null : { start, end };
+  return match && { start: parseClock(match[1]), end: parseClock(match[2]) };
 }
 
-function parseClock(value: string): number | null {
-  const normalized = value.trim().replace(',', '.');
-  const parts = normalized.split(':').map(Number);
-  if (parts.some((part) => !Number.isFinite(part)) || parts.length < 2 || parts.length > 3) {
-    return null;
-  }
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return parts[0] * 3600 + parts[1] * 60 + parts[2];
+/** Seconds of a clock the callers' patterns have already matched: "1:02:03.4" or "02:03,4". */
+function parseClock(value: string): number {
+  return value
+    .replace(',', '.')
+    .split(':')
+    .reduce((total, part) => total * 60 + Number(part), 0);
 }
 
 function dedupeRollingCues(segments: VideoSegment[]): VideoSegment[] {
@@ -719,17 +607,14 @@ function dedupeRollingCues(segments: VideoSegment[]): VideoSegment[] {
   for (const segment of segments) {
     const previous = result[result.length - 1];
     if (
-      previous &&
-      previous.text.toLocaleLowerCase() === segment.text.toLocaleLowerCase() &&
-      previous.start === segment.start
+      previous?.start === segment.start &&
+      previous.text.toLocaleLowerCase() === segment.text.toLocaleLowerCase()
     ) {
-      previous.end = Math.max(
-        previous.end || previous.start || 0,
-        segment.end || segment.start || 0,
-      );
-      continue;
+      const start = segment.start || 0;
+      previous.end = Math.max(previous.end || start, segment.end || start);
+    } else {
+      result.push(segment);
     }
-    result.push(segment);
   }
   return result;
 }
@@ -753,24 +638,12 @@ function splitUntimedTranscript(text: string): string[] {
     .filter(Boolean);
 }
 
+/** By time, with the untimed ones last in the order they came. */
 function compareSegments(left: VideoSegment, right: VideoSegment): number {
-  if (left.start === null && right.start === null) return 0;
-  if (left.start === null) return 1;
-  if (right.start === null) return -1;
+  if (left.start === null || right.start === null) {
+    return Number(left.start === null) - Number(right.start === null);
+  }
   return left.start - right.start;
-}
-
-function aggregateTimingQuality(segments: VideoSegment[], fallback: TimingQuality): TimingQuality {
-  if (segments.length === 0) return fallback;
-  const values = segments.map((segment) => segment.timing_quality || 'none');
-  if (values.every((value) => value === 'exact')) return 'exact';
-  // Be conservative: a collection containing any untimed segment cannot claim
-  // that the artifact as a whole is aligned. Per-segment quality still lets the
-  // UI expose trustworthy timestamp links for the timed subset.
-  if (values.some((value) => value === 'none')) return 'none';
-  if (values.some((value) => value === 'estimated')) return 'estimated';
-  if (values.some((value) => value === 'aligned')) return 'aligned';
-  return fallback;
 }
 
 function nearestSegment(segments: VideoSegment[], seconds: number): VideoSegment | undefined {
@@ -778,68 +651,29 @@ function nearestSegment(segments: VideoSegment[], seconds: number): VideoSegment
   let best: { segment: VideoSegment; distance: number } | undefined;
   for (const segment of segments) {
     if (segment.start === null || segment.timing_quality === 'none') continue;
-    const end =
-      segment.end !== undefined && segment.end !== null && segment.end >= segment.start
-        ? segment.end
-        : segment.start;
-    const distance =
-      seconds < segment.start ? segment.start - seconds : seconds > end ? seconds - end : 0;
+    const end = Math.max(segment.start, segment.end ?? segment.start);
+    const distance = Math.max(segment.start - seconds, seconds - end, 0);
     if (!best || distance < best.distance) best = { segment, distance };
   }
   return best && best.distance <= MAX_ALIGNMENT_GAP_SECONDS ? best.segment : undefined;
 }
 
 function normalizeTimingQuality(raw: unknown, fallback: TimingQuality): TimingQuality {
-  return typeof raw === 'string' && TIMING_QUALITY.has(raw as TimingQuality)
-    ? (raw as TimingQuality)
-    : fallback;
+  return oneOf(raw, TIMING_QUALITY) ?? fallback;
 }
 
 function normalizeEvidenceSource(raw: unknown, fallback: EvidenceSourceType): EvidenceSourceType {
-  const value = (asText(raw) ?? '').trim().toLowerCase();
-  const aliases: Record<string, EvidenceSourceType> = {
-    audio: 'speech',
-    transcript: 'speech',
-    voice: 'speech',
-    visual: 'screen',
-    ocr: 'screen',
-    image: 'screen',
-    comments: 'comment',
-    inference: 'ai-inference',
-    ai: 'ai-inference',
-  };
-  const normalized: string = aliases[value] || value;
-  return [...EVIDENCE_SOURCES].find((source) => source === normalized) ?? fallback;
-}
-
-function normalizeReviewState(
-  raw: unknown,
-  source: EvidenceSourceType,
-): NonNullable<EvidenceClaim['review_state']> {
-  const state = oneOf(raw, ['supported', 'needs-review', 'inference'] as const);
-  if (state) return state;
-  return source === 'ai-inference' ? 'inference' : 'supported';
-}
-
-function normalizeVisualKind(raw: unknown): VisualEvidence['kind'] {
-  const value = (asText(raw) ?? '').trim().toLowerCase();
-  const allowed = new Set(['slide', 'chart', 'code', 'interface', 'object', 'scene', 'other']);
-  return allowed.has(value) ? (value as VisualEvidence['kind']) : 'other';
-}
-
-function normalizeProcessingDepth(raw: unknown): ProcessingDepth | undefined {
-  return oneOf(raw, ['quick', 'evidence', 'deep-visual'] as const);
+  const value = lowerText(raw);
+  return oneOf(EVIDENCE_SOURCE_ALIASES[value] || value, EVIDENCE_SOURCES) ?? fallback;
 }
 
 /** The value when it is one of the allowed strings, otherwise undefined. */
-function oneOf<T extends string>(raw: unknown, allowed: readonly T[]): T | undefined {
-  return typeof raw === 'string' && (allowed as readonly string[]).includes(raw)
-    ? (raw as T)
-    : undefined;
+function oneOf<const T extends string>(raw: unknown, allowed: readonly T[]): T | undefined {
+  return allowed.find((value) => value === raw);
 }
 
-function normalizeBackend(raw: unknown): ArtifactProvenance['backend'] {
-  return raw === 'n8n' || raw === 'codex-worker' || raw === 'lite' ? raw : undefined;
+function lowerText(raw: unknown): string {
+  return (asText(raw) ?? '').trim().toLowerCase();
 }
 
 function normalizeRatio(raw: unknown): number | undefined {
@@ -849,28 +683,29 @@ function normalizeRatio(raw: unknown): number | undefined {
 }
 
 function normalizeStringArray(raw: unknown): string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const values = raw.map((item) => String(item || '').trim()).filter(Boolean);
-  return values.length > 0 ? Array.from(new Set(values)) : undefined;
+  const values = asArray(raw).map((item) => String(item || '').trim());
+  return nonEmpty(Array.from(new Set(values.filter(Boolean))));
 }
 
-function readArray(source: unknown, keys: string[]): unknown[] | undefined {
-  if (!isRecord(source)) return undefined;
-  for (const key of keys) {
-    const value = source[key];
-    if (Array.isArray(value)) return value as unknown[];
-  }
-  return undefined;
+function nonEmpty<T>(values: T[]): T[] | undefined {
+  return values.length ? values : undefined;
 }
 
-function objectOrUndefined(source: unknown): Record<string, unknown> | undefined {
-  return source && typeof source === 'object' && !Array.isArray(source)
-    ? (source as Record<string, unknown>)
-    : undefined;
+/** Each object in the list as `read` understands it; whatever it cannot use is left out. */
+function readItems<T>(
+  raw: unknown[] | undefined,
+  read: (item: JsonRecord, index: number) => T | undefined,
+): T[] {
+  return (raw || [])
+    .map((item, index) => read(asRecord(item), index))
+    .filter((item) => item !== undefined);
 }
 
-function readString(source: unknown, keys: string[]): string {
-  if (!isRecord(source)) return '';
+function readArray(source: JsonRecord, keys: string[]): unknown[] | undefined {
+  return keys.map((key) => source[key]).find((value) => Array.isArray(value));
+}
+
+function readString(source: JsonRecord, ...keys: string[]): string {
   for (const key of keys) {
     const value = source[key];
     if (typeof value === 'string' && value.trim()) return value.trim();
@@ -878,21 +713,13 @@ function readString(source: unknown, keys: string[]): string {
   return '';
 }
 
-function readNumber(source: unknown, keys: string[]): number | null {
-  if (!isRecord(source)) return null;
+function readNumber(source: JsonRecord, ...keys: string[]): number | null {
   for (const key of keys) {
     const raw = source[key];
     // Number(null), Number(''), and Number(false) are all zero. Treating those
     // placeholders as timestamps would fabricate a clickable 0:00 citation.
-    if (
-      raw === null ||
-      raw === undefined ||
-      typeof raw === 'boolean' ||
-      (typeof raw === 'string' && !raw.trim())
-    ) {
-      continue;
-    }
-    const value = Number(raw);
+    if (typeof raw === 'boolean' || (typeof raw === 'string' && !raw.trim())) continue;
+    const value = Number(raw ?? NaN);
     if (Number.isFinite(value)) return value;
   }
   return null;

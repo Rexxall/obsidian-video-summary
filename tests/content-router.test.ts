@@ -3,12 +3,15 @@ import { test } from 'node:test';
 import {
   BACKEND_ROUTE_CONFIDENCE_THRESHOLD,
   buildContentRoutingPromptContract,
-  CONTENT_PROMPT_PROFILES,
   LOCAL_ROUTE_MARGIN_THRESHOLD,
   resolveContentRoute,
   VIDEO_CONTENT_TYPES,
 } from '../src/core/ContentRouter';
 import { normalizeRichProcessingResult } from '../src/core/KnowledgeModel';
+
+const CONTENT_PROMPT_PROFILES = Object.fromEntries(
+  buildContentRoutingPromptContract().profiles.map((profile) => [profile.content_type, profile]),
+);
 
 void test('Chinese tutorial fixture combines title, transcript, chapters, and structure', () => {
   const route = resolveContentRoute({

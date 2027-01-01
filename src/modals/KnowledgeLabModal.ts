@@ -1,7 +1,8 @@
 import { App, Modal, TFile, TFolder, normalizePath, setIcon } from 'obsidian';
 import type VideoSummaryPlugin from '../main';
 import type { VideoKnowledgeArtifact } from '../types';
-import { buildClaimLabReport, stableTextHash, upsertClaimLabMarkdown } from '../core/ClaimLab';
+import { buildClaimLabReport, upsertClaimLabMarkdown } from '../core/ClaimLab';
+import { stableHash } from '../core/KnowledgeModel';
 import {
   CrossModalMemoryIndex,
   applyReviewedRelationSuggestion,
@@ -560,7 +561,7 @@ export class KnowledgeLabModal extends Modal {
       `${this.plugin.settings.outputFolder || '视频总结'}/知识实验室`,
     );
     await ensureFolder(this.app, baseFolder);
-    const selectionHash = stableTextHash(report.artifact_ids.join('|'));
+    const selectionHash = stableHash(report.artifact_ids.join('|'));
     const path = normalizePath(
       `${baseFolder}/论点实验室-${selectionHash || labId.replace(/^claim-lab-/, '')}.md`,
     );
