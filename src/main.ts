@@ -31,6 +31,7 @@ import {
   VideoKnowledgeArtifact,
   ProcessingResult,
   ProcessingHistory,
+  SupportedLanguage,
 } from './types';
 import {
   BACKEND_DEFAULT_MODEL_LABEL,
@@ -63,7 +64,12 @@ import { visualEngine } from './core/VisualEngine';
 import { DEFAULT_VISUAL_MODEL, VisualReader } from './core/VisualReader';
 import { BackendInstaller } from './core/BackendInstaller';
 import { ChangeSignal } from './core/ChangeSignal';
-import { targetForLine, targetMenuTitle, targetSettingName } from './core/SettingsMap';
+import {
+  targetForLine,
+  targetMenuTitle,
+  targetSettingName,
+  type NoteTarget,
+} from './core/SettingsMap';
 import {
   LEGACY_LLM_FIELDS,
   hasSecretStorage,
@@ -278,30 +284,16 @@ export default class VideoSummaryPlugin extends Plugin {
     // 初始化文件与笔记处理器
     this.fileProcessor = new FileProcessor(this.app, this);
     this.noteProcessor = this.createNoteProcessor();
-    const pluginDir =
-      this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
-    this.artifactStore = new ArtifactStore(
-      this.app.vault.adapter,
-      `${pluginDir}/data/knowledge-artifacts`,
-      { onSaved: (artifact) => this.noteLinks.record(artifact) },
-    );
+    const { adapter } = this.app.vault;
+    const data = `${this.pluginDir}/data`;
+    this.artifactStore = new ArtifactStore(adapter, `${data}/knowledge-artifacts`, {
+      onSaved: (artifact) => this.noteLinks.record(artifact),
+    });
     this.memoryIndex = new CrossModalMemoryIndex();
-    this.learningStore = new LearningProgressStore(
-      this.app.vault.adapter,
-      `${pluginDir}/data/learning-progress`,
-    );
-    this.reproducibilityStore = new ReproducibilityStore(
-      this.app.vault.adapter,
-      `${pluginDir}/data/reproducibility`,
-    );
-    this.courseStore = new CourseStore(
-      this.app.vault.adapter,
-      `${pluginDir}/data/course-manifests`,
-    );
-    this.capturedNotes = new CapturedNotes(
-      this.app.vault.adapter,
-      `${pluginDir}/data/captured-notes.json`,
-    );
+    this.learningStore = new LearningProgressStore(adapter, `${data}/learning-progress`);
+    this.reproducibilityStore = new ReproducibilityStore(adapter, `${data}/reproducibility`);
+    this.courseStore = new CourseStore(adapter, `${data}/course-manifests`);
+    this.capturedNotes = new CapturedNotes(adapter, `${data}/captured-notes.json`);
     this.captureInbox = new CaptureInbox({
       putIfAbsent: (sourceHash, draft) => this.putCaptureIfAbsent(sourceHash, draft),
     });
@@ -320,10 +312,8 @@ export default class VideoSummaryPlugin extends Plugin {
     });
     this.installer = new BackendInstaller(this);
     this.addBackendStatusBar();
-    this.noteIndex = new NoteIndex(
-      this.app,
-      `${pluginDir}/data/cache/platform-covers.json`,
-      (path) => this.noteRecords.recordIdFor(path),
+    this.noteIndex = new NoteIndex(this.app, `${data}/cache/platform-covers.json`, (path) =>
+      this.noteRecords.recordIdFor(path),
     );
     this.noteLinks.subscribe(() => this.noteIndex.refreshArtifactIds());
     this.noteIndex.subscribe(() => {
@@ -478,212 +468,161 @@ export default class VideoSummaryPlugin extends Plugin {
     return undefined;
   }
 
+  /** The commands. Those about a note are offered only where they can run, in reading view too. */
   private addCommands() {
-    this.addCommand({
-      id: 'read-screen',
-      name: tr('读画面：把视频画面要点补进当前笔记', 'Read the screen into the current note'),
-      checkCallback: (checking: boolean) => {
-        const file = this.app.workspace.getActiveFile();
-        const url = file ? this.videoUrlOf(file) : undefined;
-        if (!file || !url) return false;
-        if (!checking) this.visualReader.enqueue(file, url);
-        return true;
+    const plain = (id: string, name: string, run: () => unknown) =>
+      this.addCommand({ id, name, callback: () => void run() });
+    const offered = <T>(
+      id: string,
+      name: string,
+      find: () => T | null,
+      run: (found: T) => unknown,
+    ) =>
+      this.addCommand({
+        id,
+        name,
+        checkCallback: (checking) => {
+          const found = find();
+          if (found && !checking) void run(found);
+          return !!found;
+        },
+      });
+    const activeFile = () => this.app.workspace.getActiveFile();
+    const onNote = (id: string, name: string, run: (file: TFile, editor: Editor) => unknown) =>
+      offered(
+        id,
+        name,
+        () => {
+          const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+          return view?.file ? { file: view.file, editor: view.editor } : null;
+        },
+        ({ file, editor }) => run(file, editor),
+      );
+
+    offered(
+      'read-screen',
+      tr('读画面：把视频画面要点补进当前笔记', 'Read the screen into the current note'),
+      () => {
+        const file = activeFile();
+        const url = file && this.videoUrlOf(file);
+        return url ? { file, url } : null;
       },
-    });
-
-    // 主要命令：快速总结当前笔记
-    this.addCommand({
-      id: 'quick',
-      name: tr('快速总结当前笔记', 'Quick summary of the current note'),
-      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
-        void this.quickProcessCurrentNote(editor, view, 'summary');
-      }),
-    });
-
-    // 新增命令：将全文作为文稿总结
-    this.addCommand({
-      id: 'full-text',
-      name: tr('将当前笔记全文作为文稿总结', 'Summarise the whole note as a transcript'),
-      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
-        void this.processFullTextAsTranscript(editor, view);
-      }),
-    });
-
-    // 快速提取文稿
-    this.addCommand({
-      id: 'transcript-quick',
-      name: tr('快速提取文稿', 'Quick transcript'),
-      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
-        void this.quickProcessCurrentNote(editor, view, 'transcript-only');
-      }),
-    });
-
-    // 只更新视频信息
-    this.addCommand({
-      id: 'info-update',
-      name: tr('更新视频信息（不改正文）', 'Update video info (body unchanged)'),
-      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
-        void this.updateVideoInfoOnly(editor, view, false);
-      }),
-    });
-
-    // 更新视频信息并重命名
-    this.addCommand({
-      id: 'info-update-rename',
-      name: tr('更新视频信息并重命名', 'Update video info and rename'),
-      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
-        void this.updateVideoInfoOnly(editor, view, true);
-      }),
-    });
-
-    // 把当前笔记里的视频链接收进侧栏添加框，确认后再批量处理
-    this.addCommand({
-      id: 'collect-note-links',
-      name: tr(
+      ({ file, url }) => this.visualReader.enqueue(file, url),
+    );
+    onNote('quick', tr('快速总结当前笔记', 'Quick summary of the current note'), (file) =>
+      this.quickProcess(file, 'summary'),
+    );
+    onNote(
+      'full-text',
+      tr('将当前笔记全文作为文稿总结', 'Summarise the whole note as a transcript'),
+      (file, editor) => this.processFullText(file, editor.getValue()),
+    );
+    onNote('transcript-quick', tr('快速提取文稿', 'Quick transcript'), (file) =>
+      this.quickProcess(file, 'transcript-only'),
+    );
+    onNote(
+      'info-update',
+      tr('更新视频信息（不改正文）', 'Update video info (body unchanged)'),
+      (file) => this.updateVideoInfo(file, false),
+    );
+    onNote(
+      'info-update-rename',
+      tr('更新视频信息并重命名', 'Update video info and rename'),
+      (file) => this.updateVideoInfo(file, true),
+    );
+    // Into the side panel's box first; the reader confirms there before anything runs.
+    offered(
+      'collect-note-links',
+      tr(
         '收集当前笔记里的视频链接到侧栏',
         'Collect the video links in this note into the side panel',
       ),
-      checkCallback: (checking: boolean) => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file || file.extension !== 'md') return false;
-        if (!checking) void this.collectVideoLinksFromNote(file);
-        return true;
+      () => {
+        const file = activeFile();
+        return file?.extension === 'md' ? file : null;
       },
-    });
-
-    // 打开视频总结管理视图
-    this.addCommand({
-      id: 'view',
-      name: tr('打开视频总结侧栏', 'Open the Video Summary side panel'),
-      callback: () => {
-        void this.activateView();
-      },
-    });
-
+      (file) => this.collectVideoLinksFromNote(file),
+    );
+    plain('view', tr('打开视频总结侧栏', 'Open the Video Summary side panel'), () =>
+      this.activateView(),
+    );
     // The example note, reachable after the empty side panel that offers it is gone
-    this.addCommand({
-      id: 'open-example-note',
-      name: tr('打开示例笔记', 'Open the example note', 'サンプルノートを開く'),
-      callback: () => {
-        void this.openDemoNote();
+    plain(
+      'open-example-note',
+      tr('打开示例笔记', 'Open the example note', 'サンプルノートを開く'),
+      () => this.openDemoNote(),
+    );
+    plain('batch', tr('批量处理视频', 'Batch process videos'), () =>
+      new BatchProcessingModal(this.app, this).open(),
+    );
+    onNote('reprocess', tr('重新处理当前笔记', 'Process the current note again'), (file) =>
+      this.attempt('重新处理失败: ', 'Could not process again: ', () => this.processFile(file)),
+    );
+    plain('process-all-pending', tr('处理所有待处理视频', 'Process all pending videos'), () =>
+      this.processAllPendingVideos(),
+    );
+    plain('test-connection', tr('测试当前视频处理后端', 'Test the current video backend'), () =>
+      this.testProcessingBackendConnection(),
+    );
+    plain('memory-search', tr('搜索跨模态视频记忆', 'Search video memory across media'), () =>
+      new KnowledgeLabModal(this.app, this, 'memory').open(),
+    );
+    plain('claim-lab', tr('生成多视频论点实验室', 'Build a multi-video claim lab'), () =>
+      new KnowledgeLabModal(this.app, this, 'claim-lab').open(),
+    );
+    onNote(
+      'learning-review',
+      tr('复习当前视频的学习卡', "Review this video's learning cards"),
+      (file) => this.openLearningReviewForFile(file),
+    );
+    offered(
+      'reconnect-record',
+      tr('重新连接这篇笔记的视频记录', 'Reconnect this note to its video record'),
+      () => {
+        const file = activeFile();
+        const ids = file?.extension === 'md' ? this.noteRecords.reconnectable(file.path) : [];
+        return file && ids.length ? { file, ids } : null;
       },
-    });
-
-    // 批量处理命令
-    this.addCommand({
-      id: 'batch',
-      name: tr('批量处理视频', 'Batch process videos'),
-      callback: () => {
-        new BatchProcessingModal(this.app, this).open();
-      },
-    });
-
-    // 重新处理当前笔记
-    this.addCommand({
-      id: 'reprocess',
-      name: tr('重新处理当前笔记', 'Process the current note again'),
-      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
-        void this.reprocessCurrentNote(editor, view);
-      }),
-    });
-
-    // 处理所有待处理视频
-    this.addCommand({
-      id: 'process-all-pending',
-      name: tr('处理所有待处理视频', 'Process all pending videos'),
-      callback: () => {
-        void this.processAllPendingVideos();
-      },
-    });
-
-    // 测试当前视频处理后端连接
-    this.addCommand({
-      id: 'test-connection',
-      name: tr('测试当前视频处理后端', 'Test the current video backend'),
-      callback: () => {
-        void this.testProcessingBackendConnection();
-      },
-    });
-
-    this.addCommand({
-      id: 'memory-search',
-      name: tr('搜索跨模态视频记忆', 'Search video memory across media'),
-      callback: () => {
-        new KnowledgeLabModal(this.app, this, 'memory').open();
-      },
-    });
-
-    this.addCommand({
-      id: 'claim-lab',
-      name: tr('生成多视频论点实验室', 'Build a multi-video claim lab'),
-      callback: () => {
-        new KnowledgeLabModal(this.app, this, 'claim-lab').open();
-      },
-    });
-
-    this.addCommand({
-      id: 'learning-review',
-      name: tr('复习当前视频的学习卡', "Review this video's learning cards"),
-      checkCallback: this.onMarkdownNote((_editor: Editor, view: MarkdownView) => {
-        if (view.file) void this.openLearningReviewForFile(view.file);
-      }),
-    });
-
-    this.addCommand({
-      id: 'reconnect-record',
-      name: tr('重新连接这篇笔记的视频记录', 'Reconnect this note to its video record'),
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file || file.extension !== 'md') return false;
-        const candidates = this.noteRecords.reconnectable(file.path);
-        if (!candidates.length) return false;
-        if (!checking) void this.reconnectRecord(file, candidates);
-        return true;
-      },
-    });
-
-    this.addCommand({
-      id: 'learning-review-due',
-      name: tr('复习所有到期的视频学习卡', 'Review all due video learning cards'),
-      callback: () => {
-        void this.openGlobalLearningReview();
-      },
-    });
-
-    this.addCommand({
-      id: 'reprocess-from-artifact',
-      name: tr('用本地可复现工件重新处理', 'Process again from the local reproducible artifact'),
-      checkCallback: this.onMarkdownNote((_editor: Editor, view: MarkdownView) => {
-        if (view.file) void this.reprocessFromPersistedArtifact(view.file);
-      }),
-    });
-
-    this.addCommand({
-      id: 'generate-base',
-      name: tr(
+      ({ file, ids }) => this.reconnectRecord(file, ids),
+    );
+    plain(
+      'learning-review-due',
+      tr('复习所有到期的视频学习卡', 'Review all due video learning cards'),
+      () => this.openGlobalLearningReview(),
+    );
+    onNote(
+      'reprocess-from-artifact',
+      tr('用本地可复现工件重新处理', 'Process again from the local reproducible artifact'),
+      (file) => this.reprocessFromPersistedArtifact(file),
+    );
+    plain(
+      'generate-base',
+      tr(
         '生成或安全更新视频库数据视图（.base 文件）',
         'Create or safely update the video library view (.base file)',
       ),
-      callback: () => {
-        void this.ensureVideoLibraryBase(true);
-      },
-    });
+      () => this.ensureVideoLibraryBase(true),
+    );
+    onNote('mark-excluded', tr('标记为非视频笔记', 'Mark as not a video note'), (file) =>
+      this.markAsExcluded(file),
+    );
+  }
 
-    // 标记为非视频笔记
-    this.addCommand({
-      id: 'mark-excluded',
-      name: tr('标记为非视频笔记', 'Mark as not a video note'),
-      checkCallback: this.onMarkdownNote((editor: Editor, view: MarkdownView) => {
-        void this.markAsExcluded(editor, view);
-      }),
-    });
+  /** Runs one user action; what it throws becomes a notice that starts with these words. */
+  private async attempt(zh: string, en: string, work: () => Promise<unknown>) {
+    try {
+      await work();
+    } catch (error) {
+      const reason = this.formatErrorForNotice(error);
+      notify(`${zh}${reason}`, `${en}${reason}`, 8000);
+    }
   }
 
   /** The settings page, so a note menu can open it at one setting. */
   settingTab: VideoSummarySettingTab | null = null;
 
-  /** Opens this plugin's settings and brings one setting into view. */
-  openSettingsAt(name: string) {
+  /** Opens this plugin's settings, and brings one setting into view when it is named. */
+  openSettingsAt(name?: string) {
     const setting = (
       this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }
     ).setting;
@@ -691,7 +630,7 @@ export default class VideoSummaryPlugin extends Plugin {
     setting.open();
     setting.openTabById(this.manifest.id);
     // The page draws on open; wait a frame so the row exists.
-    window.setTimeout(() => this.settingTab?.reveal(name), 120);
+    if (name) window.setTimeout(() => this.settingTab?.reveal(name), 120);
   }
 
   private isVideoFile(file: TFile | null | undefined): file is TFile {
@@ -707,16 +646,21 @@ export default class VideoSummaryPlugin extends Plugin {
    * and selected text keep their usual behaviour.
    */
   private registerNoteSettingMenus() {
+    const offer = (menu: Menu, target: NoteTarget, section?: string) =>
+      menu.addItem((item) => {
+        item
+          .setTitle(targetMenuTitle(target, tr))
+          .setIcon('settings-2')
+          .onClick(() => this.openSettingsAt(targetSettingName(target, tr)));
+        if (section) item.setSection(section);
+      });
     this.registerEvent(
       this.app.workspace.on('editor-menu', (menu, editor, info) => {
         if (!this.isVideoFile(info.file)) return;
-        const target = targetForLine(editor.getValue().split('\n'), editor.getCursor().line);
-        menu.addItem((item) =>
-          item
-            .setTitle(targetMenuTitle(target, tr))
-            .setIcon('settings-2')
-            .setSection('action')
-            .onClick(() => this.openSettingsAt(targetSettingName(target, tr))),
+        offer(
+          menu,
+          targetForLine(editor.getValue().split('\n'), editor.getCursor().line),
+          'action',
         );
       }),
     );
@@ -736,12 +680,7 @@ export default class VideoSummaryPlugin extends Plugin {
             ? 'quote'
             : 'style';
       const menu = new Menu();
-      menu.addItem((item) =>
-        item
-          .setTitle(targetMenuTitle(target, tr))
-          .setIcon('settings-2')
-          .onClick(() => this.openSettingsAt(targetSettingName(target, tr))),
-      );
+      offer(menu, target);
       menu.showAtMouseEvent(event);
       event.preventDefault();
     });
@@ -750,83 +689,127 @@ export default class VideoSummaryPlugin extends Plugin {
   private registerContextMenu() {
     this.registerEvent(
       this.app.workspace.on('file-menu', (menu, file) => {
-        if (file instanceof TFile && file.extension === 'md') {
-          menu.addItem((item) => {
-            item
-              .setTitle(tr('视频总结 - 快速处理', 'Video Summary - quick process'))
-              .setIcon('video')
-              .onClick(async () => {
-                await this.processFile(file);
-              });
-          });
-
-          menu.addItem((item) => {
-            item
-              .setTitle(tr('视频总结 - 仅提取文稿', 'Video Summary - transcript only'))
-              .setIcon('document')
-              .onClick(async () => {
-                await this.processFileWithMode(file, 'transcript-only');
-              });
-          });
-        }
+        if (!(file instanceof TFile) || file.extension !== 'md') return;
+        const add = (title: string, icon: string, run: () => Promise<void>) =>
+          menu.addItem((item) => item.setTitle(title).setIcon(icon).onClick(run));
+        add(tr('视频总结 - 快速处理', 'Video Summary - quick process'), 'video', () =>
+          this.processFile(file),
+        );
+        add(tr('视频总结 - 仅提取文稿', 'Video Summary - transcript only'), 'document', () =>
+          this.processFileWithMode(file, 'transcript-only'),
+        );
       }),
     );
   }
 
-  private async updateVideoInfoOnly(editor: Editor, view: MarkdownView, forceRename: boolean) {
+  /**
+   * One run of a command that calls the backend itself: the note's status, a notice that follows
+   * it, course progress, and the history entry, whichever way it ends.
+   */
+  private async runOnNote(
+    file: TFile,
+    mode: ProcessingMode,
+    text: Record<'start' | 'done' | 'failed', string>,
+    run: (notice: Notice) => Promise<'written' | 'review'>,
+    failedFor = 3000,
+  ) {
+    await this.noteProcessor.setProcessingStatus(file, 'running');
+    await this.jobService.updateCourseProgressForFile(file, 'processing', 10);
+    const notice = new Notice(text.start, 0);
+    const finish = (message: string, ms: number) => {
+      notice.setMessage(message);
+      window.setTimeout(() => notice.hide(), ms);
+    };
     try {
-      const file = view.file;
-      if (!file) {
-        notify('无法获取当前文件', 'Cannot get the current file');
+      if ((await run(notice)) === 'review') {
+        finish(
+          tr('结果已就绪，去侧栏确认写入', 'Ready; confirm writing it in the side panel'),
+          6000,
+        );
         return;
       }
+      this.addToHistory(file.basename, 'success', mode, { path: file.path });
+      finish(text.done, 2000);
+    } catch (error) {
+      await this.noteProcessor.setProcessingError(file, error);
+      await this.jobService.updateCourseProgressForFile(file, 'error', 0);
+      this.addToHistory(file.basename, 'error', mode, { path: file.path });
+      finish(`${text.failed}${this.formatErrorForNotice(error)}`, failedFor);
+    }
+  }
 
+  /** Sends the input to the backend, once more when the first try fails in a way worth retrying. */
+  private callBackend(
+    file: TFile,
+    input: VideoInput,
+    mode: ProcessingMode,
+    { language, timeoutMinutes }: VideoSummarySettings['quickSummaryOptions'],
+    notice: Notice,
+  ): Promise<ProcessingResult> {
+    return RetryUtils.withSmartRetry(
+      () =>
+        this.api.processVideo(
+          file.basename,
+          input,
+          mode,
+          language,
+          this.settings.enableCache !== false,
+          undefined,
+          timeoutMinutes,
+        ),
+      1,
+      2000,
+      (attempt, error) => {
+        const reason = errorMessage(error);
+        notice.setMessage(
+          tr(`重试中 (${attempt}/2): ${reason}`, `Retrying (${attempt}/2): ${reason}`),
+        );
+      },
+    );
+  }
+
+  private updateVideoInfo(file: TFile, rename: boolean) {
+    return this.attempt('更新视频信息失败: ', 'Could not update the video info: ', async () => {
+      const mode = 'info-only';
       const content = await this.app.vault.read(file);
-      const videoInput = this.noteProcessor.buildVideoInput(content);
+      const input = this.noteProcessor.buildVideoInput(content);
       const origin = this.noteProcessor.readOrigin(content);
-
-      if (!videoInput.url && !videoInput.localFile) {
+      if (!input.url && !input.localFile) {
         notify(
           '当前笔记中没有找到视频链接或本地文件名',
           'No video link or local file name in this note',
         );
         return;
       }
-
-      if (!(await this.ensureBackendReady())) {
-        return;
-      }
-
-      await this.noteProcessor.setProcessingStatus(file, 'running');
-      await this.jobService.updateCourseProgressForFile(file, 'processing', 10);
-
-      const statusNotice = new Notice(tr('正在获取视频信息...', 'Getting video info...'), 0);
-
-      try {
+      if (!(await this.ensureBackendReady())) return;
+      const text = {
+        start: tr('正在获取视频信息...', 'Getting video info...'),
+        done: tr('✅ 视频信息已更新', '✅ Video info updated'),
+        failed: tr('更新失败: ', 'Update failed: '),
+      };
+      await this.runOnNote(file, mode, text, async () => {
         const result = await this.api.processVideo(
           file.basename,
-          videoInput,
-          'info-only',
+          input,
+          mode,
           this.settings.defaultLanguage,
           this.settings.enableCache !== false,
         );
-        const artifactContext = {
+        const context = {
           title: file.basename,
           notePath: file.path,
-          input: videoInput,
-          mode: 'info-only' as const,
+          input,
+          mode: mode as ProcessingMode,
           platform: result.video_platform,
         };
-        await this.noteProcessor.assertOrigin(file, 'info-only', origin);
-        await this.jobService.persistExternalResult(artifactContext, result);
-
-        await this.noteProcessor.updateNote(file, result, 'info-only', {
-          autoRename: forceRename && 'always',
+        await this.noteProcessor.assertOrigin(file, mode, origin);
+        await this.jobService.persistExternalResult(context, result);
+        await this.noteProcessor.updateNote(file, result, mode, {
+          autoRename: rename && 'always',
           conflictStrategy: this.settings.renameConflictStrategy,
           origin,
         });
-        await this.jobService.relinkExternalResult(artifactContext, result, file);
-
+        await this.jobService.relinkExternalResult(context, result, file);
         await this.noteProcessor.markProcessingSuccess(
           file,
           this.settings.successStatusValue ?? 'success',
@@ -837,35 +820,11 @@ export default class VideoSummaryPlugin extends Plugin {
           100,
           result.artifact?.artifact_id,
         );
-        this.addToHistory(file.basename, 'success', 'info-only', { path: file.path });
-
-        statusNotice.setMessage(tr('✅ 视频信息已更新', '✅ Video info updated'));
-        window.setTimeout(() => statusNotice.hide(), 2000);
-      } catch (error) {
-        await this.noteProcessor.setProcessingError(file, error);
-        await this.jobService.updateCourseProgressForFile(file, 'error', 0);
-        this.addToHistory(file.basename, 'error', 'info-only', { path: file.path });
-        statusNotice.setMessage(
-          tr(
-            `更新失败: ${this.formatErrorForNotice(error)}`,
-            `Update failed: ${this.formatErrorForNotice(error)}`,
-          ),
-        );
-        window.setTimeout(() => statusNotice.hide(), 3000);
-      }
-    } catch (error) {
-      notify(
-        `更新视频信息失败: ${this.formatErrorForNotice(error)}`,
-        `Could not update the video info: ${this.formatErrorForNotice(error)}`,
-        8000,
-      );
-    }
+        return 'written';
+      });
+    });
   }
 
-  /**
-   * Note commands that also work in reading view. Finished video notes open in reading view
-   * (obsidianUIMode: preview), where an editorCallback command is hidden from the palette.
-   */
   /** The person picks which unclaimed record of this video the note should read again. */
   private async reconnectRecord(file: TFile, ids: string[]): Promise<void> {
     const records: VideoKnowledgeArtifact[] = [];
@@ -901,533 +860,214 @@ export default class VideoSummaryPlugin extends Plugin {
     }).open();
   }
 
-  private onMarkdownNote(
-    run: (editor: Editor, view: MarkdownView) => void,
-  ): (checking: boolean) => boolean {
-    return (checking) => {
-      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-      if (!view?.file) return false;
-      if (!checking) run(view.editor, view);
-      return true;
-    };
-  }
-
-  private async reprocessCurrentNote(editor: Editor, view: MarkdownView) {
-    try {
-      const file = view.file;
-      if (!file) {
-        notify('无法获取当前文件', 'Cannot get the current file');
-        return;
-      }
-
-      // 直接重新处理文件
-      await this.processFile(file);
-    } catch (error) {
-      notify(
-        `重新处理失败: ${this.formatErrorForNotice(error)}`,
-        `Could not process again: ${this.formatErrorForNotice(error)}`,
-        8000,
-      );
-    }
-  }
-
-  private async quickProcessCurrentNote(editor: Editor, view: MarkdownView, mode: ProcessingMode) {
-    try {
-      const file = view.file;
-      if (!file) {
-        notify('无法获取当前文件', 'Cannot get the current file');
-        return;
-      }
-
+  private quickProcess(file: TFile, mode: 'summary' | 'transcript-only') {
+    return this.attempt('处理失败: ', 'Processing failed: ', async () => {
       const content = await this.app.vault.read(file);
       const origin = this.noteProcessor.readOrigin(content);
-
-      // 提取所有可能的输入数据
-      const url = this.extractVideoUrl(content);
-      const providedTranscript = this.extractProvidedTranscript(content);
-      const localFileName = this.extractLocalFileName(content);
-
-      // 检查是否有任何输入数据
-      if (!url && !providedTranscript && !localFileName) {
+      const url = VideoUtils.extractVideoUrl(content);
+      // Also the one already in the note's text.
+      const transcript = this.noteProcessor.extractProvidedTranscript(content);
+      const localFile = VideoUtils.extractLocalFileName(content);
+      if (!url && !transcript && !localFile) {
         notify(
           '当前笔记中没有找到视频链接、文稿内容或本地文件名',
           'No video link, transcript or local file name in this note',
         );
         return;
       }
+      if (!(await this.ensureBackendReady())) return;
 
-      // 后端自检：不可达时提示/建议切换，不再发起注定失败的请求
-      if (!(await this.ensureBackendReady())) {
-        return;
-      }
-
-      // 获取预设配置
-      const requestLanguage =
+      const options =
         mode === 'summary'
-          ? this.settings.quickSummaryOptions.language
-          : mode === 'transcript-only'
-            ? this.settings.quickTranscriptOptions.language
-            : this.settings.defaultLanguage;
-      const requestTimeoutMinutes =
-        mode === 'summary'
-          ? this.settings.quickSummaryOptions.timeoutMinutes
-          : mode === 'transcript-only'
-            ? this.settings.quickTranscriptOptions.timeoutMinutes
-            : this.settings.timeoutMinutes;
-
-      // 显示处理状态
-      const statusNotice = new Notice(
-        tr(
-          `正在处理: ${this.getModeDisplayText(mode)}`,
-          `Processing: ${this.getModeDisplayText(mode)}`,
-        ),
-        0,
-      );
-      await this.noteProcessor.setProcessingStatus(file, 'running');
-      await this.jobService.updateCourseProgressForFile(file, 'processing', 10);
-
-      // 检查是否为多文件合并场景 (localFileName 包含逗号)
-      let isMerge = false;
-      let localFiles: string[] = [];
-
-      if (localFileName && localFileName.includes(',')) {
-        localFiles = localFileName
+          ? this.settings.quickSummaryOptions
+          : this.settings.quickTranscriptOptions;
+      const what = this.getModeDisplayText(mode);
+      const text = {
+        start: tr(`正在处理: ${what}`, `Processing: ${what}`),
+        done: tr('✅ 处理完成', '✅ Done'),
+        failed: tr('处理失败: ', 'Processing failed: '),
+      };
+      await this.runOnNote(file, mode, text, async (notice) => {
+        const input: VideoInput = {};
+        if (url) input.url = url;
+        // Several files named in one note are transcribed one by one and summarised together.
+        const localFiles = (localFile ?? '')
           .split(',')
-          .map((f) => f.trim())
-          .filter((f) => f);
+          .map((name) => name.trim())
+          .filter(Boolean);
         if (localFiles.length > 1) {
-          isMerge = true;
-        }
-      }
-
-      try {
-        let result: ProcessingResult;
-        let artifactInput: VideoInput = {};
-
-        // ===== 多文件合并逻辑 =====
-        if (isMerge) {
-          const langText =
-            requestLanguage === 'zh'
-              ? tr('中文', 'Chinese')
-              : requestLanguage === 'en'
-                ? tr('英文', 'English')
-                : tr('日文', 'Japanese');
-          statusNotice.setMessage(
-            tr(
-              `正在合并处理 ${localFiles.length} 个文件...`,
-              `Processing ${localFiles.length} files together...`,
-            ),
-          );
-
-          let combinedTranscript = '';
-
-          // 1. 逐个提取文稿
-          for (let i = 0; i < localFiles.length; i++) {
-            const localFile = localFiles[i];
-            statusNotice.setMessage(
-              tr(
-                `正在提取第 ${i + 1}/${localFiles.length} 个文件的内容...`,
-                `Extracting file ${i + 1}/${localFiles.length}...`,
-              ),
-            );
-
-            // 使用 processVideoSimple 仅提取文稿
-            const extractResult = await this.api.processVideoSimple(
-              { localFile: localFile },
-              'transcript-only',
-              requestLanguage,
-              false, // 不使用缓存
-              this.settings.quickTranscriptOptions.timeoutMinutes,
-            );
-
-            combinedTranscript += mergedTranscriptPart(
-              localFile,
-              extractResult,
-              i,
-              localFiles.length,
-            );
-          }
-
-          if (!combinedTranscript) {
-            throw new Error('未能从文件中提取到任何内容');
-          }
-
-          // 2. 使用合并后的文稿进行总结
-          statusNotice.setMessage(
-            tr(
-              `正在以${langText}生成合并总结...`,
-              `Generating a combined summary in ${langText}...`,
-            ),
-          );
-
-          // 构建新的输入，使用合并后的文稿
-          const mergedInput: VideoInput = {
-            transcript: combinedTranscript,
-            url: url || undefined,
-            localFiles,
-            merge: true,
-          };
-          artifactInput = mergedInput;
-
-          // 调用主处理流程（重试逻辑）
-          result = await RetryUtils.withSmartRetry(
-            async () => {
-              return await this.api.processVideo(
-                file.basename,
-                mergedInput,
-                mode,
-                requestLanguage,
-                this.settings.enableCache !== false,
-                undefined,
-                requestTimeoutMinutes,
-              );
-            },
-            1,
-            2000,
-            (attempt, error) => {
-              statusNotice.setMessage(
-                tr(`重试中: ${errorMessage(error)}`, `Retrying: ${errorMessage(error)}`),
-              );
-            },
-          );
+          input.transcript = await this.mergeTranscripts(localFiles, options.language, notice);
+          Object.assign(input, { localFiles, merge: true });
         } else {
-          // ===== 单文件/常规逻辑 =====
-
-          // 构建输入数据
-          const input: VideoInput = {};
-          if (url) input.url = url;
-          if (providedTranscript) input.transcript = providedTranscript;
-          if (localFileName) input.localFile = localFileName; // 单文件情况
-          artifactInput = input;
-
-          // 使用重试机制调用API处理
-          result = await RetryUtils.withSmartRetry(
-            async () => {
-              return await this.api.processVideo(
-                file.basename,
-                input,
-                mode,
-                requestLanguage,
-                this.settings.enableCache !== false, // 根据设置决定是否使用缓存
-                undefined,
-                requestTimeoutMinutes,
-              );
-            },
-            1, // 重试1次
-            2000, // 2秒延迟
-            (attempt, error) => {
-              statusNotice.setMessage(
-                tr(
-                  `重试中 (${attempt}/2): ${errorMessage(error)}`,
-                  `Retrying (${attempt}/2): ${errorMessage(error)}`,
-                ),
-              );
-            },
-          );
+          if (transcript) input.transcript = transcript;
+          if (localFile) input.localFile = localFile;
         }
-
-        // ===== 处理结果 =====
-        const outcome = await this.jobService.finishExternalResult(
+        const result = await this.callBackend(file, input, mode, options, notice);
+        return this.jobService.finishExternalResult(
           file,
-          { input: artifactInput, mode, language: requestLanguage, origin },
+          { input, mode, language: options.language, origin },
           result,
         );
-        if (outcome === 'review') {
-          statusNotice.setMessage(
-            tr('结果已就绪，去侧栏确认写入', 'Ready; confirm writing it in the side panel'),
-          );
-          window.setTimeout(() => statusNotice.hide(), 6000);
-          return;
-        }
-
-        // 添加到历史记录
-        this.addToHistory(file.basename, 'success', mode, { path: file.path });
-
-        statusNotice.setMessage(tr(`✅ 处理完成`, `✅ Done`));
-        window.setTimeout(() => statusNotice.hide(), 2000);
-      } catch (error) {
-        // 更新状态为错误
-        await this.noteProcessor.setProcessingError(file, error);
-        await this.jobService.updateCourseProgressForFile(file, 'error', 0);
-
-        // 添加到历史记录
-        this.addToHistory(file.basename, 'error', mode, { path: file.path });
-
-        statusNotice.setMessage(
-          tr(
-            `处理失败: ${this.formatErrorForNotice(error)}`,
-            `Processing failed: ${this.formatErrorForNotice(error)}`,
-          ),
-        );
-        window.setTimeout(() => statusNotice.hide(), 3000);
-      }
-    } catch (error) {
-      notify(
-        `处理失败: ${this.formatErrorForNotice(error)}`,
-        `Processing failed: ${this.formatErrorForNotice(error)}`,
-        8000,
-      );
-    }
+      });
+    });
   }
 
-  private async processFullTextAsTranscript(editor: Editor, view: MarkdownView) {
-    try {
-      const file = view.file;
-      if (!file) {
-        notify('无法获取当前文件', 'Cannot get the current file');
-        return;
-      }
+  private async mergeTranscripts(files: string[], language: SupportedLanguage, notice: Notice) {
+    let merged = '';
+    for (const [i, localFile] of files.entries()) {
+      notice.setMessage(
+        tr(
+          `正在提取第 ${i + 1}/${files.length} 个文件的内容...`,
+          `Extracting file ${i + 1}/${files.length}...`,
+        ),
+      );
+      const result = await this.api.processVideoSimple(
+        { localFile },
+        'transcript-only',
+        language,
+        false,
+        this.settings.quickTranscriptOptions.timeoutMinutes,
+      );
+      merged += mergedTranscriptPart(localFile, result, i, files.length);
+    }
+    if (!merged) throw new Error('未能从文件中提取到任何内容');
+    const name = {
+      zh: tr('中文', 'Chinese'),
+      en: tr('英文', 'English'),
+      ja: tr('日文', 'Japanese'),
+    }[language];
+    notice.setMessage(
+      tr(`正在以${name}生成合并总结...`, `Generating a combined summary in ${name}...`),
+    );
+    return merged;
+  }
 
-      // 获取全文本
-      const fullText = editor.getValue();
-      if (!fullText.trim()) {
+  private processFullText(file: TFile, transcript: string) {
+    return this.attempt('处理启动失败: ', 'Could not start: ', async () => {
+      if (!transcript.trim()) {
         notify('笔记中没有发现任何文本内容', 'The note has no text');
         return;
       }
-
-      // 获取设置
-      const requestLanguage =
-        this.settings.quickSummaryOptions?.language || this.settings.defaultLanguage;
       const mode = 'summary';
-
-      if (!(await this.ensureBackendReady())) {
-        return;
-      }
-
+      const options = this.settings.quickSummaryOptions;
+      const language = options.language || this.settings.defaultLanguage;
+      if (!(await this.ensureBackendReady())) return;
       const origin = this.noteProcessor.readOrigin(await this.app.vault.read(file));
-      // 设置处理中状态
-      await this.noteProcessor.setProcessingStatus(file, 'running');
-      await this.jobService.updateCourseProgressForFile(file, 'processing', 10);
-      const statusNotice = new Notice(
-        tr(`正在将全文发送处理...`, `Sending the whole note for processing...`),
-        0,
-      );
-
-      try {
-        const input: VideoInput = {
-          transcript: fullText,
-        };
-
-        // 使用重试机制调用API处理全文文本
-        const result = await RetryUtils.withSmartRetry(
-          async () => {
-            return await this.api.processVideo(
-              file.basename,
-              input,
-              mode,
-              requestLanguage,
-              this.settings.enableCache !== false,
-              undefined,
-              this.settings.quickSummaryOptions.timeoutMinutes,
-            );
-          },
-          1, // 重试1次
-          2000, // 2秒延迟
-          (attempt, error) => {
-            statusNotice.setMessage(
-              tr(
-                `重试中 (${attempt}/2): ${errorMessage(error)}`,
-                `Retrying (${attempt}/2): ${errorMessage(error)}`,
-              ),
-            );
-          },
-        );
-        // 强制开启 autoRename 以便此模式下总是应用由 n8n 生成的好的标题
-        const outcome = await this.jobService.finishExternalResult(
-          file,
-          { input, mode, language: requestLanguage, origin, autoRename: true },
-          result,
-        );
-        if (outcome === 'review') {
-          statusNotice.setMessage(
-            tr('结果已就绪，去侧栏确认写入', 'Ready; confirm writing it in the side panel'),
+      const text = {
+        start: tr('正在将全文发送处理...', 'Sending the whole note for processing...'),
+        done: tr('✅ 全文处理完成', '✅ Whole note processed'),
+        failed: tr('处理失败: ', 'Processing failed: '),
+      };
+      await this.runOnNote(
+        file,
+        mode,
+        text,
+        async (notice) => {
+          const input: VideoInput = { transcript };
+          const result = await this.callBackend(
+            file,
+            input,
+            mode,
+            { ...options, language },
+            notice,
           );
-          window.setTimeout(() => statusNotice.hide(), 6000);
-          return;
-        }
-        this.addToHistory(file.basename, 'success', mode, { path: file.path });
-
-        statusNotice.setMessage(tr(`✅ 全文处理完成`, `✅ Whole note processed`));
-        window.setTimeout(() => statusNotice.hide(), 2000);
-      } catch (error) {
-        await this.noteProcessor.setProcessingError(file, error);
-        await this.jobService.updateCourseProgressForFile(file, 'error', 0);
-        this.addToHistory(file.basename, 'error', mode, { path: file.path });
-        statusNotice.setMessage(
-          tr(
-            `处理失败: ${this.formatErrorForNotice(error)}`,
-            `Processing failed: ${this.formatErrorForNotice(error)}`,
-          ),
-        );
-        window.setTimeout(() => statusNotice.hide(), 5000);
-      }
-    } catch (error) {
-      notify(
-        `处理启动失败: ${this.formatErrorForNotice(error)}`,
-        `Could not start: ${this.formatErrorForNotice(error)}`,
-        8000,
+          // Always renamed here: the title comes from the text the reader wrote.
+          return this.jobService.finishExternalResult(
+            file,
+            { input, mode, language, origin, autoRename: true },
+            result,
+          );
+        },
+        5000,
       );
-    }
+    });
   }
 
-  private async processAllPendingVideos() {
-    try {
-      const files = this.app.vault.getMarkdownFiles();
-      const pendingFiles: TFile[] = [];
-
-      // 扫描所有待处理的视频文件（优先使用 frontmatter）
-      for (const file of files) {
+  private processAllPendingVideos() {
+    return this.attempt('批量处理失败: ', 'Batch processing failed: ', async () => {
+      const waiting = (status: string | null | undefined) =>
+        status === 'pending' || status === 'error';
+      const pending: TFile[] = [];
+      for (const file of this.app.vault.getMarkdownFiles()) {
         try {
           const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
           if (VideoUtils.isVideoNoteFromFrontmatter(fm)) {
-            const status = VideoUtils.getProcessingStatusFromFrontmatter(fm);
-            if (status === 'pending' || status === 'error') {
-              pendingFiles.push(file);
-            }
+            if (waiting(VideoUtils.getProcessingStatusFromFrontmatter(fm))) pending.push(file);
             continue;
           }
-          // 回退读取正文
           const content = await this.app.vault.read(file);
-          const isVideo = VideoUtils.isVideoNote(content);
-          const status = this.getProcessingStatus(content);
-          if (isVideo && (status === 'pending' || status === 'error')) {
-            pendingFiles.push(file);
-          }
+          if (VideoUtils.isVideoNote(content) && waiting(VideoUtils.getProcessingStatus(content)))
+            pending.push(file);
         } catch (error) {
           console.error(`读取文件失败: ${file.basename}`, error);
         }
       }
-
-      if (pendingFiles.length === 0) {
+      const count = pending.length;
+      if (count === 0) {
         notify('没有找到待处理的视频笔记', 'No pending video notes found');
         return;
       }
-
-      // 显示确认对话框
-      const confirmed = await this.showConfirmDialog(
-        tr(`批量处理 ${pendingFiles.length} 个视频`, `Process ${pendingFiles.length} videos`),
-        `${tr('是否要批量处理这些视频？\n\n文件列表：', 'Process these videos?\n\nFiles:')}\n${pendingFiles
-          .slice(0, 10)
-          .map((f) => `• ${f.basename}`)
-          .join('\n')}${
-          pendingFiles.length > 10
-            ? tr(
-                `\n... 还有 ${pendingFiles.length - 10} 个文件`,
-                `\n... and ${pendingFiles.length - 10} more`,
-              )
-            : ''
-        }`,
+      const names = pending
+        .slice(0, 10)
+        .map((file) => `• ${file.basename}`)
+        .join('\n');
+      const more =
+        count > 10 ? tr(`\n... 还有 ${count - 10} 个文件`, `\n... and ${count - 10} more`) : '';
+      const confirmed = await this.confirm(
+        tr(`批量处理 ${count} 个视频`, `Process ${count} videos`),
+        `${tr('是否要批量处理这些视频？\n\n文件列表：', 'Process these videos?\n\nFiles:')}\n${names}${more}`,
       );
+      if (!confirmed || !(await this.ensureBackendReady())) return;
 
-      if (!confirmed) {
-        return;
-      }
-
-      // 批量开始前先确认后端可用
-      if (!(await this.ensureBackendReady())) {
-        return;
-      }
-
-      // 创建进度通知
-      const progressNotice = new Notice(
-        tr(
-          `正在处理 ${pendingFiles.length} 个视频...`,
-          `Processing ${pendingFiles.length} videos...`,
-        ),
+      const notice = new Notice(
+        tr(`正在处理 ${count} 个视频...`, `Processing ${count} videos...`),
         0,
       );
-      let successCount = 0;
-      let errorCount = 0;
-
-      // 批量处理文件
-      for (let i = 0; i < pendingFiles.length; i++) {
-        const file = pendingFiles[i];
+      let failed = 0;
+      for (const [i, file] of pending.entries()) {
+        notice.setMessage(tr(`处理中 (${i + 1}/${count})`, `Processing (${i + 1}/${count})`));
         try {
-          // 更新进度
-          progressNotice.setMessage(
-            tr(
-              `处理中 (${i + 1}/${pendingFiles.length})`,
-              `Processing (${i + 1}/${pendingFiles.length})`,
-            ),
-          );
-
-          // 处理文件（历史记录由 JobService 统一写，这里不再重复追加）
           await this.processFileWithMode(file, this.settings.defaultMode);
-          successCount++;
         } catch (error) {
-          errorCount++;
+          failed++;
           console.error(`处理文件失败: ${file.basename}`, error);
         }
-
-        // 添加延迟避免API限制
-        if (i < pendingFiles.length - 1) {
-          await new Promise((resolve) => window.setTimeout(resolve, 1000));
-        }
+        // A pause between videos keeps the services' limits away.
+        if (i < count - 1) await new Promise((resolve) => window.setTimeout(resolve, 1000));
       }
-
-      // 保存历史记录
       await this.saveSettings();
-
-      // 显示最终结果
-      progressNotice.setMessage(
+      notice.setMessage(
         tr(
-          `完成！成功: ${successCount}, 失败: ${errorCount}`,
-          `Done! Succeeded: ${successCount}, failed: ${errorCount}`,
+          `完成！成功: ${count - failed}, 失败: ${failed}`,
+          `Done! Succeeded: ${count - failed}, failed: ${failed}`,
         ),
       );
-      window.setTimeout(() => progressNotice.hide(), 3000);
-    } catch (error) {
-      notify(
-        `批量处理失败: ${this.formatErrorForNotice(error)}`,
-        `Batch processing failed: ${this.formatErrorForNotice(error)}`,
-        8000,
-      );
-    }
+      window.setTimeout(() => notice.hide(), 3000);
+    });
   }
 
   /** Asks before something that replaces what the reader wrote. */
   confirm(title: string, message: string): Promise<boolean> {
-    return this.showConfirmDialog(title, message);
-  }
-
-  private async showConfirmDialog(title: string, message: string): Promise<boolean> {
-    return new Promise((resolve) => {
-      const modal = new ConfirmModal(this.app, title, message, resolve);
-      modal.open();
-    });
+    return new Promise((resolve) => new ConfirmModal(this.app, title, message, resolve).open());
   }
 
   addToHistory(
-    fileName: string,
+    file: string,
     result: 'success' | 'error',
-    mode: string,
-    meta?: {
-      url?: string;
-      platform?: string;
-      error?: string;
-      durationMs?: number;
-      path?: string;
-    },
+    mode: ProcessingMode,
+    meta: Partial<
+      Pick<ProcessingHistory, 'url' | 'platform' | 'error' | 'durationMs' | 'path'>
+    > = {},
   ) {
-    if (!this.settings.history) {
-      this.settings.history = [];
-    }
-
-    // 添加新记录（失败原因一并记下，界面上就能看到为什么挂了）
-    this.settings.history.push({
-      file: fileName,
-      path: meta?.path,
-      result: result,
-      mode: mode as ProcessingMode,
+    (this.settings.history ??= []).push({
+      ...meta,
+      file,
+      result,
+      mode,
       time: new Date().toLocaleString('zh-CN'),
       language: this.settings.defaultLanguage,
-      url: meta?.url,
-      platform: meta?.platform,
-      error: meta?.error,
-      durationMs: meta?.durationMs,
     });
-
-    // 限容并直接排队落盘（不依赖调用方随后是否 saveSettings）
+    // Trimmed and queued here: not every caller saves the settings afterwards.
     this.trimHistory();
     this.queueHistorySave();
     this.historyLookupCache = null;
@@ -1439,10 +1079,8 @@ export default class VideoSummaryPlugin extends Plugin {
       await this.saveSettings();
       notify('处理历史已清理', 'Processing history cleared');
     } catch (error) {
-      notify(
-        `清理历史失败: ${errorMessage(error)}`,
-        `Could not clear the history: ${errorMessage(error)}`,
-      );
+      const reason = errorMessage(error);
+      notify(`清理历史失败: ${reason}`, `Could not clear the history: ${reason}`);
     }
   }
 
@@ -1461,33 +1099,21 @@ export default class VideoSummaryPlugin extends Plugin {
     return missing.size;
   }
 
-  private async testProcessingBackendConnection() {
-    try {
-      const result = await this.api.testConnection();
+  private testProcessingBackendConnection() {
+    return this.attempt('连接失败: ', 'Connection failed: ', async () => {
+      const { success, durationMs = 0, error, hint } = await this.api.testConnection();
       const label = tr('兼容 n8n 的 webhook', 'n8n-compatible webhook');
-
-      if (result.success) {
-        notify(
-          `${label} 连接成功（${result.durationMs ?? 0}ms）`,
-          `${label} connected (${result.durationMs ?? 0} ms)`,
-        );
-      } else {
-        const hint = result.hint
-          ? tr(`\n建议: ${result.hint}`, `\nSuggestion: ${result.hint}`)
-          : '';
-        notify(
-          `${label} 连接失败: ${result.error || '未知错误'}${hint}`,
-          `${label} connection failed: ${result.error || 'unknown error'}${hint}`,
-          8000,
-        );
+      if (success) {
+        notify(`${label} 连接成功（${durationMs}ms）`, `${label} connected (${durationMs} ms)`);
+        return;
       }
-    } catch (error) {
+      const advice = hint ? tr(`\n建议: ${hint}`, `\nSuggestion: ${hint}`) : '';
       notify(
-        `连接失败: ${this.api.formatUserFacingError(error)}`,
-        `Connection failed: ${this.api.formatUserFacingError(error)}`,
+        `${label} 连接失败: ${error || '未知错误'}${advice}`,
+        `${label} connection failed: ${error || 'unknown error'}${advice}`,
         8000,
       );
-    }
+    });
   }
 
   formatErrorForNotice(error: unknown): string {
@@ -2027,8 +1653,7 @@ export default class VideoSummaryPlugin extends Plugin {
   // ===== history.json 读写 =====
 
   private get historyFilePath(): string {
-    const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
-    return `${dir}/history.json`;
+    return `${this.pluginDir}/history.json`;
   }
 
   private async readHistoryFile(): Promise<{
@@ -2185,7 +1810,7 @@ export default class VideoSummaryPlugin extends Plugin {
       targetUrl,
       this.app.vault,
       // 用插件自身的安装目录，而不是写死某个 vault 的配置目录名（如 .obsidian_mac），保证可移植
-      `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/data`,
+      `${this.pluginDir}/data`,
       this.settings.payloadKeys,
       {
         headerName: activeWebhookProfile?.headerName,
@@ -2423,33 +2048,8 @@ export default class VideoSummaryPlugin extends Plugin {
     if (file instanceof TFile) await this.app.workspace.getLeaf(false).openFile(file);
   }
 
-  openSettingsPage() {
-    const settingApi = (
-      this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }
-    ).setting;
-    settingApi?.open();
-    settingApi?.openTabById(this.manifest.id);
-  }
-
   getActiveWebhookProfile(): WebhookProfile | undefined {
     return this.settings.webhookProfiles.find((p) => p.id === this.settings.activeWebhookId);
-  }
-
-  private extractVideoUrl(content: string): string | null {
-    return VideoUtils.extractVideoUrl(content);
-  }
-
-  private getProcessingStatus(content: string): string | null {
-    return VideoUtils.getProcessingStatus(content);
-  }
-
-  private extractProvidedTranscript(content: string): string | null {
-    // Also the one already in the note's text.
-    return this.noteProcessor.extractProvidedTranscript(content);
-  }
-
-  private extractLocalFileName(content: string): string | null {
-    return VideoUtils.extractLocalFileName(content);
   }
 
   /**
@@ -2512,22 +2112,13 @@ export default class VideoSummaryPlugin extends Plugin {
     }
   }
 
-  private async markAsExcluded(editor: Editor, view: MarkdownView) {
+  private async markAsExcluded(file: TFile) {
     try {
-      const file = view.file;
-      if (!file) {
-        notify('无法获取当前文件', 'Cannot get the current file');
-        return;
-      }
-
-      // 设置状态为排除
       await this.noteProcessor.setProcessingStatus(file, 'excluded');
       notify('已标记为非视频笔记', 'Marked as not a video note');
     } catch (error) {
-      notify(
-        `标记为非视频笔记失败: ${errorMessage(error)}`,
-        `Could not mark it: ${errorMessage(error)}`,
-      );
+      const reason = errorMessage(error);
+      notify(`标记为非视频笔记失败: ${reason}`, `Could not mark it: ${reason}`);
     }
   }
 
@@ -3283,21 +2874,6 @@ export default class VideoSummaryPlugin extends Plugin {
           9000,
         );
         return;
-        const confirmed = await this.showConfirmDialog(
-          tr('允许处理本地媒体？', 'Allow processing a local file?'),
-          tr(
-            `外部协议请求读取并发送这个本地文件到当前后端：\n${localFile}\n\n仅在你认识该来源时确认。`,
-            `An external link asks to read this local file and send it to the current backend:\n${localFile}\n\nConfirm only if you recognise where it came from.`,
-          ),
-        );
-        if (!confirmed) {
-          notify(
-            '已保留在视频收件箱；本地文件未读取或发送。',
-            'Kept in the video inbox; the local file was not read or sent.',
-            6000,
-          );
-          return;
-        }
       }
       const requestedMode = (params.mode || '').trim() as ProcessingMode;
       const mode: ProcessingMode = ['summary', 'transcript-only', 'info-only'].includes(

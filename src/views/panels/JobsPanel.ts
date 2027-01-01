@@ -188,7 +188,7 @@ export function renderJobsPanel(container: HTMLElement, ctx: ViewContext) {
         undefined,
         {
           label: tr('打开首次配置', 'Open first-run setup', '初回設定を開く'),
-          run: () => ctx.plugin.openSettingsPage(),
+          run: () => ctx.plugin.openSettingsAt(),
         },
         demo,
       );

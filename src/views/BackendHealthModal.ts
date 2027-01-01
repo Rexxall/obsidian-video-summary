@@ -208,7 +208,7 @@ export class BackendHealthModal extends Modal {
       });
       setUp.addEventListener('click', () => {
         this.close();
-        this.plugin.openSettingsPage();
+        this.plugin.openSettingsAt();
       });
     } else if (backend.canStart() && snapshot.status !== 'online') {
       const start = actions.createEl('button', {
