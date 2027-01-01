@@ -1,14 +1,8 @@
 import type { DataAdapter } from 'obsidian';
-import {
-  restoreReprocessPayload,
-  serializeReproducibilityManifest,
-  validateManifestShape,
-} from './ReproducibilityManifest';
-import type { ReproducibilityManifest } from './ReproducibilityManifest';
-
 import { errorMessage } from '../utils/errors';
-const MANIFEST_FILE_SUFFIX = '.json';
-const SAFE_ARTIFACT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
+import { restoreReprocessPayload, serializeReproducibilityManifest } from './ReproducibilityManifest';
+import type { ReproducibilityManifest } from './ReproducibilityManifest';
+import { ensureFolders, hasUnsafePart, SAFE_ARTIFACT_ID, SidecarWriter } from './SafeFiles';
 
 export type ReproducibilityStoreAdapter = Pick<
   DataAdapter,
@@ -32,170 +26,65 @@ export class ReproducibilityStoreValidationError extends Error {
 }
 
 /**
- * Versioned local sidecars for raw-input reprocessing.
- *
- * Each manifest is addressed by artifact_id and is integrity-checked both
- * before it is written and after it is read. Existing files use
- * DataAdapter.process when available; adapters without process use a
- * same-directory temporary file and recoverable backup rename.
+ * Versioned local sidecars for raw-input reprocessing. Each manifest is addressed by artifact_id
+ * and is integrity-checked (restoreReprocessPayload recomputes every hash) both before it is
+ * written and after it is read.
  */
 export class ReproducibilityStore {
-  private readonly adapter: ReproducibilityStoreAdapter;
   private readonly rootPath: string;
-  private readonly locks = new Map<string, Promise<unknown>>();
-  private tempSequence = 0;
+  private readonly files: SidecarWriter;
 
-  constructor(adapter: ReproducibilityStoreAdapter, rootPath: string) {
-    this.adapter = adapter;
+  constructor(
+    private readonly adapter: ReproducibilityStoreAdapter,
+    rootPath: string,
+  ) {
     this.rootPath = normalizeRootPath(rootPath);
+    this.files = new SidecarWriter(adapter);
   }
 
   async save(manifest: ReproducibilityManifest): Promise<ReproducibilityManifest> {
-    assertArtifactId(manifest?.artifact_id);
-    await verifyManifest(manifest);
+    const path = this.pathFor(manifest?.artifact_id);
+    await restoreReprocessPayload(manifest);
     const serialized = serializeReproducibilityManifest(manifest);
-    const path = this.pathFor(manifest.artifact_id);
-
-    return this.withLock(path, async () => {
-      await this.ensureRoot();
-      await this.atomicWrite(path, serialized);
-      return clone(manifest);
+    return this.files.withLock(path, async () => {
+      await ensureFolders(this.adapter, this.rootPath);
+      await this.files.write(path, serialized);
+      return JSON.parse(serialized) as ReproducibilityManifest;
     });
   }
 
   async load(artifactId: string): Promise<ReproducibilityManifest> {
-    assertArtifactId(artifactId);
     const path = this.pathFor(artifactId);
     if (!(await this.adapter.exists(path))) {
       throw new ReproducibilityManifestNotFoundError(artifactId);
     }
-
-    return this.withLock(path, async () => {
-      let parsed: unknown;
+    return this.files.withLock(path, async () => {
+      let manifest: ReproducibilityManifest;
       try {
-        parsed = JSON.parse(await this.adapter.read(path));
+        manifest = JSON.parse(await this.adapter.read(path)) as ReproducibilityManifest;
       } catch (error) {
         throw new ReproducibilityStoreValidationError(
           `invalid JSON for ${artifactId} (${errorMessage(error)})`,
         );
       }
-
-      const manifest = parsed as ReproducibilityManifest;
-      await verifyManifest(manifest);
+      await restoreReprocessPayload(manifest);
       if (manifest.artifact_id !== artifactId) {
         throw new ReproducibilityStoreValidationError(
-          `filename artifact_id ${artifactId} does not match manifest ${String(
-            manifest.artifact_id,
-          )}`,
+          `filename artifact_id ${artifactId} does not match manifest ${manifest.artifact_id}`,
         );
       }
-      return clone(manifest);
+      return manifest;
     });
   }
 
-  private pathFor(artifactId: string): string {
-    assertArtifactId(artifactId);
-    return `${this.rootPath}/${artifactId}${MANIFEST_FILE_SUFFIX}`;
-  }
-
-  private async ensureRoot(): Promise<void> {
-    const parts = this.rootPath.split('/');
-    let current = '';
-    for (const part of parts) {
-      current = current ? `${current}/${part}` : part;
-      if (await this.adapter.exists(current)) continue;
-      try {
-        await this.adapter.mkdir(current);
-      } catch (error) {
-        if (!(await this.adapter.exists(current))) throw error;
-      }
+  private pathFor(artifactId: unknown): string {
+    if (typeof artifactId !== 'string' || !SAFE_ARTIFACT_ID.test(artifactId)) {
+      throw new ReproducibilityStoreValidationError(
+        `unsafe artifact_id ${JSON.stringify(artifactId)}`,
+      );
     }
+    return `${this.rootPath}/${artifactId}.json`;
   }
-
-  private async atomicWrite(path: string, data: string): Promise<void> {
-    if (await this.adapter.exists(path)) {
-      if (this.adapter.process) {
-        await this.adapter.process(path, () => data);
-        return;
-      }
-      await this.replaceWithRename(path, data);
-      return;
-    }
-
-    const tempPath = this.tempPath(path);
-    try {
-      await this.adapter.write(tempPath, data);
-      await this.adapter.rename(tempPath, path);
-    } catch (error) {
-      await this.removeIfExists(tempPath);
-      // A second store instance may have created the same artifact meanwhile.
-      if (await this.adapter.exists(path)) {
-        if (this.adapter.process) {
-          await this.adapter.process(path, () => data);
-          return;
-        }
-        await this.replaceWithRename(path, data);
-        return;
-      }
-      throw error;
-    }
-  }
-
-  private async replaceWithRename(path: string, data: string): Promise<void> {
-    const tempPath = this.tempPath(path);
-    const backupPath = `${path}.bak`;
-    await this.removeIfExists(tempPath);
-    await this.removeIfExists(backupPath);
-    await this.adapter.write(tempPath, data);
-    let backedUp = false;
-
-    try {
-      if (await this.adapter.exists(path)) {
-        await this.adapter.rename(path, backupPath);
-        backedUp = true;
-      }
-      await this.adapter.rename(tempPath, path);
-      if (backedUp) await this.removeIfExists(backupPath);
-    } catch (error) {
-      await this.removeIfExists(tempPath);
-      if (
-        backedUp &&
-        !(await this.adapter.exists(path)) &&
-        (await this.adapter.exists(backupPath))
-      ) {
-        await this.adapter.rename(backupPath, path);
-      }
-      throw error;
-    }
-  }
-
-  private tempPath(path: string): string {
-    this.tempSequence += 1;
-    return `${path}.tmp-${Date.now().toString(36)}-${this.tempSequence.toString(36)}`;
-  }
-
-  private async removeIfExists(path: string): Promise<void> {
-    if (await this.adapter.exists(path)) await this.adapter.remove(path);
-  }
-
-  private async withLock<T>(key: string, operation: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(key) || Promise.resolve();
-    const current = previous.catch(() => undefined).then(operation);
-    this.locks.set(key, current);
-    try {
-      return await current;
-    } finally {
-      if (this.locks.get(key) === current) this.locks.delete(key);
-    }
-  }
-}
-
-async function verifyManifest(manifest: ReproducibilityManifest): Promise<void> {
-  validateManifestShape(manifest);
-  // restoreReprocessPayload recomputes source/transcript/evidence hashes. The
-  // returned payload is intentionally discarded; successful verification is
-  // the store's write/read gate.
-  await restoreReprocessPayload(manifest);
 }
 
 function normalizeRootPath(value: string): string {
@@ -205,19 +94,8 @@ function normalizeRootPath(value: string): string {
     throw new ReproducibilityStoreValidationError('rootPath must be Vault-relative');
   }
   const normalized = raw.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '');
-  const parts = normalized.split('/');
-  if (parts.some((part) => !part || part === '.' || part === '..' || part.includes('\0'))) {
+  if (hasUnsafePart(normalized) || normalized.includes('\0')) {
     throw new ReproducibilityStoreValidationError('rootPath contains an unsafe segment');
   }
-  return parts.join('/');
-}
-
-function assertArtifactId(value: unknown): asserts value is string {
-  if (typeof value !== 'string' || !SAFE_ARTIFACT_ID.test(value)) {
-    throw new ReproducibilityStoreValidationError(`unsafe artifact_id ${JSON.stringify(value)}`);
-  }
-}
-
-function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
+  return normalized;
 }

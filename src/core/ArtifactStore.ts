@@ -1,6 +1,7 @@
 import type { DataAdapter } from 'obsidian';
 import { onHost } from './Platform';
 import { isCopyArtifactId } from './RecordOwnership';
+import { ensureFolders, SAFE_ARTIFACT_ID, SidecarWriter } from './SafeFiles';
 import type {
   RelatedNoteSuggestion,
   UserHighlight,
@@ -19,7 +20,6 @@ import type { JsonRecord } from '../utils/json';
 export const VIDEO_KNOWLEDGE_ARTIFACT_SCHEMA_VERSION = 3;
 
 const ARTIFACT_FILE_SUFFIX = '.json';
-const SAFE_ARTIFACT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
 const HASH_VALUE = /^[a-f0-9]{8,128}$/;
 const TIMING_QUALITY = new Set<unknown>(['exact', 'aligned', 'estimated', 'none']);
 const NOTE_RELATIONS = new Set(['supplements', 'repeats', 'conflicts', 'updates', 'related']);
@@ -101,8 +101,7 @@ export class ArtifactStore {
   private readonly migrateOnLoad: boolean;
   private readonly now: () => Date;
   private readonly onSaved?: (artifact: VideoKnowledgeArtifact) => void;
-  private readonly locks = new Map<string, Promise<unknown>>();
-  private tempSequence = 0;
+  private readonly files: SidecarWriter;
 
   constructor(
     private readonly adapter: ArtifactStoreAdapter,
@@ -113,6 +112,7 @@ export class ArtifactStore {
     if (!this.rootPath) {
       throw new Error('ArtifactStore rootPath must not be empty');
     }
+    this.files = new SidecarWriter(adapter);
     this.migrateOnLoad = options.migrateOnLoad !== false;
     this.now = options.now || (() => new Date());
     this.onSaved = options.onSaved;
@@ -138,8 +138,8 @@ export class ArtifactStore {
     artifact.updated_at = now.toISOString();
     validateVideoKnowledgeArtifact(artifact);
     const path = this.pathFor(artifact.artifact_id);
-    return this.withLock(path, async () => {
-      await this.ensureRoot();
+    return this.files.withLock(path, async () => {
+      await ensureFolders(this.adapter, this.rootPath);
       if (await this.adapter.exists(path)) {
         return this.modify(
           path,
@@ -147,7 +147,7 @@ export class ArtifactStore {
           (current) => mergeLatestUserOwnedState(artifact, current),
         );
       }
-      await this.atomicWrite(path, serializeArtifact(artifact));
+      await this.files.write(path, serializeArtifact(artifact));
       return cloneJson(artifact);
     });
   }
@@ -159,7 +159,7 @@ export class ArtifactStore {
   async load(artifactId: string): Promise<VideoKnowledgeArtifact> {
     const path = this.pathFor(artifactId);
     await this.assertExists(path, artifactId);
-    return this.withLock(path, async () => cloneJson(await this.loadUnlocked(path)));
+    return this.files.withLock(path, async () => cloneJson(await this.loadUnlocked(path)));
   }
 
   /**
@@ -248,7 +248,7 @@ export class ArtifactStore {
     change: (current: VideoKnowledgeArtifact) => Partial<VideoKnowledgeArtifact>,
   ): Promise<VideoKnowledgeArtifact> {
     const path = this.pathFor(artifactId);
-    return this.withLock(path, async () => {
+    return this.files.withLock(path, async () => {
       await this.assertExists(path, artifactId);
       // Bring legacy data to v3 before entering the synchronous process callback.
       const loaded = await this.loadUnlocked(path);
@@ -280,7 +280,7 @@ export class ArtifactStore {
     if (this.adapter.process) {
       await this.adapter.process(path, apply);
     } else {
-      await this.atomicWrite(path, apply(await this.adapter.read(path)));
+      await this.files.write(path, apply(await this.adapter.read(path)));
     }
     if (!changed) throw new Error(`Artifact ${failure}`);
     return cloneJson(changed);
@@ -293,8 +293,8 @@ export class ArtifactStore {
     if (!this.migrateOnLoad || !changed) return artifact;
 
     const targetPath = this.pathFor(artifact.artifact_id);
-    await this.atomicWrite(targetPath, serializeArtifact(artifact));
-    if (targetPath !== path) await this.removeIfExists(path);
+    await this.files.write(targetPath, serializeArtifact(artifact));
+    if (targetPath !== path) await this.files.removeIfExists(path);
     return artifact;
   }
 
@@ -307,86 +307,6 @@ export class ArtifactStore {
       throw invalid('$.artifact_id', 'contains unsupported characters or has an invalid length');
     }
     return `${this.rootPath}/${artifactId}${ARTIFACT_FILE_SUFFIX}`;
-  }
-
-  private async ensureRoot(): Promise<void> {
-    let current = '';
-    for (const part of this.rootPath.split('/')) {
-      current = current ? `${current}/${part}` : part;
-      if (await this.adapter.exists(current)) continue;
-      try {
-        await this.adapter.mkdir(current);
-      } catch (error) {
-        if (!(await this.adapter.exists(current))) throw error;
-      }
-    }
-  }
-
-  private async atomicWrite(path: string, data: string): Promise<void> {
-    if (await this.adapter.exists(path)) return this.replace(path, data);
-
-    const tempPath = this.tempPath(path);
-    try {
-      await this.adapter.write(tempPath, data);
-      await this.adapter.rename(tempPath, path);
-    } catch (error) {
-      await this.removeIfExists(tempPath);
-      // Another writer may have won between exists() and rename().
-      if (!(await this.adapter.exists(path))) throw error;
-      await this.replace(path, data);
-    }
-  }
-
-  private async replace(path: string, data: string): Promise<void> {
-    if (this.adapter.process) {
-      await this.adapter.process(path, () => data);
-      return;
-    }
-    const tempPath = this.tempPath(path);
-    const backupPath = `${path}.bak`;
-    await this.removeIfExists(tempPath);
-    await this.removeIfExists(backupPath);
-    await this.adapter.write(tempPath, data);
-
-    let backedUp = false;
-    try {
-      if (await this.adapter.exists(path)) {
-        await this.adapter.rename(path, backupPath);
-        backedUp = true;
-      }
-      await this.adapter.rename(tempPath, path);
-      if (backedUp) await this.removeIfExists(backupPath);
-    } catch (error) {
-      await this.removeIfExists(tempPath);
-      if (
-        backedUp &&
-        !(await this.adapter.exists(path)) &&
-        (await this.adapter.exists(backupPath))
-      ) {
-        await this.adapter.rename(backupPath, path);
-      }
-      throw error;
-    }
-  }
-
-  private tempPath(path: string): string {
-    this.tempSequence += 1;
-    return `${path}.tmp-${Date.now().toString(36)}-${this.tempSequence.toString(36)}`;
-  }
-
-  private async removeIfExists(path: string): Promise<void> {
-    if (await this.adapter.exists(path)) await this.adapter.remove(path);
-  }
-
-  private async withLock<T>(key: string, operation: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(key) || Promise.resolve();
-    const current = previous.catch(() => undefined).then(operation);
-    this.locks.set(key, current);
-    try {
-      return await current;
-    } finally {
-      if (this.locks.get(key) === current) this.locks.delete(key);
-    }
   }
 }
 
