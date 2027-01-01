@@ -727,11 +727,13 @@ function createYouTubePage(
     window.clearTimeout(uncovering);
     page?.remove();
   };
+  // Played from here, not with autoplay=1: YouTube leaves such a start out of the watch history.
   const follow = async () => {
     const seconds = await run(
       `if (player.getVideoData().isPlayable === false) return false;
-       const loading = player.getPlayerState() === -1 && !player.matches('.ad-showing');
-       return loading ? null : player.getCurrentTime();`,
+       if (${ready} || player.matches('.ad-showing')) return player.getCurrentTime();
+       if (![-1, 5].includes(player.getPlayerState())) return player.getCurrentTime();
+       player.playVideo(); return null;`,
     );
     if (seconds === false && !instead && page?.isConnected) {
       close();
@@ -766,7 +768,7 @@ function createYouTubePage(
         allowpopups: 'true',
         src: `https://www.youtube.com/embed/${encodeURIComponent(
           videoId,
-        )}?playsinline=1&rel=0&autoplay=1&start=${start}`,
+        )}?playsinline=1&rel=0&start=${start}`,
       },
     }) as unknown as WebPage;
     page.addEventListener('dom-ready', () => void onReady(seconds, partition));
