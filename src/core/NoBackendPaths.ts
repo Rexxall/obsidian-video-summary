@@ -115,7 +115,7 @@ export function backendNeverSetUp(facts: BackendSetupFacts): boolean {
  * Where a job goes: the light tier; the backend; with no backend ever set up, a transcript that
  * only lacks a summary model waits for one, and anything else is not queued ('away').
  */
-type JobRoute = 'lite' | 'backend' | 'model' | 'away';
+export type JobRoute = 'lite' | 'backend' | 'model' | 'away';
 
 export function routeJob(decision: LiteDecision, neverSetUp: boolean): JobRoute {
   if (decision.lite) return 'lite';
