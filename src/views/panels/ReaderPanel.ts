@@ -444,8 +444,13 @@ function createPlayer(
         buildTimestampUrl(safeUrl, seconds ?? null) || safeUrl,
         picture,
       );
-    const create = Platform.isDesktopApp ? createYouTubePage : createYouTubePlayer;
-    return create(container, youtubeId, startAt, elsewhere, picture);
+    if (!Platform.isDesktopApp)
+      return createYouTubePlayer(container, youtubeId, startAt, elsewhere);
+    // Where Obsidian's own web viewer keeps its sign-ins.
+    const signedIn = (
+      ctx.plugin.app as { getWebviewPartition?: () => string }
+    ).getWebviewPartition?.();
+    return createYouTubePage(container, youtubeId, startAt, elsewhere, picture, signedIn);
   }
   const bilibiliId = link && bilibiliIdOf(link);
   if (bilibiliId) return createBilibiliPlayer(container, bilibiliId, startAt, partOf(link));
@@ -681,6 +686,8 @@ interface WebPage extends HTMLElement {
   insertCSS(css: string): Promise<string>;
 }
 
+const SIGNED_OUT = 'persist:video-summary-youtube';
+
 /** YouTube puts its controls over the picture after every jump; here they wait for the pointer. */
 const CONTROLS_ON_HOVER = `
   body:not(:hover, :has(.ad-showing)) .ytPlayerControlsContainerHost { opacity: 0 !important; }
@@ -696,6 +703,7 @@ function createYouTubePage(
   startAt: number | undefined,
   elsewhere: (seconds?: number) => PlayerController,
   cover: string,
+  signedIn?: string,
 ): PlayerController {
   const times = timeListeners();
   let page: WebPage | undefined;
@@ -746,12 +754,14 @@ function createYouTubePage(
   const load = (seconds: number) => {
     card.querySelector('button')?.remove();
     uncovering = window.setTimeout(uncover, 10_000);
+    open(seconds, signedIn || SIGNED_OUT);
+  };
+  const open = (seconds: number, partition: string) => {
     const start = Math.max(0, Math.floor(seconds));
     page = container.createEl('webview' as 'div', {
       cls: 'vs-reader-iframe is-page',
       attr: {
-        // Its cookies stay apart from Obsidian's.
-        partition: 'persist:video-summary-youtube',
+        partition,
         httpreferrer: 'https://obsidian.md/',
         allowpopups: 'true',
         src: `https://www.youtube.com/embed/${encodeURIComponent(
@@ -759,11 +769,24 @@ function createYouTubePage(
         )}?playsinline=1&rel=0&autoplay=1&start=${start}`,
       },
     }) as unknown as WebPage;
-    page.addEventListener('dom-ready', () => {
-      void page?.insertCSS(CONTROLS_ON_HOVER).catch(() => undefined);
-      window.clearInterval(clock);
-      clock = window.setInterval(() => void follow(), 500);
-    });
+    page.addEventListener('dom-ready', () => void onReady(seconds, partition));
+  };
+  const onReady = async (seconds: number, partition: string) => {
+    const opened = page;
+    void opened?.insertCSS(CONTROLS_ON_HOVER).catch(() => undefined);
+    // Without a sign-in YouTube may not play at all there, so the player uses a place of its own.
+    if (partition !== SIGNED_OUT) {
+      const isSignedIn = await opened
+        ?.executeJavaScript("window.ytcfg?.get('LOGGED_IN') === true")
+        .catch(() => false);
+      if (!opened?.isConnected) return;
+      if (!isSignedIn) {
+        opened.remove();
+        return open(seconds, SIGNED_OUT);
+      }
+    }
+    window.clearInterval(clock);
+    clock = window.setInterval(() => void follow(), 500);
   };
   const card = container.createDiv({ cls: 'vs-reader-player-fallback' });
   renderCover(container, card, cover, {
