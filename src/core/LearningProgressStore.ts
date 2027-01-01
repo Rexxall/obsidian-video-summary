@@ -1,49 +1,37 @@
-import type { DataAdapter } from 'obsidian';
-import type { LearningCard, QuizQuestion, VideoKnowledgeArtifact, VideoSegment } from '../types';
+import type { QuizQuestion, VideoKnowledgeArtifact, VideoSegment } from '../types';
 import { buildTimestampUrl, stableHash } from './KnowledgeModel';
+import { clone, type SidecarAdapter, SidecarFiles } from './SidecarFiles';
 import { safeExternalHttpUrl } from '../utils/SafeExternalUrl';
-
 import { errorMessage } from '../utils/errors';
-import { scalarText } from '../utils/json';
-export const LEARNING_PROGRESS_SCHEMA_VERSION = 1;
+import { isRecord, scalarText } from '../utils/json';
 
-const LEARNING_FILE_SUFFIX = '.learning.json';
+const LEARNING_PROGRESS_SCHEMA_VERSION = 1;
 const SAFE_ARTIFACT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
-const MAX_INTERVAL_SECONDS = 180 * 24 * 60 * 60;
+
+const MINUTE = 60;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const MAX_INTERVAL_SECONDS = 180 * DAY;
+const MASTERY_CORRECT_STREAK = 3;
 
 /**
- * The scheduler is deliberately small and inspectable. It is not an opaque
- * "AI score": an incorrect answer or low confidence always returns sooner,
- * while repeated confident correct answers expand the interval.
+ * Seconds until an item comes back, by confidence. The scheduler is deliberately small and
+ * inspectable. It is not an opaque "AI score": an incorrect answer or low confidence always
+ * returns sooner, while repeated confident correct answers expand the interval by `growth`.
  */
-export const LEARNING_SCHEDULER_POLICY = Object.freeze({
-  version: 1,
-  incorrectLowConfidenceSeconds: 5 * 60,
-  incorrectSeconds: 15 * 60,
-  correctLowConfidenceSeconds: Object.freeze({
-    1: 30 * 60,
-    2: 6 * 60 * 60,
-  }),
-  firstCorrectDays: Object.freeze({
-    3: 1,
-    4: 2,
-    5: 4,
-  }),
-  confidentGrowth: Object.freeze({
-    3: 1.8,
-    4: 2.2,
-    5: 2.8,
-  }),
-  masteryCorrectStreak: 3,
-  maxIntervalDays: MAX_INTERVAL_SECONDS / 86_400,
-});
+const INTERVALS: Record<LearningConfidence, { wrong: number; right: number; growth?: number }> = {
+  1: { wrong: 5 * MINUTE, right: 30 * MINUTE },
+  2: { wrong: 5 * MINUTE, right: 6 * HOUR },
+  3: { wrong: 15 * MINUTE, right: 1 * DAY, growth: 1.8 },
+  4: { wrong: 15 * MINUTE, right: 2 * DAY, growth: 2.2 },
+  5: { wrong: 15 * MINUTE, right: 4 * DAY, growth: 2.8 },
+};
 
-export type LearningItemKind = 'flashcard' | 'question';
+type LearningItemKind = 'flashcard' | 'question';
 export type LearningConfidence = 1 | 2 | 3 | 4 | 5;
-export type LearningMastery = 'new' | 'learning' | 'mastered';
 export type LearningReviewState = 'due' | 'scheduled' | 'mastered' | 'suspended';
 
-export interface LearningAttempt {
+interface LearningAttempt {
   id: string;
   answer: string;
   correct: boolean;
@@ -62,7 +50,7 @@ export interface LearningProgressItem {
   consecutive_correct: number;
   interval_seconds: number;
   due_at: string;
-  mastery: LearningMastery;
+  mastery: 'new' | 'learning' | 'mastered';
   suspended: boolean;
   created_at: string;
   updated_at: string;
@@ -76,7 +64,7 @@ export interface LearningProgressSidecar {
   updated_at: string;
 }
 
-export interface RecordLearningAttemptInput {
+interface LearningAttemptInput {
   artifact_id: string;
   item_id: string;
   item_kind: LearningItemKind;
@@ -86,26 +74,7 @@ export interface RecordLearningAttemptInput {
   attempted_at?: string;
 }
 
-export interface LearningScheduleInput {
-  artifact_id: string;
-  item_id: string;
-  item_kind: LearningItemKind;
-  answer: string;
-  correct: boolean;
-  confidence: LearningConfidence;
-  attempted_at: string;
-}
-
-export type LearningProgressAdapter = Pick<
-  DataAdapter,
-  'exists' | 'list' | 'read' | 'write' | 'mkdir' | 'remove' | 'rename'
-> & {
-  process?: DataAdapter['process'];
-};
-
-export interface LearningProgressStoreOptions {
-  now?: () => Date;
-}
+export type LearningProgressAdapter = SidecarAdapter;
 
 export interface LearningArtifactItem {
   artifact_id: string;
@@ -120,11 +89,9 @@ export interface LearningArtifactItem {
   difficulty?: QuizQuestion['difficulty'];
 }
 
-export type LearningEvidenceStatus = 'available' | 'untimed' | 'missing';
-
 export interface LearningEvidenceTarget {
   segment_id: string;
-  status: LearningEvidenceStatus;
+  status: 'available' | 'untimed' | 'missing';
   start: number | null;
   end?: number | null;
   text?: string;
@@ -133,18 +100,22 @@ export interface LearningEvidenceTarget {
   message: string;
 }
 
-export interface LearningEvidenceResolution {
+interface LearningEvidenceResolution {
   targets: LearningEvidenceTarget[];
   available: number;
   missing: number;
   message?: string;
 }
 
-export class LearningProgressValidationError extends Error {
+class LearningProgressValidationError extends Error {
   constructor(message: string) {
     super(`Learning progress validation failed: ${message}`);
     this.name = 'LearningProgressValidationError';
   }
+}
+
+function check(condition: boolean, message: string): asserts condition {
+  if (!condition) throw new LearningProgressValidationError(message);
 }
 
 /**
@@ -152,55 +123,41 @@ export class LearningProgressValidationError extends Error {
  * it never changes a user's Markdown note.
  */
 export class LearningProgressStore {
-  private readonly adapter: LearningProgressAdapter;
-  private readonly rootPath: string;
+  private readonly files: SidecarFiles;
   private readonly now: () => Date;
-  private readonly locks = new Map<string, Promise<unknown>>();
-  private tempSequence = 0;
 
   constructor(
-    adapter: LearningProgressAdapter,
+    private readonly adapter: LearningProgressAdapter,
     rootPath: string,
-    options: LearningProgressStoreOptions = {},
+    options: { now?: () => Date } = {},
   ) {
-    this.adapter = adapter;
-    this.rootPath = normalizeAdapterPath(rootPath);
-    if (!this.rootPath) throw new Error('LearningProgressStore rootPath must not be empty');
+    this.files = new SidecarFiles(adapter, rootPath);
+    if (!this.files.root) throw new Error('LearningProgressStore rootPath must not be empty');
     this.now = options.now || (() => new Date());
   }
 
-  async recordAttempt(input: RecordLearningAttemptInput): Promise<LearningProgressItem> {
+  async recordAttempt(input: LearningAttemptInput): Promise<LearningProgressItem> {
     validateAttemptInput(input);
     const artifactId = normalizeArtifactId(input.artifact_id);
-    const path = this.pathFor(artifactId);
-    return this.withLock(path, async () => {
-      const timestamp = normalizeIso(input.attempted_at, this.now());
-      const current = await this.loadOrCreate(artifactId, new Date(timestamp));
-      const key = learningItemKey(input.item_kind, input.item_id);
-      const previous = current.items[key];
-      const scheduled = scheduleLearningAttempt(previous, {
+    return this.files.withLock(artifactId, async () => {
+      const attemptedAt = normalizeIso(input.attempted_at, this.now());
+      const current = (await this.getArtifactProgress(artifactId)) ?? {
+        schema_version: LEARNING_PROGRESS_SCHEMA_VERSION,
         artifact_id: artifactId,
-        item_id: input.item_id.trim(),
-        item_kind: input.item_kind,
-        answer: input.answer,
-        correct: input.correct,
-        confidence: input.confidence,
-        attempted_at: timestamp,
-      });
-      const next: LearningProgressSidecar = {
-        ...current,
-        items: { ...current.items, [key]: scheduled },
-        updated_at: timestamp,
+        items: {},
+        created_at: attemptedAt,
+        updated_at: attemptedAt,
       };
-      validateLearningProgressSidecar(next, artifactId);
-      await this.ensureRoot();
-      await this.atomicWrite(path, serialize(next));
-      return clone(scheduled);
+      const previous = current.items[learningItemKey(input.item_kind, input.item_id)];
+      return this.saveItem(
+        current,
+        scheduleLearningAttempt(previous, {
+          ...input,
+          artifact_id: artifactId,
+          attempted_at: attemptedAt,
+        }),
+      );
     });
-  }
-
-  async getArtifactProgress(artifactId: string): Promise<LearningProgressSidecar | undefined> {
-    return this.load(artifactId);
   }
 
   async setSuspended(
@@ -209,209 +166,98 @@ export class LearningProgressStore {
     itemId: string,
     suspended: boolean,
   ): Promise<LearningProgressItem | undefined> {
-    const normalizedArtifactId = normalizeArtifactId(artifactId);
-    const path = this.pathFor(normalizedArtifactId);
-    return this.withLock(path, async () => {
-      const current = await this.load(normalizedArtifactId);
-      if (!current) return undefined;
-      const key = learningItemKey(itemKind, itemId);
-      const existing = current.items[key];
-      if (!existing) return undefined;
+    const id = normalizeArtifactId(artifactId);
+    return this.files.withLock(id, async () => {
+      const current = await this.getArtifactProgress(id);
+      const existing = current?.items[learningItemKey(itemKind, itemId)];
+      if (!current || !existing) return undefined;
       const updatedAt = this.now().toISOString();
-      const updated: LearningProgressItem = {
-        ...existing,
-        suspended,
-        updated_at: updatedAt,
-      };
-      const next: LearningProgressSidecar = {
-        ...current,
-        items: { ...current.items, [key]: updated },
-        updated_at: updatedAt,
-      };
-      validateLearningProgressSidecar(next, normalizedArtifactId);
-      await this.atomicWrite(path, serialize(next));
-      return clone(updated);
+      return this.saveItem(current, { ...existing, suspended, updated_at: updatedAt });
     });
   }
 
-  private async load(artifactId: string): Promise<LearningProgressSidecar | undefined> {
-    const normalized = normalizeArtifactId(artifactId);
-    const path = this.pathFor(normalized);
+  async getArtifactProgress(artifactId: string): Promise<LearningProgressSidecar | undefined> {
+    const id = normalizeArtifactId(artifactId);
+    const path = this.pathFor(id);
     if (!(await this.adapter.exists(path))) return undefined;
     let raw: unknown;
     try {
       raw = JSON.parse(await this.adapter.read(path));
     } catch (error) {
-      throw new LearningProgressValidationError(
-        `invalid JSON for ${normalized} (${error instanceof Error ? errorMessage(error) : String(error)})`,
-      );
+      throw new LearningProgressValidationError(`invalid JSON for ${id} (${errorMessage(error)})`);
     }
-    validateLearningProgressSidecar(raw, normalized);
-    return clone(raw);
+    validateSidecar(raw, id);
+    return raw;
   }
 
-  private async loadOrCreate(artifactId: string, at: Date): Promise<LearningProgressSidecar> {
-    const existing = await this.load(artifactId);
-    if (existing) return existing;
-    const timestamp = at.toISOString();
-    return {
-      schema_version: LEARNING_PROGRESS_SCHEMA_VERSION,
-      artifact_id: artifactId,
-      items: {},
-      created_at: timestamp,
-      updated_at: timestamp,
+  private async saveItem(
+    current: LearningProgressSidecar,
+    item: LearningProgressItem,
+  ): Promise<LearningProgressItem> {
+    const next = {
+      ...current,
+      items: { ...current.items, [item.key]: item },
+      updated_at: item.updated_at,
     };
+    validateSidecar(next, current.artifact_id);
+    await this.files.write(this.pathFor(current.artifact_id), next);
+    return clone(item);
   }
 
   private pathFor(artifactId: string): string {
-    return `${this.rootPath}/${normalizeArtifactId(artifactId)}${LEARNING_FILE_SUFFIX}`;
-  }
-
-  private async ensureRoot(): Promise<void> {
-    const parts = this.rootPath.split('/').filter(Boolean);
-    let current = '';
-    for (const part of parts) {
-      current = current ? `${current}/${part}` : part;
-      if (await this.adapter.exists(current)) continue;
-      try {
-        await this.adapter.mkdir(current);
-      } catch (error) {
-        if (!(await this.adapter.exists(current))) throw error;
-      }
-    }
-  }
-
-  private async atomicWrite(path: string, data: string): Promise<void> {
-    if (await this.adapter.exists(path)) {
-      if (this.adapter.process) {
-        await this.adapter.process(path, () => data);
-        return;
-      }
-      await this.replaceWithRename(path, data);
-      return;
-    }
-
-    const tempPath = this.tempPath(path);
-    try {
-      await this.adapter.write(tempPath, data);
-      await this.adapter.rename(tempPath, path);
-    } catch (error) {
-      await this.removeIfExists(tempPath);
-      if (await this.adapter.exists(path)) {
-        if (this.adapter.process) {
-          await this.adapter.process(path, () => data);
-          return;
-        }
-        await this.replaceWithRename(path, data);
-        return;
-      }
-      throw error;
-    }
-  }
-
-  private async replaceWithRename(path: string, data: string): Promise<void> {
-    const tempPath = this.tempPath(path);
-    const backupPath = `${path}.bak`;
-    await this.removeIfExists(tempPath);
-    await this.removeIfExists(backupPath);
-    await this.adapter.write(tempPath, data);
-    let backedUp = false;
-    try {
-      if (await this.adapter.exists(path)) {
-        await this.adapter.rename(path, backupPath);
-        backedUp = true;
-      }
-      await this.adapter.rename(tempPath, path);
-      if (backedUp) await this.removeIfExists(backupPath);
-    } catch (error) {
-      await this.removeIfExists(tempPath);
-      if (
-        backedUp &&
-        !(await this.adapter.exists(path)) &&
-        (await this.adapter.exists(backupPath))
-      ) {
-        await this.adapter.rename(backupPath, path);
-      }
-      throw error;
-    }
-  }
-
-  private tempPath(path: string): string {
-    this.tempSequence += 1;
-    return `${path}.tmp-${Date.now().toString(36)}-${this.tempSequence.toString(36)}`;
-  }
-
-  private async removeIfExists(path: string): Promise<void> {
-    if (await this.adapter.exists(path)) await this.adapter.remove(path);
-  }
-
-  private async withLock<T>(key: string, operation: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(key) || Promise.resolve();
-    const current = previous.catch(() => undefined).then(operation);
-    this.locks.set(key, current);
-    try {
-      return await current;
-    } finally {
-      if (this.locks.get(key) === current) this.locks.delete(key);
-    }
+    return `${this.files.root}/${artifactId}.learning.json`;
   }
 }
 
 export function learningItemKey(itemKind: LearningItemKind, itemId: string): string {
   const normalized = String(itemId || '').trim();
-  if (!normalized) throw new LearningProgressValidationError('item_id must not be empty');
-  if (itemKind !== 'flashcard' && itemKind !== 'question') {
-    throw new LearningProgressValidationError(`unsupported item_kind ${String(itemKind)}`);
-  }
+  check(!!normalized, 'item_id must not be empty');
+  check(
+    itemKind === 'flashcard' || itemKind === 'question',
+    `unsupported item_kind ${String(itemKind)}`,
+  );
   return `${itemKind}:${normalized}`;
 }
 
 export function scheduleLearningAttempt(
   previous: LearningProgressItem | undefined,
-  input: LearningScheduleInput,
+  input: LearningAttemptInput,
 ): LearningProgressItem {
   validateAttemptInput(input);
+  const { artifact_id: artifactId, item_kind: itemKind, correct, confidence } = input;
   const attemptedAt = normalizeIso(input.attempted_at, new Date());
-  const attemptedDate = new Date(attemptedAt);
-  const key = learningItemKey(input.item_kind, input.item_id);
-  if (previous && previous.key !== key) {
-    throw new LearningProgressValidationError('previous progress belongs to a different item');
-  }
-  if (previous && previous.artifact_id !== input.artifact_id) {
-    throw new LearningProgressValidationError('previous progress belongs to a different artifact');
-  }
+  const key = learningItemKey(itemKind, input.item_id);
+  check(!previous || previous.key === key, 'previous progress belongs to a different item');
+  check(
+    !previous || previous.artifact_id === artifactId,
+    'previous progress belongs to a different artifact',
+  );
 
-  const consecutiveCorrect = input.correct ? (previous?.consecutive_correct || 0) + 1 : 0;
-  const intervalSeconds = nextIntervalSeconds(previous, input);
-  const dueAt = new Date(attemptedDate.getTime() + intervalSeconds * 1000).toISOString();
-  const mastery: LearningMastery =
-    input.correct &&
-    input.confidence >= 3 &&
-    consecutiveCorrect >= LEARNING_SCHEDULER_POLICY.masteryCorrectStreak
-      ? 'mastered'
-      : 'learning';
-  const attempts = previous?.attempts ? previous.attempts.map(clone) : [];
-  const attempt: LearningAttempt = {
-    id: `attempt-${stableHash(`${key}|${attemptedAt}|${attempts.length}`)}`,
-    answer: String(input.answer ?? ''),
-    correct: input.correct,
-    confidence: input.confidence,
-    attempted_at: attemptedAt,
-  };
-  attempts.push(attempt);
-
+  const streak = correct ? (previous?.consecutive_correct || 0) + 1 : 0;
+  const interval = nextIntervalSeconds(previous?.interval_seconds || 0, correct, confidence);
+  const earlier = previous?.attempts || [];
+  const attempts = [
+    ...earlier,
+    {
+      id: `attempt-${stableHash(`${key}|${attemptedAt}|${earlier.length}`)}`,
+      answer: input.answer,
+      correct,
+      confidence,
+      attempted_at: attemptedAt,
+    },
+  ];
   return {
     key,
-    artifact_id: normalizeArtifactId(input.artifact_id),
+    artifact_id: normalizeArtifactId(artifactId),
     item_id: input.item_id.trim(),
-    item_kind: input.item_kind,
+    item_kind: itemKind,
     attempts,
     total_attempts: attempts.length,
-    total_correct: (previous?.total_correct || 0) + (input.correct ? 1 : 0),
-    consecutive_correct: consecutiveCorrect,
-    interval_seconds: intervalSeconds,
-    due_at: dueAt,
-    mastery,
+    total_correct: (previous?.total_correct || 0) + Number(correct),
+    consecutive_correct: streak,
+    interval_seconds: interval,
+    due_at: new Date(Date.parse(attemptedAt) + interval * 1000).toISOString(),
+    mastery: streak >= MASTERY_CORRECT_STREAK && confidence >= 3 ? 'mastered' : 'learning',
     suspended: previous?.suspended === true,
     created_at: previous?.created_at || attemptedAt,
     updated_at: attemptedAt,
@@ -423,10 +269,8 @@ export function learningReviewState(
   at: Date | string = new Date(),
 ): LearningReviewState {
   if (item.suspended) return 'suspended';
-  const timestamp = typeof at === 'string' ? Date.parse(at) : at.getTime();
-  if (!Number.isFinite(timestamp)) {
-    throw new LearningProgressValidationError('review time must be a valid date');
-  }
+  const timestamp = new Date(at).getTime();
+  check(Number.isFinite(timestamp), 'review time must be a valid date');
   if (Date.parse(item.due_at) <= timestamp) return 'due';
   return item.mastery === 'mastered' ? 'mastered' : 'scheduled';
 }
@@ -435,7 +279,7 @@ export function learningItemsFromArtifact(
   artifact: VideoKnowledgeArtifact,
 ): LearningArtifactItem[] {
   const artifactId = normalizeArtifactId(artifact.artifact_id);
-  const cards = (artifact.learning?.flashcards || []).map((card: LearningCard) => ({
+  const cards = (artifact.learning?.flashcards || []).map((card) => ({
     artifact_id: artifactId,
     item_id: card.id,
     item_kind: 'flashcard' as const,
@@ -444,7 +288,7 @@ export function learningItemsFromArtifact(
     evidence_segment_ids: uniqueStrings(card.evidence_segment_ids),
     tags: uniqueStrings(card.tags),
   }));
-  const questions = (artifact.learning?.questions || []).map((question: QuizQuestion) => ({
+  const questions = (artifact.learning?.questions || []).map((question) => ({
     artifact_id: artifactId,
     item_id: question.id,
     item_kind: 'question' as const,
@@ -488,32 +332,22 @@ export function resolveLearningEvidence(
         message: `证据段 ${segmentId} 已不存在，需重新生成或人工复核。`,
       };
     }
-    if (
-      segment.start === null ||
-      !Number.isFinite(segment.start) ||
-      segment.timing_quality === 'none'
-    ) {
-      return {
-        segment_id: segmentId,
-        status: 'untimed',
-        start: segment.start,
-        end: segment.end,
-        text: segment.text,
-        timing_quality: segment.timing_quality,
-        message: '证据文本存在，但没有可靠时间点。',
-      };
-    }
-    const timestampUrl =
-      safeExternalHttpUrl(segment.timestamp_url) ||
-      buildTimestampUrl(artifact.source.url || '', segment.start);
-    return {
+    const found = {
       segment_id: segmentId,
-      status: 'available',
       start: segment.start,
       end: segment.end,
       text: segment.text,
       timing_quality: segment.timing_quality,
-      timestamp_url: timestampUrl,
+    };
+    if (!Number.isFinite(segment.start) || segment.timing_quality === 'none') {
+      return { ...found, status: 'untimed', message: '证据文本存在，但没有可靠时间点。' };
+    }
+    return {
+      ...found,
+      status: 'available',
+      timestamp_url:
+        safeExternalHttpUrl(segment.timestamp_url) ||
+        buildTimestampUrl(artifact.source.url || '', segment.start),
       message:
         segment.timing_quality === 'estimated'
           ? '证据段存在；时间点为估算值。'
@@ -521,7 +355,7 @@ export function resolveLearningEvidence(
     };
   });
   const available = targets.filter((target) => target.status === 'available').length;
-  const missing = targets.filter((target) => target.status !== 'available').length;
+  const missing = targets.length - available;
   return {
     targets,
     available,
@@ -530,178 +364,116 @@ export function resolveLearningEvidence(
   };
 }
 
-export function validateLearningProgressSidecar(
+function validateSidecar(
   raw: unknown,
-  expectedArtifactId?: string,
+  expectedArtifactId: string,
 ): asserts raw is LearningProgressSidecar {
-  if (!isRecord(raw)) throw new LearningProgressValidationError('sidecar must be an object');
-  if (raw.schema_version !== LEARNING_PROGRESS_SCHEMA_VERSION) {
-    throw new LearningProgressValidationError(
-      `unsupported schema_version ${String(raw.schema_version)}`,
-    );
-  }
+  check(isRecord(raw), 'sidecar must be an object');
+  check(
+    raw.schema_version === LEARNING_PROGRESS_SCHEMA_VERSION,
+    `unsupported schema_version ${String(raw.schema_version)}`,
+  );
   const artifactId = normalizeArtifactId(scalarText(raw.artifact_id));
-  if (expectedArtifactId && artifactId !== expectedArtifactId) {
-    throw new LearningProgressValidationError('artifact_id does not match sidecar filename');
-  }
-  if (!isRecord(raw.items)) {
-    throw new LearningProgressValidationError('items must be an object');
-  }
-  if (!isIso(raw.created_at) || !isIso(raw.updated_at)) {
-    throw new LearningProgressValidationError('created_at and updated_at must be ISO dates');
-  }
+  check(artifactId === expectedArtifactId, 'artifact_id does not match sidecar filename');
+  check(isRecord(raw.items), 'items must be an object');
+  check(
+    isIso(raw.created_at) && isIso(raw.updated_at),
+    'created_at and updated_at must be ISO dates',
+  );
 
-  for (const [key, value] of Object.entries(raw.items)) {
-    if (!isRecord(value)) throw new LearningProgressValidationError(`items.${key} is invalid`);
-    if (value.key !== key) {
-      throw new LearningProgressValidationError(`items.${key}.key must match its map key`);
-    }
-    if (value.artifact_id !== artifactId) {
-      throw new LearningProgressValidationError(`items.${key}.artifact_id must match sidecar`);
-    }
-    if (learningItemKey(value.item_kind as LearningItemKind, scalarText(value.item_id)) !== key) {
-      throw new LearningProgressValidationError(`items.${key} has an invalid identity`);
-    }
-    if (!Array.isArray(value.attempts)) {
-      throw new LearningProgressValidationError(`items.${key}.attempts must be an array`);
-    }
-    if (value.total_attempts !== value.attempts.length) {
-      throw new LearningProgressValidationError(`items.${key}.total_attempts is inconsistent`);
-    }
-    if (
-      typeof value.total_correct !== 'number' ||
-      typeof value.total_attempts !== 'number' ||
-      !Number.isInteger(value.total_correct) ||
-      value.total_correct < 0 ||
-      value.total_correct > value.total_attempts
-    ) {
-      throw new LearningProgressValidationError(`items.${key}.total_correct is invalid`);
-    }
-    if (
-      typeof value.consecutive_correct !== 'number' ||
-      !Number.isInteger(value.consecutive_correct) ||
-      value.consecutive_correct < 0
-    ) {
-      throw new LearningProgressValidationError(`items.${key}.consecutive_correct is invalid`);
-    }
-    if (
-      typeof value.interval_seconds !== 'number' ||
-      !Number.isFinite(value.interval_seconds) ||
-      value.interval_seconds <= 0 ||
-      value.interval_seconds > MAX_INTERVAL_SECONDS
-    ) {
-      throw new LearningProgressValidationError(`items.${key}.interval_seconds is invalid`);
-    }
-    if (!isIso(value.due_at) || !isIso(value.created_at) || !isIso(value.updated_at)) {
-      throw new LearningProgressValidationError(`items.${key} contains an invalid date`);
-    }
-    if (!['new', 'learning', 'mastered'].includes(String(value.mastery))) {
-      throw new LearningProgressValidationError(`items.${key}.mastery is invalid`);
-    }
-    if (typeof value.suspended !== 'boolean') {
-      throw new LearningProgressValidationError(`items.${key}.suspended must be boolean`);
-    }
-    value.attempts.forEach((attempt, index) => validateStoredAttempt(attempt, `${key}[${index}]`));
+  for (const [key, item] of Object.entries(raw.items)) {
+    const path = `items.${key}`;
+    check(isRecord(item), `${path} is invalid`);
+    check(item.key === key, `${path}.key must match its map key`);
+    check(item.artifact_id === artifactId, `${path}.artifact_id must match sidecar`);
+    check(
+      learningItemKey(item.item_kind as LearningItemKind, scalarText(item.item_id)) === key,
+      `${path} has an invalid identity`,
+    );
+    check(Array.isArray(item.attempts), `${path}.attempts must be an array`);
+    const attempts = item.attempts as unknown[];
+    check(item.total_attempts === attempts.length, `${path}.total_attempts is inconsistent`);
+    check(
+      isCount(item.total_correct) && item.total_correct <= attempts.length,
+      `${path}.total_correct is invalid`,
+    );
+    check(isCount(item.consecutive_correct), `${path}.consecutive_correct is invalid`);
+    const interval = item.interval_seconds;
+    check(
+      typeof interval === 'number' && interval > 0 && interval <= MAX_INTERVAL_SECONDS,
+      `${path}.interval_seconds is invalid`,
+    );
+    check(
+      isIso(item.due_at) && isIso(item.created_at) && isIso(item.updated_at),
+      `${path} contains an invalid date`,
+    );
+    check(
+      ['new', 'learning', 'mastered'].includes(String(item.mastery)),
+      `${path}.mastery is invalid`,
+    );
+    check(typeof item.suspended === 'boolean', `${path}.suspended must be boolean`);
+    attempts.forEach((attempt, index) => validateStoredAttempt(attempt, `${key}[${index}]`));
   }
+}
+
+function validateStoredAttempt(raw: unknown, name: string): void {
+  const path = `attempt ${name}`;
+  check(isRecord(raw), `${path} is invalid`);
+  check(typeof raw.id === 'string' && !!raw.id.trim(), `${path}.id is invalid`);
+  check(
+    typeof raw.answer === 'string' && typeof raw.correct === 'boolean',
+    `${path} answer/correct is invalid`,
+  );
+  check(
+    isConfidence(raw.confidence) && isIso(raw.attempted_at),
+    `${path} confidence/date is invalid`,
+  );
 }
 
 function nextIntervalSeconds(
-  previous: LearningProgressItem | undefined,
-  input: LearningScheduleInput,
+  previous: number,
+  correct: boolean,
+  confidence: LearningConfidence,
 ): number {
-  if (!input.correct) {
-    return input.confidence <= 2
-      ? LEARNING_SCHEDULER_POLICY.incorrectLowConfidenceSeconds
-      : LEARNING_SCHEDULER_POLICY.incorrectSeconds;
-  }
-  if (input.confidence === 1) {
-    return LEARNING_SCHEDULER_POLICY.correctLowConfidenceSeconds[1];
-  }
-  if (input.confidence === 2) {
-    return LEARNING_SCHEDULER_POLICY.correctLowConfidenceSeconds[2];
-  }
-  const confidence = input.confidence;
-  const firstDays = LEARNING_SCHEDULER_POLICY.firstCorrectDays[confidence];
-  const previousDays = (previous?.interval_seconds || 0) / 86_400;
-  const days =
-    previousDays >= 1
-      ? Math.max(firstDays, previousDays * LEARNING_SCHEDULER_POLICY.confidentGrowth[confidence])
-      : firstDays;
-  return Math.min(MAX_INTERVAL_SECONDS, Math.round(days * 86_400));
+  const { wrong, right, growth } = INTERVALS[confidence];
+  if (!correct) return wrong;
+  if (!growth || previous < DAY) return right;
+  return Math.min(MAX_INTERVAL_SECONDS, Math.max(right, Math.round(previous * growth)));
 }
 
-function validateAttemptInput(input: {
-  artifact_id: string;
-  item_id: string;
-  item_kind: LearningItemKind;
-  correct: boolean;
-  confidence: LearningConfidence;
-}): void {
+function validateAttemptInput(input: LearningAttemptInput): void {
   normalizeArtifactId(input.artifact_id);
   learningItemKey(input.item_kind, input.item_id);
-  if (typeof input.correct !== 'boolean') {
-    throw new LearningProgressValidationError('correct must be boolean');
-  }
-  if (![1, 2, 3, 4, 5].includes(input.confidence)) {
-    throw new LearningProgressValidationError('confidence must be an integer from 1 to 5');
-  }
-}
-
-function validateStoredAttempt(raw: unknown, path: string): void {
-  if (!isRecord(raw)) throw new LearningProgressValidationError(`attempt ${path} is invalid`);
-  if (typeof raw.id !== 'string' || !raw.id.trim()) {
-    throw new LearningProgressValidationError(`attempt ${path}.id is invalid`);
-  }
-  if (typeof raw.answer !== 'string' || typeof raw.correct !== 'boolean') {
-    throw new LearningProgressValidationError(`attempt ${path} answer/correct is invalid`);
-  }
-  if (![1, 2, 3, 4, 5].includes(raw.confidence as number) || !isIso(raw.attempted_at)) {
-    throw new LearningProgressValidationError(`attempt ${path} confidence/date is invalid`);
-  }
+  check(typeof input.correct === 'boolean', 'correct must be boolean');
+  check(isConfidence(input.confidence), 'confidence must be an integer from 1 to 5');
 }
 
 function normalizeArtifactId(value: string): string {
   const normalized = String(value || '').trim();
-  if (!SAFE_ARTIFACT_ID.test(normalized)) {
-    throw new LearningProgressValidationError('artifact_id contains unsafe characters');
-  }
+  check(SAFE_ARTIFACT_ID.test(normalized), 'artifact_id contains unsafe characters');
   return normalized;
-}
-
-function normalizeAdapterPath(value: string): string {
-  return String(value || '')
-    .replace(/\\/g, '/')
-    .replace(/^\/+|\/+$/g, '')
-    .replace(/\/{2,}/g, '/');
 }
 
 function normalizeIso(value: string | undefined, fallback: Date): string {
   if (!value) return fallback.toISOString();
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) {
-    throw new LearningProgressValidationError('attempted_at must be a valid ISO date');
-  }
-  return new Date(timestamp).toISOString();
+  check(isIso(value), 'attempted_at must be a valid ISO date');
+  return new Date(value).toISOString();
 }
 
 function isIso(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isConfidence(value: unknown): value is LearningConfidence {
+  return [1, 2, 3, 4, 5].some((level) => level === value);
+}
+
 function uniqueStrings(values: readonly string[] | undefined): string[] {
   return Array.from(
     new Set((values || []).map((value) => String(value || '').trim()).filter(Boolean)),
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function serialize(value: LearningProgressSidecar): string {
-  return `${JSON.stringify(value, null, 2)}\n`;
-}
-
-function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
 }
