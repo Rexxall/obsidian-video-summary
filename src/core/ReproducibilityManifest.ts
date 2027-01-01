@@ -223,10 +223,7 @@ function validateManifestShape(manifest: ReproducibilityManifest): void {
     'manifest must explicitly permit raw-input reprocessing',
   );
   checkProcessing(manifest, 'backend metadata is incomplete');
-  check(
-    Number.isFinite(Date.parse(manifest.generated_at)),
-    'generated_at must be an ISO date',
-  );
+  check(Number.isFinite(Date.parse(manifest.generated_at)), 'generated_at must be an ISO date');
 }
 
 function checkProcessing(info: ProcessingInfo, incomplete: string): void {

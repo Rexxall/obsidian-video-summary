@@ -60,15 +60,6 @@ export interface NoteRecordWorld {
  */
 export type NoteEvidence = 'names-it' | 'link-matches' | 'silent' | 'contradicts';
 
-/**
- * Whether a note file is the one a record was saved from, by its creation time: a rename keeps
- * it. Unknown when either time is missing (records from before times were kept), when another note
- * has the same time (a copy that kept it), or when the times differ: a copy or a new file at the
- * path has its own time, but so may the same note on another device (sync tools do not always keep
- * creation times), so a different time alone does not reject a note.
- */
-export type FileIdentity = 'same' | 'unknown';
-
 export type Claim =
   /** Save to the record the video's id names. */
   | { kind: 'video'; artifactId: string }
@@ -84,25 +75,49 @@ export class NoteRecords {
   /** Id properties a save removed whose removal the metadata cache has not caught up with yet. */
   private removedProperties = new Map<string, string>();
 
-  constructor(private readonly world: NoteRecordWorld) {}
+  constructor(readonly world: NoteRecordWorld) {}
 
   /**
-   * Whether a file created at `created` is the file a record was saved from. `others` is how many
-   * other existing notes share that creation time.
+   * Whether a note file created at `created` is known to be the one a record was saved from: a
+   * rename keeps the creation time. `sharing` is how many notes may have that time: one while the
+   * note is there, none once it is gone (a copy may have kept it). Not known is not a no: records
+   * from before times were kept have none, and sync tools may give the same note another time on
+   * another device.
    */
-  identity(record: RecordView, created: number | undefined, others: number): FileIdentity {
+  private isFileOf(record: RecordView, created: number | undefined, sharing: 0 | 1): boolean {
     const saved = knownTime(record.source.note_created);
-    const now = knownTime(created);
-    if (saved === undefined || now === undefined) return 'unknown';
-    if (saved !== now) return 'unknown';
-    return others > 0 ? 'unknown' : 'same';
+    return (
+      saved !== undefined &&
+      saved === knownTime(created) &&
+      this.world.notesCreatedAt(saved) <= sharing
+    );
   }
 
-  /** The identity of the note now at a path. */
-  identityAt(path: string, record: RecordView): FileIdentity {
-    const created = knownTime(this.world.noteCreated(path));
-    const others = created === undefined ? 0 : this.world.notesCreatedAt(created) - 1;
-    return this.identity(record, created, others);
+  private isFileAt(path: string, record: RecordView): boolean {
+    return this.isFileOf(record, this.world.noteCreated(path), 1);
+  }
+
+  /** Whether that note file is known to be another record's of the same video. */
+  private ownsAnother(
+    path: string,
+    record: RecordView,
+    created: number | undefined,
+    sharing: 0 | 1,
+  ): boolean {
+    return this.world.recordsAt(path).some((id) => {
+      const other = this.world.record(id);
+      return (
+        id !== record.artifact_id &&
+        other?.source.source_hash === record.source.source_hash &&
+        this.isFileOf(other, created, sharing)
+      );
+    });
+  }
+
+  /** A creation time only one note has, so the note can be told apart by it. */
+  private uniqueTime(created: number | undefined): number | undefined {
+    const time = knownTime(created);
+    return time !== undefined && this.world.notesCreatedAt(time) === 1 ? time : undefined;
   }
 
   /**
@@ -120,24 +135,12 @@ export class NoteRecords {
     newPath?: string,
   ): boolean {
     if (record.source.note_path !== oldPath) return false;
-    const time = knownTime(created);
-    const others = time === undefined ? 0 : this.world.notesCreatedAt(time) - (newPath ? 1 : 0);
-    const identity = this.identity(record, time, others);
-    if (identity === 'same') return true;
-    if (!newPath) return false;
-    // The file has a record known to be its own: an untold one stays behind rather than make two
-    // records one note's.
-    const ownsAnother = this.world.recordsAt(oldPath).some((id) => {
-      const other = this.world.record(id);
-      return (
-        id !== record.artifact_id &&
-        other?.source.source_hash === record.source.source_hash &&
-        this.identity(other, time, others) === 'same'
-      );
-    });
-    if (ownsAnother) return false;
-    const evidence = this.evidence(newPath, record);
-    return evidence === 'names-it' || evidence === 'link-matches';
+    const sharing = newPath ? 1 : 0;
+    if (this.isFileOf(record, created, sharing)) return true;
+    // When the file has a record known to be its own, an untold one stays behind rather than make
+    // two records one note's.
+    if (!newPath || this.ownsAnother(oldPath, record, created, sharing)) return false;
+    return this.pointsTo(newPath, record);
   }
 
   /**
@@ -145,10 +148,7 @@ export class NoteRecords {
    * had none yet and no other note shares it (so it can be told apart from then on).
    */
   creationOnMove(record: RecordView, created: number | undefined): number | undefined {
-    const known = knownTime(record.source.note_created);
-    if (known !== undefined) return known;
-    const time = knownTime(created);
-    return time !== undefined && this.world.notesCreatedAt(time) === 1 ? time : undefined;
+    return knownTime(record.source.note_created) ?? this.uniqueTime(created);
   }
 
   evidence(path: string, record: RecordView): NoteEvidence {
@@ -158,34 +158,29 @@ export class NoteRecords {
     if (named && named !== record.artifact_id) return 'contradicts';
     const link = this.evidenceOfSource(path, record);
     // A note naming the record whose link has since been changed to another video says both.
-    if (named) return link === 'contradicts' ? 'contradicts' : 'names-it';
-    return link;
+    return named && link !== 'contradicts' ? 'names-it' : link;
+  }
+
+  private evidenceOfSource(path: string, record: RecordView): NoteEvidence {
+    const { url, local_file } = this.world.noteSource(path) ?? {};
+    const stated = canonicalSourceIdentity(url ? { url } : { local_file });
+    const recorded = stated && canonicalSourceIdentity(record.source);
+    if (!recorded) return 'silent';
+    return stated === recorded ? 'link-matches' : 'contradicts';
+  }
+
+  private pointsTo(path: string, record: RecordView): boolean {
+    return ['names-it', 'link-matches'].includes(this.evidence(path, record));
   }
 
   /**
    * Whether the note at a path backs the record up. The record's own file does, unless it now names
    * another video; when the file cannot be told apart, the note must name the record or its video.
    */
-  backs(path: string, record: RecordView): boolean {
+  private backs(path: string, record: RecordView): boolean {
     if (!this.world.exists(path)) return false;
-    const identity = this.identityAt(path, record);
     const evidence = this.evidence(path, record);
-    if (evidence === 'contradicts') return false;
-    return identity === 'same' || evidence === 'names-it' || evidence === 'link-matches';
-  }
-
-  /** Whether a record is known (indexed). */
-  knows(id: string): boolean {
-    return this.world.record(id) !== undefined;
-  }
-
-  /** When the note at a path was created (undefined when unknown). */
-  createdAt(path: string): number | undefined {
-    return this.world.noteCreated(path);
-  }
-
-  noteExists(path: string): boolean {
-    return this.world.exists(path);
+    return evidence === 'silent' ? this.isFileAt(path, record) : evidence !== 'contradicts';
   }
 
   /** A note's older id property, as written (whether or not the record agrees). */
@@ -208,33 +203,36 @@ export class NoteRecords {
     return `${path}\u0000${this.world.noteCreated(path) ?? ''}`;
   }
 
+  /** The record a note's older id property names, unless the note's own source says otherwise. */
+  private namedRecord(path: string): RecordView | undefined {
+    const named = this.propertyIdOf(path);
+    const record = named ? this.world.record(named) : undefined;
+    return record && this.evidence(path, record) !== 'contradicts' ? record : undefined;
+  }
+
   /** The record this note owns, if any. The one way from a note to its record. */
   recordIdFor(path: string): string | undefined {
     if (!this.world.exists(path)) return undefined;
     // The records that name this path (the links table's pick first); the note now at the path
     // must back one up: an old record may still name it after its note was replaced.
-    const linked = this.world.linkedId(path);
-    const atPath = [...new Set([linked, ...this.world.recordsAt(path)])].filter(
-      (id): id is string => !!id,
-    );
+    const backing = [...new Set([this.world.linkedId(path), ...this.world.recordsAt(path)])]
+      .map((id) => (id ? this.world.record(id) : undefined))
+      .filter(
+        (record): record is RecordView =>
+          record?.source.note_path === path && this.backs(path, record),
+      );
     // The record known to be this file's (by its creation time) comes before one that only matches
     // by what the note says (a record from before times were kept).
-    const backing = atPath.filter((id) => {
-      const record = this.world.record(id);
-      return !!record && record.source.note_path === path && this.backs(path, record);
-    });
-    const known = backing.find((id) => this.identityAt(path, this.world.record(id)!) === 'same');
-    if (known ?? backing[0]) return known ?? backing[0];
+    const own = backing.find((record) => this.isFileAt(path, record)) ?? backing[0];
+    if (own) return own.artifact_id;
     // An older note renamed while the plugin was off: its id property leads back to its record
     // only when this is the record's own file (same creation time, shared with no other note),
     // and the note at the record's path does not back it up. Anything less is left for the user to
     // reconnect.
-    const named = this.propertyIdOf(path);
-    const record = named ? this.world.record(named) : undefined;
-    if (!named || !record || this.evidence(path, record) === 'contradicts') return undefined;
-    const owner = record.source.note_path;
-    if (owner === path || !owner || this.backs(owner, record)) return undefined;
-    return this.identityAt(path, record) === 'same' ? named : undefined;
+    const record = this.namedRecord(path);
+    const owner = record?.source.note_path;
+    if (!record || !owner || owner === path || this.backs(owner, record)) return undefined;
+    return this.isFileAt(path, record) ? record.artifact_id : undefined;
   }
 
   /**
@@ -243,26 +241,16 @@ export class NoteRecords {
    * Reading only: the save that follows still goes where `claim` says (a copy gets its own).
    */
   inputRecordFor(path: string): string | undefined {
-    const own = this.recordIdFor(path);
-    if (own) return own;
-    const named = this.propertyIdOf(path);
-    const record = named ? this.world.record(named) : undefined;
-    return record && this.evidence(path, record) !== 'contradicts' ? named : undefined;
+    return this.recordIdFor(path) ?? this.namedRecord(path)?.artifact_id;
   }
 
   /** The note that owns this record, if any. The one way from a record to its note. */
   noteFor(id: string): string | undefined {
     const record = this.world.record(id);
     if (!record) return undefined;
-    const candidates = [
-      record.source.note_path,
-      this.world.linkedPath(id),
-      ...this.world.notesNaming(id),
-    ];
-    for (const path of candidates) {
-      if (path && this.recordIdFor(path) === id) return path;
-    }
-    return undefined;
+    return [record.source.note_path, this.world.linkedPath(id), ...this.world.notesNaming(id)].find(
+      (path) => path && this.recordIdFor(path) === id,
+    );
   }
 
   /**
@@ -274,12 +262,13 @@ export class NoteRecords {
     if (owner) return owner;
     const hash = this.world.record(videoId)?.source.source_hash;
     if (!hash) return undefined;
-    const owners = new Set<string>();
-    for (const id of this.world.recordIds()) {
-      if (this.world.record(id)?.source.source_hash !== hash) continue;
-      const note = this.noteFor(id);
-      if (note) owners.add(note);
-    }
+    const owners = new Set(
+      this.world
+        .recordIds()
+        .filter((id) => this.world.record(id)?.source.source_hash === hash)
+        .map((id) => this.noteFor(id))
+        .filter(Boolean),
+    );
     return owners.size === 1 ? [...owners][0] : undefined;
   }
 
@@ -291,9 +280,7 @@ export class NoteRecords {
     if (!this.world.exists(path) || this.recordIdFor(path)) return [];
     return this.world.recordIds().filter((id) => {
       const record = this.world.record(id);
-      if (!record || this.noteFor(id)) return false;
-      const evidence = this.evidence(path, record);
-      return evidence === 'names-it' || evidence === 'link-matches';
+      return !!record && !this.noteFor(id) && this.pointsTo(path, record);
     });
   }
 
@@ -306,20 +293,11 @@ export class NoteRecords {
     const record = this.world.record(id);
     const path = record?.source.note_path;
     if (!record || !path || knownTime(record.source.note_created) !== undefined) return undefined;
-    const created = knownTime(this.world.noteCreated(path));
-    if (created === undefined || this.world.notesCreatedAt(created) !== 1) return undefined;
-    if (!this.backs(path, record)) return undefined;
+    const created = this.uniqueTime(this.world.noteCreated(path));
+    if (created === undefined || !this.backs(path, record)) return undefined;
     // A note that already owns a record of this video (known by its time) keeps that one: the old
     // record stays unclaimed rather than make two records of one video one note's.
-    const ownsAnother = this.world
-      .recordsAt(path)
-      .some(
-        (other) =>
-          other !== id &&
-          this.world.record(other)?.source.source_hash === record.source.source_hash &&
-          this.identityAt(path, this.world.record(other)!) === 'same',
-      );
-    return ownsAnother ? undefined : created;
+    return this.ownsAnother(path, record, created, 1) ? undefined : created;
   }
 
   /**
@@ -327,18 +305,15 @@ export class NoteRecords {
    *
    * @param videoId the id the video names (the first note of a video uses it).
    * @param claimedId the record an earlier save of the same run went to (auto-rename saves again).
-   * @param isCopy the note was just copied for a re-run: it never takes a record not yet its own.
    */
   claim(input: {
     notePath: string;
     sourceHash: string;
     videoId: string;
     claimedId?: string;
-    isCopy?: boolean;
   }): Claim {
-    const { notePath, sourceHash, videoId, claimedId, isCopy } = input;
-    const sameVideo = (id: string | undefined) =>
-      !!id && this.world.record(id)?.source.source_hash === sourceHash;
+    const { notePath, sourceHash, videoId, claimedId } = input;
+    const sameVideo = (id: string) => this.world.record(id)?.source.source_hash === sourceHash;
     // The record this run already saved to, unless another note owns it by now.
     if (claimedId && sameVideo(claimedId)) {
       const owner = this.noteFor(claimedId);
@@ -346,25 +321,11 @@ export class NoteRecords {
     }
     const own = this.recordIdFor(notePath);
     if (own && sameVideo(own)) return { kind: 'own', artifactId: own };
-    const video = this.world.record(videoId);
-    if (!video) return { kind: 'video', artifactId: videoId };
-    const owner = this.noteFor(videoId);
-    if (owner === notePath) return { kind: 'video', artifactId: videoId };
-    if (owner || isCopy) return { kind: 'new' };
-    // No note owns the video's record: its note was deleted, renamed or replaced while the plugin
-    // was off, or is something else now. The record is kept as it is, and this note starts its own.
-    return { kind: 'new' };
-  }
-
-  private evidenceOfSource(path: string, record: RecordView): NoteEvidence {
-    const source = this.world.noteSource(path);
-    if (!source?.url && !source?.local_file) return 'silent';
-    const noteIdentity = canonicalSourceIdentity(
-      source.url ? { url: source.url } : { local_file: source.local_file },
-    );
-    const recordIdentity = canonicalSourceIdentity(record.source);
-    if (!noteIdentity || !recordIdentity) return 'silent';
-    return noteIdentity === recordIdentity ? 'link-matches' : 'contradicts';
+    // A video's record with another note, or with none (its note was deleted, renamed or replaced
+    // while the plugin was off), is kept as it is, and this note starts its own.
+    return !this.world.record(videoId) || this.noteFor(videoId) === notePath
+      ? { kind: 'video', artifactId: videoId }
+      : { kind: 'new' };
   }
 }
 
@@ -386,10 +347,7 @@ export class ClaimLocks {
   }
 }
 
-interface StoredRecord {
-  artifact_id: string;
-  source: { source_hash: string };
-}
+type StoredRecord = Pick<RecordView, 'artifact_id' | 'source'>;
 
 /** The note a save was started for is gone or is another file now: nothing is written. */
 export class NoteChangedError extends Error {
@@ -443,7 +401,6 @@ export async function chooseSaveTarget<T extends StoredRecord>(
   deps: SaveTargetDeps<T>,
   input: SaveTargetInput<T>,
 ): Promise<SaveTarget<T>> {
-  const isCopy = input.copiedFromId !== undefined;
   await deps.recoverUnread?.();
   const claimNow = (): Claim =>
     input.notePath
@@ -452,9 +409,11 @@ export async function chooseSaveTarget<T extends StoredRecord>(
           sourceHash: input.sourceHash,
           videoId: input.videoId,
           claimedId: input.claimedId,
-          isCopy,
         })
       : { kind: 'video', artifactId: input.videoId };
+  const load = async (id: string) =>
+    input.previous?.artifact_id === id ? input.previous : deps.load(id);
+  const known = (id: string) => deps.records.world.record(id) !== undefined;
   let claim = claimNow();
   // An older id property naming any other record is out of date once the note saves elsewhere
   // (its link changed to another video, or it is a copy): left, it would deny the note's new record.
@@ -463,23 +422,17 @@ export async function chooseSaveTarget<T extends StoredRecord>(
     return property && property !== artifactId ? property : undefined;
   };
   if (claim.kind === 'video') {
-    const onDisk =
-      input.previous?.artifact_id === claim.artifactId
-        ? input.previous
-        : await deps.load(claim.artifactId);
+    const onDisk = await load(claim.artifactId);
     // The store has the video's record although the known records did not (its read failed at
     // start-up): it may well have a note. Known again, the claim is decided as for any record.
-    if (onDisk && !deps.records.knows(claim.artifactId)) {
+    if (onDisk && !known(claim.artifactId)) {
       deps.adopt?.(onDisk);
-      if (!deps.records.knows(claim.artifactId)) throw new Error('Could not index a stored record');
+      if (!known(claim.artifactId)) throw new Error('Could not index a stored record');
       claim = claimNow();
     }
   }
   if (claim.kind !== 'new') {
-    const previous =
-      input.previous?.artifact_id === claim.artifactId
-        ? input.previous
-        : await deps.load(claim.artifactId);
+    const previous = await load(claim.artifactId);
     // The video's id with no record behind it, while progress or a manifest of a lost record still
     // use it: a new note must not pick those up, so it takes a fresh id.
     const reused = claim.kind === 'video' && !previous && (await deps.occupied?.(claim.artifactId));
@@ -524,13 +477,12 @@ export async function saveNoteRecord<T extends StoredRecord, S>(
   const release = await deps.locks.acquire(input.sourceHash);
   try {
     const path = input.notePath;
-    const created = path ? deps.records.createdAt(path) : undefined;
-    if (path) {
-      // The note is gone, or another file is at its path now: the result is not this one's.
-      if (!deps.records.noteExists(path)) throw new NoteChangedError(path);
-      if (input.expectedCreated !== undefined && created !== input.expectedCreated) {
-        throw new NoteChangedError(path);
-      }
+    const { world } = deps.records;
+    const created = path ? world.noteCreated(path) : undefined;
+    // The note is gone, or another file is at its path now: the result is not this one's.
+    const expected = input.expectedCreated;
+    if (path && (!world.exists(path) || (expected !== undefined && expected !== created))) {
+      throw new NoteChangedError(path);
     }
     const target = await chooseSaveTarget(deps, input);
     const saved = await write(target, created);

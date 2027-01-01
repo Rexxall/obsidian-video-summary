@@ -1,6 +1,9 @@
 import type { DataAdapter } from 'obsidian';
 import { errorMessage } from '../utils/errors';
-import { restoreReprocessPayload, serializeReproducibilityManifest } from './ReproducibilityManifest';
+import {
+  restoreReprocessPayload,
+  serializeReproducibilityManifest,
+} from './ReproducibilityManifest';
 import type { ReproducibilityManifest } from './ReproducibilityManifest';
 import { ensureFolders, hasUnsafePart, SAFE_ARTIFACT_ID, SidecarWriter } from './SafeFiles';
 

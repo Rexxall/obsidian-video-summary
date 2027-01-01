@@ -60,9 +60,9 @@ void test('a re-run copy gets a new record while the original keeps its own', ()
   const records = world({ 'A.md': { link: A }, 'A (1).md': { link: A } }, [
     { id: 'vka-a', note: 'A.md' },
   ]);
-  const input = { notePath: 'A (1).md', sourceHash: 'aaaa1111', videoId: 'vka-a', isCopy: true };
+  const input = { notePath: 'A (1).md', sourceHash: 'aaaa1111', videoId: 'vka-a' };
   assert.deepEqual(records.claim(input), { kind: 'new' });
-  assert.equal(records.claim({ ...input, notePath: 'A.md', isCopy: false }).kind === 'new', false);
+  assert.equal(records.claim({ ...input, notePath: 'A.md' }).kind === 'new', false);
 });
 
 void test('a note saved again in the same run, or again later, keeps its own record', () => {
