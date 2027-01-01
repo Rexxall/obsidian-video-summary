@@ -89,6 +89,8 @@ export class KnowledgeLabModal extends Modal {
       else this.renderClaimLab();
     } catch (error) {
       if (this.disposed) return;
+      // The loading line may be gone already when drawing is what failed.
+      this.contentEl.appendChild(loading);
       loading.setText(
         tr(`读取失败：${errorMessage(error)}`, `Could not read: ${errorMessage(error)}`),
       );

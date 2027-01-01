@@ -345,7 +345,7 @@ function renderClaimLabManagedMarkdown(
       '关系',
       ...artifacts.map(
         (artifact) =>
-          `${escapeTableCell(cleanText(artifact.title) || artifact.artifact_id)}<br><code>${escapeTableCell(artifact.artifact_id)}</code>`,
+          `${escapeMarkdownText(cleanText(artifact.title) || artifact.artifact_id)}<br><code>${escapeMarkdownText(artifact.artifact_id)}</code>`,
       ),
     ]),
     row(['---', '---', ...artifacts.map(() => '---')]),
@@ -390,12 +390,12 @@ function renderClaimLabManagedMarkdown(
 }
 
 function renderMatrixCell(resolved: ResolvedArtifactClaim): string {
-  const claim = escapeTableCell(truncateText(resolved.claim.claim, 96));
+  const claim = escapeMarkdownText(truncateText(resolved.claim.claim, 96));
   const evidence = resolved.evidence[0];
   if (!evidence) {
     return `**主张：** ${claim}<br>**证据：missing / needs-review**`;
   }
-  const quote = escapeTableCell(truncateText(evidence.quote, 110));
+  const quote = escapeMarkdownText(truncateText(evidence.quote, 110));
   return `**主张：** ${claim}<br>**证据：** ${evidenceTime(evidence)} “${quote}”`;
 }
 
@@ -582,10 +582,6 @@ function escapeMarkdownText(value: string): string {
     .replace(/([*_[\]`|])/g, '\\$1')
     .replace(/</g, '&lt;')
     .replace(/\r?\n/g, ' ');
-}
-
-function escapeTableCell(value: string): string {
-  return escapeMarkdownText(value).replace(/\|/g, '\\|');
 }
 
 function truncateText(value: string, maximum: number): string {
