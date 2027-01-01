@@ -152,36 +152,20 @@ export default class VideoSummaryPlugin extends Plugin {
     recordIds: () => this.noteLinks.ids(),
     linkedId: (path) => this.noteLinks.get(path)?.artifactId,
     linkedPath: (id) => this.noteLinks.pathFor(id),
-    propertyId: (path) => {
-      const file = this.app.vault.getAbstractFileByPath(path);
-      const named: unknown =
-        file instanceof TFile
-          ? this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id
-          : undefined;
-      return typeof named === 'string' && named.trim() ? named.trim() : undefined;
-    },
+    propertyId: (path) => this.namedRecord(this.fileAt(path)),
     noteSource: (path) => {
-      const file = this.app.vault.getAbstractFileByPath(path);
-      if (!(file instanceof TFile)) return undefined;
-      const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
-      return noteSourceFrom(frontmatter, this.bodyLinks.get(path));
+      const file = this.fileAt(path);
+      return file && noteSourceFrom(this.propertiesOf(file), this.bodyLinks.get(path));
     },
     notesNaming: (id) =>
       this.app.vault
         .getMarkdownFiles()
-        .filter((file) => {
-          const named: unknown =
-            this.app.metadataCache.getFileCache(file)?.frontmatter?.video_artifact_id;
-          return typeof named === 'string' && named.trim() === id;
-        })
+        .filter((file) => this.namedRecord(file) === id)
         .map((file) => file.path),
     recordsAt: (path) => this.noteLinks.idsAt(path),
-    noteCreated: (path) => {
-      const file = this.app.vault.getAbstractFileByPath(path);
-      return file instanceof TFile ? file.stat.ctime : undefined;
-    },
+    noteCreated: (path) => this.fileAt(path)?.stat.ctime,
     notesCreatedAt: (created) => this.creationCounts().get(created) ?? 0,
-    exists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof TFile,
+    exists: (path) => !!this.fileAt(path),
   });
   /** Video links found in notes' text (only where the properties have none), as notes change. */
   private readonly bodyLinks = new Map<string, string>();
@@ -191,6 +175,21 @@ export default class VideoSummaryPlugin extends Plugin {
   private readonly unreadRecords = new Set<string>();
   /** Renames and deletes of notes are handled one at a time, in the order they happened. */
   private noteEventQueue: Promise<void> = Promise.resolve();
+
+  private fileAt(path: string): TFile | undefined {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    return file instanceof TFile ? file : undefined;
+  }
+
+  private propertiesOf(file: TFile): JsonRecord | undefined {
+    return this.app.metadataCache.getFileCache(file)?.frontmatter;
+  }
+
+  /** The record id older versions wrote into the note. */
+  private namedRecord(file?: TFile): string | undefined {
+    const named = file && this.propertiesOf(file)?.video_artifact_id;
+    return (typeof named === 'string' && named.trim()) || undefined;
+  }
 
   private creationCounts(): Map<number, number> {
     if (this.creationCountCache) return this.creationCountCache;
@@ -248,7 +247,7 @@ export default class VideoSummaryPlugin extends Plugin {
     this.noteLiteReady();
 
     // 初始化API
-    this.initializeApiInstance();
+    this.reinitializeApi();
     if (hasSecretStorage(this.app)) {
       this.registerEvent(
         this.app.secretStorage.on('changed', () => {
@@ -1060,12 +1059,13 @@ export default class VideoSummaryPlugin extends Plugin {
     > = {},
   ) {
     (this.settings.history ??= []).push({
-      ...meta,
       file,
+      path: meta.path,
       result,
       mode,
       time: new Date().toLocaleString('zh-CN'),
       language: this.settings.defaultLanguage,
+      ...meta,
     });
     // Trimmed and queued here: not every caller saves the settings afterwards.
     this.trimHistory();
@@ -1333,185 +1333,101 @@ export default class VideoSummaryPlugin extends Plugin {
       fresh ? { freshInstallLanguage: getLanguage() } : {},
     );
 
-    let shouldSave = migrated;
-    try {
-      const safeOutputFolder = normalizeVideoSummaryBaseFolder(this.settings.outputFolder);
-      if (safeOutputFolder !== this.settings.outputFolder) {
-        this.settings.outputFolder = safeOutputFolder;
-        shouldSave = true;
-      }
-    } catch {
-      console.warn('[Video Summary] 已忽略不安全的旧输出文件夹设置');
-      this.settings.outputFolder = '';
-      shouldSave = true;
-    }
+    // Settings without a model slot of their own are saved once they have one.
+    const before = JSON.stringify({ ...this.settings, ai: stored.ai });
+    this.normaliseSettings(stored);
+    let shouldSave = migrated || JSON.stringify(this.settings) !== before;
 
-    // ===== history 拆分存储（2.2.0）=====
-    // history / webhookHistory 持久化在插件目录 history.json；
-    // data.json 里若还残留旧数据（首次升级），迁移过去并从 data.json 清除。
-    const legacyHistory = asArray(stored.history) as VideoSummarySettings['history'];
-    const legacyWebhookHistory = asArray(
-      stored.webhookHistory,
-    ) as VideoSummarySettings['webhookHistory'];
-    const historyFile = await this.readHistoryFile();
-
-    if (historyFile) {
-      this.settings.history = (
-        Array.isArray(historyFile.history) ? historyFile.history : []
-      ) as VideoSummarySettings['history'];
-      this.settings.webhookHistory = (
-        Array.isArray(historyFile.webhookHistory) ? historyFile.webhookHistory : []
-      ) as VideoSummarySettings['webhookHistory'];
-      // 旧版本插件又往 data.json 写过：两边合并去重，不丢任何一边
-      this.settings.history = mergeHistory(
-        this.settings.history as unknown as JsonRecord[],
-        legacyHistory as unknown as JsonRecord[],
-      ) as unknown as VideoSummarySettings['history'];
-      this.settings.webhookHistory = mergeWebhookHistory(
-        this.settings.webhookHistory as unknown as JsonRecord[],
-        legacyWebhookHistory as unknown as JsonRecord[],
-      ) as unknown as VideoSummarySettings['webhookHistory'];
-    } else {
-      this.settings.history = legacyHistory;
-      this.settings.webhookHistory = legacyWebhookHistory;
-    }
-    // 迁移进来的记录比上限多时，上限跟着放大，不在第一次启动就删掉旧记录
-    if (migrated && this.settings.history.length > (this.settings.historyLimit ?? 0)) {
-      this.settings.historyLimit = this.settings.history.length;
-    }
+    // The history lives in history.json. What data.json still holds (an older version wrote it, or
+    // history.json could not be written) is merged in, so neither side loses an entry.
+    const kept = {
+      history: asArray(stored.history).filter(isRecord),
+      webhookHistory: asArray(stored.webhookHistory).filter(isRecord),
+    };
+    const file = await this.readHistoryFile();
+    const merged = file
+      ? {
+          history: mergeHistory(file.history, kept.history),
+          webhookHistory: mergeWebhookHistory(file.webhookHistory, kept.webhookHistory),
+        }
+      : kept;
+    Object.assign(this.settings, merged);
+    // An import with more records than the limit raises the limit instead of dropping the oldest.
+    if (migrated)
+      this.settings.historyLimit = Math.max(
+        this.settings.historyLimit ?? 0,
+        this.settings.history.length,
+      );
     this.trimHistory();
-
-    if (legacyHistory.length > 0 || legacyWebhookHistory.length > 0 || !historyFile) {
-      // 迁移场景：立即把历史落盘（不走防抖），再触发一次保存清空 data.json 里的旧历史。
-      // history.json 没写成时，saveSettings 会把历史留在 data.json 里。
+    if (!file || kept.history.length > 0 || kept.webhookHistory.length > 0) {
+      // Written at once, and before data.json is saved without it. When it cannot be written,
+      // saveSettings leaves the history in data.json.
       await this.writeHistoryFile();
       shouldSave = true;
     }
-    // ===== history 拆分存储结束 =====
 
-    // 3.0 后端只有一个模型，由 .env 决定；旧版的模型标签列表不再起作用
-    const settingsRecord = this.settings as unknown as JsonRecord;
+    // Last, so the profiles are complete: secrets come from the Keychain, not from data.json.
+    if (this.loadWebhookSecrets()) shouldSave = true;
+    if (shouldSave) await this.saveSettings();
+  }
+
+  /** Brings settings of older versions, and values out of range, to what this version expects. */
+  private normaliseSettings(stored: JsonRecord) {
+    const { settings } = this;
+    try {
+      settings.outputFolder = normalizeVideoSummaryBaseFolder(settings.outputFolder);
+    } catch {
+      console.warn('[Video Summary] 已忽略不安全的旧输出文件夹设置');
+      settings.outputFolder = '';
+    }
     // 2.14: the summary model becomes a rex-ai-kit slot; the Keychain name chosen before keeps working.
-    const slot = migrateAiSlot(
+    settings.ai = migrateAiSlot(
       stored,
       hasSecretStorage(this.app) ? this.app.secretStorage : undefined,
-    );
-    if (slot) {
-      this.settings.ai = slot;
-      shouldSave = true;
-    } else {
-      this.settings.ai = { ...this.settings.ai };
-    }
-    for (const key of LEGACY_LLM_FIELDS) {
-      if (key in settingsRecord) {
-        delete settingsRecord[key];
-        shouldSave = true;
-      }
-    }
-    if ('customAiModels' in settingsRecord) {
-      delete settingsRecord.customAiModels;
-      shouldSave = true;
-    }
-    // 2.11 起只有 n8n 后端；选过 Codex 本地服务的设置回到 n8n
-    for (const key of ['activeBackend', 'codexWorkerUrl']) {
-      if (key in settingsRecord) {
-        delete settingsRecord[key];
-        shouldSave = true;
-      }
-    }
-    if (/^(?:Gemini|AI-Studio)\b/.test(this.settings.aiModel || '')) {
-      this.settings.aiModel = BACKEND_DEFAULT_MODEL_LABEL;
-      shouldSave = true;
-    }
-    if (this.settings.defaultProcessingDepth === 'deep-visual') {
-      this.settings.defaultProcessingDepth = 'evidence';
-      shouldSave = true;
-    }
-    const normalizedConcurrency = Math.max(
+    ) ?? { ...settings.ai };
+    // Fields of models and backends that no longer exist.
+    for (const key of [...LEGACY_LLM_FIELDS, 'customAiModels', 'activeBackend', 'codexWorkerUrl'])
+      delete (settings as unknown as JsonRecord)[key];
+    if (/^(?:Gemini|AI-Studio)\b/.test(settings.aiModel || ''))
+      settings.aiModel = BACKEND_DEFAULT_MODEL_LABEL;
+    if (settings.defaultProcessingDepth === 'deep-visual')
+      settings.defaultProcessingDepth = 'evidence';
+    settings.batchConcurrency = Math.max(
       1,
-      Math.min(20, Math.floor(Number(this.settings.batchConcurrency) || 1)),
+      Math.min(20, Math.floor(Number(settings.batchConcurrency) || 1)),
     );
-    if (this.settings.batchConcurrency !== normalizedConcurrency) {
-      this.settings.batchConcurrency = normalizedConcurrency;
-      shouldSave = true;
-    }
+    settings.setupGuideDismissed ??= DEFAULT_SETTINGS.setupGuideDismissed;
+    settings.successStatusValue = normalizeSuccessStatusText(settings.successStatusValue);
 
-    if (this.settings.setupGuideDismissed === undefined) {
-      this.settings.setupGuideDismissed = DEFAULT_SETTINGS.setupGuideDismissed;
-      shouldSave = true;
-    }
-
-    const normalizedSuccessStatus = normalizeSuccessStatusText(this.settings.successStatusValue);
-    if (this.settings.successStatusValue !== normalizedSuccessStatus) {
-      this.settings.successStatusValue = normalizedSuccessStatus;
-      shouldSave = true;
-    }
-
-    if (
-      !Array.isArray(this.settings.webhookProfiles) ||
-      this.settings.webhookProfiles.length === 0
-    ) {
-      this.settings.webhookProfiles = [
+    if (!Array.isArray(settings.webhookProfiles) || settings.webhookProfiles.length === 0)
+      settings.webhookProfiles = [
         {
           id: 'default-webhook',
           name: tr('默认 Webhook', 'Default webhook'),
-          url: this.settings.n8nWebhookUrl || DEFAULT_SETTINGS.n8nWebhookUrl,
+          url: settings.n8nWebhookUrl || DEFAULT_SETTINGS.n8nWebhookUrl,
           headerName: DEFAULT_WEBHOOK_AUTH_HEADER,
           secret: '',
         },
       ];
-      shouldSave = true;
-    }
-
-    this.settings.webhookProfiles.forEach((profile) => {
-      if (typeof profile.headerName !== 'string' || !profile.headerName.trim()) {
-        profile.headerName = DEFAULT_WEBHOOK_AUTH_HEADER;
-        shouldSave = true;
-      } else if (profile.headerName !== profile.headerName.trim()) {
-        profile.headerName = profile.headerName.trim();
-        shouldSave = true;
-      }
-      if (typeof profile.secret !== 'string') {
-        profile.secret = '';
-        shouldSave = true;
-      }
-
-      const hasDefaultIdentity =
-        profile.id === 'default-webhook' ||
-        profile.name === 'Cyrus' ||
-        profile.name === '默认 Webhook';
-      const isLegacyDefault =
-        hasDefaultIdentity &&
-        (profile.url === LEGACY_N8N_WEBHOOK_URL || profile.url === LEGACY_DEFAULT_N8N_WEBHOOK_URL);
-      if (isLegacyDefault) {
-        profile.name = profile.name === 'Cyrus' ? 'Local n8n' : profile.name;
+    for (const profile of settings.webhookProfiles) {
+      const header: unknown = profile.headerName;
+      profile.headerName =
+        (typeof header === 'string' && header.trim()) || DEFAULT_WEBHOOK_AUTH_HEADER;
+      if (typeof profile.secret !== 'string') profile.secret = '';
+      const shipped =
+        profile.id === 'default-webhook' || ['Cyrus', '默认 Webhook'].includes(profile.name);
+      if (
+        shipped &&
+        [LEGACY_N8N_WEBHOOK_URL, LEGACY_DEFAULT_N8N_WEBHOOK_URL].includes(profile.url)
+      ) {
+        if (profile.name === 'Cyrus') profile.name = 'Local n8n';
         profile.url = DEFAULT_N8N_WEBHOOK_URL;
-        shouldSave = true;
       }
-    });
-
-    if (!this.settings.activeWebhookId) {
-      this.settings.activeWebhookId = this.settings.webhookProfiles[0].id;
-      shouldSave = true;
     }
-
-    const activeProfile =
-      this.settings.webhookProfiles.find((p) => p.id === this.settings.activeWebhookId) ||
-      this.settings.webhookProfiles[0];
-    if (this.settings.n8nWebhookUrl !== activeProfile.url) {
-      this.settings.n8nWebhookUrl = activeProfile.url;
-      shouldSave = true;
-    }
-
+    settings.activeWebhookId ||= settings.webhookProfiles[0].id;
+    settings.n8nWebhookUrl = (this.getActiveWebhookProfile() ?? settings.webhookProfiles[0]).url;
     // Saved copies of a shipped default are dropped so they follow new defaults; edits keep their base.
-    if (migrateEditablePrompts(this.settings)) shouldSave = true;
-
-    // Last, so the profiles are complete: secrets come from the Keychain, not from data.json.
-    if (this.loadWebhookSecrets()) shouldSave = true;
-
-    if (shouldSave) {
-      await this.saveSettings();
-    }
+    migrateEditablePrompts(settings);
   }
 
   private secretsOfWebhooks: WebhookSecrets | undefined;
@@ -1571,7 +1487,7 @@ export default class VideoSummaryPlugin extends Plugin {
     Object.assign(this.settings, withDefaultSettings(stored), { history, webhookHistory });
     // Not saved from here, or two devices would answer each other's changes.
     this.loadWebhookSecrets();
-    this.initializeApiInstance();
+    this.reinitializeApi();
     this.noteLiteReady();
     this.settingTab?.refreshOpenPage();
   }
@@ -1656,17 +1572,14 @@ export default class VideoSummaryPlugin extends Plugin {
     return `${this.pluginDir}/history.json`;
   }
 
-  private async readHistoryFile(): Promise<{
-    history?: unknown[];
-    webhookHistory?: unknown[];
-  } | null> {
+  private async readHistoryFile() {
     const adapter = this.app.vault.adapter;
     const read = await readJsonGuarded(adapter, this.historyFilePath);
     if (read.state === 'missing') return null;
     if (read.state === 'ok' && isRecord(read.value)) {
       return {
-        history: asArray(read.value.history),
-        webhookHistory: asArray(read.value.webhookHistory),
+        history: asArray(read.value.history).filter(isRecord),
+        webhookHistory: asArray(read.value.webhookHistory).filter(isRecord),
       };
     }
     // Unreadable, or JSON of another shape: start empty, never over the old file.
@@ -1799,15 +1712,10 @@ export default class VideoSummaryPlugin extends Plugin {
 
   // ===== history.json 读写结束 =====
 
-  private getActiveProcessingEndpoint(): string {
-    return this.settings?.n8nWebhookUrl ?? DEFAULT_SETTINGS.n8nWebhookUrl;
-  }
-
-  private initializeApiInstance(url?: string) {
-    const targetUrl = url ?? this.getActiveProcessingEndpoint();
+  reinitializeApi(url = this.activeEndpoint()) {
     const activeWebhookProfile = this.getActiveWebhookProfile();
     this.api = new VideoSummaryAPI(
-      targetUrl,
+      url,
       this.app.vault,
       // 用插件自身的安装目录，而不是写死某个 vault 的配置目录名（如 .obsidian_mac），保证可移植
       `${this.pluginDir}/data`,
@@ -1854,11 +1762,13 @@ export default class VideoSummaryPlugin extends Plugin {
     const settings = this.settings;
     let profile = this.getActiveWebhookProfile();
     // A backend the plugin installs gets a profile of its own; other backends a person set up stay as they are.
-    if (own && profile && profile.url.trim() && profile.url.trim() !== code.url) {
-      profile = settings.webhookProfiles.find((item) => item.id === 'managed-backend');
+    const aside = own && !!profile?.url.trim() && profile.url.trim() !== code.url;
+    if (!profile || aside) {
+      const id = aside ? 'managed-backend' : 'default-webhook';
+      profile = aside ? settings.webhookProfiles.find((item) => item.id === id) : undefined;
       if (!profile) {
         profile = {
-          id: 'managed-backend',
+          id,
           name: tr('本机后端', 'This computer'),
           url: '',
           headerName: '',
@@ -1866,18 +1776,7 @@ export default class VideoSummaryPlugin extends Plugin {
         };
         settings.webhookProfiles.push(profile);
       }
-      settings.activeWebhookId = profile.id;
-    }
-    if (!profile) {
-      profile = {
-        id: 'default-webhook',
-        name: tr('本机后端', 'This computer'),
-        url: '',
-        headerName: '',
-        secret: '',
-      };
-      settings.webhookProfiles.push(profile);
-      settings.activeWebhookId = profile.id;
+      settings.activeWebhookId = id;
     }
     profile.url = code.url;
     profile.headerName = code.headerName;
@@ -1890,7 +1789,7 @@ export default class VideoSummaryPlugin extends Plugin {
 
   /** The webhook address jobs are sent to. */
   activeEndpoint(): string {
-    return this.getActiveProcessingEndpoint();
+    return this.settings.n8nWebhookUrl;
   }
 
   /** 状态栏：一个点加一个词，点开是体检面板 */
@@ -1903,20 +1802,14 @@ export default class VideoSummaryPlugin extends Plugin {
     const word = item.createSpan();
     const paint = () => {
       const snapshot = this.backend.monitor.snapshot();
-      dot.className = `vs-backend-dot ${statusClass(snapshot, this.liteReady())}`;
-      const label = tr(
-        `视频后端${statusWord(snapshot, this.liteReady())}`,
-        `Video backend ${statusWord(snapshot, this.liteReady())}`,
-        `動画のバックエンド：${statusWord(snapshot, this.liteReady())}`,
+      const lite = this.liteReady();
+      const state = statusWord(snapshot, lite);
+      dot.className = `vs-backend-dot ${statusClass(snapshot, lite)}`;
+      word.setText(tr(`视频 ${state}`, `Video ${state}`, `動画：${state}`));
+      item.setAttr(
+        'aria-label',
+        tr(`视频后端${state}`, `Video backend ${state}`, `動画のバックエンド：${state}`),
       );
-      word.setText(
-        tr(
-          `视频 ${statusWord(snapshot, this.liteReady())}`,
-          `Video ${statusWord(snapshot, this.liteReady())}`,
-          `動画：${statusWord(snapshot, this.liteReady())}`,
-        ),
-      );
-      item.setAttr('aria-label', label);
     };
     paint();
     this.register(this.backend.monitor.subscribe(paint));
@@ -1929,10 +1822,6 @@ export default class VideoSummaryPlugin extends Plugin {
         open();
       }
     });
-  }
-
-  reinitializeApi(url?: string) {
-    this.initializeApiInstance(url);
   }
 
   /** A new address for a webhook. Its secret goes along only while the server stays the same. */
@@ -1986,7 +1875,7 @@ export default class VideoSummaryPlugin extends Plugin {
 
     this.settings.activeWebhookId = profileId;
     this.settings.n8nWebhookUrl = profile.url;
-    this.initializeApiInstance(profile.url);
+    this.reinitializeApi(profile.url);
     await this.saveSettings();
 
     if (!options.silent) {
@@ -2052,6 +1941,21 @@ export default class VideoSummaryPlugin extends Plugin {
     return this.settings.webhookProfiles.find((p) => p.id === this.settings.activeWebhookId);
   }
 
+  /** What the settings say about a job started without its own choices. */
+  private jobOptions() {
+    const { settings } = this;
+    return {
+      language: settings.defaultLanguage,
+      useCache: settings.enableCache !== false,
+      previewBeforeWrite: settings.previewBeforeWrite === true,
+      processingDepth: settings.defaultProcessingDepth,
+      contentType: settings.defaultContentType,
+      autoRoute: settings.autoRouteContent,
+      attentionAssessment: settings.attentionAssessmentEnabled,
+      generateLearning: settings.generateLearningArtifacts,
+    };
+  }
+
   /**
    * 命令面板 / 右键菜单的处理入口。
    * 自 2.3.0 起统一走任务队列，这样命令触发的处理也能在侧栏看到进度、取消和失败原因，
@@ -2059,57 +1963,43 @@ export default class VideoSummaryPlugin extends Plugin {
    */
   private async processFileWithMode(file: TFile, mode: ProcessingMode, fromCapture = false) {
     const job = await this.jobService.submitFile(file, {
+      ...this.jobOptions(),
       fromCapture,
       mode,
-      language: this.settings.defaultLanguage,
-      useCache: this.settings.enableCache !== false,
-      previewBeforeWrite: this.settings.previewBeforeWrite === true,
-      processingDepth: this.settings.defaultProcessingDepth,
-      contentType: this.settings.defaultContentType,
-      autoRoute: this.settings.autoRouteContent,
-      attentionAssessment: this.settings.attentionAssessmentEnabled,
-      generateLearning: this.settings.generateLearningArtifacts,
     });
     if (!job) return;
 
     const finished = await this.jobs.waitFor(job.id);
-    if (!finished) return;
-
-    if (finished.state === 'error') {
-      notify(
-        `处理失败: ${finished.error || '未知错误'}`,
-        `Processing failed: ${finished.error || 'unknown error'}`,
-        8000,
-      );
-      throw new Error(finished.error || '处理失败');
+    const what = this.getModeDisplayText(mode);
+    switch (finished?.state) {
+      case undefined:
+        return;
+      case 'error':
+        notify(
+          `处理失败: ${finished?.error || '未知错误'}`,
+          `Processing failed: ${finished?.error || 'unknown error'}`,
+          8000,
+        );
+        throw new Error(finished?.error || '处理失败');
+      case 'cancelled':
+        notify('处理已取消', 'Processing cancelled');
+        return;
+      case 'review':
+        notify(
+          `${what}已就绪，去侧栏确认写入`,
+          `${what} ready; confirm writing it in the side panel`,
+          6000,
+        );
+        return;
+      default:
+        notify(`${what}完成`, `${what} done`);
     }
-    if (finished.state === 'cancelled') {
-      notify('处理已取消', 'Processing cancelled');
-      return;
-    }
-    if (finished.state === 'review') {
-      notify(
-        `${this.getModeDisplayText(mode)}已就绪，去侧栏确认写入`,
-        `${this.getModeDisplayText(mode)} ready; confirm writing it in the side panel`,
-        6000,
-      );
-      return;
-    }
-    notify(`${this.getModeDisplayText(mode)}完成`, `${this.getModeDisplayText(mode)} done`);
   }
 
-  /**
-   * 刷新视频总结视图
-   */
   private getModeDisplayText(mode: ProcessingMode): string {
-    switch (mode) {
-      case 'summary':
-        return tr('视频总结', 'Video summary');
-      case 'transcript-only':
-        return tr('文稿提取', 'Transcript');
-      default:
-        return tr('视频信息', 'Video info');
-    }
+    if (mode === 'summary') return tr('视频总结', 'Video summary');
+    if (mode === 'transcript-only') return tr('文稿提取', 'Transcript');
+    return tr('视频信息', 'Video info');
   }
 
   private async markAsExcluded(file: TFile) {
@@ -2122,8 +2012,41 @@ export default class VideoSummaryPlugin extends Plugin {
     }
   }
 
-  async openLearningReviewForFile(file: TFile): Promise<void> {
-    try {
+  /** Opens the cards of one video; a card's evidence plays beside the note it came from. */
+  private openReview(
+    artifact: VideoKnowledgeArtifact,
+    notePath: () => string | undefined,
+    more: { mode?: 'due'; continueLabel?: string; onContinue?: () => void } = {},
+  ) {
+    new LearningReviewModal(this.app, {
+      store: this.learningStore,
+      artifact,
+      noteFor: (id) => this.noteRecords.noteFor(id),
+      onOpenEvidence: async (_source, target) => {
+        if (target.start === null) {
+          notify('这条证据没有可靠时间点', 'This evidence has no reliable timestamp');
+          return;
+        }
+        const path = notePath();
+        if (path) {
+          const view = await this.activateView();
+          view?.openArtifact(path, artifact.artifact_id, target.start);
+          return;
+        }
+        const url = safeExternalHttpUrl(target.timestamp_url);
+        if (url) window.open(url, '_blank', 'noopener,noreferrer');
+        else
+          notify(
+            '工件原笔记已不存在，无法定位播放器。',
+            "The artifact's original note is gone; cannot find the player.",
+          );
+      },
+      ...more,
+    }).open();
+  }
+
+  openLearningReviewForFile(file: TFile): Promise<void> {
+    return this.attempt('打开学习复习失败：', 'Could not open the review: ', async () => {
       const artifactId = await this.artifactIdForFile(file);
       if (!artifactId) {
         notify(
@@ -2134,9 +2057,7 @@ export default class VideoSummaryPlugin extends Plugin {
         return;
       }
       const artifact = await this.artifactStore.load(artifactId);
-      const learningCount =
-        (artifact.learning?.flashcards?.length || 0) + (artifact.learning?.questions?.length || 0);
-      if (learningCount === 0) {
+      if (!artifact.learning?.flashcards?.length && !artifact.learning?.questions?.length) {
         notify(
           '这份工件没有学习卡；重新处理时开启“生成学习练习”。',
           'This artifact has no learning cards; turn on "Generate learning exercises" and process it again.',
@@ -2144,125 +2065,68 @@ export default class VideoSummaryPlugin extends Plugin {
         );
         return;
       }
-      new LearningReviewModal(this.app, {
-        store: this.learningStore,
-        artifact,
-        noteFor: (id) => this.noteRecords.noteFor(id),
-        onOpenEvidence: async (_source, target) => {
-          if (target.start === null) {
-            notify('这条证据没有可靠时间点', 'This evidence has no reliable timestamp');
-            return;
-          }
-          const view = await this.activateView();
-          const notePath = this.noteRecords.noteFor(artifact.artifact_id) ?? file.path;
-          view?.openArtifact(notePath, artifact.artifact_id, target.start);
-        },
-      }).open();
-    } catch (error) {
-      notify(
-        `打开学习复习失败：${this.formatErrorForNotice(error)}`,
-        `Could not open the review: ${this.formatErrorForNotice(error)}`,
-        8000,
-      );
-    }
+      this.openReview(artifact, () => this.noteRecords.noteFor(artifact.artifact_id) ?? file.path);
+    });
   }
 
-  private async openGlobalLearningReview(): Promise<void> {
-    try {
+  private openGlobalLearningReview(): Promise<void> {
+    return this.attempt('打开到期复习失败：', 'Could not open the due review: ', async () => {
       const now = new Date();
-      const candidates: Array<{
-        artifact: VideoKnowledgeArtifact;
-        dueCount: number;
-        firstDue: string;
-      }> = [];
+      const waiting: Array<{ artifact: VideoKnowledgeArtifact; due: number; first: string }> = [];
       for (const artifact of await this.artifactStore.list()) {
         const items = learningItemsFromArtifact(artifact);
         if (items.length === 0) continue;
         const progress = await this.learningStore.getArtifactProgress(artifact.artifact_id);
         const due = selectReviewItems(items, progress, 'due', now);
         if (due.length === 0) continue;
-        const dueTimes = due
+        const times = due
           .map((item) => progress?.items[`${item.item_kind}:${item.item_id}`]?.due_at)
           .filter((value): value is string => Boolean(value));
-        candidates.push({
-          artifact,
-          dueCount: due.length,
-          firstDue: dueTimes.sort()[0] || '',
-        });
+        waiting.push({ artifact, due: due.length, first: times.sort()[0] || '' });
       }
-      candidates.sort(
-        (left, right) =>
-          left.firstDue.localeCompare(right.firstDue) ||
-          right.dueCount - left.dueCount ||
-          String(left.artifact.title || '').localeCompare(String(right.artifact.title || '')),
-      );
-      if (candidates.length === 0) {
+      if (waiting.length === 0) {
         notify('当前没有到期的视频学习卡。', 'No video learning cards are due.');
         return;
       }
-
-      const total = candidates.reduce((sum, item) => sum + item.dueCount, 0);
+      waiting.sort(
+        (left, right) =>
+          left.first.localeCompare(right.first) ||
+          right.due - left.due ||
+          String(left.artifact.title || '').localeCompare(String(right.artifact.title || '')),
+      );
+      const total = waiting.reduce((sum, item) => sum + item.due, 0);
       notify(
-        `共有 ${candidates.length} 个视频、${total} 张学习卡到期。`,
-        `${candidates.length} videos, ${total} cards due.`,
+        `共有 ${waiting.length} 个视频、${total} 张学习卡到期。`,
+        `${waiting.length} videos, ${total} cards due.`,
         5000,
       );
       const openAt = (index: number) => {
-        const candidate = candidates[index];
-        if (!candidate) {
-          notify('本轮到期复习已完成。', 'All due reviews done.');
-          return;
-        }
-        new LearningReviewModal(this.app, {
-          store: this.learningStore,
-          artifact: candidate.artifact,
-          mode: 'due',
-          noteFor: (id) => this.noteRecords.noteFor(id),
-          onOpenEvidence: async (artifact, target) => {
-            if (target.start === null) {
-              notify('这条证据没有可靠时间点', 'This evidence has no reliable timestamp');
-              return;
-            }
-            const notePath = this.noteRecords.noteFor(artifact.artifact_id);
-            const noteFile = notePath ? this.app.vault.getAbstractFileByPath(notePath) : null;
-            if (notePath && noteFile instanceof TFile) {
-              const view = await this.activateView();
-              view?.openArtifact(notePath, artifact.artifact_id, target.start);
-              return;
-            }
-            const externalUrl = safeExternalHttpUrl(target.timestamp_url);
-            if (externalUrl) {
-              window.open(externalUrl, '_blank', 'noopener,noreferrer');
-              return;
-            }
-            notify(
-              '工件原笔记已不存在，无法定位播放器。',
-              "The artifact's original note is gone; cannot find the player.",
-            );
+        const { artifact } = waiting[index];
+        const left = waiting.length - index - 1;
+        this.openReview(
+          artifact,
+          () => {
+            const path = this.noteRecords.noteFor(artifact.artifact_id);
+            return path && this.fileAt(path)?.path;
           },
-          ...(index + 1 < candidates.length
-            ? {
-                continueLabel: tr(
-                  `继续下一个视频（还剩 ${candidates.length - index - 1} 个）`,
-                  `Continue with the next video (${candidates.length - index - 1} left)`,
-                ),
-                onContinue: () => openAt(index + 1),
-              }
-            : {}),
-        }).open();
+          {
+            mode: 'due',
+            ...(left > 0 && {
+              continueLabel: tr(
+                `继续下一个视频（还剩 ${left} 个）`,
+                `Continue with the next video (${left} left)`,
+              ),
+              onContinue: () => openAt(index + 1),
+            }),
+          },
+        );
       };
       openAt(0);
-    } catch (error) {
-      notify(
-        `打开到期复习失败：${this.formatErrorForNotice(error)}`,
-        `Could not open the due review: ${this.formatErrorForNotice(error)}`,
-        8000,
-      );
-    }
+    });
   }
 
-  private async reprocessFromPersistedArtifact(file: TFile): Promise<void> {
-    try {
+  private reprocessFromPersistedArtifact(file: TFile): Promise<void> {
+    return this.attempt('可复现重处理失败：', 'Reproducible reprocessing failed: ', async () => {
       // Reading the saved inputs only; the result is saved to the record this note owns, or a
       // new one for a plain copy (NoteRecords.claim).
       await this.noteLinks.ready;
@@ -2295,15 +2159,10 @@ export default class VideoSummaryPlugin extends Plugin {
           },
         },
         {
+          ...this.jobOptions(),
           mode: 'summary',
-          language: this.settings.defaultLanguage,
           useCache: false,
-          previewBeforeWrite: this.settings.previewBeforeWrite === true,
           processingDepth: depth,
-          contentType: this.settings.defaultContentType,
-          autoRoute: this.settings.autoRouteContent,
-          attentionAssessment: this.settings.attentionAssessmentEnabled,
-          generateLearning: this.settings.generateLearningArtifacts,
         },
       );
       if (!job) return;
@@ -2316,13 +2175,7 @@ export default class VideoSummaryPlugin extends Plugin {
       if (finished?.state === 'error') {
         throw new Error(finished.error || '可复现重处理失败');
       }
-    } catch (error) {
-      notify(
-        `可复现重处理失败：${this.formatErrorForNotice(error)}`,
-        `Reproducible reprocessing failed: ${this.formatErrorForNotice(error)}`,
-        8000,
-      );
-    }
+    });
   }
 
   private async playTimestampLink(event: MouseEvent): Promise<void> {
