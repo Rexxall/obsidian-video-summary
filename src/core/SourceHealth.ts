@@ -38,7 +38,7 @@ const BILIBILI_567 = /http error 567/;
 const BILIBILI_URL = /(?:^|\.|\/\/)(?:bilibili\.com|b23\.tv)\b/i;
 const SPEECH =
   /语音转写|speech.?to.?text|audio\/transcriptions|transcription failed|siliconflow|sensevoice/;
-const NO_SUBTITLES =
+export const NO_SUBTITLES =
   /无字幕|没有字幕|未找到字幕|字幕不可用|no subtitles?|no captions?|subtitles? not (?:found|available)|transcript (?:not available|unavailable)|没有文稿/;
 const BACKEND =
   /econnrefused|enotfound|failed to fetch|fetch failed|无法连接|连接失败|cannot reach the backend/;

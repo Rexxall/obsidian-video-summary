@@ -98,6 +98,13 @@ export function pressable(el: HTMLElement, label: string, onPress: () => void) {
   });
 }
 
+/** Opens the options with the transcript field and the file field out. */
+export function openSourceFields(ctx: ViewContext) {
+  ctx.state.advancedOpen = true;
+  ctx.state.sourcesOpen = true;
+  ctx.renderAll();
+}
+
 /** 配置 chip：一行显示当前值，点开是菜单，省掉一排 select */
 export function configChip(
   parent: HTMLElement,
@@ -118,9 +125,11 @@ export function configChip(
   return chip;
 }
 
-export function showMenu(event: MouseEvent, items: MenuItemSpec[]) {
+/** Items that are false or null are left out. */
+export function showMenu(event: MouseEvent, items: Array<MenuItemSpec | false | null>) {
   const menu = new Menu();
   items.forEach((spec) => {
+    if (!spec) return;
     if (spec.separatorBefore) menu.addSeparator();
     menu.addItem((item) => {
       item.setTitle(spec.title);
