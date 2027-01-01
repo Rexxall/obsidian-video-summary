@@ -4,7 +4,7 @@
  */
 import { errorMessage } from '../utils/errors';
 
-type BackendFault =
+export type BackendFault =
   | 'not-configured'
   /** Nothing answers at the address: the container or the Docker engine is not running. */
   | 'unreachable'
