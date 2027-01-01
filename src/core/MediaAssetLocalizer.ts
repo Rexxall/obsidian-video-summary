@@ -31,7 +31,14 @@ export class MediaAssetLocalizer {
     }
     const warnings = new Set<string>();
     const localize = async (asset: MediaAssetReference | undefined) => {
-      if (!asset?.path) return asset && { ...asset };
+      if (!asset) return undefined;
+      const notHere = () => {
+        if (asset.url?.trim()) {
+          warnings.add(`visual_asset_not_localized_untrusted_origin:${asset.id || 'unknown'}`);
+        }
+        return { ...asset, path: undefined };
+      };
+      if (!asset.path) return notHere();
       const path = vaultRelativePath(asset.path);
       const problem = !path
         ? 'rejected'
@@ -42,7 +49,7 @@ export class MediaAssetLocalizer {
             : undefined;
       if (!problem) return { ...asset, path };
       warnings.add(`visual_asset_path_${problem}:${asset.id || 'unknown'}`);
-      return { ...asset, path: undefined };
+      return notHere();
     };
     const withKeyframes = async <T extends { keyframe?: MediaAssetReference }>(items?: T[]) =>
       items &&

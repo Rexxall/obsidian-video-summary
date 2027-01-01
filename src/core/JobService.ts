@@ -866,7 +866,7 @@ export class JobService {
     job: Job,
     report: (progress: JobProgress) => void,
   ): Promise<ProcessingResult> {
-    const { api, backend, settings } = this.plugin;
+    const { backend, settings } = this.plugin;
     const file = this.fileFor(job);
     const noteName = file ? file.basename : job.title;
     const cancelled = (error: unknown) =>
@@ -934,11 +934,19 @@ export class JobService {
       const result = job.lite
         ? await this.runLite(job, report)
         : await withBackendWatch(
-            api.processVideo(noteName, job.input, job.mode, job.language, job.useCache, report),
+            // Asked for now: the person may have changed the backend while the screen was read.
+            this.plugin.api.processVideo(
+              noteName,
+              job.input,
+              job.mode,
+              job.language,
+              job.useCache,
+              report,
+            ),
             {
-              ping: () => api.pingService(),
+              ping: () => this.plugin.api.pingService(),
               onLost: () => {
-                void api.cancelByNoteName(noteName);
+                void this.plugin.api.cancelByNoteName(noteName);
                 backend.lostWhileRunning();
               },
               lostMessage: backendLostText(),

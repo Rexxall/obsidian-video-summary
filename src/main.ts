@@ -876,10 +876,12 @@ export default class VideoSummaryPlugin extends Plugin {
       }
       if (!(await this.ensureBackendReady())) return;
 
-      const options =
-        mode === 'summary'
+      // As they are now: the settings page changes these while a run is on.
+      const options = {
+        ...(mode === 'summary'
           ? this.settings.quickSummaryOptions
-          : this.settings.quickTranscriptOptions;
+          : this.settings.quickTranscriptOptions),
+      };
       const what = this.getModeDisplayText(mode);
       const text = {
         start: tr(`正在处理: ${what}`, `Processing: ${what}`),
@@ -948,7 +950,7 @@ export default class VideoSummaryPlugin extends Plugin {
         return;
       }
       const mode = 'summary';
-      const options = this.settings.quickSummaryOptions;
+      const options = { ...this.settings.quickSummaryOptions };
       const language = options.language || this.settings.defaultLanguage;
       if (!(await this.ensureBackendReady())) return;
       const origin = this.noteProcessor.readOrigin(await this.app.vault.read(file));

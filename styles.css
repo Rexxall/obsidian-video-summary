@@ -3481,6 +3481,21 @@ body {
 }
 
 /* 分段控件：胶囊槽，选中段是带高光的胶囊 */
+.ap .vs-seg {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: 2px;
+  border-radius: var(--ap-r-pill);
+  background: var(--ap-fill);
+  /* 窄侧栏或英文标签放不下时横向滑动，不裁掉后面的段 */
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ap .vs-seg::-webkit-scrollbar {
+  display: none;
+}
 .ap button.vs-seg-item {
   flex-shrink: 0;
 }

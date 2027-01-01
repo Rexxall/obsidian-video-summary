@@ -178,17 +178,27 @@ export class VideoSummarySettingTab extends PluginSettingTab {
     return desc ? setting.setDesc(desc) : setting;
   }
 
+  /** Saves what a row just set; a function its `set` returned runs only once that is on disk. */
+  private async save(after: unknown) {
+    try {
+      await this.plugin.saveSettings();
+      if (typeof after === 'function') (after as () => void)();
+    } catch (error) {
+      const why = this.plugin.formatErrorForNotice(error);
+      notify(`设置没能保存：${why}`, `The settings could not be saved: ${why}`, 6000);
+    }
+  }
+
   private toggle(
     parent: HTMLElement,
     name: string,
     value: boolean,
-    set: (value: boolean) => void,
+    set: (value: boolean) => unknown,
     desc?: string,
   ): Setting {
     return this.row(parent, name, desc).addToggle((toggle) =>
       toggle.setValue(value).onChange(async (next) => {
-        set(next);
-        await this.plugin.saveSettings();
+        await this.save(set(next));
       }),
     );
   }
@@ -198,7 +208,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
     name: string,
     options: Partial<Record<V, string>>,
     value: V,
-    set: (value: V) => void,
+    set: (value: V) => unknown,
     desc?: string,
   ): Setting {
     return this.row(parent, name, desc).addDropdown((dropdown) =>
@@ -206,8 +216,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
         .addOptions(options as Record<string, string>)
         .setValue(value)
         .onChange(async (next) => {
-          set(next as V);
-          await this.plugin.saveSettings();
+          await this.save(set(next as V));
         }),
     );
   }
@@ -217,7 +226,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
     name: string,
     [min, max, step]: [number, number, number],
     value: number,
-    set: (value: number) => void,
+    set: (value: number) => unknown,
   ): Setting {
     return this.row(parent, name).addSlider((slider) =>
       slider
@@ -225,8 +234,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
         .setValue(value)
         .setDynamicTooltip()
         .onChange(async (next) => {
-          set(next);
-          await this.plugin.saveSettings();
+          await this.save(set(next));
         }),
     );
   }
@@ -236,7 +244,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
     name: string,
     placeholder: string,
     value: string,
-    set: (value: string, field: TextComponent) => void,
+    set: (value: string, field: TextComponent) => unknown,
     desc?: string,
   ): Setting {
     return this.row(parent, name, desc).addText((field) =>
@@ -244,8 +252,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
         .setPlaceholder(placeholder)
         .setValue(value)
         .onChange(async (next) => {
-          set(next.trim(), field);
-          await this.plugin.saveSettings();
+          await this.save(set(next.trim(), field));
         }),
     );
   }
@@ -1556,8 +1563,10 @@ export class VideoSummarySettingTab extends PluginSettingTab {
     const panel = createDiv({ cls: 'setup-qr' });
     const status = createEl('p', { cls: DESCRIPTION });
     this.stopLogin();
+    // A late answer for this code stops only its own polling, not that of a newer page.
+    let timer = 0;
     const finish = (zh: string, en: string) => {
-      this.stopLogin();
+      window.clearInterval(timer);
       panel.empty();
       status.setText(tr(zh, en));
     };
@@ -1613,7 +1622,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
         const started = Date.now();
         let busy = false;
         this.stopLogin();
-        this.loginTimer = window.setInterval(() => {
+        timer = window.setInterval(() => {
           if (busy) return;
           if (Date.now() - started > 180_000) {
             expired();
@@ -1622,6 +1631,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
           busy = true;
           fire(() => ask(ticket).finally(() => (busy = false)))();
         }, 2000);
+        this.loginTimer = timer;
         plugin.register(this.stopLogin);
       }),
     );
@@ -1844,7 +1854,7 @@ export class VideoSummarySettingTab extends PluginSettingTab {
         // Not while the backend restarts with new settings: that hold ends when it is back.
         const restarting =
           plugin.installer?.restarting || plugin.backend.monitor.snapshot().status === 'starting';
-        if (!value && !restarting) plugin.jobs.setHeld(false);
+        return !value && !restarting ? () => plugin.jobs.setHeld(false) : undefined;
       },
       tr(
         '后端不可达时先提示，另一个后端可用时建议切换。',

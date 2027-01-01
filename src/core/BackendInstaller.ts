@@ -109,12 +109,12 @@ export class BackendInstaller {
     );
   }
 
-  private has(name: string): boolean {
-    return pathExists(joinPath(this.backendDir(), name));
+  private has(name: string, dir = this.backendDir()): boolean {
+    return pathExists(joinPath(dir, name));
   }
 
-  private read(name: string): string | null {
-    return readTextOutsideVault(joinPath(this.backendDir(), name));
+  private read(name: string, dir = this.backendDir()): string | null {
+    return readTextOutsideVault(joinPath(dir, name));
   }
 
   /** The backend folder was written by this installer, not brought by the person (see folderOwnedByPlugin). */
@@ -193,9 +193,9 @@ export class BackendInstaller {
           ),
         );
       }
-      const { token, port } = await this.writeBackendFolder(false);
+      const { dir: written, token, port } = await this.writeBackendFolder(false);
       await this.plugin.applyConnection(connectionFor(port, token), true);
-      await this.openTerminal();
+      await this.openTerminal(written);
       await this.finishAfterTerminal(false);
     });
   }
@@ -203,8 +203,8 @@ export class BackendInstaller {
   /** Update: the same Terminal step with the new image, then the check again. */
   update(): Promise<void> {
     return this.runOnce(async () => {
-      await this.writeBackendFolder(true);
-      await this.openTerminal();
+      const { dir } = await this.writeBackendFolder(true);
+      await this.openTerminal(dir);
       await this.finishAfterTerminal(true);
     });
   }
@@ -225,7 +225,7 @@ export class BackendInstaller {
 
   /** Opens the Terminal window again, for when it was closed before the download. */
   async reopenTerminal(): Promise<void> {
-    await this.openTerminal();
+    await this.openTerminal(this.backendDir());
   }
 
   /** Stops waiting. Nothing already installed is removed. */
@@ -380,7 +380,9 @@ export class BackendInstaller {
   }
 
   /** Writes compose.yaml, .env, the two data folders and the Terminal script. */
-  private async writeBackendFolder(update: boolean): Promise<{ token: string; port: number }> {
+  private async writeBackendFolder(
+    update: boolean,
+  ): Promise<{ dir: string; token: string; port: number }> {
     const dir = this.backendDir();
     const { settings, manifest } = this.plugin;
     // A folder with a compose.yaml of the person's own is theirs: nothing in it is written or replaced.
@@ -392,7 +394,7 @@ export class BackendInstaller {
         ),
       );
     }
-    const existingEnv = this.read('.env');
+    const existingEnv = this.read('.env', dir);
     let port = BACKEND_DEFAULT_PORT;
     // Only a folder without a port of its own gets one picked: the first free one from 5678 up.
     if (!/^\s*VS_PORT=\d+/m.test(existingEnv ?? '')) {
@@ -407,9 +409,9 @@ export class BackendInstaller {
       makeFolderOutsideVault(joinPath(dir, 'uploads'));
       makeFolderOutsideVault(joinPath(dir, 'cookies'));
       // A folder from the start script keeps its own compose.yaml (it can build the image locally).
-      if (!this.has('Dockerfile')) {
+      if (!this.has('Dockerfile', dir)) {
         const next = managedCompose(manifest.version);
-        const current = this.read('compose.yaml');
+        const current = this.read('compose.yaml', dir);
         // An edited copy of the plugin's compose.yaml is kept beside it before it is replaced.
         if (current !== null && composeEdited(current, next)) {
           writeTextOutsideVault(dir, `compose.yaml.before-${Date.now()}`, current);
@@ -433,11 +435,11 @@ export class BackendInstaller {
       );
     }
     await this.plugin.backend.rememberBackendDir(dir);
-    return { token: plan.token, port: plan.port };
+    return { dir, token: plan.token, port: plan.port };
   }
 
-  private async openTerminal() {
-    const script = joinPath(this.backendDir(), INSTALL_SCRIPT_NAME);
+  private async openTerminal(dir: string) {
+    const script = joinPath(dir, INSTALL_SCRIPT_NAME);
     const opened = Platform.isMacOS
       ? (await runProgram('/usr/bin/open', ['-a', 'Terminal', script], { timeoutMs: 8000 }))
           .code === 0

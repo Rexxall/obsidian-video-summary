@@ -39,15 +39,15 @@ export function renderCacheStatus(setting: Setting, plugin: VideoSummaryPlugin) 
 }
 
 export function renderCacheActions(box: HTMLElement, plugin: VideoSummaryPlugin) {
-  const { api } = plugin;
   const buttons = box.createDiv({ cls: 'cache-quick-actions' });
   buttons.createEl('button', {
     text: tr('清理过期', 'Remove expired'),
     cls: 'cache-quick-btn',
   }).onclick = () =>
     attempt('清理过期缓存失败', 'Could not remove expired entries', () => {
-      api.cleanupCache();
-      const { size } = api.getCacheStats();
+      // Read at the press: changing the timeout makes a new one.
+      plugin.api.cleanupCache();
+      const { size } = plugin.api.getCacheStats();
       notify(
         `🧹 已清理过期缓存，当前缓存 ${size} 项`,
         `🧹 Removed expired entries; ${size} left`,
@@ -67,7 +67,7 @@ export function renderCacheActions(box: HTMLElement, plugin: VideoSummaryPlugin)
     );
     if (!sure) return;
     await attempt('清空缓存失败', 'Could not clear the cache', async () => {
-      const left = await api.clearCache();
+      const left = await plugin.api.clearCache();
       if (left > 0)
         throw new Error(tr(`还有 ${left} 条的文件删不掉`, `${left} entries could not be deleted`));
       notify('🗑️ 已清空所有缓存', '🗑️ Cache cleared', 3000);
