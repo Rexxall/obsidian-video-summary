@@ -8,11 +8,11 @@
  *   lost. Instead the readable parts are salvaged: top-level scalar settings and every history
  *   or webhook entry that still parses on its own.
  */
-import { isRecord, scalarText, type JsonRecord } from '../utils/json';
+import { asArray, asRecord, isRecord, scalarText, type JsonRecord } from '../utils/json';
 
 export const LEGACY_PLUGIN_IDS = ['video-summary-plugin'];
 
-export interface SalvageResult {
+interface SalvageResult {
   settings: JsonRecord;
   /** false when the text parsed as-is */
   corrupt: boolean;
@@ -22,46 +22,42 @@ export interface SalvageResult {
 
 /** Parse data.json, salvaging what it can when the file is damaged. */
 export function salvageSettingsJson(text: string): SalvageResult {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (isRecord(parsed)) {
-      return {
-        settings: parsed,
-        corrupt: false,
-        history: entries(parsed.history, isHistoryEntry),
-        webhookHistory: entries(parsed.webhookHistory, isWebhookEntry),
-      };
-    }
-  } catch {
-    // fall through to salvage
+  const parsed = parsedJson(text);
+  if (isRecord(parsed)) {
+    return {
+      settings: parsed,
+      corrupt: false,
+      history: asArray(parsed.history).filter(isHistoryEntry),
+      webhookHistory: asArray(parsed.webhookHistory).filter(isWebhookEntry),
+    };
   }
-
   const settings: JsonRecord = {};
-  for (const match of text.matchAll(/^ {2}"([A-Za-z_][\w]*)":\s*(.+?),?\s*$/gm)) {
-    const [, key, raw] = match;
+  for (const [, key, raw] of text.matchAll(/^ {2}"([A-Za-z_][\w]*)":\s*(.+?),?\s*$/gm)) {
     if (key in settings) continue;
-    try {
-      const value: unknown = JSON.parse(raw);
-      if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) {
-        settings[key] = value;
-      }
-    } catch {
-      // a line cut by a merge marker
-    }
+    const value = parsedJson(raw);
+    if (value !== undefined && (value === null || typeof value !== 'object')) settings[key] = value;
   }
-
-  const history: JsonRecord[] = [];
-  const webhookHistory: JsonRecord[] = [];
-  for (const object of outermostObjects(text)) {
-    if (isHistoryEntry(object)) history.push(object);
-    else if (isWebhookEntry(object)) webhookHistory.push(object);
-  }
+  const objects = outermostEntries(text);
+  // A damaged file holds both sides of a conflict, so repeats there are copies, not records.
   return {
     settings,
     corrupt: true,
-    history: dedupeHistory(history),
-    webhookHistory: dedupeWebhook(webhookHistory),
+    history: addMissing([], objects.filter(isHistoryEntry), historyKey),
+    webhookHistory: addMissing(
+      [],
+      objects.filter((item) => !isHistoryEntry(item)),
+      webhookKey,
+    ),
   };
+}
+
+/** The JSON in a text; undefined when a merge marker or anything else broke it. */
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 export function isHistoryEntry(value: unknown): value is JsonRecord {
@@ -82,15 +78,11 @@ export function isWebhookEntry(value: unknown): value is JsonRecord {
   );
 }
 
-function entries(value: unknown, keep: (item: unknown) => item is JsonRecord): JsonRecord[] {
-  return Array.isArray(value) ? (value as unknown[]).filter(keep) : [];
-}
-
 const historyKey = (entry: JsonRecord) =>
   [entry.file, entry.time, entry.mode, entry.result].map(String).join('|');
 
 const webhookKey = (entry: JsonRecord) => {
-  const input = isRecord(entry.input) ? entry.input : {};
+  const input = asRecord(entry.input);
   return `${scalarText(entry.timestamp)}|${scalarText(input.url ?? input.localFile)}`;
 };
 
@@ -99,71 +91,44 @@ const webhookKey = (entry: JsonRecord) => {
  * in the same second are two records); later lists only add what the first does not have.
  */
 export function mergeHistory(base: JsonRecord[], ...more: JsonRecord[][]): JsonRecord[] {
-  const extra = addMissing(base, more, historyKey);
+  const extra = addMissing(base, more.flat(), historyKey);
   if (extra.length === 0) return base;
   const time = (entry: JsonRecord) => Date.parse(String(entry.time).replace(/\//g, '-')) || 0;
-  return [...base, ...extra]
-    .map((entry, index) => ({ entry, index }))
-    .sort((a, b) => time(a.entry) - time(b.entry) || a.index - b.index)
-    .map(({ entry }) => entry);
+  return [...base, ...extra].sort((a, b) => time(a) - time(b));
 }
 
 /** Webhook results, newest first; same rule as mergeHistory. */
 export function mergeWebhookHistory(base: JsonRecord[], ...more: JsonRecord[][]): JsonRecord[] {
-  const extra = addMissing(base, more, webhookKey);
+  const extra = addMissing(base, more.flat(), webhookKey);
   if (extra.length === 0) return base;
   return [...base, ...extra].sort((a, b) => Number(b.timestamp) - Number(a.timestamp));
 }
 
+/** The entries whose key is neither in `base` nor seen before. */
 function addMissing(
   base: JsonRecord[],
-  more: JsonRecord[][],
-  key: (entry: JsonRecord) => string,
+  more: JsonRecord[],
+  keyOf: (entry: JsonRecord) => string,
 ): JsonRecord[] {
-  const seen = new Set(base.map(key));
-  const extra: JsonRecord[] = [];
-  for (const entry of more.flat()) {
-    const k = key(entry);
-    if (seen.has(k)) continue;
-    seen.add(k);
-    extra.push(entry);
-  }
-  return extra;
-}
-
-/** A damaged file holds both sides of a conflict, so repeats there are copies, not records. */
-function dedupeHistory(list: JsonRecord[]): JsonRecord[] {
-  return addMissing([], [list], historyKey);
-}
-
-function dedupeWebhook(list: JsonRecord[]): JsonRecord[] {
-  return addMissing([], [list], webhookKey);
+  const seen = new Set(base.map(keyOf));
+  return more.filter((entry) => {
+    const key = keyOf(entry);
+    return !seen.has(key) && seen.add(key);
+  });
 }
 
 /**
- * Every `{…}` that parses on its own, outermost first: once an object parses, its contents are
- * not scanned again. Strings are respected, so braces inside text do not count.
+ * Every history or webhook entry that parses on its own, outermost first: once one parses, its
+ * contents are not scanned again. Strings are respected, so braces inside text do not count.
  */
-export function outermostObjects(text: string): JsonRecord[] {
+function outermostEntries(text: string): JsonRecord[] {
   const found: JsonRecord[] = [];
-  let index = 0;
-  while (index < text.length) {
-    const start = text.indexOf('{', index);
-    if (start < 0) break;
+  for (let start = text.indexOf('{'); start >= 0; ) {
     const end = matchingBrace(text, start);
-    if (end > start) {
-      try {
-        const parsed: unknown = JSON.parse(text.slice(start, end + 1));
-        if (isRecord(parsed) && (isHistoryEntry(parsed) || isWebhookEntry(parsed))) {
-          found.push(parsed);
-          index = end + 1;
-          continue;
-        }
-      } catch {
-        // damaged: look inside it
-      }
-    }
-    index = start + 1;
+    const parsed = end > start ? parsedJson(text.slice(start, end + 1)) : undefined;
+    const whole = isHistoryEntry(parsed) || isWebhookEntry(parsed);
+    if (whole) found.push(parsed);
+    start = text.indexOf('{', (whole ? end : start) + 1);
   }
   return found;
 }
@@ -181,10 +146,7 @@ function matchingBrace(text: string, start: number): number {
     }
     if (ch === '"') inString = true;
     else if (ch === '{') depth++;
-    else if (ch === '}') {
-      depth--;
-      if (depth === 0) return i;
-    }
+    else if (ch === '}' && --depth === 0) return i;
   }
   return -1;
 }

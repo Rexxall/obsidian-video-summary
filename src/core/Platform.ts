@@ -1,3 +1,4 @@
+import type { VideoInput } from '../types';
 import { tr } from '../utils/i18n';
 
 /** Which platform a link belongs to. Kept free of Obsidian imports so it can be tested in Node. */
@@ -48,21 +49,13 @@ function parseLink(url: string): URL | null {
   }
 }
 
-function hostOf(url: string): string {
-  return parseLink(url)?.hostname.toLowerCase() ?? '';
-}
-
 export function onHost(host: string, entry: string): boolean {
   return host === entry || host.endsWith(`.${entry}`);
 }
 
 export function detectPlatform(url: string): string {
-  const host = hostOf(url);
-  if (!host) return 'other';
-  for (const [platform, hosts] of HOSTS) {
-    if (hosts.some((entry) => onHost(host, entry))) return platform;
-  }
-  return 'other';
+  const host = parseLink(url)?.hostname.toLowerCase() ?? '';
+  return HOSTS.find(([, hosts]) => hosts.some((entry) => onHost(host, entry)))?.[0] ?? 'other';
 }
 
 /** A video site's own articles: its blog, news, help and encyclopedia are pages to read. */
@@ -91,6 +84,9 @@ export function isOtherVideoSite(url: string): boolean {
   return !ARTICLE_PATHS.test(link.pathname);
 }
 
+const localFileLabel = () => tr('本地文件', 'Local file', 'ローカルファイル');
+const transcriptLabel = () => tr('文稿', 'Transcript', '文字起こし');
+
 export function platformLabel(platform?: string): string {
   switch (platform) {
     case 'bilibili':
@@ -108,7 +104,7 @@ export function platformLabel(platform?: string): string {
     case 'wechat':
       return tr('公众号', 'WeChat');
     case 'local':
-      return tr('本地文件', 'Local file', 'ローカルファイル');
+      return localFileLabel();
     default:
       return tr('链接', 'Link');
   }
@@ -120,21 +116,14 @@ export function platformLabel(platform?: string): string {
  */
 export function jobSourceLabel(job: {
   platform?: string;
-  input?: {
-    url?: string;
-    sourceUrl?: string;
-    transcript?: string;
-    localFile?: string;
-    localFiles?: string[];
-  };
+  input?: Pick<VideoInput, 'url' | 'sourceUrl' | 'transcript' | 'localFile' | 'localFiles'>;
 }): string {
-  const input = job.input;
-  if (!job.platform && input && !input.url && !input.sourceUrl) {
-    if (input.localFile || input.localFiles?.length)
-      return tr('本地文件', 'Local file', 'ローカルファイル');
-    if (input.transcript) return tr('文稿', 'Transcript', '文字起こし');
+  const { platform, input } = job;
+  if (!platform && input && !input.url && !input.sourceUrl) {
+    if (input.localFile || input.localFiles?.length) return localFileLabel();
+    if (input.transcript) return transcriptLabel();
   }
-  return platformLabel(job.platform);
+  return platformLabel(platform);
 }
 
 /** The same label for a note in the library: a note without a link came from a transcript or a file. */
@@ -143,10 +132,6 @@ export function entrySourceLabel(entry: {
   platform?: string;
   localFile?: boolean;
 }): string {
-  if (!entry.link) {
-    return entry.localFile
-      ? tr('本地文件', 'Local file', 'ローカルファイル')
-      : tr('文稿', 'Transcript', '文字起こし');
-  }
-  return platformLabel(entry.platform);
+  if (entry.link) return platformLabel(entry.platform);
+  return entry.localFile ? localFileLabel() : transcriptLabel();
 }
