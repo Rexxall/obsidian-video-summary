@@ -2,12 +2,8 @@ import type { JsonRecord } from './json';
 
 export type PluginStatus = 'pending' | 'running' | 'success' | 'error' | 'excluded';
 
-/**
- * The plugin's own state lives in `video_summary_status`; `status` only mirrors it for people who
- * filter on `status`. So the text written to `status` on success can be anything that is not a
- * pending, running or excluded marker, including a vault's own "not reviewed yet" mark such as ❌.
- */
-const RESERVED_SUCCESS_TEXT = new Set([
+/** The words and marks for a state that is not success. */
+const UNFINISHED = [
   'pending',
   'running',
   'error',
@@ -20,12 +16,22 @@ const RESERVED_SUCCESS_TEXT = new Set([
   '处理中',
   '处理失败',
   '非视频笔记',
-]);
+];
 
+/** ❌ is a mark the plugin wrote on failure, but also some vaults' own "not reviewed yet". */
+const MIRRORED_STATUS = [...UNFINISHED, 'success', '已处理', '❌'];
+
+const statusText = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+
+/**
+ * The plugin's own state lives in `video_summary_status`; `status` only mirrors it for people who
+ * filter on `status`. So the text written to `status` on success can be anything that is not a
+ * pending, running or excluded marker, including a vault's own "not reviewed yet" mark such as ❌.
+ */
 export function normalizeSuccessStatusText(value: unknown, fallback = 'success'): string {
-  const text = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
-  if (!text) return fallback;
-  return RESERVED_SUCCESS_TEXT.has(text.toLowerCase()) ? fallback : text;
+  const text = statusText(value);
+  return !text || UNFINISHED.includes(text.toLowerCase()) ? fallback : text;
 }
 
 /**
@@ -33,30 +39,12 @@ export function normalizeSuccessStatusText(value: unknown, fallback = 'success')
  * else belongs to the person and is kept: 🔍, a project's own value, and ✅ or ▶️, which older
  * versions wrote on success but many vaults now use for "learned" and "learning".
  */
-const MIRRORED_STATUS = new Set([
-  'pending',
-  'running',
-  'success',
-  'error',
-  'excluded',
-  '📺',
-  '⏳',
-  '❌',
-  '⛔️',
-  '⛔',
-  '待处理',
-  '处理中',
-  '已处理',
-  '处理失败',
-  '非视频笔记',
-]);
-
 export function shouldMirrorStatus(value: unknown, successText?: string): boolean {
-  if (Array.isArray(value)) return false;
-  const text = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
-  if (text === '') return true;
-  if (successText && text === successText.trim()) return true;
-  return MIRRORED_STATUS.has(text.toLowerCase());
+  const text = statusText(value);
+  return (
+    !Array.isArray(value) &&
+    (!text || text === successText?.trim() || MIRRORED_STATUS.includes(text.toLowerCase()))
+  );
 }
 
 /** Writes the plugin state and, where `status` is still the plugin's, the display text. */

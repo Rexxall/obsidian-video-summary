@@ -1,5 +1,6 @@
 import { isPlaceholderTitle } from '../core/VideoOEmbed';
 import { bodyTitle } from './fileTitle';
+import { propertyText } from './noteProperties';
 
 /** Letters and digits only: older versions cleaned forbidden characters in other ways. */
 const plain = (text: string) =>
@@ -26,19 +27,18 @@ function withoutSuffix(name: string, source: string): string {
  */
 export function namedByPerson(name: string, fm: Record<string, unknown>, body: string): boolean {
   if (NEW_NOTE.test(name.trim())) return false;
-  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
-  const link = text(fm.link);
+  const link = propertyText(fm.link);
   // The result had no title: the note was named after its own first heading or line.
   // A transcript shown before its summary is not a result.
   const written = /<!-- video-summary(?!-transcript:)/.test(body);
-  const title = text(fm.video_title) || (written ? bodyTitle(body) || '' : '');
+  const title = propertyText(fm.video_title) || (written ? bodyTitle(body) || '' : '');
   if (!title) return false;
-  if (link && isPlaceholderTitle(name, link) && !plain(name).startsWith(plain(title))) {
-    // "YouTube_<id>": made up from the link before the title was known.
-    if (/^(?:youtube|bilibili|b站)/i.test(name)) return false;
-  }
+  const was = plain(name);
   const is = plain(title);
-  if ([name, withoutSuffix(name, link)].some((candidate) => plain(candidate) === is)) return false;
+  // "YouTube_<id>": made up from the link before the title was known.
+  const madeUp = link && isPlaceholderTitle(name, link) && /^(?:youtube|bilibili|b站)/i.test(name);
+  if (madeUp && !was.startsWith(is)) return false;
+  if (was === is || plain(withoutSuffix(name, link)) === is) return false;
   // The inbox cuts long names short, sometimes in the middle of the id.
-  return !(name.length >= 100 && (plain(name).startsWith(is) || is.startsWith(plain(name))));
+  return !(name.length >= 100 && (was.startsWith(is) || is.startsWith(was)));
 }

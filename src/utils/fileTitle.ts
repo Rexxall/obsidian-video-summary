@@ -6,8 +6,7 @@ const CJK = /[぀-ヿ㐀-鿿＀-￯]/;
  * Japanese the full-width forms (：？), which are allowed. Returns '' when nothing is left.
  */
 export function fileTitle(title: string): string {
-  const cjkBefore = (text: string, offset: number) =>
-    CJK.test(text.slice(Math.max(0, offset - 1), offset));
+  const cjkBefore = (text: string, offset: number) => CJK.test(text.charAt(offset - 1));
   return (
     title
       // A clock time keeps its digits together: 12:30 → 12-30.
@@ -36,9 +35,6 @@ export function bodyTitle(body: string): string | null {
     const match = bodyOnly.match(heading);
     if (match) return match[1].trim();
   }
-  const first = bodyOnly
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find((line) => line.length > 0);
-  return first ? first.slice(0, 80) : null;
+  const lines = bodyOnly.split('\n').map((line) => line.trim());
+  return lines.find(Boolean)?.slice(0, 80) ?? null;
 }

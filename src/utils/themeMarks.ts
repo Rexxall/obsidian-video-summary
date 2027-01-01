@@ -1,4 +1,5 @@
 import type { JsonRecord } from './json';
+import { cssClassesOf } from './noteCssClass';
 
 /**
  * "Theme marks": classes some vault themes know how to draw. Off by default; the plugin ships no
@@ -12,17 +13,16 @@ import type { JsonRecord } from './json';
  * over the plugin's own, and a subtitle or circle the person edited inside the generated part is
  * carried over when the note is processed again.
  */
-export const SUBTITLE_CLASS = 'ih-sub';
-export const CIRCLE_CLASS = 'ih-circ';
-export const DONE_STAMP_CLASS = 'ih-stamp-done';
-export const STAMP_CLASSES = [
+const SUBTITLE_CLASS = 'ih-sub';
+const CIRCLE_CLASS = 'ih-circ';
+const DONE_STAMP_CLASS = 'ih-stamp-done';
+const STAMP_CLASSES = [
   'ih-stamp-draft',
   'ih-stamp-final',
   'ih-stamp-sent',
   'ih-stamp-wait',
-  'ih-stamp-done',
+  DONE_STAMP_CLASS,
 ];
-const DONE_STATUS = '✅';
 const GENERATED_BLOCK =
   /<!-- video-summary-generated:start -->([\s\S]*?)<!-- video-summary-generated:end -->/;
 /** Same shape the toolkit matches: one line, no nesting. */
@@ -37,12 +37,8 @@ export interface ExistingMarks {
   circleInside?: string;
 }
 
-const sameClass = (a: string, b: string) =>
-  a.trim().split(/\s+/).sort().join(' ') === b.trim().split(/\s+/).sort().join(' ');
-
 function findMark(text: string, cls: string): string | undefined {
-  for (const match of text.matchAll(SPAN)) if (sameClass(match[1], cls)) return match[2];
-  return undefined;
+  return [...text.matchAll(SPAN)].find((match) => match[1].trim() === cls)?.[2];
 }
 
 /** Reads the marks already in a note body, before the generated part is rewritten. */
@@ -64,8 +60,6 @@ export function markNoteBody(
   existing: ExistingMarks = { subOutside: false, circleOutside: false },
 ): string {
   let body = note || '';
-  // A style may have the model circle the phrase itself; one circle per page.
-  const circled = /<span class="ih-circ">/.test(body);
   if (!existing.circleOutside) {
     if (existing.circleInside !== undefined) {
       // The reader moved the circle last time: theirs wins over the model's.
@@ -73,46 +67,32 @@ export function markNoteBody(
         body.replace(/<span class="ih-circ">(.*?)<\/span>/g, '$1'),
         existing.circleInside,
       );
-    } else if (!circled) {
+    } else if (!body.includes('<span class="ih-circ">')) {
+      // A style may have the model circle the phrase itself; one circle per page.
       body = circleFirstHighlight(body);
     }
   }
   if (!existing.subOutside) {
-    const line =
-      existing.subInside !== undefined
-        ? existing.subInside
-        : escapeHtml((takeaway || '').replace(/\s+/g, ' ').trim());
+    const line = existing.subInside ?? escapeHtml((takeaway || '').replace(/\s+/g, ' ').trim());
     if (line.trim()) body = `<span class="${SUBTITLE_CLASS}">${line}</span>\n\n${body}`;
   }
   return body;
 }
 
-/** Splits markdown into parts the marks may touch (even) and parts they must not (odd). */
-function editableParts(markdown: string): string[] {
-  return markdown.split(
-    /(```[\s\S]*?```|`[^`\n]*`|<span class="ih-[^"]*">.*?<\/span>|\[\[[^\]\n]*\]\])/,
-  );
-}
+/** Parts of a note the marks must not touch. */
+const PROTECTED = /(```[\s\S]*?```|`[^`\n]*`|<span class="ih-[^"]*">.*?<\/span>|\[\[[^\]\n]*\]\])/;
 
-function replaceFirst(markdown: string, find: RegExp, wrap: (text: string) => string): string {
-  let done = false;
-  return editableParts(markdown)
-    .map((part, index) => {
-      if (done || index % 2 === 1) return part;
-      return part.replace(find, (match: string, text: string) => {
-        if (done) return match;
-        done = true;
-        return wrap(text);
-      });
-    })
-    .join('');
+/** Circles the first match's group; the pattern has no g flag, so each part gives at most one. */
+function circleFirst(markdown: string, find: RegExp): string {
+  const parts = markdown.split(PROTECTED);
+  const at = parts.findIndex((part, index) => index % 2 === 0 && find.test(part));
+  if (at >= 0) parts[at] = parts[at].replace(find, `<span class="${CIRCLE_CLASS}">$1</span>`);
+  return parts.join('');
 }
-
-const circle = (text: string) => `<span class="${CIRCLE_CLASS}">${text}</span>`;
 
 /** Wraps the first ==highlight== outside code in the circle class. */
 export function circleFirstHighlight(markdown: string): string {
-  return replaceFirst(markdown, /==([^=\n]+?)==/, circle);
+  return circleFirst(markdown, /==([^=\n]+?)==/);
 }
 
 /** Circles the same words the person circled last time; no circle when they are gone. */
@@ -120,18 +100,15 @@ export function circleText(markdown: string, text: string): string {
   const words = text.trim();
   if (!words) return markdown;
   const escaped = words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const highlighted = replaceFirst(markdown, new RegExp(`==(${escaped})==`), circle);
+  const highlighted = circleFirst(markdown, new RegExp(`==(${escaped})==`));
   if (highlighted !== markdown) return highlighted;
-  return replaceFirst(markdown, new RegExp(`(${escaped})`), circle);
+  return circleFirst(markdown, new RegExp(`(${escaped})`));
 }
 
 /** Stamps a ✅ note as done, unless the page already carries a stamp. Never removes one. */
 export function addDoneStamp(fm: JsonRecord): void {
-  if (typeof fm.status !== 'string' || fm.status.trim() !== DONE_STATUS) return;
-  const raw = fm.cssclasses ?? fm.cssclass;
-  const list = (Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\s,]+/) : [])
-    .map((value) => String(value).trim())
-    .filter(Boolean);
+  if (typeof fm.status !== 'string' || fm.status.trim() !== '✅') return;
+  const list = cssClassesOf(fm);
   if (list.some((cls) => STAMP_CLASSES.includes(cls))) return;
   if ('cssclass' in fm && !('cssclasses' in fm)) delete fm.cssclass;
   fm.cssclasses = [...list, DONE_STAMP_CLASS];

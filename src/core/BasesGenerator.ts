@@ -1,10 +1,8 @@
 import { stableHash } from './KnowledgeModel';
+import { vaultFolder } from './SafeFiles';
 
-export const VIDEO_SUMMARY_BASE_VERSION = 2;
+const VIDEO_SUMMARY_BASE_VERSION = 2;
 export const VIDEO_SUMMARY_BASE_MARKER = '# video-summary-base: managed';
-
-export type BaseUpsertStrategy = 'preserve-user' | 'replace-managed' | 'force';
-export type BaseUpsertStatus = 'created' | 'unchanged' | 'updated' | 'preserved';
 
 export interface VideoSummaryBaseOptions {
   /** Optional vault-relative folder restriction. */
@@ -12,17 +10,11 @@ export interface VideoSummaryBaseOptions {
 }
 
 export interface BaseUpsertResult {
-  status: BaseUpsertStatus;
+  status: 'created' | 'unchanged' | 'updated' | 'preserved';
   content: string;
   generated_content: string;
   reason: string;
   previous_version?: number;
-}
-
-interface ManagedBaseHeader {
-  version: number;
-  signature: string;
-  body: string;
 }
 
 /**
@@ -32,11 +24,10 @@ interface ManagedBaseHeader {
  */
 export function generateVideoSummaryBase(options: VideoSummaryBaseOptions = {}): string {
   const body = buildBaseBody(options);
-  const signature = stableHash(body);
   return [
     VIDEO_SUMMARY_BASE_MARKER,
     `# video-summary-base-version: ${VIDEO_SUMMARY_BASE_VERSION}`,
-    `# video-summary-base-signature: ${signature}`,
+    `# video-summary-base-signature: ${stableHash(body)}`,
     '',
     body,
   ].join('\n');
@@ -50,215 +41,142 @@ export function generateVideoSummaryBase(options: VideoSummaryBaseOptions = {}):
 export function upsertVideoSummaryBase(
   existing: string | null | undefined,
   options: VideoSummaryBaseOptions = {},
-  strategy: BaseUpsertStrategy = 'preserve-user',
+  strategy: 'preserve-user' | 'replace-managed' | 'force' = 'preserve-user',
 ): BaseUpsertResult {
   const generated = generateVideoSummaryBase(options);
-  if (!existing || !existing.trim()) {
-    return {
-      status: 'created',
-      content: generated,
-      generated_content: generated,
-      reason: '目标文件不存在，创建受管 Base。',
-    };
-  }
-  if (existing === generated) {
-    return {
-      status: 'unchanged',
-      content: existing,
-      generated_content: generated,
-      reason: '受管 Base 已是最新版本。',
-      previous_version: VIDEO_SUMMARY_BASE_VERSION,
-    };
-  }
-  if (strategy === 'force') {
-    return {
-      status: 'updated',
-      content: generated,
-      generated_content: generated,
-      reason: '调用方显式选择 force，替换现有 Base。',
-      previous_version: parseManagedBaseHeader(existing)?.version,
-    };
-  }
+  const header = parseManagedBaseHeader(existing ?? '');
+  const result = (status: BaseUpsertResult['status'], reason: string): BaseUpsertResult => ({
+    status,
+    content: existing && status === 'preserved' ? existing : generated,
+    generated_content: generated,
+    reason,
+    previous_version: header?.version,
+  });
 
-  const header = parseManagedBaseHeader(existing);
+  if (!existing?.trim()) return result('created', '目标文件不存在，创建受管 Base。');
+  if (existing === generated) return result('unchanged', '受管 Base 已是最新版本。');
+  if (strategy === 'force') return result('updated', '调用方显式选择 force，替换现有 Base。');
   if (!header) {
-    return {
-      status: 'preserved',
-      content: existing,
-      generated_content: generated,
-      reason: '现有 Base 没有受管标记，按默认策略保留用户文件。',
-    };
+    return result('preserved', '现有 Base 没有受管标记，按默认策略保留用户文件。');
   }
   if (header.version > VIDEO_SUMMARY_BASE_VERSION) {
-    return {
-      status: 'preserved',
-      content: existing,
-      generated_content: generated,
-      reason: '现有 Base 来自更高版本，拒绝降级覆盖。',
-      previous_version: header.version,
-    };
+    return result('preserved', '现有 Base 来自更高版本，拒绝降级覆盖。');
   }
-  const bodyUnchanged = stableHash(header.body) === header.signature;
-  if (!bodyUnchanged && strategy !== 'replace-managed') {
-    return {
-      status: 'preserved',
-      content: existing,
-      generated_content: generated,
-      reason: '受管 Base 已被用户修改，默认不静默覆盖。',
-      previous_version: header.version,
-    };
+  if (stableHash(header.body) === header.signature) {
+    return result('updated', '旧受管 Base 未被修改，安全升级。');
   }
-  return {
-    status: 'updated',
-    content: generated,
-    generated_content: generated,
-    reason: bodyUnchanged
-      ? '旧受管 Base 未被修改，安全升级。'
-      : '调用方显式选择 replace-managed，替换已修改的受管 Base。',
-    previous_version: header.version,
-  };
+  return strategy === 'replace-managed'
+    ? result('updated', '调用方显式选择 replace-managed，替换已修改的受管 Base。')
+    : result('preserved', '受管 Base 已被用户修改，默认不静默覆盖。');
 }
 
-export function parseManagedBaseHeader(content: string): ManagedBaseHeader | undefined {
+export function parseManagedBaseHeader(
+  content: string,
+): { version: number; signature: string; body: string } | undefined {
   const match = content.match(
     /^# video-summary-base: managed\r?\n# video-summary-base-version: (\d+)\r?\n# video-summary-base-signature: ([a-f0-9]{8})\r?\n\r?\n/,
   );
   if (!match) return undefined;
-  return {
-    version: Number(match[1]),
-    signature: match[2],
-    body: content.slice(match[0].length),
-  };
+  const [header, version, signature] = match;
+  return { version: Number(version), signature, body: content.slice(header.length) };
 }
 
+const DISPLAY_NAMES = {
+  video_summary: 'Video Summary',
+  source_type: 'Source Type',
+  video_summary_status: 'Status',
+  video_review_due: 'Review Due',
+  video_learning_items: 'Learning Items',
+  video_title: 'Title',
+  video_platform: 'Platform',
+  link: 'Source',
+};
+
+const STATUS_VIEW_ORDER = [
+  'file.name',
+  'video_summary_status',
+  'video_title',
+  'video_platform',
+  'video_review_due',
+  'link',
+];
+
 function buildBaseBody(options: VideoSummaryBaseOptions): string {
-  const globalFilters = [
-    `    - 'file.ext == "md"'`,
-    `    - 'video_summary == true'`,
-    `    - 'source_type == "video"'`,
-  ];
+  const filters = ['file.ext == "md"', 'video_summary == true', 'source_type == "video"'];
   const folder = normalizeVideoSummaryBaseFolder(options.folder);
   if (folder) {
-    const escaped = folder.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    globalFilters.push(`    - 'file.inFolder("${escaped}")'`);
+    filters.push(`file.inFolder("${folder.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`);
   }
-
   const lines = [
     'filters:',
     '  and:',
-    ...globalFilters,
+    ...filters.map((filter) => `    - '${filter}'`),
     'properties:',
-    '  video_summary:',
-    '    displayName: Video Summary',
-    '  source_type:',
-    '    displayName: Source Type',
-    '  video_summary_status:',
-    '    displayName: Status',
-    '  video_review_due:',
-    '    displayName: Review Due',
-    '  video_learning_items:',
-    '    displayName: Learning Items',
-    '  video_title:',
-    '    displayName: Title',
-    '  video_platform:',
-    '    displayName: Platform',
-    '  link:',
-    '    displayName: Source',
+    ...Object.entries(DISPLAY_NAMES).flatMap(([property, name]) => [
+      `  ${property}:`,
+      `    displayName: ${name}`,
+    ]),
     'views:',
+    ...statusView('Inbox', ['inbox', 'pending']),
+    ...statusView('Processing', ['processing', 'running']),
+    ...statusView('Ready', ['ready', 'success']),
+    ...statusView('Error', ['error']),
+    ...tableView(
+      'Review',
+      [
+        'or:',
+        `  - 'video_summary_status == "review"'`,
+        '  - and:',
+        `      - 'video_review_due != null'`,
+        `      - 'video_review_due <= now()'`,
+      ],
+      [
+        'file.name',
+        'video_review_due',
+        'video_learning_items',
+        'video_summary_status',
+        'video_title',
+        'video_platform',
+        'link',
+      ],
+      { video_review_due: 'ASC', 'file.mtime': 'DESC' },
+    ),
   ];
-  appendStatusView(lines, 'Inbox', ['inbox', 'pending']);
-  appendStatusView(lines, 'Processing', ['processing', 'running']);
-  appendReadyView(lines);
-  appendStatusView(lines, 'Error', ['error']);
-  appendReviewView(lines);
   return `${lines.join('\n')}\n`;
 }
 
-function appendStatusView(lines: string[], name: string, statuses: string[]): void {
-  lines.push(
+function statusView(name: string, statuses: string[]): string[] {
+  const filters = [
+    statuses.length === 1 ? 'and:' : 'or:',
+    ...statuses.map((status) => `  - 'video_summary_status == "${status}"'`),
+  ];
+  return tableView(name, filters, STATUS_VIEW_ORDER, { 'file.mtime': 'DESC' });
+}
+
+function tableView(
+  name: string,
+  filters: string[],
+  order: string[],
+  sort: Record<string, 'ASC' | 'DESC'>,
+): string[] {
+  return [
     '  - type: table',
     `    name: ${name}`,
     '    filters:',
-    statuses.length === 1 ? '      and:' : '      or:',
-    ...statuses.map((status) => `        - 'video_summary_status == "${status}"'`),
+    ...filters.map((line) => `      ${line}`),
     '    order:',
-    '      - file.name',
-    '      - video_summary_status',
-    '      - video_title',
-    '      - video_platform',
-    '      - video_review_due',
-    '      - link',
+    ...order.map((property) => `      - ${property}`),
     '    sort:',
-    '      - property: file.mtime',
-    '        direction: DESC',
-  );
-}
-
-function appendReadyView(lines: string[]): void {
-  lines.push(
-    '  - type: table',
-    '    name: Ready',
-    '    filters:',
-    '      or:',
-    `        - 'video_summary_status == "ready"'`,
-    `        - 'video_summary_status == "success"'`,
-    '    order:',
-    '      - file.name',
-    '      - video_summary_status',
-    '      - video_title',
-    '      - video_platform',
-    '      - video_review_due',
-    '      - link',
-    '    sort:',
-    '      - property: file.mtime',
-    '        direction: DESC',
-  );
-}
-
-function appendReviewView(lines: string[]): void {
-  lines.push(
-    '  - type: table',
-    '    name: Review',
-    '    filters:',
-    '      or:',
-    `        - 'video_summary_status == "review"'`,
-    '        - and:',
-    `            - 'video_review_due != null'`,
-    `            - 'video_review_due <= now()'`,
-    '    order:',
-    '      - file.name',
-    '      - video_review_due',
-    '      - video_learning_items',
-    '      - video_summary_status',
-    '      - video_title',
-    '      - video_platform',
-    '      - link',
-    '    sort:',
-    '      - property: video_review_due',
-    '        direction: ASC',
-    '      - property: file.mtime',
-    '        direction: DESC',
-  );
+    ...Object.entries(sort).flatMap(([property, direction]) => [
+      `      - property: ${property}`,
+      `        direction: ${direction}`,
+    ]),
+  ];
 }
 
 export function normalizeVideoSummaryBaseFolder(value: string | undefined): string {
   if (!value) return '';
-  const raw = value.trim();
-  if (
-    raw.startsWith('/') ||
-    raw.startsWith('\\') ||
-    raw === '~' ||
-    raw.startsWith('~/') ||
-    /^[A-Za-z]:[\\/]/.test(raw)
-  ) {
-    throw new Error('Base folder must be a safe vault-relative path');
-  }
-  const normalized = raw
-    .replace(/\\/g, '/')
-    .replace(/^\/+|\/+$/g, '')
-    .replace(/\/{2,}/g, '/');
-  if (!normalized || normalized.split('/').some((part) => !part || part === '.' || part === '..')) {
-    throw new Error('Base folder must be a safe vault-relative path');
-  }
-  return normalized;
+  const folder = vaultFolder(value);
+  if (!folder) throw new Error('Base folder must be a safe vault-relative path');
+  return folder;
 }

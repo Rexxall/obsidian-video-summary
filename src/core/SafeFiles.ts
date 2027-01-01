@@ -41,22 +41,16 @@ export async function readJsonGuarded(
   now = Date.now(),
 ): Promise<GuardedRead> {
   const tmp = `${path}.tmp`;
-  let present: boolean;
   try {
-    present = await adapter.exists(path);
-  } catch {
-    return { state: 'unreadable', backup: null };
-  }
-  if (!present) {
-    const recovered = await readParsed(adapter, tmp);
-    if (recovered === undefined) return { state: 'missing' };
-    await adapter.rename(tmp, path).catch(() => undefined);
-    return { state: 'ok', value: recovered, recovered: true };
-  }
-  const value = await readParsed(adapter, path);
-  if (value !== undefined) return { state: 'ok', value };
-  const backup = asideName(path, 'unreadable', now);
-  try {
+    if (!(await adapter.exists(path))) {
+      const recovered = await readParsed(adapter, tmp);
+      if (recovered === undefined) return { state: 'missing' };
+      await adapter.rename(tmp, path).catch(() => undefined);
+      return { state: 'ok', value: recovered, recovered: true };
+    }
+    const value = await readParsed(adapter, path);
+    if (value !== undefined) return { state: 'ok', value };
+    const backup = asideName(path, 'unreadable', now);
     await adapter.rename(path, backup);
     return { state: 'unreadable', backup };
   } catch {
@@ -106,4 +100,130 @@ export function sameJson(raw: string, expected: unknown): boolean {
   } catch {
     return false;
   }
+}
+
+/** Ids that are safe as a file name. */
+export const SAFE_ARTIFACT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
+
+export interface SidecarAdapter {
+  exists(path: string): Promise<boolean>;
+  write(path: string, data: string): Promise<void>;
+  mkdir(path: string): Promise<void>;
+  remove(path: string): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
+  /** An atomic read-modify-write; older adapters and tests without it use renames. */
+  process?(path: string, change: (data: string) => string): Promise<string>;
+}
+
+/** Creates a folder and the ones above it; another writer may create one of them meanwhile. */
+export async function ensureFolders(
+  adapter: Pick<SidecarAdapter, 'exists' | 'mkdir'>,
+  folder: string,
+): Promise<void> {
+  let current = '';
+  for (const part of folder.split('/').filter(Boolean)) {
+    current = current ? `${current}/${part}` : part;
+    if (await adapter.exists(current)) continue;
+    try {
+      await adapter.mkdir(current);
+    } catch (error) {
+      if (!(await adapter.exists(current))) throw error;
+    }
+  }
+}
+
+/**
+ * Whole-file writes for a store of sidecars: a write puts the new file in place or leaves the old
+ * one, and the work on one file waits for the work before it.
+ */
+export class SidecarWriter {
+  private readonly locks = new Map<string, Promise<unknown>>();
+  private tempSequence = 0;
+
+  constructor(private readonly adapter: SidecarAdapter) {}
+
+  async withLock<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(key) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(operation);
+    this.locks.set(key, current);
+    try {
+      return await current;
+    } finally {
+      if (this.locks.get(key) === current) this.locks.delete(key);
+    }
+  }
+
+  async write(path: string, data: string): Promise<void> {
+    if (await this.adapter.exists(path)) return this.replace(path, data);
+    const temp = this.tempPath(path);
+    try {
+      await this.adapter.write(temp, data);
+      await this.adapter.rename(temp, path);
+    } catch (error) {
+      await this.removeIfExists(temp);
+      // Another writer may have won between exists() and rename().
+      if (!(await this.adapter.exists(path))) throw error;
+      await this.replace(path, data);
+    }
+  }
+
+  async removeIfExists(path: string): Promise<void> {
+    if (await this.adapter.exists(path)) await this.adapter.remove(path);
+  }
+
+  private async replace(path: string, data: string): Promise<void> {
+    const { adapter } = this;
+    if (adapter.process) {
+      await adapter.process(path, () => data);
+      return;
+    }
+    const temp = this.tempPath(path);
+    const backup = `${path}.bak`;
+    await this.removeIfExists(temp);
+    await this.removeIfExists(backup);
+    await adapter.write(temp, data);
+
+    let backedUp = false;
+    try {
+      if (await adapter.exists(path)) {
+        await adapter.rename(path, backup);
+        backedUp = true;
+      }
+      await adapter.rename(temp, path);
+      if (backedUp) await this.removeIfExists(backup);
+    } catch (error) {
+      await this.removeIfExists(temp);
+      if (backedUp && !(await adapter.exists(path)) && (await adapter.exists(backup))) {
+        await adapter.rename(backup, path);
+      }
+      throw error;
+    }
+  }
+
+  private tempPath(path: string): string {
+    this.tempSequence += 1;
+    return `${path}.tmp-${Date.now().toString(36)}-${this.tempSequence.toString(36)}`;
+  }
+}
+
+/** One spelling for a vault path: forward slashes, none doubled, none at either end. */
+export function cleanVaultPath(value: string): string {
+  return value
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/\/{2,}/g, '/');
+}
+
+/** Whether a path has a part that is empty, `.` or `..`. */
+export function hasUnsafePart(path: string): boolean {
+  return path.split('/').some((part) => !part || part === '.' || part === '..');
+}
+
+/** A folder inside the vault, tidied; undefined for an absolute, home or climbing path. */
+export function vaultFolder(value: string): string | undefined {
+  const raw = value.trim();
+  if (/^(?:[\\/]|~$|~\/|[A-Za-z]:[\\/])/.test(raw)) return undefined;
+  const folder = cleanVaultPath(raw);
+  return hasUnsafePart(folder) ? undefined : folder;
 }

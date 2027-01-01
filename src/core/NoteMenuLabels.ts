@@ -15,24 +15,15 @@ export function noteMenuEntries<T extends NoteFileLike>(
   const unique = files.filter(
     (file, index) => files.findIndex((other) => other.path === file.path) === index,
   );
-  const counts = new Map<string, number>();
-  for (const file of unique) counts.set(file.basename, (counts.get(file.basename) ?? 0) + 1);
   const folderOf = (file: T) => (file.parent && file.parent.path !== '/' ? file.parent.path : '');
   // The nearest folder usually tells them apart; the full folder path only when it does not.
   const near = (file: T) => folderOf(file).split('/').pop() || '';
-  const nearCounts = new Map<string, number>();
-  for (const file of unique) {
-    const key = `${file.basename}\u0000${near(file)}`;
-    nearCounts.set(key, (nearCounts.get(key) ?? 0) + 1);
-  }
   return unique.map((file) => {
-    if ((counts.get(file.basename) ?? 0) < 2 || !folderOf(file))
-      return { file, label: shortened(file.basename, width) };
-    const clash = (nearCounts.get(`${file.basename}\u0000${near(file)}`) ?? 0) > 1;
-    return {
-      file,
-      label: `${shortened(file.basename, width)} · ${clash ? folderOf(file) : near(file)}`,
-    };
+    const name = shortened(file.basename, width);
+    const namesakes = unique.filter((other) => other.basename === file.basename);
+    if (namesakes.length < 2 || !folderOf(file)) return { file, label: name };
+    const clash = namesakes.filter((other) => near(other) === near(file)).length > 1;
+    return { file, label: `${name} · ${clash ? folderOf(file) : near(file)}` };
   });
 }
 
@@ -46,17 +37,11 @@ export function shortened(name: string, width = 48): string {
     /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60\uffe0-\uffe6]/.test(char)
       ? 2
       : 1;
-  const total = chars.reduce((sum, char) => sum + wide(char), 0);
-  if (total <= width) return name;
+  if (chars.reduce((sum, char) => sum + wide(char), 0) <= width) return name;
   const take = (from: string[], budget: number) => {
-    const kept: string[] = [];
     let used = 0;
-    for (const char of from) {
-      if (used + wide(char) > budget) break;
-      kept.push(char);
-      used += wide(char);
-    }
-    return kept;
+    const end = from.findIndex((char) => (used += wide(char)) > budget);
+    return end < 0 ? from : from.slice(0, end);
   };
   const head = take(chars, Math.ceil((width - 1) * 0.6));
   const tail = take([...chars].reverse(), Math.floor((width - 1) * 0.4)).reverse();

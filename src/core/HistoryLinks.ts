@@ -14,7 +14,7 @@ export interface HistoryLookup {
 }
 
 /** "Name (1)" and "Name_1764151234567" are copies the plugin made when the name was taken. */
-export function baseName(name: string): string {
+function baseName(name: string): string {
   return name.replace(/(\s*\(\d+\)|_\d{10,})$/, '').trim();
 }
 
@@ -27,14 +27,12 @@ export function resolveHistoryPath(
 ): string | undefined {
   if (record.path && lookup.exists(record.path)) return record.path;
   const name = (record.file || '').normalize('NFC').trim();
-  if (!name || GENERIC_NAME.test(name)) return record.url ? lookup.byUrl(record.url) : undefined;
-  const plain = baseName(name);
-  return (
-    lookup.byName(name) ??
-    lookup.byTitle(name) ??
-    (plain !== name ? (lookup.byName(plain) ?? lookup.byTitle(plain)) : undefined) ??
-    (record.url ? lookup.byUrl(record.url) : undefined)
-  );
+  const names = !name || GENERIC_NAME.test(name) ? [] : new Set([name, baseName(name)]);
+  for (const candidate of names) {
+    const path = lookup.byName(candidate) ?? lookup.byTitle(candidate);
+    if (path !== undefined) return path;
+  }
+  return record.url ? lookup.byUrl(record.url) : undefined;
 }
 
 /** Moves records that pointed at a renamed note to its new path and name. */
@@ -45,13 +43,9 @@ export function followRename(
   newName: string,
 ): boolean {
   const oldName = oldPath.replace(/^.*\//, '').replace(/\.md$/, '');
-  let changed = false;
-  for (const record of history) {
-    if (record.path === oldPath || (!record.path && record.file === oldName)) {
-      record.path = newPath;
-      record.file = newName;
-      changed = true;
-    }
-  }
-  return changed;
+  const moved = history.filter(
+    (record) => record.path === oldPath || (!record.path && record.file === oldName),
+  );
+  for (const record of moved) Object.assign(record, { path: newPath, file: newName });
+  return moved.length > 0;
 }

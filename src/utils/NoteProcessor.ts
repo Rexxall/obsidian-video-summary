@@ -4,7 +4,7 @@ import { hasPluginQuestionBlock } from '../core/RerunCopy';
 import { bodyTitle, fileTitle } from './fileTitle';
 import { namedByPerson } from './noteName';
 import { TFile, Vault, parseYaml, stringifyYaml } from 'obsidian';
-import { ProcessingResult, NoteMetadata, VideoInput, ProcessingMode } from '../types';
+import { ProcessingResult, VideoInput, ProcessingMode } from '../types';
 import { SUPPORTED_PLATFORMS } from '../constants';
 import {
   buildRichFrontmatterFields,
@@ -12,7 +12,6 @@ import {
   managedWriteOptionsForMode,
   writeManagedKnowledgeMarkdown,
 } from '../core/KnowledgeMarkdown';
-
 import { errorMessage } from './errors';
 import { isRecord, type JsonRecord } from './json';
 import { withCssClass } from './noteCssClass';
@@ -21,8 +20,9 @@ import {
   parseDefaultProperties,
   defaultsForSource,
   isArticleNote,
+  propertyText,
 } from './noteProperties';
-import { writePluginStatus } from './successStatus';
+import { writePluginStatus, type PluginStatus } from './successStatus';
 import { addDoneStamp, markNoteBody, readExistingMarks } from './themeMarks';
 import { unlinkMissingNotes } from './wikiLinks';
 import { readTranscriptFold, withoutTranscript, writeOpenTranscript } from './NoteOutput';
@@ -55,7 +55,12 @@ const INTERNAL_PROPERTIES = [
   'video_frames',
   'video_frame_files',
 ];
-export interface NoteWritePrefs {
+const ERROR_START = '<!-- video-summary-error:start -->';
+const ERROR_END = '<!-- video-summary-error:end -->';
+
+type ConflictStrategy = 'skip' | 'append-number' | 'append-date';
+
+interface NoteWritePrefs {
   /** 成功时写进 status 的文字 */
   successText: string;
   /** 写完的笔记加 obsidianUIMode: preview，用阅读视图打开 */
@@ -71,23 +76,15 @@ export interface NoteWritePrefs {
 }
 
 export class NoteProcessor {
-  private vault: Vault;
-  private cssClass: () => string;
-  private prefs: () => NoteWritePrefs;
-
   constructor(
-    vault: Vault,
-    cssClass: () => string = () => '',
-    prefs: () => NoteWritePrefs = () => ({ successText: 'success', defaultProperties: '' }),
-  ) {
-    this.vault = vault;
-    this.cssClass = cssClass;
-    this.prefs = prefs;
-  }
+    private readonly vault: Vault,
+    private readonly cssClass: () => string = () => '',
+    private readonly prefs: () => NoteWritePrefs = () => ({
+      successText: 'success',
+      defaultProperties: '',
+    }),
+  ) {}
 
-  /**
-   * 解析 frontmatter 与正文
-   */
   private parseFrontmatter(content: string): {
     fm: JsonRecord;
     body: string;
@@ -114,83 +111,70 @@ export class NoteProcessor {
    */
   private propertiesForWrite(content: string): { fm: JsonRecord; body: string } {
     const parsed = this.parseFrontmatter(content);
-    if (parsed.unreadable === 'nonMapping') {
-      throw new UnreadablePropertiesError(
-        tr(
-          '笔记开头的 --- 被当成了属性块，这次没有改动笔记',
-          'The opening --- was read as a properties block, so the note was left unchanged.',
-          'ノート冒頭の --- がプロパティとして扱われたため、今回はノートを変更していません。',
-        ),
-      );
-    }
     if (parsed.unreadable) {
       throw new UnreadablePropertiesError(
-        tr(
-          '这篇笔记的属性有格式错误，插件没有改它。修好属性（比如没闭合的方括号、引号）后再处理。',
-          "This note's properties have a formatting error, so the plugin left the note alone. Fix them (an unclosed bracket or quote, for example) and process it again.",
-          'このノートのプロパティに書式の誤りがあるため、プラグインは変更していません。閉じていない括弧や引用符などを直してから、もう一度処理してください。',
-        ),
+        parsed.unreadable === 'nonMapping'
+          ? tr(
+              '笔记开头的 --- 被当成了属性块，这次没有改动笔记',
+              'The opening --- was read as a properties block, so the note was left unchanged.',
+              'ノート冒頭の --- がプロパティとして扱われたため、今回はノートを変更していません。',
+            )
+          : tr(
+              '这篇笔记的属性有格式错误，插件没有改它。修好属性（比如没闭合的方括号、引号）后再处理。',
+              "This note's properties have a formatting error, so the plugin left the note alone. Fix them (an unclosed bracket or quote, for example) and process it again.",
+              'このノートのプロパティに書式の誤りがあるため、プラグインは変更していません。閉じていない括弧や引用符などを直してから、もう一度処理してください。',
+            ),
       );
     }
     return parsed;
   }
 
-  /**
-   * 构建包含 frontmatter 的内容
-   */
   private buildContent(fm: JsonRecord, body: string): string {
-    const fmText = stringifyYaml(fm);
-    return `---\n${(fmText || '').trim()}\n---\n${body}`;
+    return `---\n${(stringifyYaml(fm) || '').trim()}\n---\n${body}`;
+  }
+
+  /** Writes what was made from `content`, unless the note has changed since that was read. */
+  private async writeUnlessChanged(file: TFile, content: string, next: string): Promise<void> {
+    await this.vault.process(file, (current) => {
+      if (current !== content) throw new Error('笔记在处理期间已变化，请重试；你的修改已保留。');
+      return next;
+    });
   }
 
   /**
-   * 从笔记内容中提取视频链接
+   * 从笔记内容中提取视频链接：frontmatter 优先，其次正文
    */
   extractVideoUrl(content: string): string | null {
     const { fm, body } = this.parseFrontmatter(content);
-    // frontmatter 优先
-    const linkField = fm.link;
-    if (Array.isArray(linkField)) {
-      for (const l of linkField) {
-        if (typeof l === 'string' && this.isValidVideoUrl(l)) return l;
-      }
-    } else if (typeof linkField === 'string') {
-      if (this.isValidVideoUrl(linkField)) return linkField;
-    }
-    // 正文回退
-    const urlRegex = /https?:\/\/[^\s<>"{}|\\^`[\]]+/g;
-    const urls = withoutTranscript(body).match(urlRegex);
-    if (urls) {
-      for (const url of urls) {
-        if (this.isValidVideoUrl(url)) return url;
-      }
-    }
-    return null;
+    const links = (Array.isArray(fm.link) ? (fm.link as unknown[]) : [fm.link]).filter(
+      (link): link is string => typeof link === 'string',
+    );
+    const inText = withoutTranscript(body).match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/g) ?? [];
+    return (
+      [...links, ...inText].find((url) =>
+        SUPPORTED_PLATFORMS.some((platform) => url.includes(platform)),
+      ) ?? null
+    );
   }
 
   extractProvidedTranscript(content: string): string | null {
     const { fm } = this.parseFrontmatter(content);
-    const provided = fm.provided_transcript;
-    if (typeof provided === 'string' && provided.trim()) {
-      return provided.trim();
-    }
-    // Notes written before the transcript moved to the end of the note keep it in a property.
-    const existing = fm.video_transcript;
-    if (typeof existing === 'string' && existing.trim()) {
-      return existing.trim();
-    }
-    return readTranscriptFold(content);
+    return (
+      propertyText(fm.provided_transcript) ||
+      // Notes written before the transcript moved to the end of the note keep it in a property.
+      propertyText(fm.video_transcript) ||
+      readTranscriptFold(content)
+    );
   }
 
   /** The link and transcripts the note has now, to compare with when its result comes back. */
   readOrigin(content: string): NoteOrigin {
     const { fm } = this.parseFrontmatter(content);
-    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
-    const link = text(fm.link);
+    const link = propertyText(fm.link);
     return {
       url: this.extractVideoUrl(content) || (/^https?:\/\//i.test(link) ? link : ''),
-      provided: text(fm.provided_transcript),
-      written: [text(fm.video_transcript), readTranscriptFold(content)]
+      provided: propertyText(fm.provided_transcript),
+      written: [propertyText(fm.video_transcript), readTranscriptFold(content)]
         .filter(Boolean)
         .join('\n\n'),
     };
@@ -228,57 +212,9 @@ export class NoteProcessor {
     this.checkOrigin(await this.vault.read(file), mode, origin, keepEditedTranscript);
   }
 
-  /**
-   * 从笔记内容中提取本地文件名
-   */
   extractLocalFileName(content: string): string | null {
     const { fm } = this.parseFrontmatter(content);
-    const v = fm.local_file;
-    return typeof v === 'string' && v.trim() ? v.trim() : null;
-  }
-
-  /**
-   * 从笔记内容中提取多个本地文件名（逗号分隔）
-   */
-  extractLocalFileNames(content: string): string[] {
-    const raw = this.extractLocalFileName(content);
-    if (!raw) return [];
-    return raw
-      .split(',')
-      .map((f) => f.trim())
-      .filter((f) => f.length > 0);
-  }
-
-  /**
-   * 从笔记内容中提取元数据
-   */
-  extractMetadata(content: string): NoteMetadata {
-    const { fm } = this.parseFrontmatter(content);
-    const md: NoteMetadata = {};
-    const fields = md as Record<string, unknown>;
-    const copy = (k: string) => {
-      const v = fm[k];
-      if (typeof v === 'string') fields[k] = v;
-    };
-    [
-      'status',
-      'video_summary_status',
-      'link',
-      'video_title',
-      'video_author',
-      'video_duration',
-      'video_cover',
-      'video_artifact_id',
-      'video_content_type',
-      'video_attention_action',
-      'video_processing_depth',
-      'video_review_due',
-      'summary',
-      'video_transcript',
-      'date',
-      'updated',
-    ].forEach((k) => copy(k));
-    return md;
+    return propertyText(fm.local_file) || null;
   }
 
   /**
@@ -286,16 +222,19 @@ export class NoteProcessor {
    * 这里的「info」主要指：视频标题 / 作者 / 时长 等基础字段
    */
   hasBasicVideoInfo(content: string): boolean {
-    const metadata = this.extractMetadata(content);
-    return !!(metadata.video_title || metadata.video_author || metadata.video_duration);
+    const { fm } = this.parseFrontmatter(content);
+    return [fm.video_title, fm.video_author, fm.video_duration].some(
+      (value) => typeof value === 'string' && value !== '',
+    );
   }
 
   /** The model's note as it is written: times linked, dead links undone, tables and bold repaired. */
   private noteText(result: ProcessingResult, link: string | undefined, path: string): string {
     const { linkExists } = this.prefs();
+    const written = result.note || '';
     const note = linkExists
-      ? unlinkMissingNotes(result.note || '', (linkpath) => linkExists(linkpath, path))
-      : result.note || '';
+      ? unlinkMissingNotes(written, (linkpath) => linkExists(linkpath, path))
+      : written;
     // [12:34] becomes a link to that second of the video. When the backend sent the transcript in
     // segments with no times (speech-to-text without timing), any [mm:ss] the writer put in is a
     // guess, so it stays out of the note. Plain transcripts and custom workflows keep their times.
@@ -310,9 +249,6 @@ export class NoteProcessor {
     return this.prefs().themeMarks ? markNoteBody(note, result.tldr, readExistingMarks('')) : note;
   }
 
-  /**
-   * 更新笔记内容
-   */
   async updateNote(
     file: TFile,
     result: ProcessingResult,
@@ -320,7 +256,7 @@ export class NoteProcessor {
     options?: {
       /** true keeps a name the person gave the note; 'always' is for a command that says rename. */
       autoRename?: boolean | 'always';
-      conflictStrategy?: 'skip' | 'append-number' | 'append-date';
+      conflictStrategy?: ConflictStrategy;
       /** What the note's source was when the run started; a note that changed since is not written. */
       origin?: NoteOrigin;
       /** The transcript this run was given: only that one is taken out of the properties. */
@@ -350,8 +286,9 @@ export class NoteProcessor {
     fm.video_summary = true;
     // A pasted article or transcript is not a video: say so, and use the article tags.
     const article = isArticleNote(fm);
-    if (article && (!fm.source_type || fm.source_type === 'video')) fm.source_type = 'article';
-    if (!fm.source_type) fm.source_type = 'video';
+    if (!fm.source_type || (article && fm.source_type === 'video')) {
+      fm.source_type = article ? 'article' : 'video';
+    }
     withCssClass(fm, this.cssClass());
     const prefs = this.prefs();
     const defaults = defaultsForSource(
@@ -407,14 +344,10 @@ export class NoteProcessor {
       if (fm[key] === null || fm[key] === '') delete fm[key];
     }
 
-    // 更新正文
-    let newBody = body;
-    newBody = this.removeProcessingErrorBlock(newBody);
-    const sourceUrl = typeof fm.link === 'string' ? fm.link : '';
-    newBody = writeManagedKnowledgeMarkdown(
-      newBody,
+    const newBody = writeManagedKnowledgeMarkdown(
+      withoutErrorBlock(body),
       result,
-      sourceUrl,
+      typeof fm.link === 'string' ? fm.link : '',
       managedWriteOptionsForMode(mode),
     );
 
@@ -422,10 +355,7 @@ export class NoteProcessor {
     // A run that keeps the body (info update, transcript only) keeps both.
     if (hasPluginQuestionBlock(body) && !hasPluginQuestionBlock(newBody)) delete fm.video_question;
     const newContent = this.buildContent(fm, newBody);
-    await this.vault.process(file, (current) => {
-      if (current !== content) throw new Error('笔记在处理期间已变化，请重试；你的修改已保留。');
-      return newContent;
-    });
+    await this.writeUnlessChanged(file, content, newContent);
 
     // 自动重命名（受开关控制）
     if (options?.autoRename && !ownName) {
@@ -434,7 +364,7 @@ export class NoteProcessor {
         result.video_title || (typeof fm.video_title === 'string' ? fm.video_title : ''),
         // The plugin's own markers and the transcript are no title.
         withoutTranscript(newBody).replace(/<!--[\s\S]*?-->/g, ''),
-        options.conflictStrategy || 'append-number',
+        options.conflictStrategy,
       );
     }
     return this.readOrigin(newContent);
@@ -449,7 +379,7 @@ export class NoteProcessor {
     file: TFile,
     options: {
       autoRename?: boolean;
-      conflictStrategy?: 'skip' | 'append-number' | 'append-date';
+      conflictStrategy?: ConflictStrategy;
     } = {},
   ): Promise<{ was: NoteOrigin; now: NoteOrigin } | null> {
     let before = '';
@@ -465,7 +395,7 @@ export class NoteProcessor {
       const text = readableTranscript(provided, parseTranscriptSegments(provided, url));
       before = content;
       delete fm.provided_transcript;
-      const named = typeof fm.video_title === 'string' ? fm.video_title.trim() : '';
+      const named = propertyText(fm.video_title);
       if (named && !namedByPerson(file.basename, fm, body)) title = named;
       moved = this.buildContent(fm, writeOpenTranscript(body, text, url));
       return moved;
@@ -489,119 +419,59 @@ export class NoteProcessor {
     await this.writeStatus(file, 'success', statusText || 'success');
   }
 
-  private async writeStatus(
-    file: TFile,
-    state: ReturnType<typeof canonicalPluginStatus>,
-    displayText: string,
-  ): Promise<void> {
-    const content = await this.vault.read(file);
-    const { fm, body, unreadable } = this.parseFrontmatter(content);
-    // Properties that cannot be read are left alone; the job reports what went wrong.
-    if (unreadable) return;
-    writePluginStatus(fm, state, displayText, this.prefs().successText);
-    if (state === 'success' && this.prefs().readingView) markReadingView(fm);
-    const newContent = this.buildContent(fm, body);
-    await this.vault.process(file, (current) => {
-      if (current !== content) throw new Error('笔记在处理期间已变化，请重试；你的修改已保留。');
-      return newContent;
+  private async writeStatus(file: TFile, state: PluginStatus, displayText: string): Promise<void> {
+    await this.editReadable(file, (fm, body) => {
+      const { successText, readingView } = this.prefs();
+      writePluginStatus(fm, state, displayText, successText);
+      if (state === 'success' && readingView) markReadingView(fm);
+      return body;
     });
   }
 
   /** `onBackend` false: the run never reached the backend, so its log has nothing to say. */
   async setProcessingError(file: TFile, error: unknown, onBackend = true): Promise<void> {
-    const content = await this.vault.read(file);
-    const { fm, body, unreadable } = this.parseFrontmatter(content);
-    // Properties that cannot be read are left alone; the job reports what went wrong.
-    if (unreadable) return;
-    const errorMessage = this.normalizeErrorMessage(error);
-    writePluginStatus(fm, 'error', 'error', this.prefs().successText);
-    fm.processing_error = errorMessage;
-    fm.processing_error_at = new Date().toISOString();
-    const newBody = `${this.removeProcessingErrorBlock(body).trim()}\n\n${this.buildProcessingErrorBlock(errorMessage, onBackend)}\n`;
-    const newContent = this.buildContent(fm, newBody);
-    await this.vault.process(file, (current) => {
-      if (current !== content) throw new Error('笔记在处理期间已变化，请重试；你的修改已保留。');
-      return newContent;
+    const text = error instanceof Error ? error.message : error || '未知错误';
+    const message = typeof text === 'string' ? text : '未知错误';
+    await this.editReadable(file, (fm, body) => {
+      writePluginStatus(fm, 'error', 'error', this.prefs().successText);
+      fm.processing_error = message;
+      fm.processing_error_at = new Date().toISOString();
+      return `${withoutErrorBlock(body).trim()}\n\n${errorBlock(message, onBackend)}\n`;
     });
   }
 
-  /**
-   * 构建视频输入对象
-   */
+  /** Properties that cannot be read are left alone; the job reports what went wrong. */
+  private async editReadable(
+    file: TFile,
+    edit: (fm: JsonRecord, body: string) => string,
+  ): Promise<void> {
+    const content = await this.vault.read(file);
+    const { fm, body, unreadable } = this.parseFrontmatter(content);
+    if (unreadable) return;
+    const newBody = edit(fm, body);
+    await this.writeUnlessChanged(file, content, this.buildContent(fm, newBody));
+  }
+
   buildVideoInput(content: string): VideoInput {
     const input: VideoInput = {};
-
-    // 提取视频链接
     const url = this.extractVideoUrl(content);
-    if (url) {
-      input.url = url;
-    }
+    if (url) input.url = url;
+    const transcript = this.extractProvidedTranscript(content);
+    if (transcript) input.transcript = transcript;
 
-    // 提取提供的文稿（provided_transcript）
-    const providedTranscript = this.extractProvidedTranscript(content);
-    if (providedTranscript) {
-      input.transcript = providedTranscript;
+    // 多个本地文件名用逗号分隔
+    const localFiles = (this.extractLocalFileName(content) ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+    if (localFiles.length > 0) input.localFile = localFiles.join(', '); // 保持兼容性
+    if (localFiles.length > 1) {
+      input.localFiles = localFiles;
+      input.merge = true; // 默认开启合并
     }
-
-    // 提取本地文件名
-    const localFiles = this.extractLocalFileNames(content);
-    if (localFiles.length > 0) {
-      if (localFiles.length === 1) {
-        input.localFile = localFiles[0];
-      } else {
-        input.localFile = localFiles.join(', '); // 保持兼容性
-        input.localFiles = localFiles;
-        input.merge = true; // 默认开启合并
-      }
-    }
-
     return input;
   }
 
-  /**
-   * 检查是否为有效的视频URL
-   */
-  private isValidVideoUrl(url: string): boolean {
-    return SUPPORTED_PLATFORMS.some((platform) => url.includes(platform));
-  }
-
-  private normalizeErrorMessage(error: unknown): string {
-    if (error instanceof Error) return errorMessage(error);
-    return typeof error === 'string' && error ? error : '未知错误';
-  }
-
-  private buildProcessingErrorBlock(errorMessage: string, onBackend: boolean): string {
-    const lines = errorMessage
-      .replace(/\r\n/g, '\n')
-      .replace(/\r/g, '\n')
-      .trim()
-      .split('\n')
-      .map((line) => `> ${line}`)
-      .join('\n');
-    return [
-      '<!-- video-summary-error:start -->',
-      '## 处理错误',
-      '> [!failure] 视频处理失败',
-      lines || '> 未知错误',
-      ...(onBackend
-        ? [
-            '>',
-            '> 出错的步骤可以在 n8n 的 Executions 页面查看：http://127.0.0.1:5678/home/executions',
-          ]
-        : []),
-      '<!-- video-summary-error:end -->',
-    ].join('\n');
-  }
-
-  private removeProcessingErrorBlock(body: string): string {
-    const start = '<!-- video-summary-error:start -->';
-    const end = '<!-- video-summary-error:end -->';
-    return (replaceManagedBlocks(body, start, end, '\n') ?? body).replace(/\n{3,}/g, '\n\n');
-  }
-
-  /**
-   * 检查笔记是否包含视频内容
-   */
   hasVideoContent(content: string): boolean {
     return (
       !!this.extractVideoUrl(content) ||
@@ -610,129 +480,89 @@ export class NoteProcessor {
     );
   }
 
-  /**
-   * 获取笔记的处理状态
-   */
   getProcessingStatus(content: string): string | null {
-    const metadata = this.extractMetadata(content);
-    return metadata.video_summary_status || metadata.status || null;
+    const { fm } = this.parseFrontmatter(content);
+    const status = [fm.video_summary_status, fm.status].find(
+      (value) => typeof value === 'string' && value !== '',
+    );
+    return (status as string | undefined) ?? null;
   }
 
   /**
-   * 从正文中提取标题
-   */
-  private extractBodyTitle(body: string): string | null {
-    return bodyTitle(body);
-  }
-
-  /**
-   * 根据video_title或正文标题重命名文件
+   * 根据video_title重命名文件；没有时用正文标题，都没有就不改名
    */
   private async renameFileToVideoTitle(
     file: TFile,
     videoTitle: string,
     body: string,
-    strategy: 'skip' | 'append-number' | 'append-date' = 'append-number',
+    strategy: ConflictStrategy = 'append-number',
   ): Promise<void> {
     try {
-      // 确定要使用的标题
-      let titleToUse = '';
+      const title = fileTitle(videoTitle.trim() || bodyTitle(body) || '');
+      if (!title) return;
+      const folder = file.parent && file.parent.path !== '' ? `${file.parent.path}/` : '';
+      const named = (suffix = '') => `${folder}${title}${suffix}.md`;
+      const exists = (path: string) => !!this.vault.getAbstractFileByPath(path);
 
-      // 规则1：如果YAML中有video_title字段且不为空，使用video_title
-      if (videoTitle && videoTitle.trim()) {
-        titleToUse = videoTitle.trim();
-      } else {
-        // 规则2：其他情况使用正文标题
-        const bodyTitle = this.extractBodyTitle(body);
-        if (bodyTitle && bodyTitle.trim()) {
-          titleToUse = bodyTitle.trim();
-        } else {
-          // 如果都没有，不重命名
-          return;
+      let targetPath = named();
+      if (targetPath === file.path) return;
+      if (exists(targetPath)) {
+        if (strategy === 'skip') return;
+        if (strategy === 'append-date') {
+          targetPath = named(` ${new Date().toISOString().slice(0, 10)}`);
         }
-      }
-
-      // 清理文件名中的非法字符
-      const cleanTitle = fileTitle(titleToUse);
-      if (!cleanTitle) {
-        return; // 如果清理后为空，不重命名
-      }
-
-      // 构建新文件名（保持原有路径）
-      const newFileName = `${cleanTitle}.md`;
-
-      // 如果文件在子文件夹中，保持原有路径
-      if (file.parent && file.parent.path !== '') {
-        const newPath = `${file.parent.path}/${newFileName}`;
-        if (newPath === file.path) {
-          return;
-        }
-
-        let targetPath = newPath;
-        const exists = (p: string) => !!this.vault.getAbstractFileByPath(p);
         if (exists(targetPath)) {
-          if (strategy === 'skip') {
-            return;
-          }
-          if (strategy === 'append-date') {
-            const date = new Date().toISOString().slice(0, 10);
-            targetPath = `${file.parent.path}/${cleanTitle} ${date}.md`;
-            if (exists(targetPath)) {
-              strategy = 'append-number';
-            }
-          }
-          if (strategy === 'append-number') {
-            // The note's own name counts as free: a copy "X (1)" renamed to X stays "X (1)".
-            const taken = (p: string) => exists(p) && p !== file.path;
-            let index = 1;
-            while (taken(`${file.parent.path}/${cleanTitle} (${index}).md`)) index++;
-            targetPath = `${file.parent.path}/${cleanTitle} (${index}).md`;
-          }
+          // The note's own name counts as free: a copy "X (1)" renamed to X stays "X (1)".
+          let index = 1;
+          while (exists(named(` (${index})`)) && named(` (${index})`) !== file.path) index++;
+          targetPath = named(` (${index})`);
         }
-        await this.vault.rename(file, targetPath);
-      } else {
-        // 文件在根目录
-        let targetPath = newFileName;
-        if (targetPath === file.path) {
-          return;
-        }
-        const exists = (p: string) => !!this.vault.getAbstractFileByPath(p);
-        if (exists(targetPath)) {
-          if (strategy === 'skip') {
-            return;
-          }
-          if (strategy === 'append-date') {
-            const date = new Date().toISOString().slice(0, 10);
-            targetPath = `${cleanTitle} ${date}.md`;
-            if (exists(targetPath)) {
-              strategy = 'append-number';
-            }
-          }
-          if (strategy === 'append-number') {
-            const taken = (p: string) => exists(p) && p !== file.path;
-            let index = 1;
-            while (taken(`${cleanTitle} (${index}).md`)) index++;
-            targetPath = `${cleanTitle} (${index}).md`;
-          }
-        }
-        await this.vault.rename(file, targetPath);
       }
+      await this.vault.rename(file, targetPath);
     } catch (error) {
       console.error(`重命名文件失败: ${errorMessage(error)}`);
     }
   }
 }
 
-function canonicalPluginStatus(
-  value: string,
-): 'pending' | 'running' | 'success' | 'error' | 'excluded' {
-  const status = String(value || '')
+function errorBlock(message: string, onBackend: boolean): string {
+  const lines = message
+    .replace(/\r\n?/g, '\n')
     .trim()
-    .toLowerCase();
-  if (status === 'pending' || status === '📺' || status === '待处理') return 'pending';
-  if (status === 'running' || status === '⏳' || status === '处理中') return 'running';
-  if (status === 'error' || status === '❌' || status === '处理失败') return 'error';
-  if (status === 'excluded' || status.includes('⛔') || status === '非视频笔记') return 'excluded';
+    .split('\n')
+    .map((line) => `> ${line}`);
+  return [
+    ERROR_START,
+    '## 处理错误',
+    '> [!failure] 视频处理失败',
+    ...lines,
+    ...(onBackend
+      ? [
+          '>',
+          '> 出错的步骤可以在 n8n 的 Executions 页面查看：http://127.0.0.1:5678/home/executions',
+        ]
+      : []),
+    ERROR_END,
+  ].join('\n');
+}
+
+function withoutErrorBlock(body: string): string {
+  return (replaceManagedBlocks(body, ERROR_START, ERROR_END, '\n') ?? body).replace(
+    /\n{3,}/g,
+    '\n\n',
+  );
+}
+
+const STATUS_WORDS: [PluginStatus, string[]][] = [
+  ['pending', ['pending', '📺', '待处理']],
+  ['running', ['running', '⏳', '处理中']],
+  ['error', ['error', '❌', '处理失败']],
+  ['excluded', ['excluded', '非视频笔记']],
+];
+
+function canonicalPluginStatus(value: string): PluginStatus {
+  const status = value.trim().toLowerCase();
+  if (status.includes('⛔')) return 'excluded';
   // 这个入口的其他值来自“成功状态文本”设置；插件自己的真值仍保持 canonical。
-  return 'success';
+  return STATUS_WORDS.find(([, words]) => words.includes(status))?.[0] ?? 'success';
 }

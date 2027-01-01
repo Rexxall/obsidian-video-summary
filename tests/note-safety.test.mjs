@@ -597,9 +597,11 @@ test("an info update keeps the record's transcript, evidence, cards and highligh
     noteRecords: {
       recordIdFor: () => id,
       propertyIdOf: () => undefined,
-      createdAt: () => file.stat.ctime,
-      noteExists: () => true,
-      knows: () => true,
+      world: {
+        noteCreated: () => file.stat.ctime,
+        exists: () => true,
+        record: () => ({ source: old.source }),
+      },
       claim: () => ({ kind: 'own', artifactId: id }),
     },
   });

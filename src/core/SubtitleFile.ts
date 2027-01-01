@@ -17,10 +17,10 @@ export function isSubtitleFileName(name: string): boolean {
 export function splitSubtitleFiles<T extends { name: string }>(
   files: readonly T[],
 ): { subtitles: T[]; others: T[] } {
-  const subtitles: T[] = [];
-  const others: T[] = [];
-  for (const file of files) (isSubtitleFileName(file.name) ? subtitles : others).push(file);
-  return { subtitles, others };
+  return {
+    subtitles: files.filter((file) => isSubtitleFileName(file.name)),
+    others: files.filter((file) => !isSubtitleFileName(file.name)),
+  };
 }
 
 /** The note's title: the file name without its folder and extension. */
@@ -29,7 +29,8 @@ export function subtitleTitle(name: string): string {
   return base.replace(SUBTITLE_EXTENSION, '').trim() || base;
 }
 
-function decodeWith(label: string, bytes: Uint8Array, fatal: boolean): string | null {
+/** The bytes read in one encoding; null when they are not valid in it. */
+function decodeWith(label: string, bytes: Uint8Array, fatal = true): string | null {
   try {
     return new TextDecoder(label, { fatal }).decode(bytes);
   } catch {
@@ -44,16 +45,21 @@ function decodeWith(label: string, bytes: Uint8Array, fatal: boolean): string | 
  */
 export function decodeSubtitleBytes(input: ArrayBuffer | Uint8Array): string {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  let text: string | null = null;
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) text = decodeWith('utf-16le', bytes, false);
-  else if (bytes[0] === 0xfe && bytes[1] === 0xff) text = decodeWith('utf-16be', bytes, false);
-  text ??=
-    decodeWith('utf-8', bytes, true) ??
-    legacyText(decodeWith('shift_jis', bytes, true), decodeWith('gb18030', bytes, true), bytes) ??
-    decodeWith('gb18030', bytes, false) ??
-    decodeWith('utf-8', bytes, false) ??
-    '';
-  return normalizeSubtitleText(text);
+  const [first, second] = bytes;
+  const marked =
+    first === 0xff && second === 0xfe
+      ? 'utf-16le'
+      : first === 0xfe && second === 0xff
+        ? 'utf-16be'
+        : '';
+  return normalizeSubtitleText(
+    (marked ? decodeWith(marked, bytes, false) : null) ??
+      decodeWith('utf-8', bytes) ??
+      legacyText(decodeWith('shift_jis', bytes), decodeWith('gb18030', bytes), bytes) ??
+      decodeWith('gb18030', bytes, false) ??
+      decodeWith('utf-8', bytes, false) ??
+      '',
+  );
 }
 
 /**
@@ -64,39 +70,41 @@ export function decodeSubtitleBytes(input: ArrayBuffer | Uint8Array): string {
 function legacyText(sjis: string | null, gb: string | null, bytes: Uint8Array): string | null {
   if (sjis === null) return gb;
   if (gb === null) return sjis;
-  const { sjisScore, gbScore } = legacyScores(bytes);
-  if (sjisScore !== gbScore) return sjisScore > gbScore ? sjis : gb;
-  const kana = (sjis.match(/[\u3040-\u30ff]/g) ?? []).length;
-  const halfWidth = (sjis.match(/[\uff61-\uff9f]/g) ?? []).length;
-  return kana > halfWidth ? sjis : gb;
+  const lead = shiftJisScore(bytes) - gbkScore(bytes);
+  if (lead !== 0) return lead > 0 ? sjis : gb;
+  const count = (pattern: RegExp) => sjis.match(pattern)?.length ?? 0;
+  return count(/[\u3040-\u30ff]/g) > count(/[\uff61-\uff9f]/g) ? sjis : gb;
 }
 
-function legacyScores(bytes: Uint8Array): { sjisScore: number; gbScore: number } {
-  let sjisScore = 0;
+const within = (byte: number, from: number, to: number) => byte >= from && byte <= to;
+
+function shiftJisScore(bytes: Uint8Array): number {
+  let score = 0;
   for (let i = 0; i < bytes.length; i += 1) {
-    const b = bytes[i];
-    if (b < 0x80) continue;
-    if (b >= 0xa1 && b <= 0xdf) {
-      sjisScore -= 1;
+    const lead = bytes[i];
+    if (lead < 0x80) continue;
+    if (within(lead, 0xa1, 0xdf)) {
+      score -= 1;
       continue;
     }
     const trail = bytes[i + 1] ?? 0;
-    if (trail >= 0x40 && trail <= 0xfc && trail !== 0x7f) {
-      if (b === 0x81 || b === 0x82 || b === 0x83 || (b >= 0x88 && b <= 0x98)) sjisScore += 1;
-      i += 1;
-    }
-  }
-  let gbScore = 0;
-  for (let i = 0; i < bytes.length; i += 1) {
-    const b = bytes[i];
-    if (b < 0x80) continue;
-    const trail = bytes[i + 1] ?? 0;
-    if (((b >= 0xb0 && b <= 0xd7) || (b >= 0xa1 && b <= 0xa3)) && trail >= 0xa1 && trail <= 0xfe) {
-      gbScore += 1;
-    }
+    if (!within(trail, 0x40, 0xfc) || trail === 0x7f) continue;
+    if (within(lead, 0x81, 0x83) || within(lead, 0x88, 0x98)) score += 1;
     i += 1;
   }
-  return { sjisScore, gbScore };
+  return score;
+}
+
+function gbkScore(bytes: Uint8Array): number {
+  let score = 0;
+  for (let i = 0; i < bytes.length; i += 1) {
+    const lead = bytes[i];
+    if (lead < 0x80) continue;
+    i += 1;
+    const common = within(lead, 0xb0, 0xd7) || within(lead, 0xa1, 0xa3);
+    if (common && within(bytes[i] ?? 0, 0xa1, 0xfe)) score += 1;
+  }
+  return score;
 }
 
 /** Drops the byte-order mark and NUL bytes and turns CRLF / CR line ends into LF. */
@@ -111,19 +119,16 @@ const TIMING_LINE = new RegExp(String.raw`^(\s*)(${CLOCK})\s*(-->|->)\s*(${CLOCK
 
 /** A clock a subtitle tool could have written: seconds below 60, and minutes too when hours lead. */
 function realClock(value: string): boolean {
-  const parts = value.replace(',', '.').split(':').map(Number);
-  if (parts[parts.length - 1] >= 60) return false;
-  return !(parts.length === 3 && parts[1] >= 60);
+  const [seconds, minutes, hours] = value.replace(',', '.').split(':').map(Number).reverse();
+  return seconds < 60 && (hours === undefined || minutes < 60);
 }
+
+/** What stands between two cues: a blank line or a cue number. */
+const betweenCues = (line: string) => /^\s*\d*\s*$/.test(line);
 
 /** A "->" line opens a cue when its clock has milliseconds, or it follows a blank line or cue number. */
 function looksLikeCueStart(start: string, previous: string | undefined): boolean {
-  return (
-    /[,.]\d/.test(start) ||
-    previous === undefined ||
-    !previous.trim() ||
-    /^\s*\d+\s*$/.test(previous)
-  );
+  return /[,.]\d/.test(start) || previous === undefined || betweenCues(previous);
 }
 
 /**
@@ -145,20 +150,12 @@ export function repairSubtitleCues(text: string): string {
     const [, indent, start, arrow, end, rest = ''] = match;
     if (!realClock(start) || !realClock(end)) {
       // Drop the blank line and cue number in between, so the text continues the previous cue.
-      while (
-        out.length &&
-        (!out[out.length - 1].trim() || /^\s*\d+\s*$/.test(out[out.length - 1]))
-      ) {
-        out.pop();
-      }
+      while (out.length && betweenCues(out[out.length - 1])) out.pop();
       continue;
     }
-    if (arrow === '->' && !looksLikeCueStart(start, out[out.length - 1])) {
-      // "0:30 -> 1:00" alone on a line inside a cue is the cue's text, not a broken timing line.
-      out.push(line);
-      continue;
-    }
-    out.push(arrow === '->' ? `${indent}${start} --> ${end}${rest}` : line);
+    // "0:30 -> 1:00" alone on a line inside a cue is the cue's text, not a broken timing line.
+    const broken = arrow === '->' && looksLikeCueStart(start, out[out.length - 1]);
+    out.push(broken ? `${indent}${start} --> ${end}${rest}` : line);
   }
   return out.join('\n');
 }
@@ -176,36 +173,35 @@ function wordLine(line: string): boolean {
   return !!line && !/^\d+$/.test(line) && line !== 'WEBVTT' && !TIMING_LINE.test(line);
 }
 
+/** A text's lines from either end, read one by one. */
+function* linesOf(text: string, fromEnd: boolean): Generator<string> {
+  if (fromEnd) {
+    // end > 0: lastIndexOf with a negative start would find a break at 0 again, forever.
+    for (let end = text.length; end > 0; ) {
+      const start = text.lastIndexOf('\n', end - 1);
+      yield text.slice(start + 1, end);
+      end = start;
+    }
+    return;
+  }
+  for (let at = 0, end = 0; end >= 0; at = end + 1) {
+    end = text.indexOf('\n', at);
+    yield text.slice(at, end < 0 ? undefined : end);
+  }
+}
+
 /** Up to `max` lines with words from the start (or the end), and whether that was all of them. */
 function wordLinesFrom(
   text: string,
   max: number,
-  fromEnd: boolean,
+  fromEnd = false,
 ): { lines: string[]; all: boolean } {
   const lines: string[] = [];
-  if (!fromEnd) {
-    for (let at = 0; at <= text.length; ) {
-      const end = text.indexOf('\n', at);
-      const line = text.slice(at, end < 0 ? text.length : end).trim();
-      if (wordLine(line)) {
-        if (lines.length === max) return { lines, all: false };
-        lines.push(line);
-      }
-      if (end < 0) break;
-      at = end + 1;
-    }
-    return { lines, all: true };
-  }
-  // end > 0: lastIndexOf with a negative start would find a break at 0 again, forever.
-  for (let end = text.length; end > 0; ) {
-    const start = text.lastIndexOf('\n', end - 1);
-    const line = text.slice(start + 1, end).trim();
-    if (wordLine(line)) {
-      if (lines.length === max) return { lines, all: false };
-      lines.unshift(line);
-    }
-    if (start < 0) break;
-    end = start;
+  for (const raw of linesOf(text, fromEnd)) {
+    const line = raw.trim();
+    if (!wordLine(line)) continue;
+    if (lines.length === max) return { lines, all: false };
+    lines.push(line);
   }
   return { lines, all: true };
 }
@@ -220,12 +216,11 @@ function wordLinesFrom(
  */
 export function keepsSubtitleText(loaded: string, current: string): boolean {
   if (!(current || '').trim() || !(loaded || '').trim()) return false;
-  const short = wordLinesFrom(loaded, EDGE_LINES * 2, false);
+  const short = wordLinesFrom(loaded, EDGE_LINES * 2);
   if (short.all) {
-    if (short.lines.length === 0) return false;
-    const now = new Set(wordLinesFrom(current, EDGE_LINES * 20, false).lines);
+    const now = new Set(wordLinesFrom(current, EDGE_LINES * 20).lines);
     const kept = short.lines.filter((line) => now.has(line)).length;
-    return kept * 2 >= short.lines.length;
+    return kept > 0 && kept * 2 >= short.lines.length;
   }
   const same = (fromEnd: boolean) =>
     wordLinesFrom(loaded, EDGE_LINES, fromEnd).lines.join('\n') ===
@@ -239,10 +234,9 @@ export function keepsSubtitleText(loaded: string, current: string): boolean {
  * left alone, so dropping media there does what it did before.
  */
 export function mayCarrySubtitles(items: readonly { kind: string; type: string }[]): boolean {
-  const files = items.filter((item) => item.kind === 'file');
-  return (
-    files.length > 0 &&
-    files.some((item) => !item.type || item.type.startsWith('text/') || /subrip/i.test(item.type))
+  return items.some(
+    ({ kind, type }) =>
+      kind === 'file' && (!type || type.startsWith('text/') || /subrip/i.test(type)),
   );
 }
 

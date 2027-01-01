@@ -17,25 +17,21 @@ export interface NoteOrigin {
 
 export type OriginChange = 'link' | 'transcript';
 
-const sameText = (a: string, b: string) =>
-  a.replace(/\r\n/g, '\n').trim() === b.replace(/\r\n/g, '\n').trim();
+const plainText = (text: string) => text.replace(/\r\n/g, '\n').trim();
+/** What a link leads to, so two spellings of one video are the same. */
+const target = (url: string) => canonicalSourceIdentity({ url }) || url;
 
 /**
  * What changed that the result must not be written over. A link taken out counts: the note may be
  * about something else now. A transcript that was only removed is no loss.
  */
 export function originChange(before: NoteOrigin, now: NoteOrigin): OriginChange | null {
-  if (before.url && !now.url) return 'link';
-  if (before.url && now.url) {
-    const was = canonicalSourceIdentity({ url: before.url }) || before.url;
-    const is = canonicalSourceIdentity({ url: now.url }) || now.url;
-    if (was !== is) return 'link';
-  }
-  const edited = (then: string, current: string) => !!current.trim() && !sameText(then, current);
-  if (edited(before.provided, now.provided) || edited(before.written, now.written)) {
-    return 'transcript';
-  }
-  return null;
+  if (before.url && (!now.url || target(before.url) !== target(now.url))) return 'link';
+  const edited = (then: string, current: string) =>
+    !!current.trim() && plainText(then) !== plainText(current);
+  return edited(before.provided, now.provided) || edited(before.written, now.written)
+    ? 'transcript'
+    : null;
 }
 
 /** Whether a transcript property is the text a run was given; YAML may have changed its spacing. */

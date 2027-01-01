@@ -5,9 +5,7 @@ export class ChangeSignal {
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+    return () => void this.listeners.delete(listener);
   }
 
   /** The current value; listeners hear of it only when it differs from the last one. */

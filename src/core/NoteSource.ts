@@ -1,3 +1,4 @@
+import { propertyText } from '../utils/noteProperties';
 import { VideoUtils } from '../utils/VideoUtils';
 import type { NoteSource } from './NoteRecords';
 
@@ -13,39 +14,25 @@ export function noteSourceFrom(
 ): NoteSource | undefined {
   const url = propertyVideoUrl(frontmatter) || bodyUrl;
   if (url) return { url };
-  const local = frontmatter?.local_file;
-  if (typeof local === 'string') {
-    const first = local
-      .split(',')
-      .map((name) => name.trim())
-      .find(Boolean);
-    if (first) return { local_file: first };
-  }
-  return undefined;
+  const [first] = propertyText(frontmatter?.local_file)
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+  return first ? { local_file: first } : undefined;
 }
 
 /** The first video link in the note's properties. */
-export function propertyVideoUrl(
-  frontmatter: Record<string, unknown> | undefined,
-): string | undefined {
-  for (const field of ['link', 'video_url', 'source_url', 'url']) {
-    const value = frontmatter?.[field];
-    const candidates = Array.isArray(value) ? value : [value];
-    for (const candidate of candidates) {
-      if (typeof candidate !== 'string') continue;
-      const trimmed = candidate.trim();
-      if (VideoUtils.isValidVideoUrl(trimmed)) return trimmed;
-    }
-  }
-  return undefined;
+function propertyVideoUrl(frontmatter: Record<string, unknown> | undefined): string | undefined {
+  return ['link', 'video_url', 'source_url', 'url']
+    .flatMap((field) => frontmatter?.[field])
+    .map(propertyText)
+    .find((url) => VideoUtils.isValidVideoUrl(url));
 }
 
 /** The first video link in a note's text below its properties. */
 export function bodyVideoUrl(content: string): string | undefined {
   const body = content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
-  for (const raw of body.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/g) ?? []) {
-    const url = raw.replace(/[),.;:!?'"\]]+$/, '');
-    if (VideoUtils.isValidVideoUrl(url)) return url;
-  }
-  return undefined;
+  return (body.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/g) ?? [])
+    .map((url) => url.replace(/[),.;:!?'"\]]+$/, ''))
+    .find((url) => VideoUtils.isValidVideoUrl(url));
 }
