@@ -1,3 +1,5 @@
+import { words } from '../utils/desktop';
+
 /** The yt-dlp arguments that fetch a video's picture and sound for screen reading. */
 export function pictureDownloadArgs(options: {
   platform: string;
@@ -7,14 +9,8 @@ export function pictureDownloadArgs(options: {
   cookies?: string;
 }): string[] {
   return [
-    '--ignore-config',
-    '--js-runtimes',
-    'node',
-    '--no-playlist',
-    '--quiet',
-    '--no-progress',
-    '--socket-timeout',
-    '20',
+    ...words('--ignore-config --js-runtimes node --no-playlist --quiet --no-progress'),
+    ...words('--socket-timeout 20'),
     ...(options.cookies ? ['--cookies', options.cookies] : []),
     ...(options.platform === 'bilibili'
       ? [
@@ -24,19 +20,11 @@ export function pictureDownloadArgs(options: {
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125 Safari/537.36',
           // Some of Bilibili's hosts answer HTTP 567 to a request for a whole file, however often
           // it is retried; asked for a range at a time, they send it.
-          '--http-chunk-size',
-          '10M',
+          ...words('--http-chunk-size 10M'),
         ]
       : []),
-    '-f',
-    'bv*[height<=720]+ba/b[height<=720]/bv*+ba/b',
-    '-S',
-    'res:720,vcodec:h264',
-    '--merge-output-format',
-    'mp4',
-    '--max-filesize',
-    '1G',
-    '-o',
+    ...words('-f bv*[height<=720]+ba/b[height<=720]/bv*+ba/b -S res:720,vcodec:h264'),
+    ...words('--merge-output-format mp4 --max-filesize 1G -o'),
     options.output,
     options.url,
   ];
@@ -55,39 +43,11 @@ export function watchCopyArgs(input: string, output: string, seconds: number): s
   const audio = Math.round(Math.min(48, Math.max(12, total * 0.45)));
   const video = Math.round(Math.min(600, Math.max(12, total * 0.9 - audio)));
   return [
-    '-loglevel',
-    'error',
-    '-y',
-    '-i',
+    ...words('-loglevel error -y -i'),
     input,
-    '-map',
-    '0:v:0',
-    '-map',
-    '0:a:0?',
-    '-vf',
-    "fps=1,scale=-2:'min(480,ih)'",
-    '-c:v',
-    'libx264',
-    '-preset',
-    'veryfast',
-    '-crf',
-    '30',
-    '-maxrate',
-    `${video}k`,
-    '-bufsize',
-    `${video * 10}k`,
-    '-g',
-    '10',
-    '-pix_fmt',
-    'yuv420p',
-    '-c:a',
-    'aac',
-    '-ac',
-    '1',
-    '-b:a',
-    `${audio}k`,
-    '-movflags',
-    '+faststart',
+    ...words("-map 0:v:0 -map 0:a:0? -vf fps=1,scale=-2:'min(480,ih)'"),
+    ...words(`-c:v libx264 -preset veryfast -crf 30 -maxrate ${video}k -bufsize ${video * 10}k`),
+    ...words(`-g 10 -pix_fmt yuv420p -c:a aac -ac 1 -b:a ${audio}k -movflags +faststart`),
     output,
   ];
 }

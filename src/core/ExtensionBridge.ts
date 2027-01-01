@@ -1,4 +1,6 @@
 import { desktopRequire } from '../utils/desktop';
+import { isRecord, type JsonRecord } from '../utils/json';
+
 const CODE_PREFIX = 'vsb1';
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
@@ -13,18 +15,23 @@ export function newBridgeToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export type BridgeDecision =
-  | { status: 200; body: Record<string, unknown> }
-  | { status: 202; body: Record<string, unknown>; params: Record<string, string> }
-  | { status: 400 | 401 | 403 | 404 | 405 | 413; body: Record<string, unknown> };
+/** `params`, with status 202, is what to capture. */
+type BridgeDecision =
+  | { status: 202; body: JsonRecord; params: Record<string, string> }
+  | { status: 200 | 400 | 401 | 403 | 404 | 405 | 413; body: JsonRecord; params?: undefined };
 
-export interface BridgeRequest {
+interface BridgeRequest {
   method: string;
   path: string;
   origin?: string;
   token?: string;
   body?: string;
 }
+
+const refuse = (status: 400 | 401 | 403 | 404 | 405 | 413, error?: string): BridgeDecision => ({
+  status,
+  body: error ? { ok: false, error } : { ok: false },
+});
 
 /**
  * Decide what a request gets, without any I/O. Web pages can reach 127.0.0.1 too, so a
@@ -35,40 +42,32 @@ export function decideBridgeRequest(
   expectedToken: string,
   version: string,
 ): BridgeDecision {
-  const origin = request.origin || '';
+  const { origin, path, method, body = '' } = request;
   if (origin && !/^(chrome|moz|safari-web)-extension:\/\//.test(origin)) {
-    return { status: 403, body: { ok: false, error: 'forbidden origin' } };
+    return refuse(403, 'forbidden origin');
   }
   if (!expectedToken || request.token !== expectedToken) {
-    return { status: 401, body: { ok: false, error: 'pairing code does not match' } };
+    return refuse(401, 'pairing code does not match');
   }
-  if (request.path === '/video-summary/ping') {
-    if (request.method !== 'GET') return { status: 405, body: { ok: false } };
+  if (path === '/video-summary/ping') {
+    if (method !== 'GET') return refuse(405);
     return { status: 200, body: { ok: true, name: 'video-summary', version } };
   }
-  if (request.path !== '/video-summary/capture') {
-    return { status: 404, body: { ok: false, error: 'not found' } };
-  }
-  if (request.method !== 'POST') return { status: 405, body: { ok: false } };
-  if ((request.body || '').length > MAX_BODY_BYTES) {
-    return { status: 413, body: { ok: false, error: 'too large' } };
-  }
+  if (path !== '/video-summary/capture') return refuse(404, 'not found');
+  if (method !== 'POST') return refuse(405);
+  if (body.length > MAX_BODY_BYTES) return refuse(413, 'too large');
   let parsed: unknown;
   try {
-    parsed = JSON.parse(request.body || '{}');
+    parsed = JSON.parse(body || '{}');
   } catch {
-    return { status: 400, body: { ok: false, error: 'invalid JSON' } };
+    return refuse(400, 'invalid JSON');
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { status: 400, body: { ok: false, error: 'invalid body' } };
-  }
+  if (!isRecord(parsed)) return refuse(400, 'invalid body');
   const params: Record<string, string> = {};
-  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(parsed)) {
     if (typeof value === 'string' || typeof value === 'number') params[key] = String(value);
   }
-  if (!(params.url || '').trim()) {
-    return { status: 400, body: { ok: false, error: 'missing url' } };
-  }
+  if (!params.url?.trim()) return refuse(400, 'missing url');
   return { status: 202, body: { ok: true }, params };
 }
 
@@ -93,7 +92,7 @@ interface NodeHttp {
   createServer(handler: (req: NodeRequest, res: NodeResponse) => void): NodeServer;
 }
 
-export type BridgeState = 'off' | 'listening' | 'port-in-use' | 'unavailable';
+type BridgeState = 'off' | 'listening' | 'port-in-use' | 'unavailable';
 
 export class ExtensionBridge {
   private server: NodeServer | null = null;
@@ -142,20 +141,20 @@ export class ExtensionBridge {
     // Kept as bytes: a character split between two chunks must be decoded whole.
     const chunks: Uint8Array[] = [];
     let size = 0;
-    const reply = (status: number, body: Record<string, unknown>) => {
+    const reply = ({ status, body }: BridgeDecision) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
     req.on('data', (chunk) => {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        reply(413, { ok: false, error: 'too large' });
+        reply(refuse(413, 'too large'));
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on('error', () => reply(400, { ok: false }));
+    req.on('error', () => reply(refuse(400)));
     req.on('end', () => {
       const decision = decideBridgeRequest(
         {
@@ -168,8 +167,8 @@ export class ExtensionBridge {
         token,
         this.options.version,
       );
-      reply(decision.status, decision.body);
-      if (decision.status === 202) this.options.onCapture(decision.params);
+      reply(decision);
+      if (decision.params) this.options.onCapture(decision.params);
     });
   }
 }

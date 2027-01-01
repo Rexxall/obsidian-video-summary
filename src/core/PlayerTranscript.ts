@@ -11,9 +11,12 @@
 const TIME = /^\d{1,2}(?::\d{2}){1,2}$/;
 const INLINE_TIME = /^(\d{1,2}(?::\d{2}){1,2})\s+(\S.*)$/;
 
+const HOURS = '小时|小時|時間|hours?';
+const MINUTES = '分钟|分鐘|分|minutes?';
+const UNIT = `(${HOURS}|${MINUTES}|秒钟|秒鐘|秒|seconds?)`;
+
 /** "12秒钟", "1分钟4秒钟", "2 minutes", "1 hour, 2 minutes, 3 seconds", "1分4秒", "1 時間 2 分". */
-const SPOKEN_DURATION =
-  /^(?:\d+\s*(?:秒钟|秒鐘|秒|分钟|分鐘|分|小时|小時|時間|seconds?|minutes?|hours?)[\s,，、]*)+$/i;
+const SPOKEN_DURATION = new RegExp(`^(?:\\d+\\s*${UNIT}[\\s,，、]*)+$`, 'i');
 
 /** The panel's own heading, copied along when the whole panel is selected. */
 const PANEL_HEADING =
@@ -22,11 +25,6 @@ const PANEL_HEADING =
 /** "第 1 章：Title", "Chapter 1: Title", "チャプター 1: Title". */
 const CHAPTER = /^(?:第\s*\d+\s*章|Chapter\s+\d+|チャプター\s*\d+)\s*[:：]\s*(.+)$/i;
 
-/**
- * YouTube's own panel copy: under most times sits the same time read aloud ("1分钟4秒钟",
- * "1 minute, 4 seconds"). Other tools that put a time on its own line do not write that line,
- * and their transcripts are left exactly as they were pasted.
- */
 /** "1:02:03" → 3723. */
 function clockSeconds(clock: string): number {
   return clock.split(':').reduce((total, part) => total * 60 + Number(part), 0);
@@ -34,16 +32,16 @@ function clockSeconds(clock: string): number {
 
 /** "1分钟4秒钟", "1 hour, 2 minutes, 3 seconds", "1 時間 2 分" → seconds. */
 function spokenSeconds(line: string): number {
-  let total = 0;
-  for (const [, value, unit] of line.matchAll(
-    /(\d+)\s*(秒钟|秒鐘|秒|分钟|分鐘|分|小时|小時|時間|seconds?|minutes?|hours?)/gi,
-  )) {
-    const n = Number(value);
-    if (/^(?:小时|小時|時間|hours?)$/i.test(unit)) total += n * 3600;
-    else if (/^(?:分钟|分鐘|分|minutes?)$/i.test(unit)) total += n * 60;
-    else total += n;
-  }
-  return total;
+  const unitSeconds = (unit: string) =>
+    new RegExp(`^(?:${HOURS})$`, 'i').test(unit)
+      ? 3600
+      : new RegExp(`^(?:${MINUTES})$`, 'i').test(unit)
+        ? 60
+        : 1;
+  return Array.from(line.matchAll(new RegExp(`(\\d+)\\s*${UNIT}`, 'gi'))).reduce(
+    (total, [, value, unit]) => total + Number(value) * unitSeconds(unit),
+    0,
+  );
 }
 
 /** A chapter line's title ("第 1 章：Title" → "Title"); any other line as it is. */
@@ -51,20 +49,27 @@ export function withoutChapterMark(line: string): string {
   return line.match(CHAPTER)?.[1].trim() ?? line;
 }
 
-export function looksLikePlayerTranscript(text: string): boolean {
-  const lines = text
+const linesOf = (text: string) =>
+  text
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
-  if (lines.length < 6) return false;
-  let times = 0;
-  let spoken = 0;
-  lines.forEach((line, index) => {
-    if (!TIME.test(line)) return;
-    times += 1;
-    if (SPOKEN_DURATION.test(lines[index + 1] ?? '')) spoken += 1;
-  });
-  return spoken >= 3 && spoken * 2 >= times && times / lines.length >= 0.2;
+
+/**
+ * YouTube's own panel copy: under most times sits the same time read aloud ("1分钟4秒钟",
+ * "1 minute, 4 seconds"). Other tools that put a time on its own line do not write that line,
+ * and their transcripts are left exactly as they were pasted.
+ */
+export function looksLikePlayerTranscript(text: string): boolean {
+  const lines = linesOf(text);
+  const under = lines.flatMap((line, index) => (TIME.test(line) ? [lines[index + 1] ?? ''] : []));
+  const spoken = under.filter((line) => SPOKEN_DURATION.test(line)).length;
+  return (
+    lines.length >= 6 &&
+    spoken >= 3 &&
+    spoken * 2 >= under.length &&
+    under.length / lines.length >= 0.2
+  );
 }
 
 /**
@@ -76,61 +81,51 @@ export function tidyPlayerTranscript(text: string): string {
   if (!looksLikePlayerTranscript(text)) return text;
   const out: string[] = [];
   const chapters: string[] = [];
+  /** Words above the first time; they go in front of the first caption. */
   let preface = '';
+  /** A time still waiting for its words. */
   let time = '';
   let lastTime = '';
-  let started = false;
+  /** Whether the next plain line continues the caption above it. */
   let joinable = false;
-  let spokenNext = false;
+  let underTime = false;
   const caption = (at: string, words: string) => {
     for (const chapter of chapters.splice(0)) out.push(`[${at}] ${chapter}`);
     out.push(`[${at}] ${preface}${words}`.trimEnd());
     preface = '';
+    time = '';
     joinable = true;
   };
-  for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    if (TIME.test(line)) {
+  for (const line of linesOf(text)) {
+    // Only the line right under a time, saying that same time, is the time read aloud; a caption
+    // may say "10 minutes".
+    const isSpoken =
+      underTime && SPOKEN_DURATION.test(line) && spokenSeconds(line) === clockSeconds(time);
+    underTime = TIME.test(line);
+    if (isSpoken) continue;
+    const inline = line.match(INLINE_TIME);
+    if (underTime) {
       if (time && preface) caption(time, '');
       time = line;
       lastTime = line;
-      started = true;
       joinable = false;
-      spokenNext = true;
-      continue;
-    }
-    // Only the line right under a time, saying that same time, is the time read aloud; a caption
-    // may say "10 minutes".
-    const spoken =
-      spokenNext && SPOKEN_DURATION.test(line) && spokenSeconds(line) === clockSeconds(time);
-    spokenNext = false;
-    if (spoken) continue;
-    if (CHAPTER.test(line)) {
+    } else if (CHAPTER.test(line)) {
       chapters.push(line);
       joinable = false;
+    } else if (!lastTime && PANEL_HEADING.test(line)) {
       continue;
-    }
-    if (!started && PANEL_HEADING.test(line)) continue;
-    const inline = line.match(INLINE_TIME);
-    if (inline) {
-      started = true;
+    } else if (inline) {
       lastTime = inline[1];
       caption(inline[1], inline[2]);
-      time = '';
-      continue;
-    }
-    if (time) {
+    } else if (time) {
       caption(time, line);
-      time = '';
-      continue;
-    }
-    if (joinable && out.length > 0) {
+    } else if (joinable) {
       out[out.length - 1] += ` ${line}`;
-      continue;
+    } else if (!lastTime) {
+      preface += `${line} `;
+    } else {
+      out.push(line);
     }
-    if (!started) preface += `${line} `;
-    else out.push(line);
   }
   if (time && preface) caption(time, '');
   // Chapters after the last caption keep the last time seen.

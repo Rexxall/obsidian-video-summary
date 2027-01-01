@@ -31,23 +31,14 @@ export class UrlResolver {
    * 展开短链为最终链接。非短链或任何失败场景都原样返回。
    */
   static async expandShortUrl(url: string, timeoutMs = 6000): Promise<string> {
-    if (!this.isShortLink(url)) {
-      return url;
-    }
-
     let current = url;
-    for (let hop = 0; hop < this.MAX_HOPS; hop++) {
+    // 一旦跳出短链域名就认为已到达真实链接
+    for (let hop = 0; hop < this.MAX_HOPS && this.isShortLink(current); hop++) {
       const location = await this.fetchRedirectLocation(current, timeoutMs);
-      if (!location) {
-        return current;
-      }
+      if (!location) return current;
       try {
         current = new URL(location, current).toString();
       } catch {
-        return current;
-      }
-      // 一旦跳出短链域名就认为已到达真实链接
-      if (!this.isShortLink(current)) {
         return current;
       }
     }
@@ -55,66 +46,31 @@ export class UrlResolver {
   }
 
   /**
-   * 发起一次不跟随重定向的 GET，返回 Location 头（无重定向则返回 null）。
+   * 发起一次不跟随重定向的 GET，返回 Location 头（无重定向或任何失败则返回 null）。
    * 仅桌面端可用（依赖 window.require）；移动端直接返回 null。
    */
   private static fetchRedirectLocation(url: string, timeoutMs: number): Promise<string | null> {
-    return new Promise((resolve) => {
-      let httpModule: DesktopHttp | undefined;
-      try {
-        // http and https share the get() shape used here; undefined on mobile
-        httpModule = desktopRequire(url.startsWith('https:') ? 'https' : 'http') as
-          | DesktopHttp
-          | undefined;
-      } catch {
+    return new Promise<string | null>((resolve, reject) => {
+      // http and https share the get() shape used here; undefined on mobile
+      const http = desktopRequire(url.startsWith('https:') ? 'https' : 'http') as
+        | DesktopHttp
+        | undefined;
+      if (!http) {
         resolve(null);
         return;
       }
-
-      let settled = false;
-      const finish = (value: string | null) => {
-        if (!settled) {
-          settled = true;
-          resolve(value);
-        }
-      };
-
-      try {
-        if (!httpModule) {
-          finish(null);
-          return;
-        }
-        const request = httpModule.get(
-          url,
-          { headers: { 'user-agent': this.USER_AGENT } },
-          (response) => {
-            const status = Number(response.statusCode) || 0;
-            const location = response.headers.location;
-            // 丢弃 body，避免连接悬挂
-            try {
-              response.resume();
-            } catch {
-              // ignore
-            }
-            if (status >= 300 && status < 400 && typeof location === 'string' && location) {
-              finish(location);
-            } else {
-              finish(null);
-            }
-          },
-        );
-        request.setTimeout(timeoutMs, () => {
-          try {
-            request.destroy();
-          } catch {
-            // ignore
-          }
-          finish(null);
-        });
-        request.on('error', () => finish(null));
-      } catch {
-        finish(null);
-      }
-    });
+      const request = http.get(url, { headers: { 'user-agent': this.USER_AGENT } }, (response) => {
+        const status = Number(response.statusCode) || 0;
+        const location = response.headers.location;
+        // 丢弃 body，避免连接悬挂
+        response.resume();
+        resolve(status >= 300 && status < 400 && typeof location === 'string' ? location : null);
+      });
+      request.setTimeout(timeoutMs, () => {
+        request.destroy();
+        resolve(null);
+      });
+      request.on('error', reject);
+    }).catch(() => null);
   }
 }
