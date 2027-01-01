@@ -2006,6 +2006,7 @@ body {
 }
 .video-summary-view .vs-reader-player {
   position: relative;
+  container-type: inline-size;
   width: 100%;
   max-width: calc(38vh * 16 / 9);
   margin-inline: auto;
@@ -2027,15 +2028,20 @@ body {
 }
 /* YouTube shows its controls over the picture for some seconds after every jump and has no switch for it.
    Laid out at twice the size and scaled back, they are half as big and keep to the edges. */
-.video-summary-view .vs-reader-iframe:is([src*='youtube.com/embed/'], .is-page) {
+.video-summary-view .vs-reader-iframe[src*='youtube.com/embed/']:not(.is-page) {
   width: 200%;
   height: 200%;
   transform: scale(0.5);
   transform-origin: 0 0;
 }
-/* A <webview> fills its box only as a flex box. */
+/* Always laid out at one size and scaled to the panel, so the picture keeps up while the panel is dragged.
+   A <webview> fills its box only as a flex box. */
 .video-summary-view .vs-reader-iframe.is-page {
   display: flex;
+  width: 960px;
+  height: 540px;
+  transform: scale(tan(atan2(100cqw, 960px)));
+  transform-origin: 0 0;
 }
 .video-summary-view .vs-reader-player-fallback {
   display: flex;

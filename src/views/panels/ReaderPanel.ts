@@ -438,15 +438,14 @@ function createPlayer(
     const picture =
       cover || `https://i.ytimg.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg`;
     const elsewhere = (seconds?: number) =>
-      Platform.isDesktopApp
-        ? createYouTubePage(container, youtubeId, seconds, picture)
-        : createExternalPlayer(
-            container,
-            job,
-            buildTimestampUrl(safeUrl, seconds ?? null) || safeUrl,
-            picture,
-          );
-    return createYouTubePlayer(container, youtubeId, startAt, elsewhere);
+      createExternalPlayer(
+        container,
+        job,
+        buildTimestampUrl(safeUrl, seconds ?? null) || safeUrl,
+        picture,
+      );
+    const create = Platform.isDesktopApp ? createYouTubePage : createYouTubePlayer;
+    return create(container, youtubeId, startAt, elsewhere, picture);
   }
   const bilibiliId = link && bilibiliIdOf(link);
   if (bilibiliId) return createBilibiliPlayer(container, bilibiliId, startAt, partOf(link));
@@ -682,46 +681,50 @@ interface WebPage extends HTMLElement {
   insertCSS(css: string): Promise<string>;
 }
 
-/**
- * YouTube's own page, showing only its player. The rest is hidden, not covered: in a wide panel the
- * page puts its bar and lists above the player. Its dialogs ("Continue watching?") still show.
- */
-const ONLY_THE_PLAYER = `
-  html, body { overflow: hidden !important; background: #000 !important; }
-  body { visibility: hidden !important; }
-  #movie_player, ytd-popup-container { visibility: visible !important; }
-  #movie_player { position: fixed !important; inset: 0 !important;
-    width: 100vw !important; height: 100vh !important; }
-  #movie_player video { inset: 0 !important; width: 100vw !important; height: 100vh !important;
-    object-fit: contain !important; }
+/** YouTube puts its controls over the picture after every jump; here they wait for the pointer. */
+const CONTROLS_ON_HOVER = `
+  body:not(:hover, :has(.ad-showing)) .ytPlayerControlsContainerHost { opacity: 0 !important; }
 `;
 
 /**
- * A video whose owner allows it on YouTube only: YouTube's own page, in the player's place. A whole
- * page is heavy, so until the person plays it or picks a time there is only the cover.
+ * The embedded player in a page of its own, as Obsidian shows YouTube in a note: it also plays videos
+ * that refuse an <iframe>. YouTube is not contacted until the person plays the video or picks a time.
  */
 function createYouTubePage(
   container: HTMLElement,
   videoId: string,
   startAt: number | undefined,
+  elsewhere: (seconds?: number) => PlayerController,
   cover: string,
 ): PlayerController {
   const times = timeListeners();
-  const id = JSON.stringify(videoId);
-  // Through the page's player, not its <video>: during an ad that one is the ad.
-  const inPage = (code: string) =>
-    `(() => { const player = document.querySelector('#movie_player');
-      if (!player?.getCurrentTime || player.getVideoData().video_id !== ${id}) return null;
-      ${code} })()`;
   let page: WebPage | undefined;
+  let instead: PlayerController | undefined;
   let ready = false;
   let waiting: number | undefined;
   let clock = 0;
-  const run = (code: string) => page?.executeJavaScript(inPage(code)).catch(() => null);
+  // Through the player, not its <video>: during an ad that one is the ad.
+  const run = (code: string) =>
+    page
+      ?.executeJavaScript(
+        `(() => { const player = document.querySelector('#movie_player');
+          if (!player?.getVideoData) return null; ${code} })()`,
+      )
+      .catch(() => null);
   const play = (seconds: number) =>
     run(`player.seekTo(${Math.max(0, Math.floor(seconds))}, true); player.playVideo(); return 1;`);
+  const close = () => {
+    window.clearInterval(clock);
+    page?.remove();
+  };
   const follow = async () => {
-    const seconds = await run('return player.getCurrentTime();');
+    const seconds = await run(
+      'return player.getVideoData().isPlayable === false ? false : player.getCurrentTime();',
+    );
+    if (seconds === false && !instead && page?.isConnected) {
+      close();
+      instead = elsewhere(waiting);
+    }
     if (typeof seconds !== 'number') return;
     if (!ready) {
       ready = true;
@@ -732,18 +735,21 @@ function createYouTubePage(
   const load = (seconds: number) => {
     card.remove();
     container.removeClass('has-cover');
-    const url = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
-    // Its cookies stay apart from Obsidian's, and are kept so a choice made on the page holds.
+    const start = Math.max(0, Math.floor(seconds));
     page = container.createEl('webview' as 'div', {
       cls: 'vs-reader-iframe is-page',
       attr: {
+        // Its cookies stay apart from Obsidian's.
         partition: 'persist:video-summary-youtube',
-        src: `${url}&t=${Math.max(0, Math.floor(seconds))}s`,
+        httpreferrer: 'https://obsidian.md/',
+        allowpopups: 'true',
+        src: `https://www.youtube.com/embed/${encodeURIComponent(
+          videoId,
+        )}?playsinline=1&rel=0&autoplay=1&start=${start}`,
       },
     }) as unknown as WebPage;
     page.addEventListener('dom-ready', () => {
-      void page?.insertCSS(ONLY_THE_PLAYER).catch(() => undefined);
-      void page?.executeJavaScript("window.dispatchEvent(new Event('resize'))").catch(() => null);
+      void page?.insertCSS(CONTROLS_ON_HOVER).catch(() => undefined);
       window.clearInterval(clock);
       clock = window.setInterval(() => void follow(), 500);
     });
@@ -754,9 +760,12 @@ function createYouTubePage(
     label: tr('播放', 'Play', '再生'),
     onClick: () => load(0),
   });
-  if (startAt !== undefined) load(startAt);
+  const startsAtRequest = startAt !== undefined;
+  if (startsAtRequest) load(startAt);
   return {
+    startsAtRequest,
     seek(seconds) {
+      if (instead) return instead.seek(seconds);
       if (!page) load(seconds);
       else if (ready) void play(seconds);
       else waiting = seconds;
@@ -764,9 +773,9 @@ function createYouTubePage(
     },
     onTimeChange: times.listen,
     destroy() {
-      window.clearInterval(clock);
+      close();
       times.clear();
-      page?.remove();
+      instead?.destroy();
     },
   };
 }
