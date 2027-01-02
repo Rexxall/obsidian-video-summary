@@ -736,10 +736,10 @@ const youTubeSite = (videoId: string): PlayerSite => ({
  * video counts as watched. That page lets a guest see 30 seconds, so a guest gets the embedded player.
  */
 const bilibiliSite = (bvid: string, part: number): PlayerSite => ({
-  // With the language in it: outside mainland China the plain address loads, then moves on to this one.
+  // The plain address: for a mainland account the one with a language in it loads, then moves on to this.
   url: (start, signedIn) =>
     signedIn
-      ? `https://www.bilibili.com/zh-Hans/video/${encodeURIComponent(bvid)}/?p=${part}&t=${start}`
+      ? `https://www.bilibili.com/video/${encodeURIComponent(bvid)}/?p=${part}&t=${start}`
       : `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
           bvid,
         )}&page=${part}&high_quality=1&danmaku=0&autoplay=0&t=${start}`,
