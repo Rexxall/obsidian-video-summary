@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here.
 
+## 2.20.0
+
+- Fixed: sending a video to Obsidian a second time could write the new summary over the note you already had. The second one now goes into a copy, and the finished note stays as it is.
+- Pressing a time moves the video already open beside the note. The video no longer loads again each time.
+- The side panel changes only what is new while it is in use: a playing video, what you typed and the place you scrolled to stay as they are.
+- On the computer, a video beside the note plays with your account if you are signed in to YouTube or Bilibili in Obsidian's web viewer, and counts in your watch history. Bilibili then also plays in higher quality than a guest gets. New under **Site sign-ins** in the settings: sign in there once. The plugin looks only at whether a sign-in is there; it does not keep or send it.
+- Videos whose owner does not allow them on other sites now play beside the note too. One that still cannot play shows a button that opens it in the browser.
+- The player's controls show only while the pointer is on the picture, and the picture follows smoothly when you change the panel's width.
+- A video captured before you chose a summary model shows its transcript in the note right away, with a button to choose one.
+- Fixed: changing the backend or the language while a video was being processed could affect that job.
+- Fixed: a Knowledge Lab run that failed did not show why.
+
 ## 2.19.1
 
 - Fixed: when the plugin read the screen, a frame under about 32 KB could be saved broken, and its file could carry stray data from the app's memory, such as text from a note. Frames are now saved exactly as they were taken. To replace a broken one, run **Read the screen into the current note** on it again.
